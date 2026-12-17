@@ -1,0 +1,360 @@
+# Visu.AI.l Atelier – Konzept
+
+Arbeitstitel vorher: reAPI-Bildstudio.
+
+Eigene Web-Oberfläche für Bildgenerierung über reAPI (GPT Image 2.6, Nano Banana). Grundlage für den Bau mit Claude Code. Stand: 17.12.2026.
+
+Umfang: nur Bilder – Startframes, Endframes, Figuren-Sheets, Referenzbilder. Video ist nicht Teil dieses Konzepts.
+
+Entscheidungen (17.12.2026):
+- Name: **Visu.AI.l Atelier**.
+  - Schriftzug in der Oberfläche: „Visu.AI.l Atelier“, in Fließtext „VisuAIl Atelier“.
+  - Technisch: `visuail-atelier` für Repository und Docker-Image, `visuail_atelier` als Python-Paket.
+  - Der Name lässt Raum für eine spätere Video-Erweiterung.
+- Docker-Container auf dem N100.
+- Oberfläche hinter Authelia.
+- Referenzbilder für reAPI über einen öffentlichen Übergabeordner `webtemp` auf der NAS.
+- Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
+
+## 1. Ziel
+
+- PNG in bester Qualität, exakt in der gewünschten Größe (z. B. 1920×1080).
+- Mehrere Sheets und Frames als Referenzen hochladen oder aus dem Projektordner wählen.
+- Seitenverhältnis und Auflösung per Auswahl statt Eintippen.
+- Standardwerte und benannte Presets, die gespeichert bleiben.
+- Ergebnisse landen in einem Eingangsordner, werden in der Oberfläche benannt und in den Projektordner gelegt.
+- Schlicht und ruhig, keine Animationen.
+- Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
+
+## 2. Der entscheidende Punkt: Referenzbilder brauchen eine öffentliche Adresse
+
+- Die reAPI-API nimmt Bilder nur als öffentliche http(s)-Adresse an. Base64 und data:-URIs werden abgelehnt.
+- Einen Upload-Endpunkt gibt es in der API nicht. Der Upload auf der reAPI-Webseite läuft intern über reAPIs eigenen Speicher und ist nicht Teil der API. reAPI empfiehlt selbst, Bilder vorher auf eigenen Speicher (R2, S3 o. ä.) zu legen.
+- Das Bildstudio muss Referenzbilder also selbst für kurze Zeit öffentlich bereitstellen.
+- Lösung: ein öffentlicher Übergabeordner `webtemp` auf der NAS (siehe Abschnitt 8). Die Bilder verlassen die NAS nur, wenn reAPI sie abruft.
+
+## 3. Betrieb
+
+### Docker-Container auf dem N100
+
+- Läuft dauerhaft, es muss nichts gestartet werden.
+- Erreichbar über eine eigene Subdomain hinter NPMplus (HTTPS).
+- Die Oberfläche ist nur nach Anmeldung über Authelia erreichbar.
+- Nur der Übergabeordner `/webtemp/` ist ohne Anmeldung erreichbar, und auch dort nur einzelne Dateien über ihren genauen Link.
+- Der Arbeitsordner liegt auf der NAS. Windows bindet ihn als Netzlaufwerk ein, damit sind die Dateien direkt im Explorer und in DaVinci sichtbar.
+- Desktop-Symbol: Die Seite in Edge oder Chrome als App installieren. Sie bekommt dann ein eigenes Fenster und ein Symbol auf dem Desktop.
+
+### Ausweichlösungen für die Bildübergabe
+
+Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
+- **ImgBB:** kostenloser API-Schlüssel, automatische Löschung von 60 Sekunden bis 180 Tagen, bis 32 MB pro Bild.
+- **Cloudflare R2:** signierte Links mit Ablaufzeit. Zahlungsmittel nötig, Freikontingent reicht.
+
+### Vorgabe für Claude Code
+
+- Die Bildübergabe ist ein austauschbares Modul: `webtemp` (Standard), `imgbb`, `r2`. Zuerst wird `webtemp` umgesetzt.
+
+## 4. Ordner
+
+```
+<Basisordner>/
+  _webtemp/       temporäre öffentliche Kopien für reAPI, werden automatisch gelöscht
+  <Projekt>/
+    Eingang/      neue Ergebnisse, noch nicht benannt
+    Referenzen/   Sheets und freigegebene Referenzbilder
+    Bilder/       benannte, gespeicherte Ergebnisse (Startframes usw.)
+    _original/    unbearbeitete Originale vom Modell (vor Zuschnitt/Skalierung)
+    _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Kosten, Task-ID, Datum
+```
+
+- Den Basisordner in den Einstellungen festlegen. Projekte in der Oberfläche anlegen und wählen.
+- Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
+
+## 5. Ablauf in der Oberfläche
+
+1. Projekt wählen.
+2. Preset wählen. Es füllt Modell und alle Einstellungen.
+3. Referenzen hinzufügen:
+   - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `Referenzen/` und `Bilder/` per Klick wählen.
+   - Reihenfolge per Ziehen ändern.
+   - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
+4. Prompt schreiben. Die App setzt automatisch einen Vorspann aus den Rollen davor: „Image 1: …, Image 2: …“. Der Vorspann ist sichtbar, bearbeitbar und abschaltbar.
+5. Der Preis wird angezeigt, dann „Generieren“.
+6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau.
+7. Pro Ergebnis gibt es drei Möglichkeiten:
+   - **Speichern:** benennen (Vorschlag nach Namensschema), Zielordner wählen, speichern.
+   - **Verwerfen.**
+   - **Als Referenz übernehmen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
+8. Freigeben: Die Datei bekommt `_APPROVED` im Namen, wird schreibgeschützt und nie überschrieben. Eine neue Version bekommt eine neue Nummer.
+
+## 6. Seitenverhältnis und Auflösung
+
+Auswahl per Liste: erst das Seitenverhältnis, dann die Größe. Die App rechnet die Erzeugungsgröße aus und liefert immer exakt die Zielgröße.
+
+### GPT Image 2.6
+
+Regeln laut reAPI: beide Kanten durch 16 teilbar, Seitenverhältnis zwischen 1:3 und 3:1, keine Kante über 3840 px, Pixelzahl zwischen 655.360 und 8.294.400.
+
+| Format | Stufe | Zielgröße | GPT erzeugt | Nachbearbeitung |
+|---|---|---|---|---|
+| 16:9 | HD | 1280×720 | 1280×720 | keine |
+| 16:9 | Full HD | 1920×1080 | 1920×1088 | 8 px Höhe mittig abschneiden |
+| 16:9 | QHD | 2560×1440 | 2560×1440 | keine |
+| 16:9 | 4K UHD | 3840×2160 | 3840×2160 | keine (Standard-Kanal rechnet 4K hoch) |
+| 9:16 | HD | 720×1280 | 720×1280 | keine |
+| 9:16 | Full HD | 1080×1920 | 1088×1920 | 8 px Breite mittig abschneiden |
+| 9:16 | QHD | 1440×2560 | 1440×2560 | keine |
+| 4:3 | XGA | 1024×768 | 1024×768 | keine |
+| 4:3 | Full HD | 1440×1080 | 1440×1088 | 8 px Höhe mittig abschneiden |
+| 4:3 | QXGA | 2048×1536 | 2048×1536 | keine |
+| 3:4 | XGA | 768×1024 | 768×1024 | keine |
+| 3:4 | Full HD | 1080×1440 | 1088×1440 | 8 px Breite mittig abschneiden |
+| 1:1 | 1K | 1024×1024 | 1024×1024 | keine |
+| 1:1 | 2K | 2048×2048 | 2048×2048 | keine |
+| 21:9 | Full HD | 2560×1080 | 2560×1088 | 8 px Höhe mittig abschneiden |
+
+Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hochgerechnet.
+
+### Nano Banana
+
+- Nano Banana kennt keine Pixelgrößen, nur Stufen (1K, 2K, 4K, 8K) und Seitenverhältnisse.
+- Die App wählt die kleinste Stufe, die die Zielgröße in beiden Kanten erreicht, und skaliert dann hochwertig (Lanczos) mit mittigem Zuschnitt auf die exakte Zielgröße.
+- Option „Beste Qualität“: immer 4K erzeugen und herunterskalieren. Im Standard-Kanal kosten 1K bis 4K gleich viel.
+- Die tatsächliche Größe aus der gelieferten Datei auslesen, nicht annehmen.
+
+### Ausgabe
+
+- Immer als PNG speichern.
+- GPT liefert standardmäßig PNG. Nano Banana 3 mit `output_format: png` anfordern.
+- Modelle ohne Formatfeld (Nano Banana 2.1, Nano Banana Pro): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
+- Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann.
+
+## 7. Modelle und Einstellungen
+
+Feldnamen unterscheiden sich je Modell (z. B. `aspect_ratio` gegenüber `size`, `2k` gegenüber `2K`). Deshalb gibt es pro Modell einen eigenen Adapter. Die Schemas beim Bau mit dem reAPI-MCP prüfen (`get_model_schema`).
+
+Preise: Schätzung über reAPI vom 17.12.2026, 1 Credit = 0,001 $.
+
+### GPT Image 2.6
+
+- IDs: `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`. Kanäle:
+  - ohne Zusatz = Standard (Pauschale pro Bild)
+  - `-adobe` = nach Qualitätsstufe
+  - `-official` = nach Tokens
+- Sunburst ist für Details und Konsistenz über Bearbeitungen gedacht: Standard für Referenzen und Startframes. Flare ist schnell und gut bei Layouts.
+- Felder:
+  - `prompt` (bis 32.000 Zeichen)
+  - `image_urls` (1–16, png/jpeg/webp, bis 50 MB; macht den Auftrag zur Bearbeitung)
+  - `mask_url`
+  - `size` (BREITExHÖHE)
+  - `quality` (auto, low, medium, high, xhigh, max)
+  - `complexity` (low, medium, high; Standard high)
+  - `background`
+  - `output_format` (Standard png)
+  - `n` (1–10, jedes Bild einzeln berechnet)
+  - `moderation` (auto, low)
+- Preise:
+  - Standard: 0,010 $ pro Bild, unabhängig von Größe, Qualität und Referenzen.
+  - Adobe: high 0,035 $.
+  - Official: max bei 1920×1072 ca. 0,119 $.
+- Vorgabe: Sunburst, Standard-Kanal, quality max, complexity high, png.
+
+### Nano Banana 3
+
+- IDs: `nano-banana-3` (Standard, pro Bild), `nano-banana-3-official` (nach Tokens).
+- Felder:
+  - `prompt`
+  - `task` (generate, upscale, svg_layering)
+  - `aspect_ratio` (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1, auto)
+  - `resolution` (1k, 2k, 4k, 8k)
+  - `image_urls` (bis 14, png/jpeg/webp/heic/heif)
+  - `mask_url`
+  - `background`
+  - `output_format` (png, jpeg)
+  - `thinking_level` (minimal, medium, high)
+  - `google_search`
+- Preise:
+  - Standard: 0,023 $ für 1K bis 4K. Die Denkstufe kostet nichts extra.
+  - Official: 4K mit Denkstufe high ca. 0,101 $.
+- Vorgabe: Standard-Kanal, 4k, thinking_level high, png.
+- Extra für später: `task: upscale` vergrößert 1–14 vorhandene Bilder auf 2K, 4K oder 8K.
+
+### Nano Banana Pro (bei reAPI: `gemini-3-pro-image-preview`)
+
+- Felder:
+  - `prompt`
+  - `size` = Seitenverhältnis (1:1 bis 21:9), keine Pixelangabe
+  - `resolution` (1K, 2K, 4K)
+  - `image_urls` (bis 14)
+  - `n` = 1
+- Preise:
+  - Standard: 2K 0,025 $, 4K 0,030 $.
+  - Official: 2K 0,108 $.
+- Der Name enthält „preview“. Mit einem Testauftrag prüfen, ob das Modell per API abrufbar ist.
+
+### Nano Banana 2.1
+
+- ID: `nano-banana-2.1`.
+- Felder: `aspect_ratio`, `resolution`, `image_urls` (bis 14), `thinking_level`. Kein `output_format`.
+- Preis: Standard 2K 0,025 $.
+
+### Varianten
+
+- GPT: über `n` (jedes Bild wird einzeln berechnet).
+- Nano Banana: mehrere Aufträge parallel abschicken.
+
+## 8. Übergabeordner `webtemp` (Modul `webtemp`)
+
+### Ablauf
+
+1. Beim Generieren kopiert die App die gewählten Referenzbilder nach `<Basisordner>/_webtemp/<token>/<datei>.png`. Die Originale bleiben unverändert im Projekt.
+2. Für jede Datei entsteht eine eigene Adresse: `https://<subdomain>/webtemp/<token>/<datei>.png`. Bei 16 Referenzbildern also 16 Links.
+3. Die App gibt diese Links an reAPI. reAPI ruft die Bilder ab.
+4. Nach Ablauf der eingestellten Zeit löscht ein Hintergrundjob den Token-Ordner. Optional löscht die App ihn sofort, wenn der Auftrag fertig ist.
+
+### Regeln
+
+- Token: mindestens 128 Bit Zufall (z. B. `secrets.token_urlsafe(32)`), pro Auftrag neu.
+- Lebensdauer in den Einstellungen festlegbar, Standard 60 Minuten.
+- Der Pfad `/webtemp/` liefert nur genau die angefragte Datei per GET aus:
+  - kein Verzeichnis-Listing, ohne Token kommt nur 404
+  - keine Uploads über diesen Pfad
+  - nur Bildformate (png, jpeg, webp)
+- Alles andere auf der Subdomain nur nach Authelia-Anmeldung.
+- Große Sheets vor dem Kopieren verkleinern oder komprimieren, falls sie über dem Modell-Limit liegen (GPT: 50 MB).
+- Jeder Abruf wird protokolliert: Zeit, IP, Datei.
+
+### Authelia
+
+Eine Ausnahme nur für diesen Pfad. Beispiel, an die eigene Konfiguration anpassen:
+
+```yaml
+access_control:
+  rules:
+    - domain: 'bild.example.de'
+      resources:
+        - '^/webtemp/.*$'
+      policy: bypass
+    - domain: 'bild.example.de'
+      policy: two_factor
+```
+
+Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
+
+### Erster Test
+
+1. Ein Bild in `webtemp` legen.
+2. Den Link im privaten Browserfenster öffnen. Er muss ohne Anmeldung gehen.
+3. Die Oberfläche im privaten Fenster öffnen. Sie muss die Authelia-Anmeldung zeigen.
+4. Einen reAPI-Auftrag mit dem Link als Referenz schicken (ca. 0,01 $).
+5. Prüfen, ob CrowdSec AppSec den Abruf durch reAPI blockiert.
+
+## 9. Vorgaben und Presets
+
+- Standardwerte pro Modell: Kanal, Qualität, Complexity bzw. Denkstufe, Format.
+- Ein Preset speichert:
+  - Name
+  - Modell und Kanal
+  - Format und Größe
+  - Qualität und Denkstufe bzw. Complexity
+  - Anzahl Varianten
+  - Prompt-Vorspann und -Nachspann
+  - Zielordner und Namensschema
+- Beispiele:
+  - „Figuren-Sheet“: GPT 2.6 Sunburst, 16:9 QHD, max, neutraler Hintergrund im Nachspann.
+  - „Startframe 16:9“: GPT 2.6 Sunburst, Full HD, max.
+  - „Startframe 9:16“: GPT 2.6 Sunburst, Full HD hoch, max.
+  - „Entwurf schnell“: GPT 2.6 Flare, Full HD.
+  - „Nano Banana 4K → Full HD“: Nano Banana 3, 4k, Denkstufe high, auf 1920×1080 skaliert.
+- Presets lassen sich anlegen, kopieren, umbenennen und löschen. Ein Preset kann als Standard markiert werden. Die zuletzt benutzten Einstellungen bleiben erhalten.
+- Prompt-Bausteine (z. B. der Stil-Anker aus dem Drehbuch) speichern und per Klick einfügen.
+
+## 10. Dateinamen
+
+- Namensschema mit Platzhaltern, z. B. `{id}_v{n}` → `F1-K1_v2.png`. Freigegeben: `F1-K1_v2_APPROVED.png`.
+- ID-Schema aus der Drehbuch-Vorlage: F = Figur, F1-K1 = Outfit, R = Raum mit Blickrichtung -A/-B, O = Ort außen, G = Gegenstand, S = Sequenz.
+- Die App schlägt die nächste freie Versionsnummer vor und verhindert Überschreiben.
+
+## 11. Kosten und Kontrolle
+
+- Den Preis vor dem Senden anzeigen (Preistabelle in der App; prüfen, ob reAPI per REST eine Schätzung anbietet).
+- Die tatsächlichen Kosten aus `usage.credits` nach jedem Auftrag in die JSON-Datei schreiben.
+- Guthaben anzeigen (`GET /api/v1/balance`).
+- Kostenübersicht pro Projekt.
+- Den Button nach dem Klick sperren. Aufträge werden sofort berechnet und dürfen nicht doppelt rausgehen.
+- Kein automatisches Wiederholen. Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
+
+## 12. reAPI – technische Eckdaten
+
+- Authentifizierung: `Authorization: Bearer <REAPI_API_KEY>`.
+- Bilder: `POST /v1/images/generations` liefert eine Task-ID.
+- Basis-URL: Die Doku nennt `https://api.reapi.ai/v1`, andere Seiten `https://reapi.ai/api/v1`. Im Quickstart prüfen.
+- Status: `GET /v1/tasks/{id}`, alle 2–3 Sekunden abfragen. Status `processing`, `completed`, `failed`.
+- Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
+- Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen.
+- Doku: https://reapi.ai/docs. Modellseiten: `https://reapi.ai/docs/<modell>`. Schemas und Preise: `https://reapi.ai/models/<slug>/llms.txt`.
+
+## 13. Sprache
+
+- **Oberfläche:** Grundsprache Englisch, umschaltbar auf Deutsch und Türkisch. Sprachdateien z. B. `i18n/en.json`, `de.json`, `tr.json`. Die gewählte Sprache bleibt gespeichert.
+- **Code:** Bezeichner, Kommentare, Commit-Messages und README auf Englisch.
+- **Bau mit Claude Code:** Die Unterhaltung läuft auf Deutsch.
+- **Prompts an die Modelle:** so, wie eingegeben. Der automatische Rollen-Vorspann („Image 1: …“) ist auf Englisch.
+
+## 14. Technik (Vorschlag)
+
+- Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
+- Konfiguration über `.env`: `REAPI_API_KEY`, `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
+- Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
+- Die Anmeldung übernimmt Authelia. Die App braucht kein eigenes Passwort.
+- Docker-Image mit docker-compose (Volume auf den NAS-Ordner). Für Entwicklung und Test zusätzlich lokal startbar.
+- Web-Manifest, damit die Seite als App installiert werden kann.
+- Dunkel und ruhig, ohne Animationen und Maus-Effekte.
+
+## 15. Reihenfolge beim Bau
+
+1. Grundgerüst: Einstellungen, Projekte, Ordner, Galerie, Sprachumschaltung, Übergabeordner `webtemp` mit automatischer Löschung.
+2. GPT Image 2.6 Sunburst und Flare mit Referenzen, Größenauswahl samt Zuschnitt, Eingang (benennen, speichern), JSON, Kosten.
+3. Presets, Standardwerte, Prompt-Bausteine, Rollen-Vorspann.
+4. Nano Banana 3, Pro und 2.1.
+5. Freigabe mit Schreibschutz, Bearbeitung in Etappen („Als Referenz übernehmen“).
+6. Später: Nano-Banana-Upscale, Masken.
+
+## 16. Offen
+
+- Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
+- Basis-URL der API (`api.reapi.ai/v1` oder `reapi.ai/api/v1`).
+- Gibt es eine Kostenschätzung per REST? In der OpenAPI-Spezifikation nachsehen (Abschnitt 17).
+- Liefern Nano Banana 2.1 und Pro PNG oder JPEG? Welche Pixelgrößen gibt es je Stufe?
+- Ist `gemini-3-pro-image-preview` per API abrufbar?
+- Verfallen reAPI-Credits?
+
+## 17. Quellen für den Bau mit Claude Code
+
+### Von reAPI
+
+- **reAPI-MCP in Claude Code einbinden** (Modelle, Schemas und Kostenschätzung direkt abrufbar):
+  `claude mcp add --transport http reapi https://api.reapi.ai/api/mcp --header "Authorization: Bearer <REAPI_API_KEY>"`
+- **Agent-Skill von reAPI:** `npx skills add https://reapi.ai` (Index: https://reapi.ai/.well-known/agent-skills/index.json)
+- **OpenAPI-Spezifikation:** https://api.reapi.ai/openapi.json
+- **Übersicht aller Modelle und Seiten:** https://reapi.ai/llms.txt
+- **Komplette Doku in einer Datei:** https://reapi.ai/llms-full.txt
+- **Pro Modell Parameter, Preise und Beispiele:** `https://reapi.ai/models/<slug>/llms.txt`
+- **Jede Doku-Seite als Markdown:** `https://reapi.ai/docs/<seite>.md`, z. B. `/docs/api/tasks.md`
+- **Leitfaden für Agenten:** https://reapi.ai/docs/api/agents
+  - Limits: 50 Anfragen pro Sekunde, 100 gleichzeitige Aufträge. Bei HTTP 429 `Retry-After` beachten.
+  - Aufträge sind nicht idempotent. Ist eine Antwort verloren gegangen, vor einem neuen Versuch erst Auftragsliste oder Guthaben prüfen.
+- **Praxisbeispiel mit Referenzbildern:** https://reapi.ai/blog/product-photography-api-guide
+
+### Andere Projekte auf GitHub
+
+- `vivid-allusion/engine-reapi`: reAPI-Anbindung für Seedance, Modelle als TOML-Dateien beschrieben.
+- `Hansora-ai/real-web`, Pull Request #363: reAPI-Anbindung mit Reservieren, Absenden und Erstattung bei Ablehnung.
+- Beide sind auf Video ausgelegt. Sie taugen nur als Muster für Ablauf und Fehlerbehandlung.
+
+### Verwechslungsgefahr
+
+- reapi.com ist ein anderes Unternehmen (API-Testing).
+- Die npm-Pakete `reapi` und `@reapi/...` stammen nicht erkennbar von reAPI.ai.
+- Das in reAPIs Übersicht erwähnte JS-SDK `reapi-sdk` war auf npm nicht auffindbar. Für Python ist es ohnehin unnötig: Die API ist einfaches HTTP.
