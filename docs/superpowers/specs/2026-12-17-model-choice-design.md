@@ -1,4 +1,4 @@
-# Modellauswahl: Marke → Modell → Kanal (Stufe 1: Grundlage + OpenAI)
+# Modellauswahl: Anbieter → Modell → Kanal (Stufe 1: Grundlage + OpenAI)
 
 Stand: 17.12.2026. Gilt für Stufe 1; die Stufen 2–5 bauen darauf auf und bekommen je einen kurzen eigenen Entwurf.
 
@@ -13,7 +13,9 @@ Bisher kann das Atelier nur GPT Image 2.6 (Sunburst, Flare). Der Nutzer will je 
 - Kuaishou: Kling Image 4.0
 - MiniMax: H3 Image (alle)
 
-Die Auswahl soll gestuft sein: **Marke → Modell → Kanal** (Wunsch des Nutzers).
+Die Auswahl soll gestuft sein: **Anbieter → Modell → Kanal** (Wunsch des Nutzers).
+
+Bezeichnung des ersten Felds: nicht „Marke“ (Nutzer). Oberfläche: en „Provider“, de „Anbieter“, tr „Sağlayıcı“; im Code `provider`.
 
 ## Stufen (vom Nutzer bestätigt)
 
@@ -27,12 +29,12 @@ Jede Stufe ist für sich nutzbar und kommt einzeln auf main.
 
 ## Ziele (Stufe 1)
 
-- Auf Generieren drei Auswahlfelder: **Marke**, **Modell**, **Kanal**. Der Kanal erscheint nur, wenn das Modell mehr als einen hat.
+- Auf Generieren drei Auswahlfelder: **Anbieter**, **Modell**, **Kanal**. Der Kanal erscheint nur, wenn das Modell mehr als einen hat.
 - Die Einstellungsfelder darunter passen zum gewählten Modell und Kanal (z. B. „Komplexität“ nur bei GPT 2.6, „Qualität“ mit den Stufen, die der Kanal kennt).
 - Grenzen je Modell gelten in Oberfläche und Server: Zahl der Referenzen, Prompt-Länge, Zahl der Bilder.
 - Die Größenauswahl (Seitenverhältnis + Größe, z. B. 16:9 Full HD) bleibt wie sie ist. Jedes Modell bekommt die passende Anfrage, das Ergebnis wird wie heute exakt auf die Zielgröße gebracht (`fit_exact`).
 - Preis wie bisher über `estimate_cost`, nach jedem Wechsel neu.
-- Die letzte Wahl (Marke, Modell, Kanal, Einstellungen) bleibt gespeichert.
+- Die letzte Wahl (Anbieter, Modell, Kanal, Einstellungen) bleibt gespeichert.
 - Alle GPT-Modelle von reAPI:
   - GPT Image 2.6 Sunburst, Flare – Kanäle Standard, Adobe, Official (wie bisher)
   - GPT Image 2.5 Sunburst, Flare – Kanäle Standard, Adobe, Official
@@ -56,13 +58,13 @@ Jede Stufe ist für sich nutzbar und kommt einzeln auf main.
 Prompt [..........................................]
 Ausgewählte Referenzen · 3 von 16   (Reihe wie bisher)
 
-Marke [OpenAI ▾]   Modell [GPT Image 2.6 Sunburst ▾]   Kanal [standard ▾]
+Anbieter [OpenAI ▾]   Modell [GPT Image 2.6 Sunburst ▾]   Kanal [standard ▾]
 bis 16 Referenzen · bis 10 Bilder · Prompt bis 32.000 Zeichen
 Seitenverhältnis [16:9 ▾]  Größe [Full HD · 1920×1080 ▾]
 Qualität [max ▾]  Komplexität [high ▾]  Bilder [1]
 ```
 
-- Wechsel der Marke: das Modellfeld zeigt nur deren Modelle, das erste ist gewählt, beim Kanal der erste (Standard).
+- Wechsel des Anbieters: das Modellfeld zeigt nur deren Modelle, das erste ist gewählt, beim Kanal der erste (Standard).
 - Wechsel von Modell oder Kanal: Einstellungsfelder, Infozeile und Grenzen wechseln mit; Werte, die das neue Modell auch kennt, bleiben stehen, sonst gilt dessen Vorgabe.
 - Bei GPT Image 2 Standard steht statt „Qualität“ nichts (das Feld gibt es dort nicht).
 
@@ -78,18 +80,18 @@ Das Feld behält den Text; ein Hinweis nennt Länge und Grenze, Generieren ist g
 
 1. **Ein Baustein (Adapter) pro Modellfamilie mit einer Tabelle der Fähigkeiten je Modell und Kanal (gewählt).** Passt zum bestehenden Aufbau (`models/`, `get_adapter`), jede Familie wird genau getestet, Zielgröße/Zuschnitt/PNG bleiben verlässlich. Kosten: pro Familie eigener Code.
 2. **Formular automatisch aus den reAPI-Schemas (`get_model_schema`).** Deckt alle Modelle auf einmal ab, aber die Schemas sind laut reAPI nur ein Teilvertrag, Größenregeln und Ausgabeformate stehen nicht drin. Exakte Zielgröße und verlässliche Preise wären nicht möglich. Verworfen.
-3. **Ein großes Auswahlfeld mit allen Modellen (Gruppen je Marke).** Einfacher, aber nicht die gewünschte Stufung. Verworfen.
+3. **Ein großes Auswahlfeld mit allen Modellen (Gruppen je Anbieter).** Einfacher, aber nicht die gewünschte Stufung. Verworfen.
 
 ## Bauweise (Entscheidungen)
 
-- **Katalog:** eine Tabelle im Code: Marke → Modelle → Kanäle. Jeder Eintrag nennt Familie, Variante, Kanal, reAPI-Modell-ID und Fähigkeiten:
+- **Katalog:** eine Tabelle im Code: Anbieter → Modelle → Kanäle. Jeder Eintrag nennt Familie, Variante, Kanal, reAPI-Modell-ID und Fähigkeiten:
   - Größenart: `pixels` (BREITExHÖHE), `ratio_tier` (Seitenverhältnis + Stufe 1k/2k/4k) oder `ratio` (nur Seitenverhältnis); erlaubte Seitenverhältnisse und Stufen
   - höchste Zahl Referenzen, höchste Prompt-Länge
   - Zahl der Bilder: in einem Auftrag (`n` bis …) oder als parallele Einzelaufträge
   - Einstellungen mit erlaubten Werten und Vorgaben (z. B. `quality`, `complexity`)
 - **Familien in Stufe 1:** `gpt-image-2.6` (bleibt, damit alte Aufträge weiter funktionieren), `gpt-image-2.5`, `gpt-image-2`. Varianten `sunburst`/`flare` bei 2.6 und 2.5; GPT Image 2 hat keine Variante.
-- **Keine Datenbankänderung:** Aufträge speichern schon Familie, Variante, Kanal und Modell-ID. Die Marke ergibt sich aus der Familie. Modelle ohne Variante (GPT Image 2) speichern eine leere Variante (die Spalte ist `NOT NULL`).
-- **Oberfläche:** Marke, Modell und Kanal holen bei Änderung per htmx den modellabhängigen Teil des Formulars neu (Felder, Infozeile, Grenzen). Der Preis rechnet danach neu. Das Referenz-Script übernimmt die Grenzen aus dem neuen Teil (Zahl der Referenzen, Prompt-Länge).
+- **Keine Datenbankänderung:** Aufträge speichern schon Familie, Variante, Kanal und Modell-ID. Der Anbieter ergibt sich aus der Familie. Modelle ohne Variante (GPT Image 2) speichern eine leere Variante (die Spalte ist `NOT NULL`).
+- **Oberfläche:** Anbieter, Modell und Kanal holen bei Änderung per htmx den modellabhängigen Teil des Formulars neu (Felder, Infozeile, Grenzen). Der Preis rechnet danach neu. Das Referenz-Script übernimmt die Grenzen aus dem neuen Teil (Zahl der Referenzen, Prompt-Länge).
 - **Größe je Familie:**
   - GPT 2.6 und 2.5: Pixel, beide Kanten auf Vielfache von 16 aufgerundet (wie heute); ob 2.5 dieselben Grenzen hat, klärt der Testauftrag.
   - GPT Image 2: Seitenverhältnis der Zielgröße (alle Verhältnisse der Größentabelle sind erlaubt) und die kleinste Stufe, deren Ausgabe die Zielgröße abdeckt. Welche Pixel 1k/2k/4k liefern, klärt der Testauftrag; bis dahin gilt die Annahme lange Kante ≈ 1024/2048/4096.
@@ -101,7 +103,7 @@ Das Feld behält den Text; ein Hinweis nennt Länge und Grenze, Generieren ist g
   - GPT 2 Adobe/Official: quality auto/low/medium/high
   - GPT 2 Standard/Beta: keine quality
   - Format: immer PNG speichern (wie heute); wo das Modell `output_format` kennt, `png` anfordern.
-- **Gespeicherte Wahl:** `ui.last_generation` bekommt Marke/Modell/Kanal dazu. Gibt es das gespeicherte Modell nicht mehr, gilt die Vorgabe (GPT Image 2.6 Sunburst, Standard).
+- **Gespeicherte Wahl:** `ui.last_generation` bekommt Anbieter/Modell/Kanal dazu. Gibt es das gespeicherte Modell nicht mehr, gilt die Vorgabe (GPT Image 2.6 Sunburst, Standard).
 - **Vorgabe** bleibt GPT Image 2.6 Sunburst, Standard, quality max, complexity high.
 
 ## Preise (reAPI-Seiten, 17.12.2026)
