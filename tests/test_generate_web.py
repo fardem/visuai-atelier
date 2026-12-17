@@ -553,10 +553,10 @@ def test_upload_too_large_refused_before_reading(tmp_path, clock):
 
 
 def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
-    from visuail_atelier.web import generate as generate_module
+    from visuail_atelier import fileops
 
     original = (web.project / "References" / "sheet.png").read_bytes()
-    real_free_name = generate_module._free_name
+    real_free_name = fileops.free_name
     calls = []
 
     def stale_free_name(folder, stem, extension):
@@ -565,7 +565,7 @@ def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
             return folder / "sheet.png"  # another upload took this name after the check
         return real_free_name(folder, stem, extension)
 
-    monkeypatch.setattr(generate_module, "_free_name", stale_free_name)
+    monkeypatch.setattr(fileops, "free_name", stale_free_name)
     web.client.post("/projects/Film/references", files=[("files", ("sheet.png", png_bytes(color="blue"), "image/png"))])
     assert (web.project / "References" / "sheet.png").read_bytes() == original
     assert (web.project / "References" / "sheet-2.png").is_file()

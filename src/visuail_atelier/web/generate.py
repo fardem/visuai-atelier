@@ -3,25 +3,23 @@
 import asyncio
 import uuid
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
 
 from ..errors import UserError
-from ..imaging import image_extension
+from ..fileops import place_without_overwrite
 from ..jobs import FINAL, FormAlreadySent, JobRequest
 from ..models import GenerationSpec, get_adapter
 from ..models.gpt_image import OPTION_VALUES, GptImageAdapter
 from ..models.sizes import aspects, find_size, pick_tier, tiers
-from ..projects import InvalidName, validate_name
 from ..reapi.mcp import McpError
 from .deps import render
 from .pages import not_found, project_images, project_or_404
+from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
 
@@ -37,9 +35,7 @@ DEFAULTS = {
 }
 FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
 BALANCE_CACHE = timedelta(seconds=60)
-UPLOAD_CHUNK = 1024 * 1024
 JOB_HISTORY_LIMIT = 200
-NAME_ATTEMPTS = 100
 
 
 def run_in_worker(app, func, *args) -> None:
@@ -198,86 +194,23 @@ async def submit_generation(request: Request, name: str) -> Response:
 # --- reference upload -------------------------------------------------------------------
 
 
-def _upload_stem(filename: str) -> str:
-    stem = Path(filename.replace("\\", "/")).name.rsplit(".", 1)[0].strip()[:60].strip()
-    try:
-        return validate_name(stem)
-    except InvalidName:
-        return "reference"
-
-
-def _free_name(folder: Path, stem: str, extension: str) -> Path:
-    taken = {entry.name.casefold() for entry in folder.iterdir()}
-    candidate, number = f"{stem}.{extension}", 1
-    while candidate.casefold() in taken:
-        number += 1
-        candidate = f"{stem}-{number}.{extension}"
-    return folder / candidate
-
-
-def _move_without_overwrite(temp: Path, folder: Path, stem: str, extension: str) -> Path:
-    """Move temp to the next free name; the name is reserved atomically, so nothing is overwritten."""
-    for _ in range(NAME_ATTEMPTS):
-        target = _free_name(folder, stem, extension)
-        try:
-            with open(target, "xb"):
-                pass  # reserved: fails if another upload took the name since the check
-        except FileExistsError:
-            continue
-        temp.replace(target)
-        return target
-    raise OSError(f"no free name for {stem}.{extension}")
-
-
-async def _stage_uploads(request: Request, folder: Path, limit: int) -> list[tuple[Path, str, str]]:
-    """Write all uploaded files to hidden temp files and check them; UserError leaves nothing behind."""
-    staged: list[tuple[Path, str, str]] = []
-    try:
-        uploads = [item for item in (await request.form()).getlist("files") if isinstance(item, UploadFile)]
-        total = 0
-        for upload in uploads:
-            filename = upload.filename or ""
-            temp = folder / f".upload-{uuid.uuid4().hex}.partial"
-            staged.append((temp, filename, ""))
-            with temp.open("wb") as out:
-                while chunk := await upload.read(UPLOAD_CHUNK):
-                    total += len(chunk)
-                    if total > limit:
-                        raise UserError("upload too large", "error.upload_too_large", mb=limit // (1024 * 1024))
-                    out.write(chunk)
-            try:
-                extension = await run_in_threadpool(image_extension, temp)
-            except ValueError as exc:
-                raise UserError(str(exc), "error.upload_not_image", name=filename) from exc
-            staged[-1] = (temp, filename, extension)
-        if not staged:
-            raise UserError("no files", "error.upload_none")
-    except BaseException:
-        for temp, _, _ in staged:
-            temp.unlink(missing_ok=True)
-        raise
-    return staged
-
-
 @router.post("/projects/{name}/references", response_model=None)
 async def upload_references(request: Request, name: str) -> Response:
     project = project_or_404(request, name)
     limit = request.app.state.settings.upload_max_mb * 1024 * 1024
-    length = request.headers.get("content-length")
-    if length is None or not length.isdigit() or int(length) > limit:
-        # Refuse before Starlette spools the body to disk.
-        error = UserError("upload too large", "error.upload_too_large", mb=limit // (1024 * 1024))
-        status = 411 if length is None else 413
+    refusal = length_refusal(request, limit)
+    if refusal is not None:
+        status, error = refusal
         return render(request, "upload_error.html", status_code=status, project=name, error=error)
     folder = project / request.app.state.settings.folder_references
     folder.mkdir(exist_ok=True)
     try:
-        staged = await _stage_uploads(request, folder, limit)
+        staged = await stage_uploads(request, folder, limit)
     except UserError as exc:
         status = 413 if exc.key == "error.upload_too_large" else 400
         return render(request, "upload_error.html", status_code=status, project=name, error=exc)
     for temp, filename, extension in staged:
-        await run_in_threadpool(_move_without_overwrite, temp, folder, _upload_stem(filename), extension)
+        await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, "reference"), extension)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
