@@ -1,0 +1,17 @@
+services:
+  atelier:
+    build: .
+    image: visuail-atelier
+    container_name: visuail-atelier
+    env_file: .env
+    # Run as the owner of the NAS files.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      # NAS share with the projects (BASE_DIR inside the container).
+      - "${HOST_BASE_DIR:?set HOST_BASE_DIR in .env}:/atelier/base"
+      # Local disk for the database and thumbnails (DATA_DIR inside the container).
+      - "${HOST_DATA_DIR:?set HOST_DATA_DIR in .env}:/atelier/data"
+    ports:
+      # Bind to 127.0.0.1 or the proxy network only: the app itself has no login.
+      - "${APP_PUBLISH:-127.0.0.1:8080}:8000"
+    restart: unless-stopped
