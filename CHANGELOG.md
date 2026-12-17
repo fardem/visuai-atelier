@@ -4,6 +4,23 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.3.0] - 2026-12-17
+
+Order of the references and a larger prompt field. No changes to `.env` are needed.
+
+### Added
+
+- Generate: the chosen references line up under the prompt in the order they were clicked, numbered as image 1, image 2, …, the order in which the model receives them. A hint explains how to refer to them in the prompt.
+- Change the order by dragging, with ◀ and ▶, or by tapping a number (that reference becomes image 1); ✕ removes one.
+- The list of available references keeps its order and shows each chosen reference's number.
+- At 16 references the others are greyed out with a note until one is removed.
+- The prompt field grows with the text up to twice its height. A size set by dragging its corner becomes the new starting size and is kept in the browser.
+
+### Changed
+
+- The order of the references survives a refused submit (e.g. an empty prompt).
+- Choosing references needs JavaScript.
+
 ## [0.2.1] - 2026-12-17
 
 Follow-ups to the file management. No changes to `.env` are needed.
