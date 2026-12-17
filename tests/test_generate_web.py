@@ -737,3 +737,14 @@ def test_odd_reference_paths_round_trip(web):
 def test_reference_order_hint_translated(web, lang, expected):
     web.client.post("/language", data={"lang": lang})
     assert expected in web.client.get("/projects/Film/generate").text
+
+
+def test_generate_page_loads_reference_script_outside_swapped_part(web):
+    page = web.client.get("/projects/Film/generate").text
+    script = page.index('<script src="/static/references.js" defer></script>')
+    main_start = page.index('<div id="generate-main">')
+    assert script > main_start and page.count('id="generate-main"') == 1
+    # the script sits after the swapped part, so an htmx swap never loads it twice
+    assert page.rindex("</form>") < script
+    assert re.search(r'<textarea name="prompt"[^>]*data-autogrow', page)
+    assert web.client.get("/static/references.js").status_code == 200

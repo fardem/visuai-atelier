@@ -174,7 +174,9 @@ form.save label {
 
 form.generate textarea {
   width: 100%;
+  min-height: 4.5rem;
   resize: vertical;
+  overflow-y: auto;
   color: var(--text);
 }
 

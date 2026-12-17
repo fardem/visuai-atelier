@@ -13,7 +13,7 @@
   <input type="hidden" name="client_token" value="{{ client_token }}">
 
   <label class="wide">{{ t('generate.prompt') }}
-    <textarea name="prompt" rows="7" maxlength="32000" required>{{ values.prompt }}</textarea>
+    <textarea name="prompt" rows="7" maxlength="32000" required data-autogrow>{{ values.prompt }}</textarea>
   </label>
 
   <section class="selected-references">
@@ -99,4 +99,5 @@
   <p class="muted">{{ t('generate.upload_hint') }}</p>
 </section>
 </div>
+<script src="/static/references.js" defer></script>
 {% endblock %}

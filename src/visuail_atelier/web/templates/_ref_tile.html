@@ -1,6 +1,6 @@
 <div class="ref-tile" draggable="true" data-path="{{ path }}">
   <input type="hidden" name="references" value="{{ path }}">
-  <img alt=""{% if path %} src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}"{% endif %}>
+  <img alt="" draggable="false"{% if path %} src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}"{% endif %}>
   <button type="button" class="ref-number" data-action="first" title="{{ t('generate.make_first') }}" aria-label="{{ t('generate.make_first') }}">{{ number }}</button>
   <span class="ref-tools">
     <button type="button" data-action="left" title="{{ t('generate.move_left') }}" aria-label="{{ t('generate.move_left') }}">◀</button>
