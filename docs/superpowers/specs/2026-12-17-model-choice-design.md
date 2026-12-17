@@ -64,7 +64,7 @@ Seitenverhältnis [16:9 ▾]  Größe [Full HD · 1920×1080 ▾]
 Qualität [max ▾]  Komplexität [high ▾]  Bilder [1]
 ```
 
-- Wechsel des Anbieters: das Modellfeld zeigt nur deren Modelle, das erste ist gewählt, beim Kanal der erste (Standard).
+- Wechsel des Anbieters: das Modellfeld zeigt nur dessen Modelle, das erste ist gewählt, beim Kanal der erste (Standard).
 - Wechsel von Modell oder Kanal: Einstellungsfelder, Infozeile und Grenzen wechseln mit; Werte, die das neue Modell auch kennt, bleiben stehen, sonst gilt dessen Vorgabe.
 - Bei GPT Image 2 Standard steht statt „Qualität“ nichts (das Feld gibt es dort nicht).
 
