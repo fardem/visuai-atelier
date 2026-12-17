@@ -1,3 +1,4 @@
+import os
 import re
 from pathlib import Path
 
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 
 from visuail_atelier import __version__, config
 from visuail_atelier.config import Settings
+from visuail_atelier.main import create_app
 
 from .conftest import make_settings
 
@@ -85,7 +87,7 @@ def test_healthz(client):
 
 def test_version_is_semver_and_current_release():
     assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", __version__)
-    assert __version__ == "0.5.0"
+    assert __version__ == "0.5.1"
 
 
 def test_changelog_has_section_for_current_version():
@@ -160,3 +162,57 @@ def test_maintenance_defaults(settings):
 def test_maintenance_values_must_be_positive(tmp_path, field):
     with pytest.raises(ValidationError):
         make_settings(tmp_path, **{field: 0})
+
+
+@pytest.mark.parametrize(("value", "mask"), [("002", 0o002), ("0022", 0o022), ("27", 0o027), ("2", 0o002)])
+def test_umask_is_read_as_octal(tmp_path, value, mask):
+    assert make_settings(tmp_path, umask=value).umask == mask
+
+
+@pytest.mark.parametrize("value", ["8", "abc", "0o002", "1000", "-2", "0 2"])
+def test_umask_must_be_octal(tmp_path, value):
+    with pytest.raises(ValidationError, match="octal"):
+        make_settings(tmp_path, umask=value)
+
+
+def test_umask_empty_keeps_the_default(tmp_path):
+    assert make_settings(tmp_path).umask is None
+    assert make_settings(tmp_path, umask="").umask is None
+
+
+def test_umask_from_env(tmp_path, monkeypatch):
+    make_settings(tmp_path)
+    monkeypatch.setenv("BASE_DIR", str(tmp_path / "base"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://env.example")
+    monkeypatch.setenv("UMASK", "002")
+    assert config.load_settings().umask == 0o002
+
+
+@pytest.fixture
+def restore_umask():
+    old = os.umask(0o022)
+    yield
+    os.umask(old)
+
+
+def current_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+def test_app_applies_umask(tmp_path, clock, restore_umask):
+    settings = make_settings(tmp_path, umask="002")
+    create_app(settings, clock)
+    assert current_umask() == 0o002
+    (settings.base_dir / "new.txt").write_text("x")
+    (settings.base_dir / "new-folder").mkdir()
+    assert (settings.base_dir / "new.txt").stat().st_mode & 0o777 == 0o664
+    assert (settings.base_dir / "new-folder").stat().st_mode & 0o777 == 0o775
+
+
+def test_app_keeps_umask_without_setting(tmp_path, clock, restore_umask):
+    os.umask(0o027)
+    create_app(make_settings(tmp_path), clock)
+    assert current_umask() == 0o027

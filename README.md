@@ -115,7 +115,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    |---|---|
    | `HOST_BASE_DIR` | Folder of the NAS share with the projects, e.g. `../projects` or `/mnt/nas/atelier` |
    | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
-   | `PUID`, `PGID` | User and group that own the files on the NAS share |
+   | `PUID`, `PGID` | User and group that own the files on the NAS share. `stat -c 'PUID=%u PGID=%g' <folder>` shows them for a folder SMB users already work in |
    | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
@@ -124,6 +124,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
+   | `UMASK` | Optional: permission mask for new files and folders, e.g. `002` so the group may write too (files 664, folders 775), as Samba does. Empty: the container's default `022` |
 
    The port (`3060`) and the NPMplus network are set in `docker-compose.yml`, like in any compose file.
 

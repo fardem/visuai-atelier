@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -53,6 +54,8 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     Generation needs REAPI_API_KEY; without it the app runs with projects and gallery only.
     """
     settings = settings or load_settings()
+    if settings.umask is not None:
+        os.umask(settings.umask)  # before anything is written: applies to every new file and folder
     db = Database(settings.data_dir / "atelier.db")
     handover = create_handover(settings, db, clock)
     owns_client = False

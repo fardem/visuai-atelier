@@ -5,6 +5,7 @@ environment. Values with defaults follow docs/concept.md.
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -58,6 +59,10 @@ class Settings(BaseSettings):
     # Largest reference upload per request (all files together), in MB.
     upload_max_mb: int = Field(default=200, ge=1, le=4096)
 
+    # Permission mask for new files and folders, octal like the shell's umask (002: the group may
+    # write too, as with Samba). Empty: keep the container's default (022).
+    umask: int | None = None
+
     @field_validator("base_dir", "data_dir")
     @classmethod
     def _writable_directory(cls, value: Path) -> Path:
@@ -66,6 +71,18 @@ class Settings(BaseSettings):
         if not os.access(value, os.W_OK):
             raise ValueError(f"directory is not writable: {value}")
         return value
+
+    @field_validator("umask", mode="before")
+    @classmethod
+    def _octal_umask(cls, value: object) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, int) and 0 <= value <= 0o777:
+            return value
+        text = str(value).strip()
+        if not re.fullmatch(r"[0-7]{1,4}", text) or int(text, 8) > 0o777:
+            raise ValueError("must be an octal mask such as 002 or 022")
+        return int(text, 8)
 
     @field_validator("webtemp_dirname")
     @classmethod

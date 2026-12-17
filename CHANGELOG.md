@@ -4,6 +4,15 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.5.1] - 2026-12-17
+
+File permissions like Samba's. No changes to `.env` are needed; add `UMASK=002` if you want them.
+
+### Added
+
+- Optional setting `UMASK` in `.env`: the permission mask for every new file and folder the app writes, octal like the shell's umask. `002` lets the group write too (files 664, folders 775), as Samba usually does. Empty keeps the container's default `022`. An invalid value stops the start with a message.
+- `.env.example` and the README show how to read `PUID` and `PGID` from a folder: `stat -c 'PUID=%u PGID=%g' <folder>`.
+
 ## [0.5.0] - 2026-12-17
 
 Google models. No changes to `.env` are needed.
