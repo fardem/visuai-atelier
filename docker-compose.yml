@@ -4,6 +4,9 @@ services:
     image: visuail-atelier
     container_name: visuail-atelier
     env_file: .env
+    environment:
+      # Requests through the published port come from this network's gateway.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-${ATELIER_SUBNET:-172.30.80.0/24}}"
     # Run as the owner of the NAS files.
     user: "${PUID:-1000}:${PGID:-1000}"
     volumes:
@@ -15,3 +18,9 @@ services:
       # Bind to 127.0.0.1 or the proxy network only: the app itself has no login.
       - "${APP_PUBLISH:-127.0.0.1:8080}:8000"
     restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${ATELIER_SUBNET:-172.30.80.0/24}"

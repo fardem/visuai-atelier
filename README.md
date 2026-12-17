@@ -57,7 +57,7 @@ Folder names inside a project can be changed in `.env`. Folders whose names star
    | `HOST_DATA_DIR` | Host path on the local disk for database and thumbnails (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
    | `PUID`, `PGID` | User and group that own the files on the NAS share |
    | `APP_PUBLISH` | Where the port is published, e.g. `127.0.0.1:8080` |
-   | `FORWARDED_ALLOW_IPS` | IP or network of the reverse proxy, so the access log shows real client IPs |
+   | `ATELIER_SUBNET` | Subnet of the app's Docker network, default `172.30.80.0/24`; change it only if it overlaps another network |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key (needed from build phase 2 on) |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
@@ -107,7 +107,7 @@ access_control:
       policy: two_factor
 ```
 
-Set `FORWARDED_ALLOW_IPS` to the address of NPMplus as the container sees it (for a shared Docker network, e.g. its subnet `172.18.0.0/16`).
+The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`, and the app accepts that header only from its own Docker network (`ATELIER_SUBNET`), which is where requests through the published port come from. If NPMplus reaches the app another way, for example over a shared Docker network, set `FORWARDED_ALLOW_IPS` to that network's subnet.
 
 ### Install as an app
 
