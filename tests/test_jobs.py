@@ -78,8 +78,8 @@ def db(settings) -> Database:
 @pytest.fixture
 def project(settings) -> Path:
     path = create_project(settings, "Film")
-    Image.new("RGB", (64, 64), "red").save(path / "Referenzen" / "F1 sheet.png")
-    Image.new("RGB", (64, 64), "blue").save(path / "Referenzen" / "jacket.png")
+    Image.new("RGB", (64, 64), "red").save(path / "References" / "F1 sheet.png")
+    Image.new("RGB", (64, 64), "blue").save(path / "References" / "jacket.png")
     return path
 
 
@@ -127,7 +127,7 @@ def test_happy_path_creates_inbox_original_meta(settings, db, project, handover,
         assert (inbox.format, inbox.size) == ("PNG", (1920, 1080))
     with Image.open(project / result["original_path"]) as original:
         assert original.size == (1920, 1088)
-    assert result["inbox_path"].startswith("Eingang/") and result["original_path"].startswith("_original/")
+    assert result["inbox_path"].startswith("Inbox/") and result["original_path"].startswith("_original/")
     meta = json.loads((project / result["meta_path"]).read_text("utf-8"))
     assert meta["credits"] == 10
     assert meta["task_id"] == "task_1"
@@ -169,10 +169,10 @@ def test_same_token_same_request_ignores_estimate(settings, db, project, handove
 
 
 @pytest.mark.parametrize("change", [{"prompt": "F1 at the harbour, day"}, {"count": 2}, {"variant": "flare"},
-                                    {"options": {"quality": "high"}}, {"references": ["Referenzen/a.png"]}])
+                                    {"options": {"quality": "high"}}, {"references": ["References/a.png"]}])
 def test_same_token_other_request_refused(settings, db, project, handover, clock, change):
     # Back button: the browser restores the old token, the user edits the form and sends it again.
-    Image.new("RGB", (8, 8)).save(project / "Referenzen" / "a.png")
+    Image.new("RGB", (8, 8)).save(project / "References" / "a.png")
     client = FakeClient()
     service = make_service(settings, db, handover, client, clock)
     service.create_job(request(), "same")
@@ -200,7 +200,7 @@ def test_failed_task_records_error(settings, db, project, handover, clock):
     assert "content policy" in job["error_message"]
     assert job["credits"] == 0
     assert job["results"] == []
-    assert list((project / "Eingang").iterdir()) == []
+    assert list((project / "Inbox").iterdir()) == []
 
 
 def test_submit_error_records_request_id(settings, db, project, handover, clock):
@@ -279,7 +279,7 @@ def test_n2_creates_two_results(settings, db, project, handover, clock):
 
 def test_references_published_and_released(settings, db, project, handover, clock):
     client = FakeClient()
-    refs = ["Referenzen/F1 sheet.png", "Referenzen/jacket.png"]
+    refs = ["References/F1 sheet.png", "References/jacket.png"]
     job = run(make_service(settings, db, handover, client, clock), request(references=refs))
     assert job["status"] == "completed"
     [(files, job_id, max_bytes)] = handover.published
@@ -300,18 +300,18 @@ def test_references_kept_when_delete_on_complete_off(tmp_path, clock, handover):
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()
     project = create_project(settings, "Film")
-    Image.new("RGB", (8, 8)).save(project / "Referenzen" / "a.png")
-    run(make_service(settings, db, handover, FakeClient(), clock), request(references=["Referenzen/a.png"]))
+    Image.new("RGB", (8, 8)).save(project / "References" / "a.png")
+    run(make_service(settings, db, handover, FakeClient(), clock), request(references=["References/a.png"]))
     assert handover.released == []
 
 
 def test_references_kept_when_outcome_unknown(settings, db, project, handover, clock):
     client = FakeClient(submit_error=SubmitOutcomeUnknown("timeout"))
-    run(make_service(settings, db, handover, client, clock), request(references=["Referenzen/jacket.png"]))
+    run(make_service(settings, db, handover, client, clock), request(references=["References/jacket.png"]))
     assert handover.released == []  # the task may exist and still fetch them
 
 
-@pytest.mark.parametrize("ref", ["../outside.png", "/etc/passwd", "Referenzen/missing.png", "Referenzen"])
+@pytest.mark.parametrize("ref", ["../outside.png", "/etc/passwd", "References/missing.png", "References"])
 def test_create_job_rejects_bad_references(settings, db, project, handover, clock, ref):
     service = make_service(settings, db, handover, FakeClient(), clock)
     with pytest.raises(ValueError):

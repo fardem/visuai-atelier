@@ -19,7 +19,7 @@ def make_png(path: Path) -> Path:
 
 @pytest.fixture
 def png(settings) -> Path:
-    return make_png(settings.base_dir / "Film" / "Referenzen" / "sheet.png")
+    return make_png(settings.base_dir / "Film" / "References" / "sheet.png")
 
 
 @pytest.fixture
@@ -133,11 +133,11 @@ def test_settings_page_masks_key(tmp_path, clock):
 
 def test_webtemp_test_link(client, settings):
     create_project(settings, "Film")
-    make_png(settings.base_dir / "Film" / "Referenzen" / "sheet.png")
+    make_png(settings.base_dir / "Film" / "References" / "sheet.png")
     client.post("/projects/Film/select")
     page = client.get("/settings").text
-    assert "Referenzen/sheet.png" in page
-    response = client.post("/settings/webtemp-test", data={"path": "Referenzen/sheet.png"})
+    assert "References/sheet.png" in page
+    response = client.post("/settings/webtemp-test", data={"path": "References/sheet.png"})
     assert response.status_code == 200
     assert "https://atelier.example.com/webtemp/" in response.text
 
@@ -150,7 +150,7 @@ def test_webtemp_test_link_rejects_escape(client, settings):
 
 
 def test_webtemp_test_link_needs_project(client):
-    assert client.post("/settings/webtemp-test", data={"path": "Referenzen/x.png"}).status_code == 404
+    assert client.post("/settings/webtemp-test", data={"path": "References/x.png"}).status_code == 404
 
 
 def test_settings_page_shows_recent_access(client, published):
@@ -160,11 +160,11 @@ def test_settings_page_shows_recent_access(client, published):
 
 def test_test_link_keeps_chosen_image(client, settings):
     create_project(settings, "Film")
-    make_png(settings.base_dir / "Film" / "Referenzen" / "a.png")
-    make_png(settings.base_dir / "Film" / "Referenzen" / "b.png")
+    make_png(settings.base_dir / "Film" / "References" / "a.png")
+    make_png(settings.base_dir / "Film" / "References" / "b.png")
     client.post("/projects/Film/select")
-    page = client.post("/settings/webtemp-test", data={"path": "Referenzen/b.png"}).text
-    assert '<option value="Referenzen/b.png" selected>' in page
+    page = client.post("/settings/webtemp-test", data={"path": "References/b.png"}).text
+    assert '<option value="References/b.png" selected>' in page
 
 
 def test_access_row_without_token_shows_dash(client):

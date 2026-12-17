@@ -32,24 +32,24 @@ def test_image_extensions():
 
 
 def test_lists_only_images(project):
-    make_image(project / "Bilder" / "a.png")
-    make_image(project / "Bilder" / "b.JPG", fmt="JPEG")
-    make_image(project / "Bilder" / "c.webp")
-    (project / "Bilder" / "notes.txt").write_text("x")
-    view = list_folder(project, "Bilder")
+    make_image(project / "Images" / "a.png")
+    make_image(project / "Images" / "b.JPG", fmt="JPEG")
+    make_image(project / "Images" / "c.webp")
+    (project / "Images" / "notes.txt").write_text("x")
+    view = list_folder(project, "Images")
     assert sorted(entry.name for entry in view.images) == ["a.png", "b.JPG", "c.webp"]
-    assert {entry.rel_path for entry in view.images} == {"Bilder/a.png", "Bilder/b.JPG", "Bilder/c.webp"}
+    assert {entry.rel_path for entry in view.images} == {"Images/a.png", "Images/b.JPG", "Images/c.webp"}
 
 
 def test_newest_first(project):
     for index, name in enumerate(["old.png", "mid.png", "new.png"]):
-        set_mtime(make_image(project / "Bilder" / name), 1_000_000 + index * 100)
-    assert [entry.name for entry in list_folder(project, "Bilder").images] == ["new.png", "mid.png", "old.png"]
+        set_mtime(make_image(project / "Images" / name), 1_000_000 + index * 100)
+    assert [entry.name for entry in list_folder(project, "Images").images] == ["new.png", "mid.png", "old.png"]
 
 
 def test_subfolders_listed_without_internal_ones(project):
     view = list_folder(project, "")
-    assert view.subfolders == ["Bilder", "Eingang", "Referenzen"]
+    assert view.subfolders == ["Images", "Inbox", "References"]
 
 
 def test_nested_subfolder(project):
@@ -68,7 +68,7 @@ def test_list_folder_missing(project):
 
 
 def test_thumbnail_max_edge(settings, project):
-    source = make_image(project / "Bilder" / "wide.png", size=(2000, 1000))
+    source = make_image(project / "Images" / "wide.png", size=(2000, 1000))
     thumb = thumbnail(settings.data_dir, source)
     with Image.open(thumb) as img:
         assert img.size == (384, 192)
@@ -76,7 +76,7 @@ def test_thumbnail_max_edge(settings, project):
 
 
 def test_thumbnail_cached(settings, project):
-    source = make_image(project / "Bilder" / "a.png", size=(800, 800))
+    source = make_image(project / "Images" / "a.png", size=(800, 800))
     first = thumbnail(settings.data_dir, source)
     stamp = first.stat().st_mtime_ns
     second = thumbnail(settings.data_dir, source)
@@ -85,7 +85,7 @@ def test_thumbnail_cached(settings, project):
 
 
 def test_thumbnail_refreshed_when_source_changes(settings, project):
-    source = make_image(project / "Bilder" / "a.png", size=(800, 800))
+    source = make_image(project / "Images" / "a.png", size=(800, 800))
     first = thumbnail(settings.data_dir, source)
     make_image(source, size=(800, 400), color="blue")
     set_mtime(source, 2_000_000)
@@ -93,11 +93,11 @@ def test_thumbnail_refreshed_when_source_changes(settings, project):
 
 
 def test_gallery_page_renders(client, project):
-    make_image(project / "Bilder" / "F1_v1.png")
-    response = client.get("/projects/Film/gallery", params={"path": "Bilder"})
+    make_image(project / "Images" / "F1_v1.png")
+    response = client.get("/projects/Film/gallery", params={"path": "Images"})
     assert response.status_code == 200
     assert "F1_v1.png" in response.text
-    assert "/thumbs/Film/Bilder/F1_v1.png" in response.text
+    assert "/thumbs/Film/Images/F1_v1.png" in response.text
 
 
 def test_gallery_unknown_project_404(client):
@@ -109,8 +109,8 @@ def test_gallery_traversal_404(client, project):
 
 
 def test_file_route_serves_image(client, project):
-    make_image(project / "Bilder" / "a.png")
-    response = client.get("/files/Film/Bilder/a.png")
+    make_image(project / "Images" / "a.png")
+    response = client.get("/files/Film/Images/a.png")
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
 
@@ -118,28 +118,28 @@ def test_file_route_serves_image(client, project):
 def test_file_route_rejects_traversal(client, settings, project):
     make_image(settings.base_dir / "secret.png")
     assert client.get("/files/Film/..%2F..%2Fsecret.png").status_code == 404
-    assert client.get("/files/Film/Bilder/%2E%2E/%2E%2E/secret.png").status_code == 404
+    assert client.get("/files/Film/Images/%2E%2E/%2E%2E/secret.png").status_code == 404
 
 
 def test_file_route_rejects_non_image(client, project):
-    (project / "Bilder" / "notes.txt").write_text("x")
-    assert client.get("/files/Film/Bilder/notes.txt").status_code == 404
+    (project / "Images" / "notes.txt").write_text("x")
+    assert client.get("/files/Film/Images/notes.txt").status_code == 404
 
 
 def test_thumb_route(client, project):
-    make_image(project / "Bilder" / "a.png", size=(1000, 500))
-    response = client.get("/thumbs/Film/Bilder/a.png")
+    make_image(project / "Images" / "a.png", size=(1000, 500))
+    response = client.get("/thumbs/Film/Images/a.png")
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/webp"
 
 
 def test_thumb_route_broken_image_404(client, project):
-    (project / "Bilder" / "broken.png").write_bytes(b"not an image")
-    assert client.get("/thumbs/Film/Bilder/broken.png").status_code == 404
+    (project / "Images" / "broken.png").write_bytes(b"not an image")
+    assert client.get("/thumbs/Film/Images/broken.png").status_code == 404
 
 
 def test_thumbnail_hit_marks_old_thumbnail_as_used(settings, project):
-    source = make_image(project / "Bilder" / "a.png")
+    source = make_image(project / "Images" / "a.png")
     thumb = thumbnail(settings.data_dir, source)
     set_mtime(thumb, int(time.time()) - 3 * 86400)
     thumbnail(settings.data_dir, source)
@@ -148,8 +148,8 @@ def test_thumbnail_hit_marks_old_thumbnail_as_used(settings, project):
 
 def test_prune_thumbnails_removes_unused(settings, project):
     now = datetime.now(UTC)
-    old = thumbnail(settings.data_dir, make_image(project / "Bilder" / "old.png"))
-    young = thumbnail(settings.data_dir, make_image(project / "Bilder" / "young.png"))
+    old = thumbnail(settings.data_dir, make_image(project / "Images" / "old.png"))
+    young = thumbnail(settings.data_dir, make_image(project / "Images" / "young.png"))
     stale_tmp = settings.data_dir / "thumbs" / "x.1234.tmp"
     stale_tmp.write_bytes(b"half")
     set_mtime(old, int((now - timedelta(days=31)).timestamp()))
@@ -164,7 +164,7 @@ def test_prune_thumbnails_without_cache_folder(settings):
 
 
 def test_same_thumbnail_rendered_twice_at_once(settings, project, monkeypatch):
-    source = make_image(project / "Bilder" / "a.png")
+    source = make_image(project / "Images" / "a.png")
     barrier = threading.Barrier(2, timeout=5)
     save = Image.Image.save
 
@@ -190,7 +190,7 @@ def test_same_thumbnail_rendered_twice_at_once(settings, project, monkeypatch):
 
 
 def test_thumbnail_renders_are_bounded(settings, project, monkeypatch):
-    sources = [make_image(project / "Bilder" / f"{i}.png") for i in range(4)]
+    sources = [make_image(project / "Images" / f"{i}.png") for i in range(4)]
     active, peak, lock = [0], [0], threading.Lock()
     transpose = gallery.ImageOps.exif_transpose
 
@@ -216,6 +216,6 @@ def test_thumbnail_renders_are_bounded(settings, project, monkeypatch):
 
 
 def test_thumb_route_huge_image_404(client, project, monkeypatch):
-    make_image(project / "Bilder" / "huge.png", size=(64, 64))
+    make_image(project / "Images" / "huge.png", size=(64, 64))
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 64×64 is now a "decompression bomb"
-    assert client.get("/thumbs/Film/Bilder/huge.png").status_code == 404
+    assert client.get("/thumbs/Film/Images/huge.png").status_code == 404

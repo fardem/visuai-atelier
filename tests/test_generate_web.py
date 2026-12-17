@@ -55,7 +55,7 @@ def png_bytes(size=(16, 16), color="red", fmt="PNG") -> bytes:
 def web(tmp_path, clock):
     settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
     project = create_project(settings, "Film")
-    (project / "Referenzen" / "sheet.png").write_bytes(png_bytes())
+    (project / "References" / "sheet.png").write_bytes(png_bytes())
     reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
     mcp = FakeMcp()
     app = create_app(settings, clock, reapi_client=reapi, mcp=mcp)
@@ -106,7 +106,7 @@ def test_generate_page_has_form_and_token(web):
     assert re.search(r'name="client_token" value="[0-9a-f]{32}"', response.text)
     assert 'hx-disabled-elt=' in response.text
     assert "/static/htmx.min.js" in response.text
-    assert 'value="Referenzen/sheet.png"' in response.text
+    assert 'value="References/sheet.png"' in response.text
 
 
 def test_generate_form_attributes_not_inherited(web):
@@ -157,8 +157,8 @@ def test_generate_stores_job_and_result(web):
 
 
 def test_generate_with_references_uses_public_urls(web):
-    job = wait_final(web.app, generate(web, references=["Referenzen/sheet.png"]))
-    assert job["references"] == ["Referenzen/sheet.png"]
+    job = wait_final(web.app, generate(web, references=["References/sheet.png"]))
+    assert job["references"] == ["References/sheet.png"]
     [url] = web.reapi.submits[0]["image_urls"]
     assert url.startswith("https://atelier.example.com/webtemp/") and url.endswith("/ref-01.png")
 
@@ -222,7 +222,7 @@ def test_estimate_shows_price(web):
 
 
 def test_estimate_passes_count_and_references(web):
-    web.client.post("/projects/Film/estimate", data=form(count="3", references=["Referenzen/sheet.png"]))
+    web.client.post("/projects/Film/estimate", data=form(count="3", references=["References/sheet.png"]))
     [(model, payload)] = web.mcp.estimates
     assert payload["n"] == 3
     assert len(payload["image_urls"]) == 1
@@ -258,22 +258,22 @@ def test_upload_saves_into_references(web):
     files = [("files", ("F1 face.png", png_bytes(), "image/png")), ("files", ("jacket.jpg", png_bytes(fmt="JPEG"), "image/jpeg"))]
     response = web.client.post("/projects/Film/references", files=files, follow_redirects=False)
     assert response.status_code == 303
-    assert (web.project / "Referenzen" / "F1 face.png").is_file()
-    assert (web.project / "Referenzen" / "jacket.jpg").is_file()
+    assert (web.project / "References" / "F1 face.png").is_file()
+    assert (web.project / "References" / "jacket.jpg").is_file()
 
 
 def test_upload_extension_follows_content(web):
     files = [("files", ("photo.png", png_bytes(fmt="JPEG"), "image/png"))]
     web.client.post("/projects/Film/references", files=files)
-    assert (web.project / "Referenzen" / "photo.jpg").is_file()
+    assert (web.project / "References" / "photo.jpg").is_file()
 
 
 def test_upload_rejects_non_image(web):
     files = [("files", ("evil.png", b"<script>alert(1)</script>", "image/png"))]
     response = web.client.post("/projects/Film/references", files=files)
     assert response.status_code == 400
-    assert not (web.project / "Referenzen" / "evil.png").exists()
-    assert sorted(p.name for p in (web.project / "Referenzen").iterdir()) == ["sheet.png"]
+    assert not (web.project / "References" / "evil.png").exists()
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
 
 
 def test_upload_rejects_gif(web):
@@ -282,18 +282,18 @@ def test_upload_rejects_gif(web):
 
 
 def test_upload_does_not_overwrite(web):
-    original = (web.project / "Referenzen" / "sheet.png").read_bytes()
+    original = (web.project / "References" / "sheet.png").read_bytes()
     for _ in range(2):
         web.client.post("/projects/Film/references", files=[("files", ("sheet.png", png_bytes(color="blue"), "image/png"))])
-    assert (web.project / "Referenzen" / "sheet.png").read_bytes() == original
-    assert (web.project / "Referenzen" / "sheet-2.png").is_file()
-    assert (web.project / "Referenzen" / "sheet-3.png").is_file()
+    assert (web.project / "References" / "sheet.png").read_bytes() == original
+    assert (web.project / "References" / "sheet-2.png").is_file()
+    assert (web.project / "References" / "sheet-3.png").is_file()
 
 
 @pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "reference.png")])
 def test_upload_sanitizes_names(web, name, expected):
     web.client.post("/projects/Film/references", files=[("files", (name, png_bytes(), "image/png"))])
-    assert (web.project / "Referenzen" / expected).is_file()
+    assert (web.project / "References" / expected).is_file()
     assert not (web.settings.base_dir / "evil.png").exists()
 
 
@@ -349,7 +349,7 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    (web.project / "Bilder" / "F1_v1.png").write_bytes(png_bytes())
+    (web.project / "Images" / "F1_v1.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_asset_id", "F1")
     page = web.client.get("/projects/Film/inbox").text
     assert 'name="asset_id" value="F1"' in page
@@ -357,29 +357,29 @@ def test_save_form_prefills_suggestion(web):
 
 
 def test_suggest_endpoint(web):
-    (web.project / "Bilder" / "F1-K1_v1.png").write_bytes(png_bytes())
-    response = web.client.get("/projects/Film/suggest", params={"asset_id": "F1-K1", "target": "Bilder"})
+    (web.project / "Images" / "F1-K1_v1.png").write_bytes(png_bytes())
+    response = web.client.get("/projects/Film/suggest", params={"asset_id": "F1-K1", "target": "Images"})
     assert 'value="F1-K1_v2.png"' in response.text
-    bad = web.client.get("/projects/Film/suggest", params={"asset_id": "a/b", "target": "Bilder"})
+    bad = web.client.get("/projects/Film/suggest", params={"asset_id": "a/b", "target": "Images"})
     assert bad.status_code == 200 and 'value=""' in bad.text
 
 
 def test_save_route_moves_file(web):
     result = completed_result(web)
     response = web.client.post(f"/results/{result['id']}/save",
-                               data={"asset_id": "F1", "target": "Bilder", "filename": "F1_v1.png"}, follow_redirects=False)
+                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
     assert response.status_code == 303
-    assert (web.project / "Bilder" / "F1_v1.png").is_file()
+    assert (web.project / "Images" / "F1_v1.png").is_file()
     assert web.app.state.db.get_setting("ui.last_asset_id") == "F1"
     assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
 
 
 def test_save_route_existing_name_shows_error(web):
     result = completed_result(web)
-    (web.project / "Bilder" / "F1_v1.png").write_bytes(b"keep")
-    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Bilder", "filename": "F1_v1.png"})
+    (web.project / "Images" / "F1_v1.png").write_bytes(b"keep")
+    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 409
-    assert (web.project / "Bilder" / "F1_v1.png").read_bytes() == b"keep"
+    assert (web.project / "Images" / "F1_v1.png").read_bytes() == b"keep"
 
 
 def test_save_route_invalid_target(web):
@@ -398,7 +398,7 @@ def test_discard_route(web):
 
 def test_result_routes_unknown_404(web):
     assert web.client.post("/results/nope/discard").status_code == 404
-    assert web.client.post("/results/nope/save", data={"target": "Bilder", "filename": "a.png"}).status_code == 404
+    assert web.client.post("/results/nope/save", data={"target": "Images", "filename": "a.png"}).status_code == 404
 
 
 # --- costs and balance --------------------------------------------------------------------
@@ -514,7 +514,7 @@ def test_webtemp_get_not_affected_by_origin_check(web):
     ("tr", {"prompt": "   "}, "Prompt boş"),
     ("de", {"count": "11"}, "Anzahl der Bilder muss zwischen 1 und 10 liegen"),
     ("de", {"count": "zwei"}, "Anzahl der Bilder muss eine Zahl sein"),
-    ("de", {"references": ["Referenzen/fehlt.png"]}, "Referenz nicht gefunden: Referenzen/fehlt.png"),
+    ("de", {"references": ["References/fehlt.png"]}, "Referenz nicht gefunden: References/fehlt.png"),
     ("de", {"tier": "8K"}, "Unbekannte Größe"),
 ])
 def test_generate_errors_translated(web, lang, overrides, expected):
@@ -528,8 +528,8 @@ def test_generate_errors_translated(web, lang, overrides, expected):
 def test_generate_too_many_references_translated(web):
     refs = []
     for i in range(17):
-        (web.project / "Referenzen" / f"r{i}.png").write_bytes(png_bytes())
-        refs.append(f"Referenzen/r{i}.png")
+        (web.project / "References" / f"r{i}.png").write_bytes(png_bytes())
+        refs.append(f"References/r{i}.png")
     web.client.post("/language", data={"lang": "de"})
     response = web.client.post("/projects/Film/generate", data=form(references=refs))
     assert response.status_code == 400
@@ -549,13 +549,13 @@ def test_upload_too_large_refused_before_reading(tmp_path, clock):
         big = png_bytes() + b"x" * (1024 * 1024)
         response = client.post("/projects/Film/references", files=[("files", ("big.png", big, "image/png"))])
     assert response.status_code == 413
-    assert sorted(p.name for p in (settings.base_dir / "Film" / "Referenzen").iterdir()) == []
+    assert sorted(p.name for p in (settings.base_dir / "Film" / "References").iterdir()) == []
 
 
 def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
     from visuail_atelier.web import generate as generate_module
 
-    original = (web.project / "Referenzen" / "sheet.png").read_bytes()
+    original = (web.project / "References" / "sheet.png").read_bytes()
     real_free_name = generate_module._free_name
     calls = []
 
@@ -567,15 +567,15 @@ def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
 
     monkeypatch.setattr(generate_module, "_free_name", stale_free_name)
     web.client.post("/projects/Film/references", files=[("files", ("sheet.png", png_bytes(color="blue"), "image/png"))])
-    assert (web.project / "Referenzen" / "sheet.png").read_bytes() == original
-    assert (web.project / "Referenzen" / "sheet-2.png").is_file()
+    assert (web.project / "References" / "sheet.png").read_bytes() == original
+    assert (web.project / "References" / "sheet-2.png").is_file()
 
 
 def test_reference_picker_includes_subfolders(web):
-    nested = web.project / "Bilder" / "Shots" / "S01"
+    nested = web.project / "Images" / "Shots" / "S01"
     nested.mkdir(parents=True)
     (nested / "frame.png").write_bytes(png_bytes())
-    assert 'value="Bilder/Shots/S01/frame.png"' in web.client.get("/projects/Film/generate").text
+    assert 'value="Images/Shots/S01/frame.png"' in web.client.get("/projects/Film/generate").text
 
 
 def test_estimate_uses_matching_tier_while_sizes_change(web):

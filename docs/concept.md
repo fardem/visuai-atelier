@@ -61,9 +61,9 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 <Basisordner>/
   _webtemp/       temporäre öffentliche Kopien für reAPI, werden automatisch gelöscht
   <Projekt>/
-    Eingang/      neue Ergebnisse, noch nicht benannt
-    Referenzen/   Sheets und freigegebene Referenzbilder
-    Bilder/       benannte, gespeicherte Ergebnisse (Startframes usw.)
+    Inbox/        neue Ergebnisse, noch nicht benannt
+    References/   Sheets und freigegebene Referenzbilder
+    Images/       benannte, gespeicherte Ergebnisse (Startframes usw.)
     _original/    unbearbeitete Originale vom Modell (vor Zuschnitt/Skalierung)
     _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Kosten, Task-ID, Datum
 ```
@@ -77,7 +77,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 1. Projekt wählen.
 2. Preset wählen. Es füllt Modell und alle Einstellungen.
 3. Referenzen hinzufügen:
-   - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `Referenzen/` und `Bilder/` per Klick wählen.
+   - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `References/` und `Images/` per Klick wählen.
    - Reihenfolge per Ziehen ändern.
    - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
 4. Prompt schreiben. Die App setzt automatisch einen Vorspann aus den Rollen davor: „Image 1: …, Image 2: …“. Der Vorspann ist sichtbar, bearbeitbar und abschaltbar.

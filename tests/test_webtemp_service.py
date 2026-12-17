@@ -32,12 +32,12 @@ def handover(settings, db, clock) -> WebtempHandover:
 
 @pytest.fixture
 def png(settings) -> Path:
-    return make_image(settings.base_dir / "Film" / "Referenzen" / "F1 sheet.png", "PNG")
+    return make_image(settings.base_dir / "Film" / "References" / "F1 sheet.png", "PNG")
 
 
 @pytest.fixture
 def jpg(settings) -> Path:
-    return make_image(settings.base_dir / "Film" / "Referenzen" / "jacket.jpeg", "JPEG")
+    return make_image(settings.base_dir / "Film" / "References" / "jacket.jpeg", "JPEG")
 
 
 def token_dirs(settings) -> list[Path]:

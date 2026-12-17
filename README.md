@@ -37,9 +37,9 @@ Everything else needs a login through Authelia in front of the app. The app itse
 <BASE_DIR>/
   _webtemp/       temporary public copies for reAPI, deleted automatically
   <Project>/
-    Eingang/      new results, not yet named
-    Referenzen/   sheets and approved reference images
-    Bilder/       named, saved results
+    Inbox/        new results, not yet named
+    References/   sheets and approved reference images
+    Images/       named, saved results
     _original/    unprocessed originals from the model
     _meta/        one JSON file per image
 ```
@@ -48,7 +48,7 @@ Folder names inside a project can be changed in `.env`. Folders whose names star
 
 ## Getting the code from GitHub
 
-On the N100 (Debian or Ubuntu). Code and data live in separate folders: `/opt/visuail-atelier/app` and `/opt/visuail-atelier/data`.
+On the N100 (Debian or Ubuntu). `main` always holds the current version.
 
 1. Install git if it is missing:
 
@@ -56,33 +56,25 @@ On the N100 (Debian or Ubuntu). Code and data live in separate folders: `/opt/vi
    sudo apt-get install -y git
    ```
 
-2. Create the folder and clone the repository:
+2. Clone the repository into a folder of your choice, for example `/opt/visuail-atelier`:
 
    ```bash
-   sudo mkdir -p /opt/visuail-atelier && sudo chown "$USER": /opt/visuail-atelier
+   git clone https://github.com/fardem/visuail-atelier.git /opt/visuail-atelier
    ```
 
    ```bash
-   git clone https://github.com/fardem/visuail-atelier.git /opt/visuail-atelier/app
+   cd /opt/visuail-atelier
    ```
 
-   ```bash
-   cd /opt/visuail-atelier/app
-   ```
-
-3. Optional: use a branch that is not merged yet, or a fixed version:
-
-   ```bash
-   git switch <branch-name>
-   ```
+3. Optional: a fixed version instead of the latest one:
 
    ```bash
    git switch --detach v0.1.0
    ```
 
-   Released versions are git tags (`v0.1.0`, …). `git tag` lists them.
+   Released versions are git tags (`v0.1.0`, …). `git tag` lists them; `git switch main` goes back to the latest.
 
-All following commands run in `/opt/visuail-atelier/app`.
+All following commands run in this folder. Relative paths in `.env` count from here, too.
 
 ### Updating
 
@@ -94,7 +86,7 @@ git pull
 docker compose up -d --build
 ```
 
-Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. `curl -fsS http://127.0.0.1:8080/healthz` shows the running version.
+Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
 ## Running with Docker
 
@@ -106,10 +98,10 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
 
    | Variable | Meaning |
    |---|---|
-   | `HOST_BASE_DIR` | Host path of the NAS share with the projects |
-   | `HOST_DATA_DIR` | Host path on the local disk for database and thumbnails (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
+   | `HOST_BASE_DIR` | Folder of the NAS share with the projects, e.g. `../projects` or `/mnt/nas/atelier` |
+   | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
    | `PUID`, `PGID` | User and group that own the files on the NAS share |
-   | `APP_PUBLISH` | Where the port is published, e.g. `127.0.0.1:8080` |
+   | `APP_PUBLISH` | Where the port is published, default `127.0.0.1:3060` |
    | `ATELIER_SUBNET` | Subnet of the app's Docker network, default `172.30.80.0/24`; change it only if it overlaps another network |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
@@ -119,18 +111,30 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
 
+   `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative or absolute. Relative paths count from the folder with `docker-compose.yml` and must start with `./` or `../`; a bare name such as `data` would become a Docker volume instead of a folder.
+
    `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
 
-2. Create the data folder and give it to the app user (`PUID` and `PGID` from `.env`):
+2. Define a small helper in your shell that reads a value from `.env` (only for the next two steps):
 
    ```bash
-   sudo mkdir -p /opt/visuail-atelier/data && sudo chown "$(sed -n 's/^PUID=//p' .env):$(sed -n 's/^PGID=//p' .env)" /opt/visuail-atelier/data
+   env_value() { sed -n "s/^$1=[[:space:]]*//p" .env | tail -n 1; }
+   ```
+
+   Create the data folder and give it to the app user (`PUID` and `PGID` from `.env`; as root, leave out `sudo`):
+
+   ```bash
+   mkdir -p "$(env_value HOST_DATA_DIR)"
+   ```
+
+   ```bash
+   sudo chown "$(env_value PUID):$(env_value PGID)" "$(env_value HOST_DATA_DIR)"
    ```
 
 3. Mark the NAS share once, so the app can tell it from an empty mount point:
 
    ```bash
-   touch "$(sed -n 's/^HOST_BASE_DIR=//p' .env)/.visuail-atelier"
+   touch "$(env_value HOST_BASE_DIR)/.visuail-atelier"
    ```
 
    Without this file the app does not start. If the share is not mounted (for example right after a reboot), the container keeps restarting until it is, instead of writing projects to the local disk.
@@ -144,7 +148,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
 5. Check:
 
    ```bash
-   curl -fsS http://127.0.0.1:8080/healthz
+   curl -fsS http://127.0.0.1:3060/healthz
    ```
 
    The answer is `{"status":"ok","version":"0.1.0"}` with the running version.
@@ -157,7 +161,7 @@ The app trusts Authelia for the login. Never publish the port on all interfaces 
 
 ## Reverse proxy (NPMplus) and Authelia
 
-Create a proxy host for your subdomain in NPMplus with HTTPS, pointing to the published port, with Authelia in front.
+Create a proxy host for your subdomain in NPMplus with HTTPS, pointing to the published port (default `3060`), with Authelia in front.
 
 Reference uploads can be large. If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration (the value should be at least `UPLOAD_MAX_MB`):
 
@@ -186,7 +190,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 
 ## First test
 
-1. Open the Atelier, create a project and put an image into its `Referenzen` folder.
+1. Open the Atelier, create a project and put an image into its `References` folder.
 2. Open **Settings**, choose the image under "Test public link" and create a test link.
 3. Open the link in a private browser window: it must load without login.
 4. Open the Atelier itself in a private window: it must show the Authelia login.
@@ -196,10 +200,10 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 
 1. Choose a project, then **Generate**.
 2. Write the prompt, choose model, channel, aspect ratio, size, quality, complexity and number of images.
-3. Tick references from `Referenzen/` and `Bilder/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten).
+3. Tick references from `References/` and `Images/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten).
 4. The price appears next to the button. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
 5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
-6. Results land in `Eingang/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
+6. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
 7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays.
 
 If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.

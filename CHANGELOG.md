@@ -14,17 +14,19 @@ First version: build phases 1 and 2 of [docs/concept.md](docs/concept.md).
 - Gallery with cached thumbnails.
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random 256-bit tokens, expiry, automatic cleanup, access log, test link on the settings page.
-- Docker image and docker-compose file with a fixed network subnet so the access log shows real client IPs.
+- Docker image and docker-compose file with a fixed network subnet so the access log shows real client IPs. The app listens on port 3060 (`APP_PUBLISH=127.0.0.1:3060`).
+- `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative to the folder with `docker-compose.yml` (default `./data`) or absolute.
+- Standard project folders `Inbox`, `References`, `Images`, `_original`, `_meta` (names can be changed with `FOLDER_*`).
 - Generating with GPT Image 2.6 (Sunburst and Flare; channels standard, adobe and official): up to 16 references, exact output sizes from the size table, quality, complexity and number of images.
 - Price estimate before sending and credit balance in the header (both through reAPI's free MCP tools).
 - Job status page; one job per form, never sent twice; unclear outcomes are marked "unknown" and never resent.
-- Results: exact size in `Eingang/`, the untouched reAPI image in `_original/`, a JSON file per image in `_meta/` with the actual credits.
+- Results: exact size in `Inbox/`, the untouched reAPI image in `_original/`, a JSON file per image in `_meta/` with the actual credits.
 - Inbox: name results by asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
 - Costs per month, model and channel; jobs with unknown cost are counted separately.
 - Job list per project, and "Check again" for failed or unknown jobs: asks reAPI again and fetches finished images, never resends.
 - Result downloads are retried on connection and gateway errors; a rejected key while polling ends the job as "unknown" at once.
 - Error messages of the generate and upload pages in all three languages.
-- Reference picker includes subfolders of `Referenzen/` and `Bilder/`.
+- Reference picker includes subfolders of `References/` and `Images/`.
 - Housekeeping at start and hourly: access log and unused thumbnails are pruned (`ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS`); at most `THUMBNAIL_WORKERS` thumbnails render at once.
 - Marker file `.visuail-atelier` in `BASE_DIR` (`BASE_DIR_MARKER`): the app does not start without it, so an unmounted NAS share is noticed. **Create it once on the share** (see README).
 - `UPLOAD_MAX_MB` limits reference uploads before they are read; uploads never overwrite a file, even when two arrive at once.

@@ -37,9 +37,9 @@ class Settings(BaseSettings):
     handover_backend: Literal["webtemp", "imgbb", "r2"] = "webtemp"
 
     # Folder names inside each project.
-    folder_inbox: str = "Eingang"
-    folder_references: str = "Referenzen"
-    folder_images: str = "Bilder"
+    folder_inbox: str = "Inbox"
+    folder_references: str = "References"
+    folder_images: str = "Images"
     folder_original: str = "_original"
     folder_meta: str = "_meta"
 

@@ -16,7 +16,7 @@ from visuail_atelier.projects import (
     validate_name,
 )
 
-STANDARD = ("Eingang", "Referenzen", "Bilder", "_original", "_meta")
+STANDARD = ("Inbox", "References", "Images", "_original", "_meta")
 
 
 def test_create_project_creates_subfolders(settings):
@@ -52,12 +52,12 @@ def test_list_excludes_system_dirs(settings):
 
 def test_ensure_structure_adds_missing_subfolders(settings):
     project = settings.base_dir / "Old"
-    (project / "Bilder").mkdir(parents=True)
-    (project / "Bilder" / "keep.png").write_bytes(b"data")
+    (project / "Images").mkdir(parents=True)
+    (project / "Images" / "keep.png").write_bytes(b"data")
     ensure_structure(settings, "Old")
     for folder in STANDARD:
         assert (project / folder).is_dir()
-    assert (project / "Bilder" / "keep.png").read_bytes() == b"data"
+    assert (project / "Images" / "keep.png").read_bytes() == b"data"
 
 
 def test_ensure_structure_unknown_project(settings):
@@ -128,7 +128,7 @@ def test_projects_page_lists_projects(client, settings):
 def test_create_project_via_web(client, settings):
     response = client.post("/projects", data={"name": "Film 02"}, follow_redirects=False)
     assert response.status_code == 303
-    assert (settings.base_dir / "Film 02" / "Eingang").is_dir()
+    assert (settings.base_dir / "Film 02" / "Inbox").is_dir()
     assert client.app.state.db.get_setting("ui.current_project") == "Film 02"
 
 
@@ -145,13 +145,13 @@ def test_create_project_duplicate_via_web(client, settings):
 
 def test_select_existing_folder_adds_missing_subfolders(client, settings):
     project = settings.base_dir / "Old"
-    (project / "Bilder").mkdir(parents=True)
-    (project / "Bilder" / "keep.png").write_bytes(b"data")
+    (project / "Images").mkdir(parents=True)
+    (project / "Images" / "keep.png").write_bytes(b"data")
     response = client.post("/projects/Old/select", follow_redirects=False)
     assert response.status_code == 303
     for folder in STANDARD:
         assert (project / folder).is_dir()
-    assert (project / "Bilder" / "keep.png").read_bytes() == b"data"
+    assert (project / "Images" / "keep.png").read_bytes() == b"data"
 
 
 def test_select_from_header_form(client, settings):

@@ -47,9 +47,9 @@ def test_defaults_from_concept(tmp_path):
     settings = make_settings(tmp_path)
     assert settings.webtemp_ttl_minutes == 60
     assert settings.webtemp_dirname == "_webtemp"
-    assert settings.folder_inbox == "Eingang"
-    assert settings.folder_references == "Referenzen"
-    assert settings.folder_images == "Bilder"
+    assert settings.folder_inbox == "Inbox"
+    assert settings.folder_references == "References"
+    assert settings.folder_images == "Images"
     assert settings.folder_original == "_original"
     assert settings.folder_meta == "_meta"
     assert settings.handover_backend == "webtemp"
@@ -130,7 +130,7 @@ def test_folder_names_must_be_single_safe_names(tmp_path, field, value):
 
 def test_folder_names_must_differ(tmp_path):
     with pytest.raises(ValidationError, match="differ"):
-        make_settings(tmp_path, folder_images="eingang")
+        make_settings(tmp_path, folder_images="inbox")
 
 
 def test_hidden_folder_names_allowed(tmp_path):

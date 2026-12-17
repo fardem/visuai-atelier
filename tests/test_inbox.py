@@ -31,9 +31,9 @@ def project(settings) -> Path:
 
 
 def add_result(db, project: Path, idx: int = 1) -> str:
-    """A result as the job service leaves it: PNG in Eingang, original and meta kept."""
+    """A result as the job service leaves it: PNG in Inbox, original and meta kept."""
     base = f"{JOB[:8]}_{idx}"
-    Image.new("RGB", (32, 18), "teal").save(project / "Eingang" / f"{base}.png")
+    Image.new("RGB", (32, 18), "teal").save(project / "Inbox" / f"{base}.png")
     Image.new("RGB", (32, 20), "teal").save(project / "_original" / f"{base}.png")
     (project / "_meta" / f"{base}.json").write_text(json.dumps({"job_id": JOB, "result_index": idx}), "utf-8")
     result_id = f"r{idx}"
@@ -48,7 +48,7 @@ def add_result(db, project: Path, idx: int = 1) -> str:
         conn.execute(
             """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path, width, height, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, 32, 18, 'inbox', '2026-12-17T12:01:00+00:00')""",
-            (result_id, JOB, idx, f"_original/{base}.png", f"Eingang/{base}.png", f"_meta/{base}.json"),
+            (result_id, JOB, idx, f"_original/{base}.png", f"Inbox/{base}.png", f"_meta/{base}.json"),
         )
     return result_id
 
@@ -109,25 +109,25 @@ def test_get_result(settings, db, project):
 
 def test_save_moves_png_and_meta(settings, db, project):
     result_id = add_result(db, project)
-    dest = save_result(settings, db, result_id, "Bilder", "F1_v1.png")
+    dest = save_result(settings, db, result_id, "Images", "F1_v1.png")
 
-    assert dest == project / "Bilder" / "F1_v1.png"
+    assert dest == project / "Images" / "F1_v1.png"
     with Image.open(dest) as img:
         assert img.size == (32, 18)
-    assert not (project / "Eingang" / f"{JOB[:8]}_1.png").exists()
+    assert not (project / "Inbox" / f"{JOB[:8]}_1.png").exists()
     assert (project / "_original" / f"{JOB[:8]}_1.png").exists()
     meta_path = project / "_meta" / "F1_v1.json"
     meta = json.loads(meta_path.read_text("utf-8"))
-    assert meta["saved_path"] == "Bilder/F1_v1.png"
+    assert meta["saved_path"] == "Images/F1_v1.png"
     assert not (project / "_meta" / f"{JOB[:8]}_1.json").exists()
 
     result = get_result(db, result_id)
-    assert (result["status"], result["saved_path"], result["inbox_path"]) == ("saved", "Bilder/F1_v1.png", None)
+    assert (result["status"], result["saved_path"], result["inbox_path"]) == ("saved", "Images/F1_v1.png", None)
     assert result["meta_path"] == "_meta/F1_v1.json"
 
 
 def test_save_appends_png_extension(settings, db, project):
-    dest = save_result(settings, db, add_result(db, project), "Bilder", "F1_v1")
+    dest = save_result(settings, db, add_result(db, project), "Images", "F1_v1")
     assert dest.name == "F1_v1.png"
 
 
@@ -137,22 +137,22 @@ def test_save_creates_missing_subfolder(settings, db, project):
 
 
 def test_save_refuses_overwrite(settings, db, project):
-    existing = project / "Bilder" / "F1_v1.png"
+    existing = project / "Images" / "F1_v1.png"
     existing.write_bytes(b"keep me")
     result_id = add_result(db, project)
     with pytest.raises(FileExistsError):
-        save_result(settings, db, result_id, "Bilder", "F1_v1.png")
+        save_result(settings, db, result_id, "Images", "F1_v1.png")
     assert existing.read_bytes() == b"keep me"
     assert get_result(db, result_id)["status"] == "inbox"
 
 
 def test_save_refuses_overwrite_case_insensitive(settings, db, project):
-    (project / "Bilder" / "f1_v1.png").write_bytes(b"keep me")
+    (project / "Images" / "f1_v1.png").write_bytes(b"keep me")
     with pytest.raises(FileExistsError):
-        save_result(settings, db, add_result(db, project), "Bilder", "F1_v1.png")
+        save_result(settings, db, add_result(db, project), "Images", "F1_v1.png")
 
 
-@pytest.mark.parametrize("target", ["../Other", "/tmp", "_original", "Bilder/../../x", "Bilder/_meta"])
+@pytest.mark.parametrize("target", ["../Other", "/tmp", "_original", "Images/../../x", "Images/_meta"])
 def test_save_rejects_traversal_target(settings, db, project, target):
     result_id = add_result(db, project)
     with pytest.raises(ValueError):
@@ -163,20 +163,20 @@ def test_save_rejects_traversal_target(settings, db, project, target):
 @pytest.mark.parametrize("filename", ["", "../F1.png", "a/b.png", "CON.png", "x:y.png", "_hidden.png"])
 def test_save_rejects_bad_filenames(settings, db, project, filename):
     with pytest.raises(ValueError):
-        save_result(settings, db, add_result(db, project), "Bilder", filename)
+        save_result(settings, db, add_result(db, project), "Images", filename)
 
 
 def test_save_twice_is_rejected(settings, db, project):
     result_id = add_result(db, project)
-    save_result(settings, db, result_id, "Bilder", "F1_v1.png")
+    save_result(settings, db, result_id, "Images", "F1_v1.png")
     with pytest.raises(ValueError):
-        save_result(settings, db, result_id, "Bilder", "F1_v2.png")
+        save_result(settings, db, result_id, "Images", "F1_v2.png")
 
 
 def test_meta_name_collision_keeps_both(settings, db, project):
     first = add_result(db, project, 1)
     second = add_result(db, project, 2)
-    save_result(settings, db, first, "Bilder", "F1_v1.png")
+    save_result(settings, db, first, "Images", "F1_v1.png")
     save_result(settings, db, second, "Shots", "F1_v1.png")
     metas = sorted(p.name for p in (project / "_meta").iterdir())
     assert "F1_v1.json" in metas
@@ -188,7 +188,7 @@ def test_meta_name_collision_keeps_both(settings, db, project):
 def test_discard_keeps_original_and_meta(settings, db, project):
     result_id = add_result(db, project)
     discard_result(settings, db, result_id)
-    assert not (project / "Eingang" / f"{JOB[:8]}_1.png").exists()
+    assert not (project / "Inbox" / f"{JOB[:8]}_1.png").exists()
     assert (project / "_original" / f"{JOB[:8]}_1.png").exists()
     assert (project / "_meta" / f"{JOB[:8]}_1.json").exists()
     result = get_result(db, result_id)
@@ -197,7 +197,7 @@ def test_discard_keeps_original_and_meta(settings, db, project):
 
 def test_discard_saved_result_is_rejected(settings, db, project):
     result_id = add_result(db, project)
-    save_result(settings, db, result_id, "Bilder", "F1_v1.png")
+    save_result(settings, db, result_id, "Images", "F1_v1.png")
     with pytest.raises(ValueError):
         discard_result(settings, db, result_id)
-    assert (project / "Bilder" / "F1_v1.png").exists()
+    assert (project / "Images" / "F1_v1.png").exists()

@@ -10,7 +10,8 @@ __pycache__/
 build/
 dist/
 
-# Local data
+# Local data (HOST_DATA_DIR=./data)
+/data/
 *.db
 *.db-wal
 *.db-shm
