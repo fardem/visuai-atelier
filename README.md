@@ -16,6 +16,7 @@ Build phases 1 and 2 are done:
 - Generating with GPT Image 2.6 (Sunburst and Flare, channels standard, adobe and official), up to 16 references, exact output sizes.
 - Price before sending, credit balance in the header, costs per month, model and channel.
 - Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
+- File management in the gallery: new folders, uploads (also by drag and drop), moving between folders and projects, renaming.
 
 Presets, approval with write protection and editing in stages follow in later build phases.
 
@@ -255,6 +256,19 @@ docker compose exec atelier python -m visuail_atelier.reapi.mcp
 ```
 
 It prints the credit balance and the price of one Full HD image. Neither costs anything.
+
+## Gallery and files
+
+The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS. In the top level of a project and in every visible folder except `Inbox`:
+
+- **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
+- **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
+- **Move**: tick images (or **Select all**), choose a project and a folder, then **Move**. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
+- **Rename** under an image: enter the new name without extension; the extension stays.
+
+Generated images take their JSON file from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`), and the old one notes where the image went (`moved_to`); costs, history and `_original/` stay with the project where the image was made.
+
+`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting files and renaming folders are not part of the app; use SMB for that.
 
 ## Versioning
 

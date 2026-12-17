@@ -4,6 +4,23 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.2.0] - 2026-12-17
+
+File management in the gallery. No changes to `.env` are needed.
+
+### Added
+
+- Gallery: create a folder in the open folder, also on the top level of a project.
+- Gallery: upload images into the open folder, several at once, with the file picker or by dropping them anywhere on the page. Same rules as the reference upload: size checked first (`UPLOAD_MAX_MB`), PNG, JPEG or WebP by content, all or nothing, never overwrites (`-2`, `-3`, …).
+- Gallery: move selected images into another folder or another project. A name that already exists in the target folder (in any letter case) is skipped and reported; files that disappeared meanwhile are reported as not found.
+- Gallery: rename an image; the extension stays. Changing only the letter case works.
+- Generated images keep their JSON file: inside a project, `saved_path` and the file name follow the image. Into another project, the JSON is copied there with `moved_from`, the old one gets `moved_to`; costs, history and `_original/` stay with the project where the image was made.
+- The `Inbox` folder stays view-only in the gallery; results are saved on the Inbox page.
+
+### Changed
+
+- The job status page no longer shows results that were moved to another project (like discarded ones).
+
 ## [0.1.0] - 2026-12-17
 
 First version: build phases 1 and 2 of [docs/concept.md](docs/concept.md).
