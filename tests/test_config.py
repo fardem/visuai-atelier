@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from visuail_atelier import __version__, config
-from visuail_atelier.config import Settings
-from visuail_atelier.main import create_app
+from visuai_atelier import __version__, config
+from visuai_atelier.config import Settings
+from visuai_atelier.main import create_app
 
 from .conftest import make_settings
 
@@ -69,7 +69,7 @@ def test_settings_load_from_env(tmp_path, monkeypatch):
     data = tmp_path / "d"
     base.mkdir()
     data.mkdir()
-    (base / ".visuail-atelier").touch()
+    (base / ".visuai-atelier").touch()
     monkeypatch.setenv("BASE_DIR", str(base))
     monkeypatch.setenv("DATA_DIR", str(data))
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://env.example")
@@ -87,7 +87,7 @@ def test_healthz(client):
 
 def test_version_is_semver_and_current_release():
     assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", __version__)
-    assert __version__ == "0.5.1"
+    assert __version__ == "0.6.0"
 
 
 def test_changelog_has_section_for_current_version():
@@ -141,14 +141,14 @@ def test_hidden_folder_names_allowed(tmp_path):
 
 def test_base_dir_marker_missing_fails(tmp_path):
     settings = make_settings(tmp_path)
-    (settings.base_dir / ".visuail-atelier").unlink()
-    with pytest.raises(ValidationError, match=r"\.visuail-atelier"):
+    (settings.base_dir / ".visuai-atelier").unlink()
+    with pytest.raises(ValidationError, match=r"\.visuai-atelier"):
         make_settings(tmp_path, _keep_marker=False)
 
 
 def test_base_dir_marker_can_be_turned_off(tmp_path):
     settings = make_settings(tmp_path)
-    (settings.base_dir / ".visuail-atelier").unlink()
+    (settings.base_dir / ".visuai-atelier").unlink()
     assert make_settings(tmp_path, base_dir_marker="", _keep_marker=False).base_dir_marker == ""
 
 
@@ -216,3 +216,9 @@ def test_app_keeps_umask_without_setting(tmp_path, clock, restore_umask):
     os.umask(0o027)
     create_app(make_settings(tmp_path), clock)
     assert current_umask() == 0o027
+
+
+def test_pages_show_the_project_name(client):
+    html = client.get("/").text
+    assert html.count("Visu.AI Atelier") >= 2  # brand and footer
+    assert client.get("/static/manifest.webmanifest").json()["name"] == "Visu.AI Atelier"

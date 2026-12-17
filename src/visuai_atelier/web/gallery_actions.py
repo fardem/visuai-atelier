@@ -15,7 +15,7 @@ from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
-logger = logging.getLogger("visuail_atelier.files")
+logger = logging.getLogger("visuai_atelier.files")
 
 STATUS_BY_KEY = {
     "error.folder_exists": 409,

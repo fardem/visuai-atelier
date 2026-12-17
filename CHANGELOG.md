@@ -1,8 +1,29 @@
 # Changelog
 
-All notable changes to Visu.AI.l Atelier are listed here.
+All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
+
+## [0.6.0] - 2026-12-17
+
+New name: **Visu.AI Atelier** (before: Visu.AI.l Atelier). **Read the steps below before updating**: the container, the image and the marker file are renamed.
+
+### Changed
+
+- The project is called Visu.AI Atelier; technically `visuai-atelier` (repository, Docker image and container) and `visuai_atelier` (Python package).
+- The container is now `visuai-atelier`. In NPMplus, set the proxy host's Forward Hostname to `visuai-atelier`.
+- The default marker file is `.visuai-atelier` (`BASE_DIR_MARKER`). A `.env` that still names `.visuail-atelier` keeps working; to switch, rename the file on the share and the value in `.env` together.
+- Database, jobs, images and settings stay as they are.
+
+### Updating from 0.5
+
+1. In the app's folder, stop it first: `docker compose down`. Compose names the stack after the folder, so renaming the folder first would leave the old container running on port 3060.
+2. `git pull`
+3. Optional: rename the folder, e.g. `/opt/visuail-atelier` to `/opt/visuai-atelier`. Relative paths in `.env` count from it, so keep it at the same level.
+4. Rename the marker file on the share, `.visuail-atelier` to `.visuai-atelier`, and set `BASE_DIR_MARKER=.visuai-atelier` in `.env`.
+5. `docker compose up -d --build`, then change the Forward Hostname in NPMplus.
+6. Optional: `docker image rm visuail-atelier` removes the old image.
+7. Once the GitHub repository is renamed: `git remote set-url origin https://github.com/fardem/visuai-atelier.git`.
 
 ## [0.5.1] - 2026-12-17
 

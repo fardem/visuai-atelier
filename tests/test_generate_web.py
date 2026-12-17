@@ -11,18 +11,18 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import SecretStr
 
-from visuail_atelier.jobs import FINAL, JobRequest
-from visuail_atelier.main import create_app
-from visuail_atelier.projects import create_project
-from visuail_atelier.reapi.client import ReapiError, TaskState
-from visuail_atelier.reapi.mcp import McpError
+from visuai_atelier.jobs import FINAL, JobRequest
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import create_project
+from visuai_atelier.reapi.client import ReapiError, TaskState
+from visuai_atelier.reapi.mcp import McpError
 
 from .conftest import make_settings
 from .fake_models import use_small_model
 from .test_jobs import CDN, FakeClient
 
-TEMPLATES = Path(__file__).parent.parent / "src" / "visuail_atelier" / "web" / "templates"
-CATALOG = Path(__file__).parent.parent / "src" / "visuail_atelier" / "i18n" / "en.json"
+TEMPLATES = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "templates"
+CATALOG = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n" / "en.json"
 
 
 class FakeMcp:
@@ -405,7 +405,7 @@ def test_save_file_system_error_is_explained(web, monkeypatch):
     def refused(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("visuail_atelier.web.inbox.save_result", refused)
+    monkeypatch.setattr("visuai_atelier.web.inbox.save_result", refused)
     response = web.client.post(f"/results/{result['id']}/save",
                                data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 500
@@ -601,7 +601,7 @@ def test_upload_too_large_refused_before_reading(tmp_path, clock):
 
 
 def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
-    from visuail_atelier import fileops
+    from visuai_atelier import fileops
 
     original = (web.project / "References" / "sheet.png").read_bytes()
     real_free_name = fileops.free_name
@@ -912,8 +912,8 @@ def test_price_refreshes_after_model_change(web):
 
 
 def test_every_model_setting_has_a_label():
-    from visuail_atelier.models import get_adapter
-    from visuail_atelier.models.catalog import PROVIDERS
+    from visuai_atelier.models import get_adapter
+    from visuai_atelier.models.catalog import PROVIDERS
 
     catalog = json.loads(CATALOG.read_text("utf-8"))
     names = set()
@@ -969,7 +969,7 @@ def test_prompt_field_has_no_maxlength(web):
     # maxlength would cut a pasted prompt silently; the note under the prompt and the server say it instead.
     page = web.client.get("/projects/Film/generate").text
     assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
-    assert "maxlength" not in (Path(__file__).parents[1] / "src/visuail_atelier/web/static/references.js").read_text()
+    assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/references.js").read_text()
 
 
 # --- stage 2: Google, upscaled sizes ------------------------------------------------------

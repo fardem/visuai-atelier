@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from visuail_atelier.i18n import SUPPORTED_LANGUAGES, Translator
-from visuail_atelier.main import create_app
+from visuai_atelier.i18n import SUPPORTED_LANGUAGES, Translator
+from visuai_atelier.main import create_app
 
-CATALOG_DIR = Path(__file__).parent.parent / "src" / "visuail_atelier" / "i18n"
+CATALOG_DIR = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n"
 
 
 @pytest.fixture

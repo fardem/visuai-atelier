@@ -8,7 +8,7 @@ from .config import Settings
 from .db import Database
 from .gallery import prune_thumbnails
 
-logger = logging.getLogger("visuail_atelier")
+logger = logging.getLogger("visuai_atelier")
 
 
 def prune_access_log(db: Database, now: datetime, days: int) -> int:

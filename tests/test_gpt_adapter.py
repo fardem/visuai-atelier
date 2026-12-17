@@ -1,9 +1,9 @@
 import pytest
 
-from visuail_atelier.errors import UserError
-from visuail_atelier.models import Capabilities, GenerationSpec, Setting, checked_options, get_adapter
-from visuail_atelier.models.gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter, gpt2_resolution, gpt_render_size
-from visuail_atelier.models.sizes import SIZE_OPTIONS, SizeOption, aspects, find_size, tiers
+from visuai_atelier.errors import UserError
+from visuai_atelier.models import Capabilities, GenerationSpec, Setting, checked_options, get_adapter
+from visuai_atelier.models.gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter, gpt2_resolution, gpt_render_size
+from visuai_atelier.models.sizes import SIZE_OPTIONS, SizeOption, aspects, find_size, tiers
 
 # Properties of the gpt-image-2.6-* input schema (docs/concept.md §7, checked 17.12.2026).
 SCHEMA_PROPERTIES = {

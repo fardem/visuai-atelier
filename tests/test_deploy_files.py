@@ -1,12 +1,13 @@
 """Checks that .env.example, docker-compose.yml and Dockerfile agree with each other."""
 import ipaddress
+import subprocess
 import re
 from pathlib import Path
 
 import pytest
 import yaml
 
-from visuail_atelier.config import Settings
+from visuai_atelier.config import Settings
 
 ROOT = Path(__file__).parent.parent
 APP_PORT = "3060"
@@ -100,3 +101,27 @@ def test_default_proxy_trust_covers_docker_networks(gateway):
 
 def test_default_proxy_trust_excludes_public_addresses():
     assert not any(ipaddress.ip_address("203.0.113.9") in net for net in default_proxy_trust())
+
+
+OLD_NAME = re.compile("visu" + r"ail|visu\.ai\." + "l", re.IGNORECASE)  # split so this file does not match itself
+
+
+def test_deploy_files_use_the_project_name():
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))["services"]["atelier"]
+    assert compose["image"] == "visuai-atelier"
+    assert compose["container_name"] == "visuai-atelier"
+    assert "visuai_atelier.main:create_app" in (ROOT / "Dockerfile").read_text("utf-8")
+    assert 'name = "visuai-atelier"' in (ROOT / "pyproject.toml").read_text("utf-8")
+
+
+def test_marker_file_has_the_project_name():
+    assert Settings.model_fields["base_dir_marker"].default == ".visuai-atelier"
+    assert env_example()["BASE_DIR_MARKER"] == ".visuai-atelier"
+
+
+def test_old_name_is_gone():
+    # The history keeps the old name: earlier changelog entries, specs and plans.
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    current = [name for name in files if name != "CHANGELOG.md" and not name.startswith("docs/superpowers/")
+               and not name.endswith((".png", ".min.js"))]
+    assert [name for name in current if OLD_NAME.search((ROOT / name).read_text("utf-8"))] == []

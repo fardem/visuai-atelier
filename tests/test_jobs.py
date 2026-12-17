@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuail_atelier.db import Database
-from visuail_atelier.handover import Publication
-from visuail_atelier.jobs import FormAlreadySent, JobRequest, JobService
-from visuail_atelier.meta import write_meta
-from visuail_atelier.projects import create_project
-from visuail_atelier.reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
+from visuai_atelier.db import Database
+from visuai_atelier.handover import Publication
+from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService
+from visuai_atelier.meta import write_meta
+from visuai_atelier.projects import create_project
+from visuai_atelier.reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
 
 from .conftest import make_settings
 
@@ -397,7 +397,7 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
 
     from fastapi.testclient import TestClient
 
-    from visuail_atelier.main import create_app
+    from visuai_atelier.main import create_app
 
     settings = settings.model_copy(update={"reapi_api_key": __import__("pydantic").SecretStr("sk-test")})
     db = Database(settings.data_dir / "atelier.db")

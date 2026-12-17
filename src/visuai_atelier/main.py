@@ -25,7 +25,7 @@ from .web.deps import STATIC_DIR, same_origin_middleware
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
-logger = logging.getLogger("visuail_atelier")
+logger = logging.getLogger("visuai_atelier")
 
 
 async def purge_loop(handover: ImageHandover) -> None:
@@ -97,7 +97,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
                 mcp.close()
 
     app = FastAPI(
-        title="Visu.AI.l Atelier",
+        title="Visu.AI Atelier",
         version=__version__,
         docs_url=None,
         redoc_url=None,

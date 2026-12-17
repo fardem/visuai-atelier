@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from visuail_atelier.config import Settings
-from visuail_atelier.main import create_app
+from visuai_atelier.config import Settings
+from visuai_atelier.main import create_app
 
 
 class FakeClock:
@@ -21,7 +21,7 @@ class FakeClock:
         self.now += timedelta(**kwargs)
 
 
-MARKER = ".visuail-atelier"
+MARKER = ".visuai-atelier"
 
 
 def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Settings:

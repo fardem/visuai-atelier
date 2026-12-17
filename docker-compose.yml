@@ -1,8 +1,8 @@
 services:
   atelier:
     build: .
-    image: visuail-atelier
-    container_name: visuail-atelier
+    image: visuai-atelier
+    container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
     environment:
@@ -22,7 +22,7 @@ services:
       # Local disk for the database and thumbnails (DATA_DIR inside the container).
       - "${HOST_DATA_DIR:?set HOST_DATA_DIR in .env}:/atelier/data"
     # For NPMplus: remove "# " in front of the next two lines and of the
-    # "networks:" block at the end. NPMplus then forwards to visuail-atelier:3060;
+    # "networks:" block at the end. NPMplus then forwards to visuai-atelier:3060;
     # the port above keeps working.
     # networks:
     #   - npm_external-net

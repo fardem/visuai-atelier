@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from visuail_atelier import models
-from visuail_atelier.models import Capabilities, GenerationSpec, Setting, checked_options
+from visuai_atelier import models
+from visuai_atelier.models import Capabilities, GenerationSpec, Setting, checked_options
 
 
 class SmallAdapter:
@@ -29,7 +29,7 @@ class SmallAdapter:
 
 def use_small_model(monkeypatch) -> None:
     """Register SmallAdapter and a provider "Test Lab" offering it as model "Small"."""
-    from visuail_atelier.models import catalog
+    from visuai_atelier.models import catalog
 
     monkeypatch.setitem(models.ADAPTERS, SmallAdapter.family, SmallAdapter)
     small = catalog.Provider("test", "Test Lab", (catalog.CatalogModel("test-small", "Small", "test-small", ""),))

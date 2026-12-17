@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuail_atelier import fileops
-from visuail_atelier.db import Database
-from visuail_atelier.errors import UserError
-from visuail_atelier.fileops import (
+from visuai_atelier import fileops
+from visuai_atelier.db import Database
+from visuai_atelier.errors import UserError
+from visuai_atelier.fileops import (
     create_folder,
     free_name,
     managed_folder,
@@ -17,9 +17,9 @@ from visuail_atelier.fileops import (
     rename_image,
     target_folders,
 )
-from visuail_atelier.inbox import save_result
-from visuail_atelier.projects import NotFound, create_project
-from visuail_atelier.web.uploads import upload_stem
+from visuai_atelier.inbox import save_result
+from visuai_atelier.projects import NotFound, create_project
+from visuai_atelier.web.uploads import upload_stem
 
 from .test_inbox import add_result
 

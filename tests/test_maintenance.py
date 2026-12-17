@@ -2,9 +2,9 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
-from visuail_atelier.db import Database
-from visuail_atelier.main import create_app
-from visuail_atelier.maintenance import housekeeping, prune_access_log
+from visuai_atelier.db import Database
+from visuai_atelier.main import create_app
+from visuai_atelier.maintenance import housekeeping, prune_access_log
 
 
 def add_access(db: Database, ts: str) -> None:

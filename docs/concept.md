@@ -1,4 +1,4 @@
-# Visu.AI.l Atelier – Konzept
+# Visu.AI Atelier – Konzept
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
@@ -7,9 +7,9 @@ Eigene Web-Oberfläche für Bildgenerierung über reAPI (GPT Image 2.6, Nano Ban
 Umfang: nur Bilder – Startframes, Endframes, Figuren-Sheets, Referenzbilder. Video ist nicht Teil dieses Konzepts.
 
 Entscheidungen (17.12.2026):
-- Name: **Visu.AI.l Atelier**.
-  - Schriftzug in der Oberfläche: „Visu.AI.l Atelier“, in Fließtext „VisuAIl Atelier“.
-  - Technisch: `visuail-atelier` für Repository und Docker-Image, `visuail_atelier` als Python-Paket.
+- Name: **Visu.AI Atelier**.
+  - Schriftzug in der Oberfläche: „Visu.AI Atelier“ (das I steht zugleich für das L), in Fließtext „VisuAI Atelier“.
+  - Technisch: `visuai-atelier` für Repository und Docker-Image, `visuai_atelier` als Python-Paket.
   - Der Name lässt Raum für eine spätere Video-Erweiterung.
 - Docker-Container auf dem N100.
 - Oberfläche hinter Authelia.
@@ -405,7 +405,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Welches Format liefert Nano Banana Pro (PNG oder JPEG)? Nur mit Testauftrag klärbar.
 - Welche Pixelgrößen gibt es je Stufe (1K, 2K, 4K, 8K) bei Nano Banana? reAPI dokumentiert sie nicht, nur mit Testaufträgen klärbar.
 - Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
-- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit `docker compose exec atelier python -m visuail_atelier.reapi.mcp` (kostenlos, legt keinen Auftrag an).
+- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit `docker compose exec atelier python -m visuai_atelier.reapi.mcp` (kostenlos, legt keinen Auftrag an).
 
 Erledigt (17.12.2026):
 - Basis-URL der API: `https://api.reapi.ai/v1`.

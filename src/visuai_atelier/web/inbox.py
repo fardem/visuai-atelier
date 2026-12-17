@@ -12,7 +12,7 @@ from ..projects import RESERVED_PREFIXES, NotFound, resolve_inside
 from .deps import render
 from .pages import not_found, project_or_404
 
-logger = logging.getLogger("visuail_atelier.inbox")
+logger = logging.getLogger("visuai_atelier.inbox")
 
 router = APIRouter()
 FOLDER_DEPTH = 2

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-logger = logging.getLogger("visuail_atelier.webtemp")
+logger = logging.getLogger("visuai_atelier.webtemp")
 router = APIRouter()
 
 PREFIX = "/webtemp"

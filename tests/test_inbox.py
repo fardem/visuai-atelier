@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuail_atelier.db import Database
-from visuail_atelier.inbox import (
+from visuai_atelier.db import Database
+from visuai_atelier.inbox import (
     DEFAULT_NAME_PATTERN,
     discard_result,
     get_result,
@@ -13,7 +13,7 @@ from visuail_atelier.inbox import (
     suggest_name,
     validate_asset_id,
 )
-from visuail_atelier.projects import create_project
+from visuai_atelier.projects import create_project
 
 JOB = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
 

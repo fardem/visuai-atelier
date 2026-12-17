@@ -3,8 +3,8 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from visuail_atelier.main import create_app
-from visuail_atelier.projects import (
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import (
     InvalidName,
     NotFound,
     create_project,

@@ -21,7 +21,7 @@ from .meta import write_meta
 from .projects import RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside, validate_name
 
 NAME_ATTEMPTS = 100
-logger = logging.getLogger("visuail_atelier.files")
+logger = logging.getLogger("visuai_atelier.files")
 
 
 def free_name(folder: Path, stem: str, extension: str) -> Path:

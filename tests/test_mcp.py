@@ -4,7 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from visuail_atelier.reapi.mcp import McpError, ReapiMcp
+from visuai_atelier.reapi.mcp import McpError, ReapiMcp
 
 URL = "https://api.reapi.test/api/mcp"
 KEY = "sk-test-456"

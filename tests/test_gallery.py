@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuail_atelier import gallery
-from visuail_atelier.gallery import IMAGE_EXTS, list_folder, prune_thumbnails, thumbnail
-from visuail_atelier.projects import NotFound, create_project
+from visuai_atelier import gallery
+from visuai_atelier.gallery import IMAGE_EXTS, list_folder, prune_thumbnails, thumbnail
+from visuai_atelier.projects import NotFound, create_project
 
 
 def make_image(path: Path, size=(64, 32), color="red", fmt=None) -> Path:

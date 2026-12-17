@@ -48,7 +48,7 @@ class Settings(BaseSettings):
 
     # File in BASE_DIR that marks the real share. Without it the app does not start,
     # so an unmounted NAS never ends up with projects on the local disk. Empty = off.
-    base_dir_marker: str = ".visuail-atelier"
+    base_dir_marker: str = ".visuai-atelier"
 
     # Housekeeping: days to keep the public access log and unused thumbnails,
     # and how many thumbnails may be rendered at the same time.

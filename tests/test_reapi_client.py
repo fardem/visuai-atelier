@@ -4,7 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from visuail_atelier.reapi.client import ReapiClient, ReapiError, SubmitOutcomeUnknown, TaskState
+from visuai_atelier.reapi.client import ReapiClient, ReapiError, SubmitOutcomeUnknown, TaskState
 
 BASE = "https://api.reapi.test/v1"
 KEY = "sk-test-123"

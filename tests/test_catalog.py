@@ -1,9 +1,9 @@
 import pytest
 
 from tests.fake_models import use_small_model
-from visuail_atelier.errors import UserError
-from visuail_atelier.models import get_adapter
-from visuail_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key, resolve_choice
+from visuai_atelier.errors import UserError
+from visuai_atelier.models import get_adapter
+from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key, resolve_choice
 
 
 def test_openai_models_in_order():

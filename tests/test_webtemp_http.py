@@ -4,9 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visuail_atelier.handover import Publication
-from visuail_atelier.main import create_app
-from visuail_atelier.projects import create_project
+from visuai_atelier.handover import Publication
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import create_project
 
 from .conftest import make_settings
 

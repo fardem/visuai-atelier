@@ -1,4 +1,4 @@
-# Visu.AI.l Atelier
+# Visu.AI Atelier
 
 Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai): consistent start frames and reference images with presets, multi-reference editing and exact output sizes.
 
@@ -57,14 +57,14 @@ On the N100 (Debian or Ubuntu). `main` always holds the current version.
    sudo apt-get install -y git
    ```
 
-2. Clone the repository into a folder of your choice, for example `/opt/visuail-atelier`:
+2. Clone the repository into a folder of your choice, for example `/opt/visuai-atelier`:
 
    ```bash
-   git clone https://github.com/fardem/visuail-atelier.git /opt/visuail-atelier
+   git clone https://github.com/fardem/visuai-atelier.git /opt/visuai-atelier
    ```
 
    ```bash
-   cd /opt/visuail-atelier
+   cd /opt/visuai-atelier
    ```
 
 3. Optional: a fixed version instead of the latest one:
@@ -101,7 +101,7 @@ git pull
 git stash pop
 ```
 
-Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
+Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. Version 0.6.0 renamed the project, container, image and marker file: follow its update steps there. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
 ## Running with Docker
 
@@ -120,7 +120,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
-   | `BASE_DIR_MARKER` | Marker file on the share, default `.visuail-atelier` (see step 3) |
+   | `BASE_DIR_MARKER` | Marker file on the share, default `.visuai-atelier` (see step 3) |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
@@ -151,7 +151,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
 3. Mark the NAS share once, so the app can tell it from an empty mount point:
 
    ```bash
-   touch "$(env_value HOST_BASE_DIR)/.visuail-atelier"
+   touch "$(env_value HOST_BASE_DIR)/.visuai-atelier"
    ```
 
    Without this file the app does not start. If the share is not mounted (for example right after a reboot), the container keeps restarting until it is, instead of writing projects to the local disk.
@@ -200,7 +200,7 @@ Create a proxy host for your subdomain in NPMplus with HTTPS and Authelia in fro
 | Field | Value |
 |---|---|
 | Scheme | `http` |
-| Forward Hostname / IP | `visuail-atelier` |
+| Forward Hostname / IP | `visuai-atelier` |
 | Forward Port | `3060` |
 
 Reference uploads can be large. If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration (the value should be at least `UPLOAD_MAX_MB`):
@@ -282,7 +282,7 @@ If the answer from reAPI is lost while sending, the job shows "Outcome unknown".
 ### Check the reAPI connection (free)
 
 ```bash
-docker compose exec atelier python -m visuail_atelier.reapi.mcp
+docker compose exec atelier python -m visuai_atelier.reapi.mcp
 ```
 
 It prints the credit balance and the price of one Full HD image. Neither costs anything.
@@ -303,7 +303,7 @@ Generated images take their JSON file from `_meta/` along. Moved into another pr
 ## Versioning
 
 - The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0 every release may change behaviour.
-- It is set in one place, `src/visuail_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
+- It is set in one place, `src/visuai_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
 - Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no changelog section.
 - Releases are tagged `vX.Y.Z` on `main`.
 
@@ -326,5 +326,5 @@ python3 -m venv .venv
 Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders:
 
 ```bash
-.venv/bin/uvicorn visuail_atelier.main:create_app --factory --reload
+.venv/bin/uvicorn visuai_atelier.main:create_app --factory --reload
 ```

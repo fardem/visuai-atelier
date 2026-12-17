@@ -5,8 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visuail_atelier.main import create_app
-from visuail_atelier.projects import create_project
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import create_project
 
 from .conftest import make_settings
 
@@ -356,7 +356,7 @@ def refuse(monkeypatch, attribute):
     def refused(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(f"visuail_atelier.web.gallery_actions.{attribute}", refused)
+    monkeypatch.setattr(f"visuai_atelier.web.gallery_actions.{attribute}", refused)
 
 
 def test_file_system_error_when_moving_is_explained(web, monkeypatch):

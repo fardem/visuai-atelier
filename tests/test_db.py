@@ -1,4 +1,4 @@
-from visuail_atelier.db import MIGRATIONS, Database
+from visuai_atelier.db import MIGRATIONS, Database
 
 
 def table_names(db: Database) -> set[str]:

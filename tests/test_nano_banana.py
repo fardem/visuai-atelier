@@ -1,8 +1,8 @@
 import pytest
 
-from visuail_atelier.errors import UserError
-from visuail_atelier.models import GenerationSpec, get_adapter
-from visuail_atelier.models.sizes import find_size
+from visuai_atelier.errors import UserError
+from visuai_atelier.models import GenerationSpec, get_adapter
+from visuai_atelier.models.sizes import find_size
 
 URLS = ("https://atelier.example.com/webtemp/t/ref-01.png", "https://atelier.example.com/webtemp/t/ref-02.png")
 
@@ -66,7 +66,7 @@ def test_gpt_models_have_no_pixel_limit():
     ("16:9", "QHD", "2k"), ("1:1", "2K", "2k"), ("21:9", "Full HD", "2k"), ("16:9", "4K UHD", "4k"),
 ])
 def test_nano_resolution(aspect, tier, resolution):
-    from visuail_atelier.models.nano_banana import nano_resolution
+    from visuai_atelier.models.nano_banana import nano_resolution
 
     assert nano_resolution(find_size(aspect, tier)) == resolution
 

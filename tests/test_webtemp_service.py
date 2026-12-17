@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuail_atelier.db import Database
-from visuail_atelier.handover import HandoverNotAvailable, Publication, create_handover
-from visuail_atelier.handover.webtemp import FILENAME_RE, TOKEN_RE, WebtempHandover
+from visuai_atelier.db import Database
+from visuai_atelier.handover import HandoverNotAvailable, Publication, create_handover
+from visuai_atelier.handover.webtemp import FILENAME_RE, TOKEN_RE, WebtempHandover
 
 from .conftest import make_settings
 

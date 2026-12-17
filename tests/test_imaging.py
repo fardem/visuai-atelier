@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageCms
 
-from visuail_atelier.handover.webtemp import WebtempHandover
-from visuail_atelier.imaging import fit_exact, image_extension, save_png, shrink_to_limit
+from visuai_atelier.handover.webtemp import WebtempHandover
+from visuai_atelier.imaging import fit_exact, image_extension, save_png, shrink_to_limit
 
 
 def row_coded(width: int, height: int) -> Image.Image:
@@ -123,7 +123,7 @@ def test_shrink_to_limit_above_max(tmp_path):
 
 
 def test_webtemp_publish_shrinks_large_file(settings, clock, tmp_path):
-    from visuail_atelier.db import Database
+    from visuai_atelier.db import Database
 
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()
@@ -140,7 +140,7 @@ def test_webtemp_publish_shrinks_large_file(settings, clock, tmp_path):
 
 
 def test_webtemp_publish_large_jpeg_becomes_png(settings, clock, tmp_path):
-    from visuail_atelier.db import Database
+    from visuai_atelier.db import Database
 
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()

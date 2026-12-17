@@ -35,7 +35,7 @@ from .models.sizes import SizeOption, find_size
 from .projects import NotFound, ensure_structure, project_dir, resolve_inside
 from .reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
 
-logger = logging.getLogger("visuail_atelier.jobs")
+logger = logging.getLogger("visuai_atelier.jobs")
 
 ACTIVE = ("queued", "publishing", "submitting", "processing", "downloading")
 FINAL = ("completed", "failed", "unknown")

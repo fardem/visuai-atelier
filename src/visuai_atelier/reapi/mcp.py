@@ -5,7 +5,7 @@ tools. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
 
 Live check with your key (free, creates no task):
-    python -m visuail_atelier.reapi.mcp
+    python -m visuai_atelier.reapi.mcp
 """
 
 import itertools
@@ -112,7 +112,7 @@ class ReapiMcp:
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "visuail-atelier", "version": __version__},
+                "clientInfo": {"name": "visuai-atelier", "version": __version__},
             },
         )
         self.initialized = True
