@@ -102,7 +102,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
    | `PUID`, `PGID` | User and group that own the files on the NAS share |
    | `APP_PUBLISH` | Where the port is published, default `127.0.0.1:3060` |
-   | `ATELIER_SUBNET` | Subnet of the app's Docker network, default `172.30.80.0/24`; change it only if it overlaps another network |
+   | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
@@ -182,7 +182,7 @@ access_control:
       policy: two_factor
 ```
 
-The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`, and the app accepts that header only from its own Docker network (`ATELIER_SUBNET`), which is where requests through the published port come from. If NPMplus reaches the app another way, for example over a shared Docker network, set `FORWARDED_ALLOW_IPS` to that network's subnet.
+The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`. Docker chooses the app's network itself, and requests through the published port arrive from that network's gateway, so by default the app accepts the header from the private ranges Docker picks from (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). With the port bound to `127.0.0.1` nobody else can reach the app directly. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect app_default` shows (the network is named after the folder with `docker-compose.yml`).
 
 ### Install as an app
 

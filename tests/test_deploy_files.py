@@ -1,4 +1,5 @@
 """Checks that .env.example, docker-compose.yml and Dockerfile agree with each other."""
+import ipaddress
 import re
 from pathlib import Path
 
@@ -43,3 +44,24 @@ def test_app_port_is_the_same_everywhere():
 def test_local_data_folder_stays_out_of_git_and_image():
     assert "/data/" in (ROOT / ".gitignore").read_text("utf-8").splitlines()
     assert "data" in (ROOT / ".dockerignore").read_text("utf-8").splitlines()
+
+
+def test_docker_chooses_the_network():
+    # A fixed subnet fails on hosts where it overlaps another network.
+    assert "subnet" not in (ROOT / "docker-compose.yml").read_text("utf-8")
+    assert "ATELIER_SUBNET" not in env_example()
+
+
+def default_proxy_trust() -> list[ipaddress.IPv4Network]:
+    compose = (ROOT / "docker-compose.yml").read_text("utf-8")
+    value = re.search(r"\$\{FORWARDED_ALLOW_IPS:-([^}]*)\}", compose).group(1)
+    return [ipaddress.ip_network(part) for part in value.split(",")]
+
+
+@pytest.mark.parametrize("gateway", ["172.17.0.1", "172.30.80.1", "192.168.16.1", "10.10.0.1"])
+def test_default_proxy_trust_covers_docker_networks(gateway):
+    assert any(ipaddress.ip_address(gateway) in net for net in default_proxy_trust())
+
+
+def test_default_proxy_trust_excludes_public_addresses():
+    assert not any(ipaddress.ip_address("203.0.113.9") in net for net in default_proxy_trust())

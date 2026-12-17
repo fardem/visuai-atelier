@@ -5,8 +5,10 @@ services:
     container_name: visuail-atelier
     env_file: .env
     environment:
-      # Requests through the published port come from this network's gateway.
-      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-${ATELIER_SUBNET:-172.30.80.0/24}}"
+      # Who may set X-Forwarded-For. Requests through the published port come
+      # from the gateway of the app's Docker network, which Docker picks from
+      # the private ranges.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
     # Run as the owner of the NAS files.
     user: "${PUID:-1000}:${PGID:-1000}"
     volumes:
@@ -19,9 +21,3 @@ services:
       # Bind to 127.0.0.1 or the proxy network only: the app itself has no login.
       - "${APP_PUBLISH:-127.0.0.1:3060}:3060"
     restart: unless-stopped
-
-networks:
-  default:
-    ipam:
-      config:
-        - subnet: "${ATELIER_SUBNET:-172.30.80.0/24}"
