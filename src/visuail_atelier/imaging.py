@@ -1,0 +1,67 @@
+"""Exact output sizes, PNG saving and size limits for reference images."""
+
+import math
+import shutil
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+SHRINK_STEP = 0.85
+MIN_EDGE = 16
+
+
+def fit_exact(img: Image.Image, width: int, height: int) -> Image.Image:
+    """Scale so both edges cover the target, then crop the centre to exactly width x height."""
+    w, h = img.size
+    factor = max(width / w, height / h)
+    if factor != 1:
+        size = (max(width, math.ceil(w * factor)), max(height, math.ceil(h * factor)))
+        img = img.resize(size, Image.Resampling.LANCZOS)
+        w, h = img.size
+    left = (w - width) // 2
+    top = (h - height) // 2
+    if (left, top, w, h) == (0, 0, width, height):
+        return img
+    return img.crop((left, top, left + width, top + height))
+
+
+def _has_alpha(img: Image.Image) -> bool:
+    return "A" in img.getbands() or "transparency" in img.info
+
+
+def save_png(img: Image.Image, path: Path, *, optimize: bool = False) -> None:
+    """Save as PNG: RGBA if the image has transparency, else RGB; keeps the ICC profile.
+
+    Writes to a temporary name first, so a half-written file never shows up on the share.
+    """
+    icc = img.info.get("icc_profile")
+    out = img.convert("RGBA" if _has_alpha(img) else "RGB")
+    partial = path.with_name(f".{path.name}.partial")
+    params = {"optimize": optimize}
+    if icc:
+        params["icc_profile"] = icc
+    try:
+        out.save(partial, format="PNG", **params)
+        partial.replace(path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def shrink_to_limit(src: Path, dst: Path, max_bytes: int) -> Path:
+    """Copy src to dst if it fits max_bytes; else write an optimised PNG, scaled down until it fits."""
+    if src.stat().st_size <= max_bytes:
+        shutil.copyfile(src, dst)
+        return dst
+    with Image.open(src) as source:
+        img = ImageOps.exif_transpose(source)
+        img.load()
+    while True:
+        save_png(img, dst, optimize=True)
+        if dst.stat().st_size <= max_bytes:
+            return dst
+        width, height = (int(edge * SHRINK_STEP) for edge in img.size)
+        if min(width, height) < MIN_EDGE:
+            dst.unlink(missing_ok=True)
+            raise ValueError(f"cannot shrink {src.name} below {max_bytes} bytes")
+        img = img.resize((width, height), Image.Resampling.LANCZOS)

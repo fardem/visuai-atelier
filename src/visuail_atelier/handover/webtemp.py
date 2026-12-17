@@ -17,6 +17,7 @@ from PIL import Image, UnidentifiedImageError
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
+from ..imaging import shrink_to_limit
 from . import Publication
 
 TOKEN_RE = r"^[A-Za-z0-9_-]{43}$"
@@ -54,14 +55,22 @@ class WebtempHandover:
     ) -> Publication:
         if not 1 <= len(files) <= MAX_FILES:
             raise ValueError(f"publish needs 1 to {MAX_FILES} files")
-        names = [f"ref-{index:02d}.{detect_extension(path)}" for index, path in enumerate(files, start=1)]
+        extensions = [detect_extension(path) for path in files]  # validates every file first
+        too_big = [max_bytes is not None and path.stat().st_size > max_bytes for path in files]
+        names = [
+            f"ref-{index:02d}.{'png' if shrink else ext}"
+            for index, (ext, shrink) in enumerate(zip(extensions, too_big, strict=True), start=1)
+        ]
 
         token = secrets.token_urlsafe(32)
         folder = self.root / token
         folder.mkdir()
         try:
-            for path, name in zip(files, names, strict=True):
-                shutil.copyfile(path, folder / name)
+            for path, name, shrink in zip(files, names, too_big, strict=True):
+                if shrink:
+                    shrink_to_limit(path, folder / name, max_bytes)
+                else:
+                    shutil.copyfile(path, folder / name)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
