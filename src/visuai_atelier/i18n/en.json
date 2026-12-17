@@ -129,6 +129,7 @@
   "files.new_folder": "New folder",
   "files.create_folder": "Create",
   "files.upload": "Upload",
+  "files.download": "Download",
   "files.drop_hint": "Or drop images anywhere on this page to upload them here. Existing files are never overwritten.",
   "files.inbox_hint": "New results are saved or discarded on the Inbox page.",
   "files.done.folder": "Folder {name} created.",

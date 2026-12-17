@@ -4,6 +4,14 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.6.2] - 2026-12-17
+
+Download button. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- **Download** under every image: on the job page right after generating, in the **Inbox** and in the **Gallery**. It saves the file under its own name (e.g. `F1_v1.png`) instead of opening it in a new tab, also in the installed app on a phone. In the inbox it is the PNG at the exact target size.
+
 ## [0.6.1] - 2026-12-17
 
 The compose file is yours now, like `.env`. **One step is needed when you update to this version** (below); `.env` stays as it is.

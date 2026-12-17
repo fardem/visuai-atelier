@@ -129,6 +129,7 @@
   "files.new_folder": "Neuer Ordner",
   "files.create_folder": "Anlegen",
   "files.upload": "Hochladen",
+  "files.download": "Herunterladen",
   "files.drop_hint": "Oder Bilder irgendwo auf dieser Seite ablegen, um sie hierher hochzuladen. Vorhandene Dateien werden nie überschrieben.",
   "files.inbox_hint": "Neue Ergebnisse speicherst oder verwirfst du auf der Eingangsseite.",
   "files.done.folder": "Ordner {name} angelegt.",

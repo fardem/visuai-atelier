@@ -219,3 +219,33 @@ def test_thumb_route_huge_image_404(client, project, monkeypatch):
     make_image(project / "Images" / "huge.png", size=(64, 64))
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 64×64 is now a "decompression bomb"
     assert client.get("/thumbs/Film/Images/huge.png").status_code == 404
+
+
+def test_file_route_download_is_an_attachment(client, project):
+    make_image(project / "Images" / "F1_v1.png")
+    response = client.get("/files/Film/Images/F1_v1.png", params={"download": "1"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["content-disposition"] == 'attachment; filename="F1_v1.png"'
+
+
+def test_file_route_download_keeps_non_ascii_names(client, project):
+    make_image(project / "Images" / "Öylesine 1.png")
+    response = client.get("/files/Film/Images/%C3%96ylesine%201.png", params={"download": "1"})
+    assert response.headers["content-disposition"] == "attachment; filename*=utf-8''%C3%96ylesine%201.png"
+
+
+def test_file_route_without_download_opens_inline(client, project):
+    make_image(project / "Images" / "a.png")
+    assert "attachment" not in client.get("/files/Film/Images/a.png").headers.get("content-disposition", "")
+
+
+def test_file_route_download_still_rejects_traversal(client, settings, project):
+    make_image(settings.base_dir / "secret.png")
+    assert client.get("/files/Film/..%2F..%2Fsecret.png", params={"download": "1"}).status_code == 404
+
+
+def test_gallery_offers_download(client, project):
+    make_image(project / "Images" / "F1_v1.png")
+    html = client.get("/projects/Film/gallery", params={"path": "Images"}).text
+    assert '<a class="download" href="/files/Film/Images/F1_v1.png?download=1" download>Download</a>' in html

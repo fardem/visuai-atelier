@@ -26,6 +26,7 @@
         <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">
       </a>
       <figcaption class="name">{{ path }}</figcaption>
+      <a class="download" href="/files/{{ job.project | urlencode }}/{{ path | urlencode }}?download=1" download>{{ t('files.download') }}</a>
     </figure>
     {% endif %}
     {% endfor %}
