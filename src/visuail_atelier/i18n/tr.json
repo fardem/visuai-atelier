@@ -59,7 +59,7 @@
   "generate.complexity": "Karmaşıklık",
   "generate.count": "Görsel",
   "generate.references": "Referanslar",
-  "generate.references_hint": "en fazla {max}",
+  "generate.references_hint": "eklemek için tıklayın, en fazla {max}",
   "generate.no_references": "Referans ve görsel klasörlerinde henüz görsel yok. Aşağıdan yükleyin.",
   "generate.price": "Fiyat",
   "generate.price_loading": "Fiyat …",
@@ -149,5 +149,13 @@
   "error.name_exists": "{name} bu klasörde zaten var.",
   "error.file_name": "Bu dosya adı kullanılamaz.",
   "error.file_system": "Dosya sistemi değişikliği reddetti, örneğin yazma izni olmadığı için. Hiçbir şeyin üzerine yazılmadı.",
-  "error.upload_length": "Tarayıcı yüklemenin boyutunu göndermedi. Lütfen tekrar deneyin."
+  "error.upload_length": "Tarayıcı yüklemenin boyutunu göndermedi. Lütfen tekrar deneyin.",
+  "generate.selected_references": "Seçilen referanslar",
+  "generate.selected_count": "{max} içinden {count}",
+  "generate.reference_order_hint": "Komutta bunlara bu sırayla görsel 1, görsel 2 … diye değinin. Sırayı değiştirmek için sürükleyin; numaraya dokunmak o görseli görsel 1 yapar.",
+  "generate.reference_limit": "En fazla {max} referans. Başka birini seçmek için birini çıkarın.",
+  "generate.make_first": "Görsel 1 yap",
+  "generate.move_left": "Sola taşı",
+  "generate.move_right": "Sağa taşı",
+  "generate.remove_reference": "Çıkar"
 }

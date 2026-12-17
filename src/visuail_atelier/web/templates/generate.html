@@ -16,6 +16,18 @@
     <textarea name="prompt" rows="7" maxlength="32000" required>{{ values.prompt }}</textarea>
   </label>
 
+  <section class="selected-references">
+    <p class="selected-head">{{ t('generate.selected_references') }} ·
+      <span id="reference-count" data-text="{{ t('generate.selected_count', count='{count}', max=max_references) }}">{{ t('generate.selected_count', count=selected_references | length, max=max_references) }}</span></p>
+    <p class="muted hint">{{ t('generate.reference_order_hint') }}</p>
+    <p id="reference-limit" class="error" hidden>{{ t('generate.reference_limit', max=max_references) }}</p>
+    <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
+      {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
+      {% endfor %}
+    </div>
+    <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
+  </section>
+
   <div class="fields">
     <label>{{ t('generate.variant') }}
       <select name="variant">
@@ -56,7 +68,8 @@
     <div class="grid small">
       {% for path in reference_images %}
       <label class="tile pick">
-        <input type="checkbox" name="references" value="{{ path }}"{% if path in selected_references %} checked{% endif %}>
+        <input type="checkbox" class="ref-pick" value="{{ path }}"{% if path in selected_references %} checked{% endif %}>
+        <span class="ref-badge">{% if path in selected_references %}{{ selected_references.index(path) + 1 }}{% endif %}</span>
         <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}" alt="">
         <span class="name">{{ path }}</span>
       </label>

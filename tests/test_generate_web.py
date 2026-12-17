@@ -690,3 +690,50 @@ def test_costs_page_counts_jobs_with_unknown_cost(web):
     page = web.client.get("/projects/Film/costs").text
     assert 'class="unknown-cost"' in page
     assert re.search(r'class="unknown-cost"[^<]*>[^<]*\b1\b', page)
+
+
+# --- reference order --------------------------------------------------------------------
+
+HIDDEN_REF = re.compile(r'<input type="hidden" name="references" value="([^"]*)">')
+NUMBER = re.compile(r'class="ref-number"[^>]*>(\d+)<')
+
+
+def test_selected_references_keep_their_order_after_an_error(web):
+    (web.project / "References" / "b.png").write_bytes(png_bytes(color="blue"))
+    refs = ["References/b.png", "References/sheet.png"]
+    response = web.client.post("/projects/Film/generate", data=form(prompt="   ", references=refs))
+    assert response.status_code == 400
+    assert [value for value in HIDDEN_REF.findall(response.text) if value] == refs
+    assert NUMBER.findall(response.text) == ["1", "2"]
+    assert "2 of 16" in response.text
+
+
+def test_job_keeps_the_submitted_reference_order(web):
+    (web.project / "References" / "b.png").write_bytes(png_bytes(color="blue"))
+    refs = ["References/b.png", "References/sheet.png"]
+    job = wait_final(web.app, generate(web, references=refs))
+    assert job["references"] == refs
+
+
+def test_reference_picker_has_no_named_checkboxes(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert not re.search(r'<input type="checkbox"[^>]*name="references"', page)
+    assert 'class="ref-pick" value="References/sheet.png"' in page
+    assert 'id="selected-references"' in page and 'id="ref-tile-template"' in page
+    assert "0 of 16" in page
+
+
+def test_odd_reference_paths_round_trip(web):
+    odd = "References/F1 face #2 & ü.png"
+    (web.project / odd).write_bytes(png_bytes())
+    response = web.client.post("/projects/Film/generate", data=form(prompt="   ", references=[odd]))
+    assert '<input type="hidden" name="references" value="References/F1 face #2 &amp; ü.png">' in response.text
+    job = wait_final(web.app, generate(web, references=[odd]))
+    assert job["references"] == [odd]
+
+
+@pytest.mark.parametrize("lang,expected", [("de", "Bild 1, Bild 2"), ("tr", "görsel 1, görsel 2"),
+                                           ("en", "image 1, image 2")])
+def test_reference_order_hint_translated(web, lang, expected):
+    web.client.post("/language", data={"lang": lang})
+    assert expected in web.client.get("/projects/Film/generate").text

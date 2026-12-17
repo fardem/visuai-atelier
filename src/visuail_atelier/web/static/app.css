@@ -396,3 +396,101 @@ details.rename input[name="new_name"] {
 .move-bar label {
   color: var(--muted);
 }
+
+/* Selected references: order = image 1, image 2 … sent to reAPI */
+
+.selected-references .selected-head {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.selected-references .hint {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.85rem;
+}
+
+.ref-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-height: 2rem;
+}
+
+.ref-tile {
+  position: relative;
+  width: 120px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.35rem;
+  cursor: grab;
+}
+
+.ref-tile.dragging {
+  opacity: 0.4;
+}
+
+.ref-tile img {
+  display: block;
+  width: 100%;
+  height: 80px;
+  object-fit: contain;
+  background: var(--bg);
+}
+
+.ref-tile .name {
+  display: block;
+  font-size: 0.75rem;
+  word-break: break-all;
+  margin-top: 0.25rem;
+}
+
+.ref-number,
+.ref-badge {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.3rem;
+  border-radius: 0.8rem;
+  border: 1px solid var(--accent);
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.ref-number {
+  cursor: pointer;
+}
+
+.ref-badge {
+  left: auto;
+  right: 0.8rem;
+  top: 0.8rem;
+}
+
+.ref-badge:empty {
+  display: none;
+}
+
+.ref-tools {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+}
+
+.ref-tools button {
+  flex: 1;
+  padding: 0.1rem 0;
+  font-size: 0.8rem;
+}
+
+.tile.pick:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

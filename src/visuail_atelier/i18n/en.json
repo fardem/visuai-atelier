@@ -59,7 +59,7 @@
   "generate.complexity": "Complexity",
   "generate.count": "Images",
   "generate.references": "References",
-  "generate.references_hint": "up to {max}",
+  "generate.references_hint": "click to add, up to {max}",
   "generate.no_references": "No images in the references or images folder yet. Upload some below.",
   "generate.price": "Price",
   "generate.price_loading": "Price …",
@@ -149,5 +149,13 @@
   "error.name_exists": "{name} already exists in this folder.",
   "error.file_name": "This file name is not allowed.",
   "error.file_system": "The file system refused the change, for example because of missing write permission. Nothing was overwritten.",
-  "error.upload_length": "The browser did not send the size of the upload. Please try again."
+  "error.upload_length": "The browser did not send the size of the upload. Please try again.",
+  "generate.selected_references": "Selected references",
+  "generate.selected_count": "{count} of {max}",
+  "generate.reference_order_hint": "In the prompt, refer to them as image 1, image 2, … in this order. Drag to reorder; tap a number to make that image image 1.",
+  "generate.reference_limit": "At most {max} references. Remove one to choose another.",
+  "generate.make_first": "Make this image 1",
+  "generate.move_left": "Move left",
+  "generate.move_right": "Move right",
+  "generate.remove_reference": "Remove"
 }
