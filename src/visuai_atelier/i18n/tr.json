@@ -130,6 +130,7 @@
   "files.new_folder": "Yeni klasör",
   "files.create_folder": "Oluştur",
   "files.upload": "Yükle",
+  "files.download": "İndir",
   "files.drop_hint": "Ya da görselleri buraya yüklemek için bu sayfada herhangi bir yere bırakın. Mevcut dosyaların üzerine asla yazılmaz.",
   "files.inbox_hint": "Yeni sonuçları Gelen sayfasında kaydedin veya silin.",
   "files.done.folder": "{name} klasörü oluşturuldu.",

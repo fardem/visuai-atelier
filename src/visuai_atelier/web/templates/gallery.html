@@ -57,6 +57,7 @@
       <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}">
     </a>
     <figcaption class="name">{{ image.name }}</figcaption>
+    <a class="download" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}?download=1" download>{{ t('files.download') }}</a>
     {% if can_manage %}
     <details class="rename">
       <summary>{{ t('files.rename') }}</summary>

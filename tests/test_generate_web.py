@@ -5,6 +5,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -375,6 +376,25 @@ def test_save_route_moves_file(web):
     assert (web.project / "Images" / "F1_v1.png").is_file()
     assert web.app.state.db.get_setting("ui.last_asset_id") == "F1"
     assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
+
+
+def test_job_status_offers_download(web):
+    result = completed_result(web)
+    html = web.client.get(f"/jobs/{result['job_id']}/status").text
+    assert f'<a class="download" href="/files/Film/{quote(result["inbox_path"])}?download=1" download>' in html
+
+
+def test_inbox_offers_download(web):
+    result = completed_result(web)
+    html = web.client.get("/projects/Film/inbox").text
+    assert f'<a class="download" href="/files/Film/{quote(result["inbox_path"])}?download=1" download>' in html
+
+
+@pytest.mark.parametrize("lang,label", [("de", "Herunterladen"), ("tr", "İndir")])
+def test_download_label_translated(web, lang, label):
+    completed_result(web)
+    web.client.post("/language", data={"lang": lang})
+    assert f"download>{label}</a>" in web.client.get("/projects/Film/inbox").text
 
 
 def test_job_status_page_hides_moved_results(web):

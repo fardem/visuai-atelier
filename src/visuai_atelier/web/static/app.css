@@ -162,6 +162,19 @@ figure.tile {
   margin: 0;
 }
 
+/* looks like a button; a link, so the browser saves the file (gallery, inbox, job status) */
+a.download {
+  display: inline-block;
+  margin-top: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  text-decoration: none;
+}
+
 /* Generate, job status, inbox, costs */
 
 form.generate {

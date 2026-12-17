@@ -197,8 +197,10 @@ def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
 
 
 @router.get("/files/{name}/{path:path}")
-def project_file(request: Request, name: str, path: str) -> FileResponse:
-    return FileResponse(image_or_404(request, name, path))
+def project_file(request: Request, name: str, path: str, download: bool = False) -> FileResponse:
+    """The image itself; with ?download=1 as an attachment under its own name (also in the installed app)."""
+    file = image_or_404(request, name, path)
+    return FileResponse(file, filename=file.name if download else None)
 
 
 @router.get("/thumbs/{name}/{path:path}")

@@ -238,7 +238,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 4. The price appears next to **Generate**, on the right under the prompt. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
 5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
 6. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
-7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays.
+7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. **Download** saves the image on your device, on the job page as well.
 
 ### Order of the references
 
@@ -285,6 +285,7 @@ It prints the credit balance and the price of one Full HD image. Neither costs a
 
 The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS. In the top level of a project and in every visible folder except `Inbox`:
 
+- **Download** under each image saves it on your device under its own name, also in the installed app on a phone.
 - **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
 - **Move**: tick images (or **Select all**), choose a project and a folder, then **Move**. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
