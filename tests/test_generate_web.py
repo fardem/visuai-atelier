@@ -789,7 +789,7 @@ def selected(page: str, name: str) -> str:
 
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
-    assert select_options(page, "provider") == ["openai"]
+    assert select_options(page, "provider") == ["openai", "google"]
     assert selected(page, "provider") == "openai"
     assert ">OpenAI<" in page
     assert select_options(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
@@ -970,3 +970,75 @@ def test_prompt_field_has_no_maxlength(web):
     page = web.client.get("/projects/Film/generate").text
     assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
     assert "maxlength" not in (Path(__file__).parents[1] / "src/visuail_atelier/web/static/references.js").read_text()
+
+
+# --- stage 2: Google, upscaled sizes ------------------------------------------------------
+
+
+def test_google_offers_three_models(web):
+    page = model_fields(web, provider="google", model="", channel="")
+    assert select_options(page, "model") == ["nano-banana-3", "nano-banana-2.1", "nano-banana-2-lite"]
+    assert ">Nano Banana 2 Lite<" in page
+    assert select_options(page, "channel") == ["standard", "official"]
+    assert selected(page, "thinking_level") == "high"
+    assert "up to 14 references" in page
+    assert "upscaled" not in page
+
+
+def test_lite_marks_upscaled_sizes(web):
+    page = model_fields(web, provider="google", model="nano-banana-2-lite", channel="", aspect="16:9",
+                        tier="Full HD")
+    assert '<select name="channel"' not in page
+    assert ">HD · 1280×720</option>" in page
+    assert ">Full HD · 1920×1080 · upscaled</option>" in page
+    assert ">QHD · 2560×1440 · upscaled</option>" in page
+    assert ">4K UHD · 3840×2160 · upscaled</option>" in page
+
+
+def test_sizes_endpoint_marks_for_the_model(web):
+    text = web.client.get("/sizes", params={"aspect": "1:1", "provider": "google", "model": "nano-banana-2-lite",
+                                            "channel": "standard"}).text
+    assert ">1K · 1024×1024</option>" in text
+    assert ">2K · 2048×2048 · upscaled</option>" in text
+    assert "upscaled" not in web.client.get("/sizes", params={"aspect": "1:1"}).text
+
+
+def test_aspect_select_sends_the_model(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert 'hx-include="#model-fields"' in re.search(r'<select name="aspect"[^>]*>', page).group(0)
+
+
+def test_gpt_sizes_not_marked(web):
+    assert "upscaled" not in web.client.get("/projects/Film/generate").text
+    web.app.state.db.set_setting("ui.last_generation", {
+        "provider": "openai", "model": "gpt-image-2", "channel": "standard", "aspect": "16:9", "tier": "4K UHD",
+        "count": "1"})
+    page = web.client.get("/projects/Film/generate").text
+    assert selected(page, "model") == "gpt-image-2"
+    assert "upscaled" not in page
+
+
+def test_nb3_count_two_sends_two_tasks(web):
+    job = wait_final(web.app, generate(web, provider="google", model="nano-banana-3", channel="standard",
+                                       thinking_level="high", count="2"))
+    assert job["status"] == "completed"
+    assert job["model_id"] == "nano-banana-3"
+    assert len(web.reapi.submits) == 2
+    for payload in web.reapi.submits:
+        assert (payload["aspect_ratio"], payload["resolution"], payload["thinking_level"],
+                payload["output_format"]) == ("16:9", "2k", "high", "png")
+    assert len(job["results"]) == 2
+
+
+def test_estimate_sums_google_tasks(web):
+    response = web.client.post("/projects/Film/estimate", data=form(provider="google", model="nano-banana-2.1",
+                                                                    channel="standard", count="3"))
+    assert [model for model, _ in web.mcp.estimates] == ["nano-banana-2.1"] * 3
+    assert "30" in response.text
+
+
+@pytest.mark.parametrize("lang,label", [("de", "hochgerechnet"), ("tr", "büyütülmüş")])
+def test_upscaled_label_translated(web, lang, label):
+    web.client.post("/language", data={"lang": lang})
+    assert label in model_fields(web, provider="google", model="nano-banana-2-lite", aspect="16:9")
+

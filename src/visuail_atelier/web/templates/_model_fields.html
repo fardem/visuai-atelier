@@ -26,12 +26,12 @@
   {% endif %}
   <p class="muted model-info">{{ t('generate.model_info', references=caps.max_references, count=caps.max_count, prompt=caps.max_prompt_chars) }}</p>
   <label>{{ t('generate.aspect') }}
-    <select name="aspect" hx-get="/sizes" hx-target="#tier" hx-include="[name='tier']">
+    <select name="aspect" hx-get="/sizes" hx-target="#tier" hx-include="#model-fields">
       {% for a in aspects %}<option value="{{ a }}"{% if a == values.aspect %} selected{% endif %}>{{ a }}</option>{% endfor %}
     </select>
   </label>
-  <label>{{ t('generate.size') }}
-    <select name="tier" id="tier">{% with selected = values.tier %}{% include "_tiers.html" %}{% endwith %}</select>
+  <label class="size-field">{{ t('generate.size') }}
+    <select name="tier" id="tier">{% with selected = values.tier, max_pixels = caps.max_pixels %}{% include "_tiers.html" %}{% endwith %}</select>
   </label>
   {% for setting in caps.settings %}{% set label_key = 'generate.' ~ setting.name %}
   <label>{{ t(label_key) }}

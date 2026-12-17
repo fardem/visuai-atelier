@@ -7,7 +7,7 @@ from visuail_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_ke
 
 
 def test_openai_models_in_order():
-    assert [provider.key for provider in PROVIDERS] == ["openai"]
+    assert [provider.key for provider in PROVIDERS] == ["openai", "google"]
     openai = PROVIDERS[0]
     assert openai.label == "OpenAI"
     assert [(m.key, m.label) for m in openai.models] == [
@@ -18,6 +18,16 @@ def test_openai_models_in_order():
         ("gpt-image-2", "GPT Image 2"),
     ]
     assert DEFAULT_MODEL == "gpt-image-2.6:sunburst"
+
+
+def test_google_models_in_order():
+    google = PROVIDERS[1]
+    assert (google.key, google.label) == ("google", "Google")
+    assert [(m.key, m.label) for m in google.models] == [
+        ("nano-banana-3", "Nano Banana 3"),
+        ("nano-banana-2.1", "Nano Banana 2.1"),
+        ("nano-banana-2-lite", "Nano Banana 2 Lite"),
+    ]
 
 
 def test_every_catalog_model_has_an_adapter():

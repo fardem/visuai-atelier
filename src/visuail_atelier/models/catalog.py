@@ -36,6 +36,11 @@ PROVIDERS: tuple[Provider, ...] = (
         _model("GPT Image 2.5 Flare", "gpt-image-2.5", "flare"),
         _model("GPT Image 2", "gpt-image-2"),
     )),
+    Provider("google", "Google", (
+        _model("Nano Banana 3", "nano-banana-3"),
+        _model("Nano Banana 2.1", "nano-banana-2.1"),
+        _model("Nano Banana 2 Lite", "nano-banana-2-lite"),
+    )),
 )
 
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"

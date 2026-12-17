@@ -1,2 +1,2 @@
-{% for option in tiers %}<option value="{{ option.tier }}"{% if option.tier == selected %} selected{% endif %}>{{ option.tier }} · {{ option.width }}×{{ option.height }}</option>
+{% for option in tiers %}<option value="{{ option.tier }}"{% if option.tier == selected %} selected{% endif %}>{{ option.tier }} · {{ option.width }}×{{ option.height }}{% if max_pixels and option.width * option.height > max_pixels %} · {{ t('generate.upscaled') }}{% endif %}</option>
 {% endfor %}

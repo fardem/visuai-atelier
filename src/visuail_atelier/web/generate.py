@@ -166,12 +166,15 @@ def model_fields(request: Request, name: str) -> HTMLResponse:
 
 
 @router.get("/sizes", response_class=HTMLResponse)
-def size_options(request: Request, aspect: str, tier: str = "") -> HTMLResponse:
+def size_options(request: Request, aspect: str, tier: str = "", provider: str = "", model: str = "",
+                 channel: str = "") -> HTMLResponse:
+    """Size options for an aspect ratio; sizes above the chosen model's pixel limit are marked upscaled."""
     try:
         selected = pick_tier(aspect, tier)
     except UserError:
         raise HTTPException(status_code=400, detail="unknown aspect ratio") from None
-    response = render(request, "_tiers.html", tiers=tiers(aspect), selected=selected)
+    max_pixels = resolve_choice(provider, model, channel).capabilities.max_pixels
+    response = render(request, "_tiers.html", tiers=tiers(aspect), selected=selected, max_pixels=max_pixels)
     response.headers["HX-Trigger"] = "sizes-updated"
     return response
 

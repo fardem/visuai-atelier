@@ -194,6 +194,11 @@ form.generate textarea {
   gap: 0.75rem;
 }
 
+/* two columns wide, so that "upscaled" stays readable in the closed field */
+.fields .size-field {
+  grid-column: span 2;
+}
+
 .fields .model-info {
   grid-column: 1 / -1;
   margin: 0;
