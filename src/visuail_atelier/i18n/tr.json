@@ -114,5 +114,13 @@
   "error.form_incomplete": "Form eksik. Sayfayı yeniden yükleyin.",
   "error.upload_none": "En az bir dosya seçin.",
   "error.upload_too_large": "Yükleme {mb} MB'tan büyük.",
-  "error.upload_not_image": "{name} bir PNG, JPEG veya WebP görseli değil."
+  "error.upload_not_image": "{name} bir PNG, JPEG veya WebP görseli değil.",
+  "nav.jobs": "İşler",
+  "jobs.hint": "Bu projenin son {limit} işi, en yenisi önce. Saatler UTC.",
+  "jobs.created": "Oluşturulma (UTC)",
+  "jobs.status": "Durum",
+  "jobs.empty": "Henüz iş yok.",
+  "job.recheck": "Tekrar kontrol et",
+  "job.recheck_hint": "reAPI'ye durumu tekrar sorar ve hazır görselleri indirir. Hiçbir şey yeniden gönderilmez, ek ücret yoktur.",
+  "costs.unknown": "Maliyeti bilinmeyen işler: {count} (tahmini {estimate} kredi, {usd}). reAPI'de kontrol edin."
 }

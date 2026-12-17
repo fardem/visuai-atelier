@@ -212,7 +212,24 @@ def test_api_key_not_in_repr():
 
 
 def test_download_network_error_is_reapi_error(tmp_path):
-    recorder = Recorder(httpx.ReadError("connection reset"))
+    recorder = Recorder(*(httpx.ReadError("connection reset") for _ in range(3)))
     with pytest.raises(ReapiError):
         make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_download_retries_transient_errors(tmp_path):
+    sleeps: list[float] = []
+    recorder = Recorder(httpx.ReadError("reset"), httpx.Response(503), httpx.Response(200, content=b"ok"))
+    dest = make_client(recorder, sleeps).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert dest.read_bytes() == b"ok"
+    assert len(recorder.requests) == 3
+    assert len(sleeps) == 2
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_not_found_is_not_retried(tmp_path):
+    recorder = Recorder(httpx.Response(404), httpx.Response(200, content=b"ok"))
+    with pytest.raises(ReapiError):
+        make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert len(recorder.requests) == 1

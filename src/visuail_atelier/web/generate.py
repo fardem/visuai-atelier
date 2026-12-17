@@ -38,14 +38,19 @@ DEFAULTS = {
 FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
 BALANCE_CACHE = timedelta(seconds=60)
 UPLOAD_CHUNK = 1024 * 1024
+JOB_HISTORY_LIMIT = 200
 NAME_ATTEMPTS = 100
 
 
-def start_job(app, job_id: str) -> None:
-    """Run a job in a worker thread; the app waits for these briefly on shutdown."""
-    future = asyncio.ensure_future(asyncio.to_thread(app.state.jobs.run_job, job_id))
+def run_in_worker(app, func, *args) -> None:
+    """Run job work in a worker thread; the app waits for these briefly on shutdown."""
+    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
     app.state.workers.add(future)
     future.add_done_callback(app.state.workers.discard)
+
+
+def start_job(app, job_id: str) -> None:
+    run_in_worker(app, app.state.jobs.run_job, job_id)
 
 
 async def read_generation_form(request: Request) -> tuple[dict[str, str], list[str]]:
@@ -287,18 +292,48 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
     return job
 
 
+def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
+
+
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = _job_or_404(request, job_id)
-    return render(request, "job_status.html", job=job, final=job["status"] in FINAL)
+    return render(request, "job_status.html", **_status_context(request, job))
 
 
 @router.get("/jobs/{job_id}/status", response_class=HTMLResponse)
 def job_status(request: Request, job_id: str) -> HTMLResponse:
     job = _job_or_404(request, job_id)
-    final = job["status"] in FINAL
+    context = _status_context(request, job)
     # 286 tells htmx to stop polling.
-    return render(request, "_job_status.html", status_code=286 if final else 200, job=job, final=final)
+    return render(request, "_job_status.html", status_code=286 if context["final"] else 200, **context)
+
+
+@router.post("/jobs/{job_id}/recheck", response_model=None)
+async def recheck_job(request: Request, job_id: str) -> Response:
+    """Ask reAPI again for a failed or unknown job and fetch its images. Never resends."""
+    _job_or_404(request, job_id)
+    jobs = request.app.state.jobs
+    if not await run_in_threadpool(jobs.claim_recheck, job_id):
+        raise HTTPException(status_code=409, detail="this job cannot be checked again")
+    run_in_worker(request.app, jobs.continue_job, job_id)
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.get("/projects/{name}/jobs", response_class=HTMLResponse)
+def jobs_page(request: Request, name: str) -> HTMLResponse:
+    project_or_404(request, name)
+    with request.app.state.db.connect() as conn:
+        rows = [
+            dict(row)
+            for row in conn.execute(
+                """SELECT id, status, model_id, aspect, tier, count, prompt, credits, estimated_credits, created_at
+                   FROM jobs WHERE project = ? ORDER BY created_at DESC LIMIT ?""",
+                (name, JOB_HISTORY_LIMIT),
+            )
+        ]
+    return render(request, "jobs.html", project=name, jobs=rows, limit=JOB_HISTORY_LIMIT)
 
 
 # --- costs and balance ------------------------------------------------------------------
@@ -318,8 +353,13 @@ def costs_page(request: Request, name: str) -> HTMLResponse:
                 (name,),
             )
         ]
+        unknown = conn.execute(
+            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_credits), 0) AS estimate
+               FROM jobs WHERE project = ? AND status = 'unknown' AND credits IS NULL""",
+            (name,),
+        ).fetchone()
     total = sum(row["credits"] for row in rows)
-    return render(request, "costs.html", project=name, rows=rows, total=total)
+    return render(request, "costs.html", project=name, rows=rows, total=total, unknown=dict(unknown))
 
 
 @router.get("/balance", response_class=HTMLResponse)

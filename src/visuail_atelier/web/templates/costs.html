@@ -17,4 +17,7 @@
 {% else %}
 <p class="muted">{{ t('costs.empty') }}</p>
 {% endif %}
+{% if unknown.jobs %}
+<p class="unknown-cost">{{ t('costs.unknown', count=unknown.jobs, estimate=unknown.estimate, usd=unknown.estimate | usd(3)) }}</p>
+{% endif %}
 {% endblock %}

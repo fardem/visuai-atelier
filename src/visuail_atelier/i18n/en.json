@@ -114,5 +114,13 @@
   "error.form_incomplete": "The form is incomplete. Reload the page.",
   "error.upload_none": "Choose at least one file.",
   "error.upload_too_large": "The upload is larger than {mb} MB.",
-  "error.upload_not_image": "{name} is not a PNG, JPEG or WebP image."
+  "error.upload_not_image": "{name} is not a PNG, JPEG or WebP image.",
+  "nav.jobs": "Jobs",
+  "jobs.hint": "The latest {limit} jobs of this project, newest first. Times in UTC.",
+  "jobs.created": "Created (UTC)",
+  "jobs.status": "Status",
+  "jobs.empty": "No jobs yet.",
+  "job.recheck": "Check again",
+  "job.recheck_hint": "Asks reAPI for the status again and fetches finished images. Nothing is sent again, nothing costs extra.",
+  "costs.unknown": "Jobs with unknown cost: {count} (estimated {estimate} credits, {usd}). Check them at reAPI."
 }

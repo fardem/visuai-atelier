@@ -160,7 +160,23 @@ class ReapiClient:
         )
 
     def download(self, url: str, dest: Path) -> Path:
-        """Stream a result file to dest; a failed download leaves nothing behind."""
+        """Stream a result file to dest; retries connection and gateway errors up to three attempts.
+
+        A failed download leaves nothing behind. Reading is free, so retrying is safe.
+        """
+        error: ReapiError | None = None
+        for attempt in range(GET_ATTEMPTS):
+            if attempt:
+                self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS))
+            try:
+                return self._download_once(url, dest)
+            except ReapiError as exc:
+                error = exc
+                if exc.http_status != 0 and exc.http_status not in RETRYABLE_STATUS | {500}:
+                    break
+        raise error
+
+    def _download_once(self, url: str, dest: Path) -> Path:
         partial = dest.with_name(f".{dest.name}.partial")
         try:
             with self._files.stream("GET", url) as response:

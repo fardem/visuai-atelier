@@ -424,3 +424,50 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
 
 def test_app_without_api_key_has_no_job_service(client):
     assert client.app.state.jobs is None
+
+
+
+def test_rejected_key_while_polling_stops_at_once(settings, db, project, handover, clock):
+    client = FakeClient(states=[ReapiError(401, 10001, "invalid api key", "req_9")])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert job["status"] == "unknown"
+    assert "401" in job["error_message"] and "req_9" in job["error_message"]
+    assert len(client.polls) == 1
+    assert len(client.submits) == 1
+
+
+def test_recheck_downloads_after_failed_download(settings, db, project, handover, clock):
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ReapiError(0, message="reset"))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert job["status"] == "failed"
+    client.download_error = None
+    assert service.recheck(job["id"]) is True
+    job = service.get_job(job["id"])
+    assert job["status"] == "completed"
+    assert len(job["results"]) == 1
+    assert len(client.submits) == 1  # never sent again
+
+
+def test_recheck_polls_unknown_job_again(settings, db, project, handover, clock):
+    client = FakeClient(states=[ReapiError(403, 10002, "forbidden")])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert job["status"] == "unknown"
+    client.states = [TaskState("completed", [f"{CDN}/0.png"], 10)]
+    assert service.recheck(job["id"]) is True
+    assert service.get_job(job["id"])["status"] == "completed"
+    assert len(client.submits) == 1
+
+
+def test_recheck_refused_without_task_or_when_done(settings, db, project, handover, clock):
+    client = FakeClient(submit_error=SubmitOutcomeUnknown("lost"))
+    service = make_service(settings, db, handover, client, clock)
+    unknown_without_task = run(service)
+    assert unknown_without_task["status"] == "unknown"
+    assert service.recheck(unknown_without_task["id"]) is False
+    done = run(make_service(settings, db, handover, FakeClient(), clock), token="tok-2")
+    assert done["status"] == "completed"
+    assert service.recheck(done["id"]) is False
+    assert service.can_recheck(done) is False

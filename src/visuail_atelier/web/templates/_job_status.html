@@ -5,6 +5,12 @@
     {% if job.credits is not none %}{{ t('job.credits') }}: {{ job.credits }} ({{ job.credits | usd(3) }}){% elif job.estimated_credits is not none %}{{ t('job.estimate') }}: {{ job.estimated_credits }} ({{ job.estimated_credits | usd(3) }}){% endif %}
   </p>
   {% if job.status == 'unknown' %}<p class="error">{{ t('job.unknown_hint') }}</p>{% endif %}
+  {% if can_recheck %}
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck">
+    <button type="submit">{{ t('job.recheck') }}</button>
+    <span class="muted">{{ t('job.recheck_hint') }}</span>
+  </form>
+  {% endif %}
   {% if job.error_code or job.error_message %}
   <p class="error" role="alert">
     {% if job.error_code %}{{ t('job.error_code') }} {{ job.error_code }}: {% endif %}{{ job.error_message or '' }}

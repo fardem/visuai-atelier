@@ -114,5 +114,13 @@
   "error.form_incomplete": "Das Formular ist unvollständig. Seite neu laden.",
   "error.upload_none": "Mindestens eine Datei auswählen.",
   "error.upload_too_large": "Der Upload ist größer als {mb} MB.",
-  "error.upload_not_image": "{name} ist kein PNG-, JPEG- oder WebP-Bild."
+  "error.upload_not_image": "{name} ist kein PNG-, JPEG- oder WebP-Bild.",
+  "nav.jobs": "Aufträge",
+  "jobs.hint": "Die letzten {limit} Aufträge dieses Projekts, neueste zuerst. Zeiten in UTC.",
+  "jobs.created": "Erstellt (UTC)",
+  "jobs.status": "Status",
+  "jobs.empty": "Noch keine Aufträge.",
+  "job.recheck": "Erneut prüfen",
+  "job.recheck_hint": "Fragt reAPI erneut nach dem Status und holt fertige Bilder. Es wird nichts erneut gesendet, nichts kostet extra.",
+  "costs.unknown": "Aufträge mit unbekannten Kosten: {count} (geschätzt {estimate} Credits, {usd}). Bitte bei reAPI prüfen."
 }

@@ -21,6 +21,7 @@
       {% if current_project %}
       <a href="/projects/{{ current_project | urlencode }}/generate">{{ t('nav.generate') }}</a>
       <a href="/projects/{{ current_project | urlencode }}/inbox">{{ t('nav.inbox') }}</a>
+      <a href="/projects/{{ current_project | urlencode }}/jobs">{{ t('nav.jobs') }}</a>
       <a href="/projects/{{ current_project | urlencode }}/gallery">{{ t('nav.gallery') }}</a>
       <a href="/projects/{{ current_project | urlencode }}/costs">{{ t('nav.costs') }}</a>
       {% endif %}

@@ -601,3 +601,47 @@ def test_balance_fetched_once_for_parallel_requests(web):
     for thread in threads:
         thread.join(5)
     assert web.mcp.balance_calls == 1
+
+
+
+def test_job_page_offers_recheck_and_route_runs_it(web):
+    web.reapi.download_error = ReapiError(0, message="reset")
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    page = web.client.get(f"/jobs/{job_id}").text
+    assert f'action="/jobs/{job_id}/recheck"' in page
+    web.reapi.download_error = None
+    response = web.client.post(f"/jobs/{job_id}/recheck", follow_redirects=False)
+    assert response.status_code == 303
+    assert wait_final(web.app, job_id)["status"] == "completed"
+    assert len(web.reapi.submits) == 1
+
+
+def test_recheck_route_refuses_completed_job(web):
+    job_id = generate(web)
+    wait_final(web.app, job_id)
+    assert web.client.post(f"/jobs/{job_id}/recheck").status_code == 409
+    assert web.client.post("/jobs/nope/recheck").status_code == 404
+
+
+def test_jobs_page_lists_history(web):
+    job_id = generate(web, prompt="F1 at the harbour, morning")
+    wait_final(web.app, job_id)
+    page = web.client.get("/projects/Film/jobs")
+    assert page.status_code == 200
+    assert f"/jobs/{job_id}" in page.text and "F1 at the harbour, morning" in page.text
+    assert "/projects/Film/jobs" in web.client.get("/").text
+    assert web.client.get("/projects/Nope/jobs").status_code == 404
+
+
+def test_costs_page_counts_jobs_with_unknown_cost(web):
+    with web.app.state.db.connect() as conn:
+        conn.execute(
+            """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
+                   options_json, aspect, tier, target_width, target_height, count, status, estimated_credits, created_at)
+               VALUES ('u1', 'u1', 'Film', 'gpt-image-2.6', 'sunburst', 'gpt-image-2.6-sunburst', 'standard', 'p', '[]',
+                   '{}', '16:9', 'Full HD', 1920, 1080, 1, 'unknown', 10, '2026-12-17T10:00:00+00:00')"""
+        )
+    page = web.client.get("/projects/Film/costs").text
+    assert 'class="unknown-cost"' in page
+    assert re.search(r'class="unknown-cost"[^<]*>[^<]*\b1\b', page)

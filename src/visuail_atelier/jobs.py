@@ -46,6 +46,14 @@ class FormAlreadySent(ValueError):
     """The client token belongs to a job with other values (e.g. a form restored by the back button)."""
 
 
+class _Refused(Exception):
+    """reAPI refused reading a task (401/403): polling on would only repeat it."""
+
+    def __init__(self, error: ReapiError) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 class _Stopped(Exception):
     """The app is shutting down; the job stays as it is and is resumed at the next start."""
 
@@ -228,6 +236,39 @@ class JobService:
         self._update(job_id, status="processing")
         return True
 
+    # --- checking again ------------------------------------------------------------
+
+    @staticmethod
+    def can_recheck(job: dict[str, Any]) -> bool:
+        """A failed or unknown job whose reAPI task may still have images to fetch."""
+        return job["status"] in ("failed", "unknown") and any(task["status"] != "failed" for task in job["tasks"])
+
+    def claim_recheck(self, job_id: str) -> bool:
+        """Mark the job as processing again if it may be checked; never sends anything."""
+        job = self.get_job(job_id)
+        if job is None or not self.can_recheck(job):
+            return False
+        with self.db.connect() as conn:
+            claimed = conn.execute(
+                """UPDATE jobs SET status = 'processing', error_code = NULL, error_message = NULL,
+                       request_id = NULL, finished_at = NULL
+                   WHERE id = ? AND status IN ('failed', 'unknown')""",
+                (job_id,),
+            ).rowcount == 1
+        if claimed:
+            logger.info("job %s: checking reAPI again", job_id)
+        return claimed
+
+    def recheck(self, job_id: str) -> bool:
+        """Poll the job's existing tasks again and fetch finished images. Free: nothing is resent."""
+        if not self.claim_recheck(job_id):
+            return False
+        self.continue_job(job_id)
+        return True
+
+    def continue_job(self, job_id: str) -> None:
+        self._continue(job_id)
+
     def _continue(self, job_id: str) -> None:
         """Poll the job's tasks to the end, then store the results."""
         job = self.get_job(job_id)
@@ -236,6 +277,18 @@ class JobService:
             states = self._poll(job_id, task_ids)
         except _Stopped:
             logger.info("job %s: shutting down, will resume polling at the next start", job_id)
+            return
+        except _Refused as refused:
+            error = refused.error
+            self._finish(
+                job_id,
+                "unknown",
+                message=(
+                    f"reAPI refused the status request (HTTP {error.http_status}, code {error.code}, "
+                    f"request_id {error.request_id}): {error.message}. The task may still finish: "
+                    "check REAPI_API_KEY, then use Check again."
+                ),
+            )
             return
         if states is None:
             minutes = round(self.max_poll_seconds / 60)
@@ -270,6 +323,8 @@ class JobService:
                 try:
                     state = self.client.get_task(task_id)
                 except ReapiError as exc:
+                    if exc.http_status in (401, 403):
+                        raise _Refused(exc) from exc
                     logger.warning("job %s: status of %s not available: %s", job_id, task_id, exc)
                     continue
                 if state.status in ("completed", "failed"):
