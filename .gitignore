@@ -1,0 +1,19 @@
+# Secrets and local configuration
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Local data
+*.db
+*.db-wal
+*.db-shm
+
+# Agent workspaces
+.superpowers/

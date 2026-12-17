@@ -1,0 +1,79 @@
+import pytest
+from pydantic import ValidationError
+
+from visuail_atelier import config
+from visuail_atelier.config import Settings
+
+from .conftest import make_settings
+
+
+def test_missing_base_dir_fails(tmp_path, monkeypatch):
+    monkeypatch.delenv("BASE_DIR", raising=False)
+    data = tmp_path / "data"
+    data.mkdir()
+    with pytest.raises(ValidationError) as err:
+        Settings(_env_file=None, data_dir=data, public_base_url="https://a.example")
+    assert "base_dir" in str(err.value)
+
+
+def test_base_dir_must_exist(tmp_path):
+    missing = tmp_path / "not-mounted"
+    with pytest.raises(ValidationError) as err:
+        make_settings(tmp_path, base_dir=missing)
+    assert str(missing) in str(err.value)
+
+
+def test_base_dir_must_be_writable(tmp_path, monkeypatch):
+    monkeypatch.setattr(config.os, "access", lambda path, mode: False)
+    with pytest.raises(ValidationError) as err:
+        make_settings(tmp_path)
+    assert "not writable" in str(err.value)
+
+
+def test_public_base_url_strips_trailing_slash(tmp_path):
+    settings = make_settings(tmp_path, public_base_url="https://a.example/")
+    assert settings.public_base_url == "https://a.example"
+
+
+def test_public_base_url_requires_http_scheme(tmp_path):
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, public_base_url="a.example")
+
+
+def test_defaults_from_concept(tmp_path):
+    settings = make_settings(tmp_path)
+    assert settings.webtemp_ttl_minutes == 60
+    assert settings.webtemp_dirname == "_webtemp"
+    assert settings.folder_inbox == "Eingang"
+    assert settings.folder_references == "Referenzen"
+    assert settings.folder_images == "Bilder"
+    assert settings.folder_original == "_original"
+    assert settings.folder_meta == "_meta"
+    assert settings.handover_backend == "webtemp"
+    assert settings.default_language == "en"
+
+
+def test_api_key_not_in_repr(tmp_path):
+    settings = make_settings(tmp_path, reapi_api_key="secret123")
+    assert "secret123" not in repr(settings)
+    assert settings.reapi_api_key.get_secret_value() == "secret123"
+
+
+def test_settings_load_from_env(tmp_path, monkeypatch):
+    base = tmp_path / "b"
+    data = tmp_path / "d"
+    base.mkdir()
+    data.mkdir()
+    monkeypatch.setenv("BASE_DIR", str(base))
+    monkeypatch.setenv("DATA_DIR", str(data))
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://env.example")
+    monkeypatch.setenv("WEBTEMP_TTL_MINUTES", "15")
+    settings = config.load_settings()
+    assert settings.base_dir == base
+    assert settings.webtemp_ttl_minutes == 15
+
+
+def test_healthz(client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
