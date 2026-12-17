@@ -121,20 +121,22 @@ Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hoc
 - Nano Banana kennt keine Pixelgrößen, nur Stufen (1K, 2K, 4K, 8K) und Seitenverhältnisse.
 - Die App wählt die kleinste Stufe, die die Zielgröße in beiden Kanten erreicht, und skaliert dann hochwertig (Lanczos) mit mittigem Zuschnitt auf die exakte Zielgröße.
 - Option „Beste Qualität“: immer 4K erzeugen und herunterskalieren. Im Standard-Kanal kosten 1K bis 4K gleich viel.
-- Die tatsächliche Größe aus der gelieferten Datei auslesen, nicht annehmen.
+- Die tatsächliche Größe aus der gelieferten Datei auslesen, nicht annehmen. reAPI dokumentiert keine Pixelgrößen je Stufe (Stand 17.12.2026).
 
 ### Ausgabe
 
 - Immer als PNG speichern.
 - GPT liefert standardmäßig PNG. Nano Banana 3 mit `output_format: png` anfordern.
 - Modelle ohne Formatfeld (Nano Banana 2.1, Nano Banana Pro): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
+  - Nano Banana 2.1 liefert laut Doku JPEG.
+  - Nano Banana Pro: Das Doku-Beispiel zeigt PNG, ausdrücklich beschrieben ist es nicht.
 - Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann.
 
 ## 7. Modelle und Einstellungen
 
 Feldnamen unterscheiden sich je Modell (z. B. `aspect_ratio` gegenüber `size`, `2k` gegenüber `2K`). Deshalb gibt es pro Modell einen eigenen Adapter.
 
-Schemas am 17.12.2026 mit dem reAPI-MCP geprüft (`get_model_schema`). Die Schemas sind laut reAPI nur ein Teilvertrag: Bedingungen, Grenzen über mehrere Felder und Groß-/Kleinschreibung prüft erst die API. Ein abgelehnter Auftrag liefert HTTP 400 mit der genauen Ursache. `resolution` ist in allen Schemas ein freier Text ohne feste Werteliste.
+Schemas am 17.12.2026 mit dem reAPI-MCP geprüft (`get_model_schema`). Die Schemas sind laut reAPI nur ein Teilvertrag: Bedingungen, Grenzen über mehrere Felder und Groß-/Kleinschreibung prüft erst die API. Ein abgelehnter Auftrag liefert HTTP 400 mit der genauen Ursache. `resolution` ist in allen Schemas ein freier Text ohne feste Werteliste. Laut Doku ist die Schreibweise bei Nano Banana 3, 2.1 und Pro egal (`4k` = `4K`).
 
 Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft. 1 Credit = 0,001 $.
 
@@ -149,14 +151,14 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 - Felder:
   - `prompt` (Pflicht, bis 32.000 Zeichen)
   - `image_urls` (1–16, png/jpeg/webp, bis 50 MB; macht den Auftrag zur Bearbeitung)
-  - `mask_url`
-  - `markup_url` (Bedeutung noch nicht geprüft)
-  - `size` (BREITExHÖHE)
+  - `mask_url`: PNG, dessen transparenter Bereich neu erzeugt wird. Braucht `image_urls`, nicht zusammen mit `markup_url`.
+  - `markup_url`: PNG mit eigenen Markierungen auf transparenter Ebene, gleich groß wie das erste Referenzbild. Braucht `image_urls`, nicht zusammen mit `mask_url`.
+  - `size` (`auto` oder BREITExHÖHE)
   - `quality` (auto, low, medium, high, xhigh, max)
   - `complexity` (low, medium, high; Standard high)
-  - `background` (auto, opaque, transparent)
+  - `background` (auto, opaque, transparent; transparent nicht mit jpeg)
   - `output_format` (png, jpeg, gif, svg; Standard png)
-  - `output_compression` (0–100)
+  - `output_compression` (0–100, nur bei jpeg)
   - `n` (1–10, jedes Bild einzeln berechnet)
   - `moderation` (auto, low)
   - `frame_count` (2–16) und `frame_duration_ms` (ab 20): für animierte Ausgabe, im Atelier nicht genutzt
@@ -170,7 +172,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 - IDs: `nano-banana-3` (Standard, pro Bild), `nano-banana-3-official` (nach Tokens).
 - Felder:
-  - `prompt` (laut Schema kein Pflichtfeld, z. B. für `task: upscale`)
+  - `prompt` (laut Schema kein Pflichtfeld; bei `task: upscale` verboten, sonst HTTP 400)
   - `task` (generate, upscale, svg_layering)
   - `aspect_ratio` (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1, auto)
   - `resolution` (1k, 2k, 4k, 8k)
@@ -195,7 +197,8 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
   - `resolution` (1K, 2K, 4K)
   - `image_urls` (bis 14)
   - `n` = 1
-  - `official_fallback` (ja/nein; Bedeutung noch nicht geprüft)
+  - `official_fallback` (ja/nein; in der Doku nicht beschrieben, daher nicht nutzen)
+- Mit Referenzen, aber ohne `size` übernimmt die Ausgabe die Auflösung des ersten Referenzbilds. Die App schickt `size` deshalb immer mit.
 - Preise:
   - Standard: 2K 0,025 $, 4K 0,030 $.
   - Official: 2K 0,108 $.
@@ -296,6 +299,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Kein automatisches Wiederholen. Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
 - Fehlgeschlagene Aufträge erstattet reAPI automatisch, außer ein Modell dokumentiert, dass eine blockierte Ausgabe trotzdem berechnet wird. Maßgeblich ist immer `usage.credits`.
 - Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
+- reAPI-Credits verfallen nicht (laut reAPI-Doku).
 
 ## 12. reAPI – technische Eckdaten
 
@@ -346,16 +350,20 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 16. Offen
 
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
-- Liefern Nano Banana 2.1 und Pro PNG oder JPEG? Welche Pixelgrößen gibt es je Stufe?
+- Welches Format liefert Nano Banana Pro (PNG oder JPEG)? Nur mit Testauftrag klärbar.
+- Welche Pixelgrößen gibt es je Stufe (1K, 2K, 4K, 8K) bei Nano Banana? reAPI dokumentiert sie nicht, nur mit Testaufträgen klärbar.
 - Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
-- Welche Schreibweise nimmt `resolution` je Modell an (`4k` oder `4K`)? Die Schemas legen sie nicht fest.
-- Was bewirken `markup_url` (GPT) und `official_fallback` (Pro)?
-- Verfallen reAPI-Credits?
+- MCP-Endpunkt: Antwortformat (JSON oder SSE) und ob ein `initialize` nötig ist. Klärbar mit dem API-Schlüssel, ohne Kosten.
 
 Erledigt (17.12.2026):
 - Basis-URL der API: `https://api.reapi.ai/v1`.
 - Kostenschätzung per REST: gibt es nicht, nur per MCP (`estimate_cost`).
 - Preis und Guthaben: Die App fragt beides direkt am MCP-Endpunkt ab (Abschnitte 11 und 12).
+- Schreibweise von `resolution`: bei Nano Banana 3, 2.1 und Pro egal.
+- `markup_url` (GPT): Markierungen auf transparenter Ebene für gezielte Bearbeitung (Abschnitt 7).
+- `official_fallback` (Pro): nicht dokumentiert, wird nicht genutzt.
+- Nano Banana 2.1 liefert JPEG.
+- reAPI-Credits verfallen nicht.
 
 ## 17. Quellen für den Bau mit Claude Code
 
