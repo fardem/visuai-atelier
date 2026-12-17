@@ -4,6 +4,26 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.4.0] - 2026-12-17
+
+Choosing the model: provider → model → channel. No changes to `.env` are needed.
+
+### Added
+
+- On **Generate**, choose the provider, then its model, then the channel. The channel field appears only when a model has more than one.
+- Models: GPT Image 2.5 Sunburst and Flare (standard, adobe, official) and GPT Image 2 (standard, adobe, official, beta), next to GPT Image 2.6.
+- A line under the choice shows the model's limits: references, images per job, prompt length.
+- More references or a longer prompt than the model takes are marked, with a note; **Generate** stays blocked until they fit. Nothing is removed or shortened.
+- GPT Image 2 standard and beta make one image per request: several images are sent as one request each, in one job, with the prices added up.
+
+### Changed
+
+- The fields follow the model: settings it does not have disappear (e.g. complexity on 2.5, quality on GPT Image 2 standard). Values the new model also knows stay; the others take its defaults. The price is asked again after each change.
+- The last choice remembers provider, model and channel. A choice saved by 0.3 opens with the default model, GPT Image 2.6 Sunburst.
+- **Generate** and the price sit on the right, directly under the prompt.
+- The server checks each job against the chosen model before anything is sent; an unknown model, channel or setting is refused.
+- Line breaks in the prompt count as one character, as in the browser.
+
 ## [0.3.2] - 2026-12-17
 
 Pages fit on phones. No changes to `.env` are needed.

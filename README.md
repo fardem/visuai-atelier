@@ -13,7 +13,7 @@ Build phases 1 and 2 are done:
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
 - Docker image and docker-compose file.
-- Generating with GPT Image 2.6 (Sunburst and Flare, channels standard, adobe and official), up to 16 references in the order you choose (image 1, image 2, …), exact output sizes.
+- Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2), chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
 - Price before sending, credit balance in the header, costs per month, model and channel.
 - Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
 - File management in the gallery: new folders, uploads (also by drag and drop), moving between folders and projects, renaming.
@@ -238,9 +238,9 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 ## Generating
 
 1. Choose a project, then **Generate**.
-2. Write the prompt, choose model, channel, aspect ratio, size, quality, complexity and number of images. The prompt field grows with the text up to twice its height. Drag its lower right corner to make it bigger or smaller: that size becomes the new starting size and is kept in this browser.
-3. Click references from `References/` and `Images/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten). Up to 16 can be chosen.
-4. The price appears next to the button. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
+2. Write the prompt, choose provider, model and channel (see below), aspect ratio, size, the model's settings and number of images. The prompt field grows with the text up to twice its height. Drag its lower right corner to make it bigger or smaller: that size becomes the new starting size and is kept in this browser.
+3. Click references from `References/` and `Images/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten). Up to 16 can be chosen, or fewer if the model takes fewer.
+4. The price appears next to **Generate**, on the right under the prompt. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
 5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
 6. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
 7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays.
@@ -251,7 +251,21 @@ The chosen references line up under the prompt in the order you clicked them, ea
 
 > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
 
-Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once 16 are chosen, the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
+Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once the model's limit is reached (16 for GPT Image), the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
+
+### Choosing the model
+
+First the **provider**, then its **model**, then the **channel** (the channel field appears only when a model has more than one). A line under the choice shows the model's limits: references, images per job and prompt length. Aspect ratio and size work the same for every model; the Atelier always delivers the exact size.
+
+| Model | Channels | Settings |
+|---|---|---|
+| GPT Image 2.6 Sunburst, Flare | standard, adobe, official | quality, complexity |
+| GPT Image 2.5 Sunburst, Flare | standard, adobe, official | quality |
+| GPT Image 2 | standard, adobe, official, beta | quality on adobe and official only |
+
+Sunburst is meant for details and consistency (references, start frames), Flare is fast and good at layouts. Standard is a flat price per image; official is billed by tokens and can cost much more at quality high, so check the price before sending. GPT Image 2 standard and beta make one image per request: with several images the Atelier sends one request per image, still as one job.
+
+When you switch to another model, settings it also knows stay, the others take its defaults. The last choice is kept. If more references are chosen than the new model takes, the extra ones are marked and a note says how many to remove; a prompt that is too long gets a note as well. **Generate** stays blocked until both fit; nothing is removed or shortened for you.
 
 If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.
 
