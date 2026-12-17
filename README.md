@@ -13,7 +13,7 @@ Build phases 1 and 2 are done:
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
 - Docker image and docker-compose file.
-- Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2), chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
+- Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2) and with Google's Nano Banana 3, 2.1 and 2 Lite, chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
 - Price before sending, credit balance in the header, costs per month, model and channel.
 - Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
 - File management in the gallery: new folders, uploads (also by drag and drop), moving between folders and projects, renaming.
@@ -251,7 +251,7 @@ The chosen references line up under the prompt in the order you clicked them, ea
 
 > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
 
-Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once the model's limit is reached (16 for GPT Image), the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
+Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once the model's limit is reached (16 for GPT Image, 14 for Nano Banana 3 and 2.1, 10 for 2 Lite), the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
 
 ### Choosing the model
 
@@ -262,8 +262,15 @@ First the **provider**, then its **model**, then the **channel** (the channel fi
 | GPT Image 2.6 Sunburst, Flare | standard, adobe, official | quality, complexity |
 | GPT Image 2.5 Sunburst, Flare | standard, adobe, official | quality |
 | GPT Image 2 | standard, adobe, official, beta | quality on adobe and official only |
+| Nano Banana 3 (Google) | standard, official | thinking level |
+| Nano Banana 2.1 (Google) | standard, official | thinking level |
+| Nano Banana 2 Lite (Google) | standard | none |
 
-Sunburst is meant for details and consistency (references, start frames), Flare is fast and good at layouts. Standard is a flat price per image; official is billed by tokens and can cost much more at quality high, so check the price before sending. GPT Image 2 standard and beta make one image per request: with several images the Atelier sends one request per image, still as one job.
+Sunburst is meant for details and consistency (references, start frames), Flare is fast and good at layouts. Standard is a flat price per image; official is billed by tokens and can cost much more at quality high, so check the price before sending.
+
+GPT Image 2 standard and beta and the Nano Banana models make one image per request: with several images the Atelier sends one request per image, still as one job. If some of them fail (for example blocked by Google's content filter), the job keeps the images that arrived and says how many failed and why. Nano Banana 3 and 2.1 take a thinking level (minimal, medium, high; default high). Nano Banana 2 Lite is the cheapest of the three: it takes up to 10 references and 20,000 characters and always delivers about 1376×768 pixels at 16:9.
+
+A size larger than the model delivers is marked **upscaled** in the size field: you can still choose it, but the Atelier scales the model's image up to the exact size, so it holds no more detail than the model's own. Today this applies to 2 Lite, where every size above about 1 megapixel is marked; GPT Image and Nano Banana 3 and 2.1 deliver every size in the list.
 
 When you switch to another model, settings it also knows stay, the others take its defaults. The last choice is kept. If more references are chosen than the new model takes, the extra ones are marked and a note says how many to remove; a prompt that is too long gets a note as well. **Generate** stays blocked until both fit; nothing is removed or shortened for you.
 

@@ -4,6 +4,21 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.5.0] - 2026-12-17
+
+Google models. No changes to `.env` are needed.
+
+### Added
+
+- Provider **Google** with Nano Banana 3 (standard, official), Nano Banana 2.1 (standard, official) and Nano Banana 2 Lite (standard). Nano Banana 3 and 2.1 take up to 14 references and a thinking level (minimal, medium, high; default high); 2 Lite takes up to 10 references and prompts up to 20,000 characters.
+- Sizes larger than the chosen model delivers are marked "upscaled" in the size field (German "hochgerechnet"). They stay selectable; the Atelier scales the image up to the exact size. GPT Image models are never marked.
+
+### Changed
+
+- When some images of a job fail and others arrive, the job keeps the delivered images and is marked done, with a note how many failed and why (e.g. "1 of 3 images failed: …").
+- The size field is two columns wide, so the mark stays readable.
+- The Nano Banana models deliver JPEG: the untouched image in `_original/` keeps `.jpg`, the inbox copy is PNG at the exact size as before.
+
 ## [0.4.0] - 2026-12-17
 
 Choosing the model: provider → model → channel. No changes to `.env` are needed.
