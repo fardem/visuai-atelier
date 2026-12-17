@@ -18,6 +18,7 @@ from visuail_atelier.reapi.client import ReapiError, TaskState
 from visuail_atelier.reapi.mcp import McpError
 
 from .conftest import make_settings
+from .fake_models import use_small_model
 from .test_jobs import CDN, FakeClient
 
 TEMPLATES = Path(__file__).parent.parent / "src" / "visuail_atelier" / "web" / "templates"
@@ -68,7 +69,8 @@ def web(tmp_path, clock):
 def form(**overrides) -> dict:
     values = {
         "client_token": "tok-1",
-        "variant": "sunburst",
+        "provider": "openai",
+        "model": "gpt-image-2.6:sunburst",
         "channel": "standard",
         "aspect": "16:9",
         "tier": "Full HD",
@@ -177,9 +179,10 @@ def test_generate_rejects_reference_outside_project(web):
 
 
 def test_generate_remembers_last_settings(web):
-    wait_final(web.app, generate(web, variant="flare", channel="adobe", aspect="9:16", tier="QHD", count="2"))
+    wait_final(web.app, generate(web, model="gpt-image-2.6:flare", channel="adobe", aspect="9:16", tier="QHD",
+                                 count="2"))
     page = web.client.get("/projects/Film/generate").text
-    assert re.search(r'<option value="flare" selected', page)
+    assert re.search(r'<option value="gpt-image-2.6:flare" selected', page)
     assert re.search(r'<option value="adobe" selected', page)
     assert re.search(r'<option value="9:16" selected', page)
     assert re.search(r'<option value="QHD" selected', page)
@@ -761,3 +764,168 @@ def test_selected_reference_tiles_have_no_arrow_buttons(web):
     assert 'data-action="left"' not in page and 'data-action="right"' not in page
     assert "◀" not in page and "▶" not in page
     assert page.count('data-action="remove"') == 3 and page.count('data-action="first"') == 3
+
+
+# --- model choice: provider → model → channel ---------------------------------------------
+
+
+def model_fields(web, **params) -> str:
+    response = web.client.get("/projects/Film/model-fields", params=params)
+    assert response.status_code == 200, response.text
+    return response.text
+
+
+def select_options(page: str, name: str) -> list[str]:
+    block = re.search(rf'<select name="{name}"[^>]*>(.*?)</select>', page, re.S)
+    assert block, f"no select {name}"
+    return re.findall(r'<option value="([^"]*)"', block.group(1))
+
+
+def selected(page: str, name: str) -> str:
+    block = re.search(rf'<select name="{name}"[^>]*>(.*?)</select>', page, re.S)
+    match = re.search(r'<option value="([^"]*)" selected', block.group(1))
+    return match.group(1) if match else ""
+
+
+def test_generate_page_offers_provider_model_channel(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert select_options(page, "provider") == ["openai"]
+    assert selected(page, "provider") == "openai"
+    assert ">OpenAI<" in page
+    assert select_options(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
+                                             "gpt-image-2.5:flare", "gpt-image-2"]
+    assert ">GPT Image 2.5 Flare<" in page
+    assert select_options(page, "channel") == ["standard", "adobe", "official"]
+    assert "up to 16 references" in page
+    assert 'name="variant"' not in page
+
+
+def test_model_fields_follow_the_model(web):
+    response = web.client.get("/projects/Film/model-fields", params={
+        "provider": "openai", "model": "gpt-image-2.5:flare", "channel": "standard", "quality": "max",
+        "complexity": "high"})
+    assert response.headers["HX-Trigger"] == "model-updated"
+    assert selected(response.text, "quality") == "max"
+    assert 'name="complexity"' not in response.text
+    page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
+    assert 'name="quality"' not in page
+    assert select_options(page, "channel") == ["standard", "adobe", "official", "beta"]
+    page = model_fields(web, provider="openai", model="gpt-image-2", channel="adobe", quality="max")
+    assert selected(page, "quality") == "high"
+
+
+def test_model_fields_keep_size_and_count(web):
+    page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard", aspect="9:16",
+                        tier="QHD", count="3")
+    assert selected(page, "aspect") == "9:16"
+    assert selected(page, "tier") == "QHD"
+    assert 'name="count" value="3"' in page
+
+
+def test_model_fields_request_carries_no_prompt(web):
+    page = web.client.get("/projects/Film/generate").text
+    for name in ("provider", "model", "channel"):
+        tag = re.search(rf'<select name="{name}"[^>]*>', page).group(0)
+        assert 'hx-include="#model-fields"' in tag
+        assert 'hx-get="/projects/Film/model-fields"' in tag
+    fields = model_fields(web)
+    assert fields.lstrip().startswith('<div id="model-fields"')
+    assert 'name="prompt"' not in fields
+
+
+def test_single_channel_model_has_no_channel_select(web, monkeypatch):
+    use_small_model(monkeypatch)
+    page = model_fields(web, provider="test", model="test-small", channel="adobe")
+    assert '<select name="channel"' not in page
+    assert '<input type="hidden" name="channel" value="standard">' in page
+    assert 'data-max-references="2"' in page
+    assert select_options(page, "style") == ["plain", "fancy"]
+
+
+def test_gpt2_standard_count_three_sends_three_tasks(web):
+    job = wait_final(web.app, generate(web, model="gpt-image-2", channel="standard", count="3", quality="max",
+                                       complexity="high"))
+    assert job["status"] == "completed"
+    assert job["model_id"] == "gpt-image-2"
+    assert len(web.reapi.submits) == 3
+    for payload in web.reapi.submits:
+        assert payload["size"] == "16:9" and payload["resolution"] == "2k"
+        assert not {"quality", "complexity", "n"} & set(payload)
+    assert len(job["results"]) == 3
+
+
+@pytest.mark.parametrize("overrides", [{"model": "midjourney"}, {"model": "gpt-image-2", "channel": "cheap"}])
+def test_unknown_model_or_channel_refused(web, overrides):
+    response = web.client.post("/projects/Film/generate", data=form(**overrides))
+    assert response.status_code == 400
+    assert "Unknown model or channel" in response.text
+    assert web.reapi.submits == []
+
+
+def test_setting_not_allowed_for_the_model_refused(web):
+    response = web.client.post("/projects/Film/generate", data=form(model="gpt-image-2", channel="adobe", quality="max"))
+    assert response.status_code == 400
+    assert "This setting is not allowed: quality" in response.text
+    assert web.reapi.submits == []
+
+
+def test_old_remembered_settings_open_the_default_model(web):
+    web.app.state.db.set_setting("ui.last_generation", {
+        "variant": "flare", "channel": "adobe", "aspect": "9:16", "tier": "QHD", "quality": "max",
+        "complexity": "high", "count": "2"})
+    response = web.client.get("/projects/Film/generate")
+    assert response.status_code == 200
+    page = response.text
+    assert selected(page, "model") == "gpt-image-2.6:sunburst"
+    assert selected(page, "channel") == "adobe"
+    assert selected(page, "aspect") == "9:16"
+
+
+def test_generate_remembers_the_model_choice(web):
+    wait_final(web.app, generate(web, model="gpt-image-2", channel="official", quality="medium"))
+    page = web.client.get("/projects/Film/generate").text
+    assert selected(page, "model") == "gpt-image-2"
+    assert selected(page, "channel") == "official"
+    assert selected(page, "quality") == "medium"
+
+
+def test_estimate_follows_the_model(web):
+    response = web.client.post("/projects/Film/estimate", data=form(model="gpt-image-2", channel="standard",
+                                                                    count="2"))
+    assert [model for model, _ in web.mcp.estimates] == ["gpt-image-2", "gpt-image-2"]
+    assert "20" in response.text
+
+
+def test_estimate_prices_what_the_new_model_fields_will_show(web):
+    # The model select fires the estimate before the model fields are swapped in: quality "max" is
+    # still in the form although GPT Image 2 Adobe shows "high".
+    response = web.client.post("/projects/Film/estimate", data=form(model="gpt-image-2", channel="adobe",
+                                                                    quality="max"))
+    [(model, payload)] = web.mcp.estimates
+    assert model == "gpt-image-2-adobe" and payload["quality"] == "high"
+    assert "Price unknown" not in response.text
+
+
+def test_price_refreshes_after_model_change(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert "model-updated from:body" in re.search(r'<div id="price"[^>]*>', page).group(0)
+
+
+def test_every_model_setting_has_a_label():
+    from visuail_atelier.models import get_adapter
+    from visuail_atelier.models.catalog import PROVIDERS
+
+    catalog = json.loads(CATALOG.read_text("utf-8"))
+    names = set()
+    for provider in PROVIDERS:
+        for model in provider.models:
+            adapter = get_adapter(model.family)
+            for channel in adapter.channels:
+                names |= {setting.name for setting in adapter.capabilities(model.variant, channel).settings}
+    assert names and not sorted(name for name in names if f"generate.{name}" not in catalog)
+
+
+@pytest.mark.parametrize("lang,label", [("de", "Anbieter"), ("tr", "Sağlayıcı"), ("en", "Provider")])
+def test_provider_label_translated(web, lang, label):
+    web.client.post("/language", data={"lang": lang})
+    assert label in web.client.get("/projects/Film/generate").text

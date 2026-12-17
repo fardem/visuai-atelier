@@ -51,7 +51,8 @@
   "generate.no_key": "Generieren ist nicht eingerichtet: REAPI_API_KEY in der .env setzen und den Container neu starten.",
   "generate.error": "Nicht gesendet",
   "generate.prompt": "Prompt",
-  "generate.variant": "Modell",
+  "generate.provider": "Anbieter",
+  "generate.model": "Modell",
   "generate.channel": "Kanal",
   "generate.aspect": "Seitenverhältnis",
   "generate.size": "Größe",
@@ -155,5 +156,8 @@
   "generate.reference_order_hint": "Im Prompt sprichst du sie als Bild 1, Bild 2 … in dieser Reihenfolge an. Festhalten und ziehen sortiert um, ein Tipp auf die Zahl macht das Bild zu Bild 1.",
   "generate.reference_limit": "Höchstens {max} Referenzen. Nimm eine heraus, um eine andere zu wählen.",
   "generate.make_first": "Zu Bild 1 machen",
-  "generate.remove_reference": "Herausnehmen"
+  "generate.remove_reference": "Herausnehmen",
+  "generate.model_info": "bis {references} Referenzen · bis {count} Bilder · Prompt bis {prompt} Zeichen",
+  "generate.over_references": "Dieses Modell nimmt höchstens {max} Referenzen. Nimm {extra} heraus.",
+  "generate.over_prompt": "Der Prompt hat {length} Zeichen; dieses Modell nimmt höchstens {max}."
 }

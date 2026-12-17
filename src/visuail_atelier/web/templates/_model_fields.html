@@ -1,0 +1,46 @@
+{% set caps = choice.capabilities %}
+{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-fields" hx-target="#model-fields" hx-swap="outerHTML"{% endset %}
+<div id="model-fields" class="fields" data-max-references="{{ caps.max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
+     data-count-text="{{ t('generate.selected_count', count='{count}', max=caps.max_references) }}"
+     data-limit-text="{{ t('generate.reference_limit', max=caps.max_references) }}"
+     data-over-references-text="{{ t('generate.over_references', max='{max}', extra='{extra}') }}"
+     data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
+  <label>{{ t('generate.provider') }}
+    <select name="provider" {{ refresh }}>
+      {% for p in providers %}<option value="{{ p.key }}"{% if p.key == choice.provider.key %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('generate.model') }}
+    <select name="model" {{ refresh }}>
+      {% for m in choice.provider.models %}<option value="{{ m.key }}"{% if m.key == choice.model.key %} selected{% endif %}>{{ m.label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if choice.channels | length > 1 %}
+  <label>{{ t('generate.channel') }}
+    <select name="channel" {{ refresh }}>
+      {% for c in choice.channels %}<option value="{{ c }}"{% if c == choice.channel %} selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  {% else %}
+  <input type="hidden" name="channel" value="{{ choice.channel }}">
+  {% endif %}
+  <p class="muted model-info">{{ t('generate.model_info', references=caps.max_references, count=caps.max_count, prompt=caps.max_prompt_chars) }}</p>
+  <label>{{ t('generate.aspect') }}
+    <select name="aspect" hx-get="/sizes" hx-target="#tier" hx-include="[name='tier']">
+      {% for a in aspects %}<option value="{{ a }}"{% if a == values.aspect %} selected{% endif %}>{{ a }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('generate.size') }}
+    <select name="tier" id="tier">{% with selected = values.tier %}{% include "_tiers.html" %}{% endwith %}</select>
+  </label>
+  {% for setting in caps.settings %}{% set label_key = 'generate.' ~ setting.name %}
+  <label>{{ t(label_key) }}
+    <select name="{{ setting.name }}">
+      {% for v in setting.values %}<option value="{{ v }}"{% if v == values[setting.name] %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endfor %}
+  <label>{{ t('generate.count') }}
+    <input type="number" name="count" value="{{ values.count }}" min="1" max="{{ caps.max_count }}" required>
+  </label>
+</div>

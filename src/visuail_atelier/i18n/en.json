@@ -51,7 +51,8 @@
   "generate.no_key": "Generating is not configured: set REAPI_API_KEY in the .env file and restart the container.",
   "generate.error": "Not sent",
   "generate.prompt": "Prompt",
-  "generate.variant": "Model",
+  "generate.provider": "Provider",
+  "generate.model": "Model",
   "generate.channel": "Channel",
   "generate.aspect": "Aspect ratio",
   "generate.size": "Size",
@@ -155,5 +156,8 @@
   "generate.reference_order_hint": "In the prompt, refer to them as image 1, image 2, … in this order. Hold and drag to reorder; tap a number to make that image image 1.",
   "generate.reference_limit": "At most {max} references. Remove one to choose another.",
   "generate.make_first": "Make this image 1",
-  "generate.remove_reference": "Remove"
+  "generate.remove_reference": "Remove",
+  "generate.model_info": "up to {references} references · up to {count} images · prompt up to {prompt} characters",
+  "generate.over_references": "This model takes at most {max} references. Remove {extra}.",
+  "generate.over_prompt": "The prompt has {length} characters; this model takes at most {max}."
 }

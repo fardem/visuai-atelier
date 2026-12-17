@@ -13,7 +13,7 @@
   <input type="hidden" name="client_token" value="{{ client_token }}">
 
   <label class="wide">{{ t('generate.prompt') }}
-    <textarea name="prompt" rows="7" maxlength="32000" required data-autogrow>{{ values.prompt }}</textarea>
+    <textarea name="prompt" rows="7" maxlength="{{ max_prompt }}" required data-autogrow>{{ values.prompt }}</textarea>
   </label>
 
   <section class="selected-references">
@@ -28,39 +28,7 @@
     <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
   </section>
 
-  <div class="fields">
-    <label>{{ t('generate.variant') }}
-      <select name="variant">
-        {% for v in variants %}<option value="{{ v }}"{% if v == values.variant %} selected{% endif %}>{{ v }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>{{ t('generate.channel') }}
-      <select name="channel">
-        {% for c in channels %}<option value="{{ c }}"{% if c == values.channel %} selected{% endif %}>{{ c }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>{{ t('generate.aspect') }}
-      <select name="aspect" hx-get="/sizes" hx-target="#tier" hx-include="[name='tier']">
-        {% for a in aspects %}<option value="{{ a }}"{% if a == values.aspect %} selected{% endif %}>{{ a }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>{{ t('generate.size') }}
-      <select name="tier" id="tier">{% with selected = values.tier %}{% include "_tiers.html" %}{% endwith %}</select>
-    </label>
-    <label>{{ t('generate.quality') }}
-      <select name="quality">
-        {% for q in qualities %}<option value="{{ q }}"{% if q == values.quality %} selected{% endif %}>{{ q }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>{{ t('generate.complexity') }}
-      <select name="complexity">
-        {% for c in complexities %}<option value="{{ c }}"{% if c == values.complexity %} selected{% endif %}>{{ c }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>{{ t('generate.count') }}
-      <input type="number" name="count" value="{{ values.count }}" min="1" max="10" required>
-    </label>
-  </div>
+  {% include "_model_fields.html" %}
 
   <fieldset class="references">
     <legend>{{ t('generate.references') }} <span class="muted">({{ t('generate.references_hint', max=max_references) }})</span></legend>
@@ -82,7 +50,7 @@
 
   <div class="submit-row">
     <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
-         hx-trigger="load, change from:closest form, sizes-updated from:body">
+         hx-trigger="load, change from:closest form, sizes-updated from:body, model-updated from:body">
       <span class="muted">{{ t('generate.price_loading') }}</span>
       <input type="hidden" name="estimated_credits" value="">
     </div>

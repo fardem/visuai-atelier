@@ -14,7 +14,8 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..jobs import FINAL, FormAlreadySent, JobRequest
 from ..models import GenerationSpec, get_adapter
-from ..models.gpt_image import Gpt26Adapter
+from ..models import catalog
+from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
 from .deps import render
@@ -23,14 +24,12 @@ from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
 
-FAMILY = Gpt26Adapter.family
 DEFAULTS = {
-    "variant": "sunburst",
+    "provider": "openai",
+    "model": DEFAULT_MODEL,
     "channel": "standard",
     "aspect": "16:9",
     "tier": "Full HD",
-    "quality": "max",
-    "complexity": "high",
     "count": "1",
 }
 FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
@@ -50,31 +49,69 @@ def start_job(app, job_id: str) -> None:
 
 
 async def read_generation_form(request: Request) -> tuple[dict[str, str], list[str]]:
+    """All single form fields (the model's settings vary), the prompt unstripped, and the references in order."""
     data = await request.form()
-    values = {name: str(data.get(name, "")).strip() for name in FIELDS}
+    values = dict.fromkeys(FIELDS, "")
+    values.update({name: str(value).strip() for name, value in data.items() if name != "references"})
     values["prompt"] = str(data.get("prompt", ""))
     return values, [str(ref) for ref in data.getlist("references")]
 
 
+def shown_choice(values: dict[str, str]) -> Choice:
+    """The valid choice closest to the form values; puts it and valid setting values back into values.
+
+    Used to show the form and to price it while the model fields are being swapped; never when sending.
+    """
+    choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""))
+    values.update(provider=choice.provider.key, model=choice.model.key, channel=choice.channel)
+    for setting in choice.capabilities.settings:
+        if values.get(setting.name) not in setting.values:
+            values[setting.name] = setting.default
+    return choice
+
+
 def job_request(project: str, values: dict[str, str], references: list[str]) -> JobRequest:
+    """The job exactly as the form names it; an unknown model or channel is refused, not replaced."""
     try:
         count = int(values["count"] or 1)
     except ValueError as exc:
         raise UserError("count must be a number", "error.count_number") from exc
+    model = model_by_key(values["model"])
+    adapter = get_adapter(model.family)
+    try:
+        adapter.model_id(model.variant, values["channel"])
+    except ValueError as exc:
+        raise UserError(f"unknown channel: {values['channel']}", "error.model") from exc
+    settings = adapter.capabilities(model.variant, values["channel"]).settings
     estimate = values.get("estimated_credits", "")
     return JobRequest(
         project=project,
-        family=FAMILY,
-        variant=values["variant"],
+        family=model.family,
+        variant=model.variant,
         channel=values["channel"],
         prompt=values["prompt"],
         references=references,
         aspect=values["aspect"],
         tier=values["tier"],
-        options={"quality": values["quality"], "complexity": values["complexity"]},
+        # Only this model's settings; fields of other models in the form are ignored.
+        options={setting.name: values[setting.name] for setting in settings if values.get(setting.name)},
         count=count,
         estimated_credits=int(estimate) if estimate.isdigit() else None,
     )
+
+
+def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
+    """What _model_fields.html needs; corrects values to a valid choice and size."""
+    choice = shown_choice(values)
+    if not any(option.tier == values["tier"] for option in tiers(values["aspect"])):
+        values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
+    return {
+        "choice": choice,
+        "providers": catalog.PROVIDERS,
+        "values": values,
+        "aspects": aspects(),
+        "tiers": tiers(values["aspect"]),
+    }
 
 
 def generate_page(
@@ -90,29 +127,22 @@ def generate_page(
     project = project_or_404(request, name)
     if values is None:
         last = request.app.state.db.get_setting("ui.last_generation") or {}
-        values = DEFAULTS | {key: str(value) for key, value in last.items() if key in DEFAULTS}
+        # Settings saved before 0.4 carry "variant" and no "model": they open the default model.
+        values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
-    if not any(option.tier == values["tier"] for option in tiers(values["aspect"])):
-        values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
-    adapter = Gpt26Adapter()
-    settings = {setting.name: setting.values for setting in adapter.capabilities("sunburst", "standard").settings}
+    fields = model_fields_context(dict(values))
     return render(
         request,
         "generate.html",
         status_code=status_code,
         project=name,
-        values=values,
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
         reference_images=project_images(request, project, include_inbox=False, recursive=True),
-        variants=adapter.variants,
-        channels=adapter.channels,
-        aspects=aspects(),
-        tiers=tiers(values["aspect"]),
-        qualities=settings["quality"],
-        complexities=settings["complexity"],
-        max_references=adapter.capabilities("sunburst", "standard").max_references,
+        max_references=fields["choice"].capabilities.max_references,
+        max_prompt=fields["choice"].capabilities.max_prompt_chars,
         can_generate=request.app.state.jobs is not None,
+        **fields,
         error=error,
         error_key=error_key,
         error_params=error_params or {},
@@ -122,6 +152,17 @@ def generate_page(
 @router.get("/projects/{name}/generate", response_class=HTMLResponse)
 def generate_form(request: Request, name: str) -> HTMLResponse:
     return generate_page(request, name)
+
+
+@router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
+def model_fields(request: Request, name: str) -> HTMLResponse:
+    """The model-dependent part of the form, for another provider, model or channel."""
+    project_or_404(request, name)
+    values = DEFAULTS | dict(request.query_params)
+    values.pop("prompt", None)
+    response = render(request, "_model_fields.html", project=name, **model_fields_context(values))
+    response.headers["HX-Trigger"] = "model-updated"
+    return response
 
 
 @router.get("/sizes", response_class=HTMLResponse)
@@ -150,6 +191,7 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
             pass
         base = request.app.state.settings.public_base_url
         urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
+        shown_choice(values)  # the model select fires before the model fields have been swapped in
         try:
             req = job_request(name, values, references)
             adapter = get_adapter(req.family)
@@ -176,7 +218,8 @@ async def submit_generation(request: Request, name: str) -> Response:
     try:
         if not values["client_token"]:
             raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
-        job_id = await run_in_threadpool(jobs.create_job, job_request(name, values, references), values["client_token"])
+        req = job_request(name, values, references)
+        job_id = await run_in_threadpool(jobs.create_job, req, values["client_token"])
     except FormAlreadySent:
         return generate_page(request, name, 409, values=values, references=references, error_key="generate.already_sent")
     except UserError as exc:
@@ -185,7 +228,7 @@ async def submit_generation(request: Request, name: str) -> Response:
     except ValueError as exc:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
     start_job(request.app, job_id)  # a second start of the same job is a no-op
-    request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS})
+    request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
     target = f"/jobs/{job_id}"
     if request.headers.get("hx-request"):
         return Response(status_code=200, headers={"HX-Redirect": target})
