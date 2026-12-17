@@ -60,6 +60,7 @@
   "generate.quality": "Qualität",
   "generate.complexity": "Komplexität",
   "generate.thinking_level": "Denkstufe",
+  "generate.prompt_enhancement": "Prompt-Verbesserung",
   "generate.count": "Bilder",
   "generate.references": "Referenzen",
   "generate.references_hint": "anklicken zum Hinzufügen, bis zu {max}",
