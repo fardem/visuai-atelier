@@ -88,6 +88,9 @@ def get_adapter(family: str) -> ModelAdapter:
 
 from .gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter  # noqa: E402  (needs the names above)
 from .nano_banana import NanoBanana2LiteAdapter, NanoBanana3Adapter, NanoBanana21Adapter  # noqa: E402
+from .seedream import (  # noqa: E402
+    Seedream50FlashAdapter, Seedream50LiteAdapter, Seedream50ProAdapter, Seedream55Adapter)
 
 ADAPTERS.update({adapter.family: adapter for adapter in (
-    Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter)})
+    Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
+    Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter)})

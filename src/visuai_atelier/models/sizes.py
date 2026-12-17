@@ -1,5 +1,6 @@
 """Target sizes offered in the user interface (docs/concept.md §6)."""
 
+import math
 from dataclasses import dataclass
 
 from ..errors import UserError
@@ -54,3 +55,18 @@ def pick_tier(aspect: str, tier: str) -> str:
     if not names:
         raise UserError(f"unknown aspect ratio: {aspect}", "error.size")
     return tier if tier in names else ("Full HD" if "Full HD" in names else names[0])
+
+
+def fit_pixel_range(width: int, height: int, min_pixels: int, max_pixels: int) -> tuple[int, int]:
+    """Size to request from a model that takes min_pixels to max_pixels.
+
+    Inside the range the size stays as it is. Outside, it is scaled in the same aspect ratio and both edges
+    are rounded to a multiple of 16: up below the minimum, down above the maximum, so the limit holds.
+    """
+    pixels = width * height
+    if min_pixels <= pixels <= max_pixels:
+        return width, height
+    factor = math.sqrt((min_pixels if pixels < min_pixels else max_pixels) / pixels)
+    if pixels < min_pixels:
+        return tuple(16 * math.ceil(edge * factor / 16) for edge in (width, height))
+    return tuple(16 * math.floor(edge * factor / 16) for edge in (width, height))
