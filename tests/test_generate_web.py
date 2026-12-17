@@ -809,7 +809,7 @@ def selected(page: str, name: str) -> str:
 
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
-    assert select_options(page, "provider") == ["openai", "google"]
+    assert select_options(page, "provider") == ["openai", "google", "bytedance", "minimax"]
     assert selected(page, "provider") == "openai"
     assert ">OpenAI<" in page
     assert select_options(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
@@ -1062,3 +1062,95 @@ def test_upscaled_label_translated(web, lang, label):
     web.client.post("/language", data={"lang": lang})
     assert label in model_fields(web, provider="google", model="nano-banana-2-lite", aspect="16:9")
 
+
+# --- stage 3: ByteDance Seedream, MiniMax H3 ----------------------------------------------
+
+SEEDREAM_MODELS = ["doubao-seedream-5-5", "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash",
+                   "doubao-seedream-5-0-lite"]
+
+
+def test_bytedance_offers_four_models(web):
+    page = model_fields(web, provider="bytedance", model="", channel="")
+    assert select_options(page, "model") == SEEDREAM_MODELS
+    assert ">Seedream 5.0 Flash<" in page
+    assert '<select name="channel"' not in page
+    assert '<input type="hidden" name="channel" value="standard">' in page
+    assert "up to 10 references" in page
+    lite = model_fields(web, provider="bytedance", model="doubao-seedream-5-0-lite", channel="")
+    assert 'data-max-references="14"' in lite and 'data-max-prompt="4000"' in lite
+
+
+def test_minimax_offers_two_models(web):
+    page = model_fields(web, provider="minimax", model="", channel="")
+    assert select_options(page, "model") == ["minimax-h3-image", "minimax-h3-image:highspeed"]
+    assert ">MiniMax H3 Highspeed<" in page
+    assert '<select name="channel"' not in page
+    assert "up to 16 references" in page
+
+
+@pytest.mark.parametrize("model", ["doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash"])
+def test_pro_and_flash_mark_4k_uhd(web, model):
+    page = model_fields(web, provider="bytedance", model=model, channel="", aspect="16:9", tier="QHD")
+    assert ">QHD · 2560×1440</option>" in page
+    assert ">4K UHD · 3840×2160 · upscaled</option>" in page
+    assert page.count("upscaled") == 1
+
+
+@pytest.mark.parametrize("provider,model", [
+    ("bytedance", "doubao-seedream-5-5"), ("bytedance", "doubao-seedream-5-0-lite"),
+    ("minimax", "minimax-h3-image"), ("minimax", "minimax-h3-image:highspeed")])
+def test_other_new_models_mark_nothing(web, provider, model):
+    page = model_fields(web, provider=provider, model=model, channel="", aspect="16:9", tier="4K UHD")
+    assert selected(page, "model") == model
+    assert ">4K UHD · 3840×2160</option>" in page
+    assert "upscaled" not in page
+
+
+def test_minimax_shows_prompt_enhancement_on(web):
+    page = model_fields(web, provider="minimax", model="minimax-h3-image", channel="")
+    assert select_options(page, "prompt_enhancement") == ["on", "off"]
+    assert selected(page, "prompt_enhancement") == "on"
+    assert "Prompt enhancement" in page
+    assert 'name="prompt_enhancement"' not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
+
+
+@pytest.mark.parametrize("lang,label", [("de", "Prompt-Verbesserung"), ("tr", "İstem iyileştirme")])
+def test_prompt_enhancement_label_translated(web, lang, label):
+    web.client.post("/language", data={"lang": lang})
+    assert label in model_fields(web, provider="minimax", model="minimax-h3-image")
+
+
+def test_minimax_three_images_one_task(web):
+    web.client.post("/projects/Film/estimate", data=form(provider="minimax", model="minimax-h3-image",
+                                                         channel="standard", count="3", prompt_enhancement="off"))
+    [(model, payload)] = web.mcp.estimates
+    assert model == "minimax-h3-image"
+    assert payload["n"] == 3 and payload["disable_prompt_enhanced"] is True
+
+
+def test_seedream_three_images_three_tasks(web):
+    response = web.client.post("/projects/Film/estimate", data=form(provider="bytedance",
+                                                                    model="doubao-seedream-5-0-flash",
+                                                                    channel="standard", count="3"))
+    assert [model for model, _ in web.mcp.estimates] == ["doubao-seedream-5-0-flash"] * 3
+    assert "30" in response.text
+
+
+def test_foreign_setting_ignored_after_switch(web):
+    response = web.client.post("/projects/Film/estimate", data=form(provider="bytedance", model="doubao-seedream-5-5",
+                                                                    channel="standard", prompt_enhancement="off"))
+    assert response.status_code == 200
+    [(model, payload)] = web.mcp.estimates
+    assert model == "doubao-seedream-5-5"
+    assert "disable_prompt_enhanced" not in payload
+    assert "Price unknown" not in response.text
+
+
+def test_minimax_job_sends_one_task(web):
+    web.reapi.states = [TaskState("completed", [f"{CDN}/0.png", f"{CDN}/1.png"], 10)]
+    job = wait_final(web.app, generate(web, provider="minimax", model="minimax-h3-image:highspeed",
+                                       channel="standard", count="2", prompt_enhancement="on"))
+    assert job["status"] == "completed"
+    assert job["model_id"] == "minimax-h3-image-highspeed"
+    [payload] = web.reapi.submits
+    assert payload["n"] == 2 and payload["disable_prompt_enhanced"] is False

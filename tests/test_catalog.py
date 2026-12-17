@@ -7,7 +7,7 @@ from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key
 
 
 def test_openai_models_in_order():
-    assert [provider.key for provider in PROVIDERS] == ["openai", "google"]
+    assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax"]
     openai = PROVIDERS[0]
     assert openai.label == "OpenAI"
     assert [(m.key, m.label) for m in openai.models] == [
@@ -27,6 +27,26 @@ def test_google_models_in_order():
         ("nano-banana-3", "Nano Banana 3"),
         ("nano-banana-2.1", "Nano Banana 2.1"),
         ("nano-banana-2-lite", "Nano Banana 2 Lite"),
+    ]
+
+
+def test_bytedance_models_in_order():
+    bytedance = PROVIDERS[2]
+    assert (bytedance.key, bytedance.label) == ("bytedance", "ByteDance")
+    assert [(m.key, m.label) for m in bytedance.models] == [
+        ("doubao-seedream-5-5", "Seedream 5.5"),
+        ("doubao-seedream-5-0-pro", "Seedream 5.0 Pro"),
+        ("doubao-seedream-5-0-flash", "Seedream 5.0 Flash"),
+        ("doubao-seedream-5-0-lite", "Seedream 5.0 Lite"),
+    ]
+
+
+def test_minimax_models_in_order():
+    minimax = PROVIDERS[3]
+    assert (minimax.key, minimax.label) == ("minimax", "MiniMax")
+    assert [(m.key, m.label) for m in minimax.models] == [
+        ("minimax-h3-image", "MiniMax H3"),
+        ("minimax-h3-image:highspeed", "MiniMax H3 Highspeed"),
     ]
 
 

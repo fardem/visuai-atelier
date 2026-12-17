@@ -41,6 +41,16 @@ PROVIDERS: tuple[Provider, ...] = (
         _model("Nano Banana 2.1", "nano-banana-2.1"),
         _model("Nano Banana 2 Lite", "nano-banana-2-lite"),
     )),
+    Provider("bytedance", "ByteDance", (
+        _model("Seedream 5.5", "doubao-seedream-5-5"),
+        _model("Seedream 5.0 Pro", "doubao-seedream-5-0-pro"),
+        _model("Seedream 5.0 Flash", "doubao-seedream-5-0-flash"),
+        _model("Seedream 5.0 Lite", "doubao-seedream-5-0-lite"),
+    )),
+    Provider("minimax", "MiniMax", (
+        _model("MiniMax H3", "minimax-h3-image"),
+        _model("MiniMax H3 Highspeed", "minimax-h3-image", "highspeed"),
+    )),
 )
 
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"
