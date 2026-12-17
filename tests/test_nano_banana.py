@@ -108,3 +108,19 @@ def test_lite_limits(overrides, key):
 @pytest.mark.parametrize("family", ["nano-banana-3", "nano-banana-2.1", "nano-banana-2-lite"])
 def test_reference_size_limit(family):
     assert get_adapter(family).max_reference_bytes == 20 * 1024 * 1024
+
+
+# Test job 17.12.2026: Nano Banana 3 at 2k, 16:9 delivered 2688x1512 (standard) and 2720x1530 (official),
+# a little less than 2.1 (2752x1536). 1:1 2K (2048x2048) is more than that and needs 4k.
+@pytest.mark.parametrize("aspect,tier,resolution", [
+    ("16:9", "HD", "1k"), ("1:1", "1K", "2k"), ("16:9", "Full HD", "2k"), ("16:9", "QHD", "2k"),
+    ("1:1", "2K", "4k"), ("16:9", "4K UHD", "4k"),
+])
+def test_nb3_resolution_follows_its_measured_sizes(aspect, tier, resolution):
+    [payload] = get_adapter("nano-banana-3").build_payloads(spec("nano-banana-3", target=find_size(aspect, tier)))
+    assert payload["resolution"] == resolution
+
+
+def test_nb21_resolution_keeps_its_measured_sizes():
+    [payload] = get_adapter("nano-banana-2.1").build_payloads(spec("nano-banana-2.1", target=find_size("1:1", "2K")))
+    assert payload["resolution"] == "2k"

@@ -218,7 +218,16 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 - Preise:
   - Standard: 0,023 $ für 1K bis 4K, 8K 0,029 $. Die Denkstufe kostet nichts extra.
   - Official: 4K mit Denkstufe high ca. 0,101 $.
-- Vorgabe: Standard-Kanal, 4k, thinking_level high, png.
+- Vorgabe im Atelier (Stufe 2, 0.5.0): Standard-Kanal, Denkstufe high, `output_format: png`; Stufe = die kleinste, die die Zielgröße abdeckt.
+- Testaufträge 17.12.2026 (16:9, `2k`, Denkstufe high, ohne Referenzen):
+
+| Kanal | geliefert | Credits |
+|---|---|---|
+| Standard | 2688×1512 JPEG | 23 |
+| Official | 2720×1530 JPEG | 46 |
+
+- Trotz `output_format: png` kam JPEG. Das Original bleibt `.jpg`, der Eingang bekommt PNG in exakter Zielgröße.
+- `2k` ist hier etwas kleiner als bei 2.1. Das Atelier rechnet für Nano Banana 3 mit 2688×1512 (≈ 4,06 MP) bei `2k`, `1k` ein Viertel, `4k` das Vierfache (nicht gemessen). Folge: 1:1 2K (2048×2048) nimmt `4k`; auf Standard kostet das gleich viel.
 - Extra für später: `task: upscale` vergrößert 1–14 vorhandene Bilder auf 2K, 4K oder 8K.
 
 ### Nano Banana Pro (bei reAPI: `gemini-3-pro-image-preview`)
@@ -240,13 +249,24 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 - ID: `nano-banana-2.1`.
 - Felder: `prompt` (Pflicht), `aspect_ratio` (dieselbe Liste wie Nano Banana 3), `resolution`, `image_urls` (bis 14), `thinking_level`, `google_search`, `google_image_search`, `video_urls` (im Atelier nicht genutzt).
-- Kein `output_format`, kein `mask_url`, kein `background`.
-- Preis: Standard 2K 0,025 $.
+- Kein `output_format`, kein `mask_url`, kein `background`. Liefert JPEG.
+- Prompt bis 262.144 Zeichen, bis 14 Referenzen, ein Bild pro Auftrag. Kanäle Standard und `-official` (nach Tokens).
+- Testaufträge 17.12.2026 (16:9, `2k`, Denkstufe high): Standard 2752×1536 JPEG, 25 Credits; Official 2752×1536 JPEG, 43 Credits.
+- Größe: `2k` deckt bis ≈ 4,23 MP ab (Full HD, QHD, 21:9 Full HD, 1:1 2K); `1k` ≈ 1376×768, `4k` ≈ 5504×3072 (nicht gemessen).
+- Preis: Standard 0,025 $ für 1k bis 4k, die Denkstufe kostet nichts extra; Official ca. 0,043–0,050 $ bei 2k.
+
+### Nano Banana 2 Lite
+
+- ID: `nano-banana-2-lite`, nur ein Kanal.
+- Felder: `prompt` (Pflicht, bis 20.000 Zeichen), `image_urls` (bis 10), `aspect_ratio` (dieselbe Liste wie Nano Banana 3). Kein `resolution`, keine Denkstufe, kein `output_format`.
+- Testauftrag 17.12.2026 (16:9): 1376×768 JPEG, 15 Credits.
+- Größe: etwa 1K (≈ 1,06 MP). Größere Zielgrößen rechnet das Atelier hoch und markiert sie im Größenfeld mit „hochgerechnet“.
+- Preis: 0,015 $ pro Bild.
 
 ### Varianten
 
 - GPT: über `n` (jedes Bild wird einzeln berechnet).
-- Nano Banana: mehrere Aufträge parallel abschicken.
+- Nano Banana: mehrere Aufträge parallel abschicken. Scheitert einer (z. B. Inhaltssperre), behält der Auftrag die übrigen Bilder und nennt, wie viele fehlen.
 
 ## 8. Übergabeordner `webtemp` (Modul `webtemp`)
 

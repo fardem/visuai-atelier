@@ -12,9 +12,12 @@ from .sizes import SizeOption
 
 # Aspect ratios Nano Banana accepts in `aspect_ratio`; every ratio of the size table is among them.
 NB_RATIOS = ("1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9")
-# Pixels per size level, assumed from Gemini's sizes at 16:9 until test jobs measure them.
+# Pixels per size level. Test jobs 17.12.2026 at 16:9: 2.1 delivered 2752x1536 at 2k (standard and official),
+# 2 Lite 1376x768, Nano Banana 3 2688x1512 (standard) and 2720x1530 (official) at 2k, all as JPEG.
+# 1k and 4k are not measured: a quarter and four times the 2k pixels.
 TIER_PIXELS = {"1k": 1376 * 768, "2k": 2752 * 1536, "4k": 5504 * 3072}
-LITE_PIXELS = 1376 * 768  # 2 Lite has no size level and makes about 1K
+NB3_TIER_PIXELS = {"1k": 2688 * 1512 // 4, "2k": 2688 * 1512, "4k": 2688 * 1512 * 4}
+LITE_PIXELS = 1376 * 768  # 2 Lite has no size level
 MAX_PROMPT_CHARS = 262_144
 LITE_MAX_PROMPT_CHARS = 20_000
 MAX_COUNT = 10
@@ -22,10 +25,10 @@ MAX_REFERENCE_BYTES = 20 * 1024 * 1024  # the docs name no limit; larger referen
 THINKING = Setting("thinking_level", ("minimal", "medium", "high"), "high")
 
 
-def nano_resolution(target: SizeOption) -> str:
+def nano_resolution(target: SizeOption, tier_pixels: dict[str, int] = TIER_PIXELS) -> str:
     """Smallest size level whose image has at least as many pixels as the target (same aspect ratio)."""
     pixels = target.width * target.height
-    return next((tier for tier, limit in TIER_PIXELS.items() if limit >= pixels), "4k")
+    return next((tier for tier, limit in tier_pixels.items() if limit >= pixels), "4k")
 
 
 class _NanoBananaAdapter:
@@ -35,6 +38,7 @@ class _NanoBananaAdapter:
     variants: tuple[str, ...] = ("",)
     channels: tuple[str, ...] = ("standard", "official")
     max_reference_bytes = MAX_REFERENCE_BYTES
+    tier_pixels = TIER_PIXELS
 
     def model_id(self, variant: str, channel: str) -> str:
         if variant not in self.variants:
@@ -50,7 +54,7 @@ class _NanoBananaAdapter:
 
     def _payload(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         return {"model": self.model_id(spec.variant, spec.channel), "prompt": spec.prompt,
-                "aspect_ratio": spec.target.aspect, "resolution": nano_resolution(spec.target), **options}
+                "aspect_ratio": spec.target.aspect, "resolution": nano_resolution(spec.target, self.tier_pixels), **options}
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         self.model_id(spec.variant, spec.channel)
@@ -65,9 +69,11 @@ class _NanoBananaAdapter:
 
 class NanoBanana3Adapter(_NanoBananaAdapter):
     family = "nano-banana-3"
+    tier_pixels = NB3_TIER_PIXELS
 
     def _payload(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return super()._payload(spec, options) | {"output_format": "png"}  # the Atelier always stores PNG
+        # Asked for PNG, but the test jobs still got JPEG; the inbox copy is PNG either way.
+        return super()._payload(spec, options) | {"output_format": "png"}
 
 
 class NanoBanana21Adapter(_NanoBananaAdapter):
