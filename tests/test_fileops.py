@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -364,3 +365,60 @@ def test_case_safe_rename_never_overwrites(tmp_path):
         fileops._rename_case_safe(source, tmp_path / "F1.png")
     assert (source.read_bytes(), (tmp_path / "F1.png").read_bytes()) == (b"mine", b"theirs")
     assert listing(tmp_path) == ["F1.png", "f1.png"]
+
+
+# --- failures leave no placeholder ------------------------------------------------------
+
+
+def refuse_replace(monkeypatch, name):
+    """Path.replace fails with PermissionError for a source called name (e.g. a read-only SMB folder)."""
+    real = Path.replace
+
+    def replace(self, target):
+        if self.name == name:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+
+
+def test_failed_move_leaves_no_placeholder(settings, db, project, monkeypatch):
+    image(project / "References" / "a.png")
+    refuse_replace(monkeypatch, "a.png")
+    with pytest.raises(PermissionError):
+        move_images(settings, db, "Film", "References", ["a.png"], "Film", "Images")
+    assert listing(project / "Images") == []
+    assert listing(project / "References") == ["a.png"]
+
+
+def test_failed_rename_leaves_no_placeholder(settings, db, project, monkeypatch):
+    image(project / "Images" / "a.png")
+    refuse_replace(monkeypatch, "a.png")
+    with pytest.raises(PermissionError):
+        rename_image(settings, db, "Film", "Images", "a.png", "b")
+    assert listing(project / "Images") == ["a.png"]
+
+
+def test_failed_case_rename_restores_the_file(settings, db, project, monkeypatch):
+    image(project / "Images" / "f1.png")
+    real = Path.replace
+
+    def replace(self, target):
+        if self.name.startswith(".rename-") and Path(target).name == "F1.png":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(PermissionError):
+        rename_image(settings, db, "Film", "Images", "f1.png", "F1")
+    monkeypatch.undo()
+    assert sorted(entry.name for entry in (project / "Images").iterdir()) == ["f1.png"]
+
+
+def test_failed_upload_placement_leaves_no_placeholder(tmp_path, monkeypatch):
+    temp = tmp_path / ".t.partial"
+    temp.write_bytes(b"new")
+    refuse_replace(monkeypatch, ".t.partial")
+    with pytest.raises(PermissionError):
+        place_without_overwrite(temp, tmp_path, "a", "png")
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [".t.partial"]

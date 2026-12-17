@@ -39,7 +39,11 @@ def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str)
                 pass  # reserved: fails if someone took the name since the check
         except FileExistsError:
             continue
-        temp.replace(target)
+        try:
+            temp.replace(target)
+        except BaseException:
+            target.unlink(missing_ok=True)  # drop the empty placeholder, keep temp for the caller
+            raise
         return target
     raise OSError(f"no free name for {stem}.{extension}")
 
@@ -194,10 +198,15 @@ def _rename_case_safe(source: Path, target: Path) -> None:
     try:
         with open(target, "xb"):
             pass  # reserved: on SMB the old name is free now, so only another file blocks it
-    except FileExistsError:
+    except BaseException:
         step.replace(source)
         raise
-    step.replace(target)
+    try:
+        step.replace(target)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        step.replace(source)
+        raise
 
 
 def _follow_within(settings: Settings, db: Database, project: Path, companion: _Companion,
@@ -272,21 +281,24 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
             report.skipped.append(name)
             continue
         dest = target / name
+        old_rel = (source / name).relative_to(project).as_posix()
+        new_rel = dest.relative_to(target_root).as_posix()
+        companion = _find_companion(settings, db, project_name, project, old_rel)
         try:
             with open(dest, "xb"):
                 pass  # reserved: fails if someone took the name since the check
         except FileExistsError:
             report.skipped.append(name)
             continue
-        old_rel = (source / name).relative_to(project).as_posix()
-        new_rel = dest.relative_to(target_root).as_posix()
-        companion = _find_companion(settings, db, project_name, project, old_rel)
         try:
             (source / name).replace(dest)
         except FileNotFoundError:
             dest.unlink(missing_ok=True)
             report.missing.append(name)
             continue
+        except BaseException:
+            dest.unlink(missing_ok=True)  # drop the empty placeholder
+            raise
         taken.add(name.casefold())
         if target_root == project:
             _follow_within(settings, db, project, companion, old_rel, new_rel)
@@ -333,5 +345,8 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         except FileNotFoundError:
             dest.unlink(missing_ok=True)
             raise NotFound(name) from None
+        except BaseException:
+            dest.unlink(missing_ok=True)  # drop the empty placeholder
+            raise
     _follow_within(settings, db, project, companion, old_rel, new_rel)
     return new_name
