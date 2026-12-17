@@ -101,7 +101,8 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `HOST_BASE_DIR` | Folder of the NAS share with the projects, e.g. `../projects` or `/mnt/nas/atelier` |
    | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
    | `PUID`, `PGID` | User and group that own the files on the NAS share |
-   | `APP_PUBLISH` | Where the port is published, default `127.0.0.1:3060` |
+   | `PROXY_NETWORK` | Docker network that NPMplus is in, e.g. `npm_external-net`; the app joins it |
+   | `APP_PUBLISH` | Port on the server for direct access: `3060` for the whole LAN, `127.0.0.1:3060` (default) for the server only |
    | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
@@ -155,13 +156,34 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
 
 The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file, for example when the NAS share is not mounted. `docker compose logs atelier` names the reason.
 
-### Security: publish the port only to the proxy
+### Security: who can reach the app
 
-The app trusts Authelia for the login. Never publish the port on all interfaces (`0.0.0.0`); bind it to `127.0.0.1` or to the Docker network that NPMplus uses. Otherwise the interface is reachable without login.
+The app has no login of its own; Authelia in front of NPMplus provides it. NPMplus reaches the app over `PROXY_NETWORK` and does not need the published port.
+
+- `APP_PUBLISH=3060`: the whole LAN reaches `http://<server-ip>:3060` without login, including generating (which costs credits). Fine for a first test.
+- `APP_PUBLISH=127.0.0.1:3060`: only the server itself. Use this once NPMplus with Authelia works.
 
 ## Reverse proxy (NPMplus) and Authelia
 
-Create a proxy host for your subdomain in NPMplus with HTTPS, pointing to the published port (default `3060`), with Authelia in front.
+The app joins the Docker network named in `PROXY_NETWORK`. It must exist before the first start:
+
+```bash
+docker network ls
+```
+
+If NPMplus is not in such a network yet, create one and attach NPMplus to it (in its own compose file, as an `external` network):
+
+```bash
+docker network create npm_external-net
+```
+
+Create a proxy host for your subdomain in NPMplus with HTTPS and Authelia in front:
+
+| Field | Value |
+|---|---|
+| Scheme | `http` |
+| Forward Hostname / IP | `visuail-atelier` |
+| Forward Port | `3060` |
 
 Reference uploads can be large. If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration (the value should be at least `UPLOAD_MAX_MB`):
 
@@ -182,7 +204,7 @@ access_control:
       policy: two_factor
 ```
 
-The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`. Docker chooses the app's network itself, and requests through the published port arrive from that network's gateway, so by default the app accepts the header from the private ranges Docker picks from (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). With the port bound to `127.0.0.1` nobody else can reach the app directly. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect app_default` shows (the network is named after the folder with `docker-compose.yml`).
+The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`, and the app accepts that header from the private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which covers NPMplus on the shared Docker network. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect npm_external-net` shows.
 
 ### Install as an app
 

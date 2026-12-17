@@ -15,6 +15,7 @@ First version: build phases 1 and 2 of [docs/concept.md](docs/concept.md).
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random 256-bit tokens, expiry, automatic cleanup, access log, test link on the settings page.
 - Docker image and docker-compose file. Docker chooses the app's network; the access log still shows real client IPs (`FORWARDED_ALLOW_IPS`, default the private ranges). The app listens on port 3060 (`APP_PUBLISH=127.0.0.1:3060`).
+- The app joins the Docker network of NPMplus (`PROXY_NETWORK`, e.g. `npm_external-net`); NPMplus forwards to `visuail-atelier:3060`. `APP_PUBLISH=3060` opens the port to the LAN for direct access.
 - `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative to the folder with `docker-compose.yml` (default `./data`) or absolute.
 - Standard project folders `Inbox`, `References`, `Images`, `_original`, `_meta` (names can be changed with `FOLDER_*`).
 - Generating with GPT Image 2.6 (Sunburst and Flare; channels standard, adobe and official): up to 16 references, exact output sizes from the size table, quality, complexity and number of images.

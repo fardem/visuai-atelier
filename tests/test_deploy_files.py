@@ -65,3 +65,10 @@ def test_default_proxy_trust_covers_docker_networks(gateway):
 
 def test_default_proxy_trust_excludes_public_addresses():
     assert not any(ipaddress.ip_address("203.0.113.9") in net for net in default_proxy_trust())
+
+
+def test_app_joins_the_proxy_network_from_env():
+    compose = (ROOT / "docker-compose.yml").read_text("utf-8")
+    assert 'name: "${PROXY_NETWORK:?' in compose
+    assert "external: true" in compose
+    assert env_example()["PROXY_NETWORK"] == "npm_external-net"
