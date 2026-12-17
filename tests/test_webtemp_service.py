@@ -189,3 +189,16 @@ def test_create_handover_rejects_unbuilt_backends(tmp_path, db, clock, backend):
 def test_filename_pattern():
     assert re.fullmatch(FILENAME_RE, "ref-16.webp")
     assert not re.fullmatch(FILENAME_RE, "ref-16.gif")
+
+
+def test_purge_never_touches_folders_that_are_not_tokens(handover, settings, clock):
+    # Defence in depth: whatever ends up in the webtemp folder (a misconfigured
+    # WEBTEMP_DIRNAME, Synology's @eaDir, a project), only token folders go.
+    stamp = clock.now.timestamp() - 24 * 3600
+    for name in ("Film", "@eaDir", "#recycle", "O" * 42):
+        folder = settings.webtemp_dir / name
+        folder.mkdir(parents=True)
+        os.utime(folder, (stamp, stamp))
+    assert handover.purge_expired() == 0
+    for name in ("Film", "@eaDir", "#recycle", "O" * 42):
+        assert (settings.webtemp_dir / name).is_dir()

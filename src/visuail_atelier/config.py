@@ -47,6 +47,20 @@ class Settings(BaseSettings):
             raise ValueError(f"directory is not writable: {value}")
         return value
 
+    @field_validator("webtemp_dirname")
+    @classmethod
+    def _hidden_folder_name(cls, value: str) -> str:
+        # One folder directly in BASE_DIR, hidden from the project list. The purge
+        # job deletes inside it, so it must never be BASE_DIR or a project.
+        if (
+            value in {".", ".."}
+            or not value.startswith(("_", "."))
+            or value[-1] in ". "
+            or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in value)
+        ):
+            raise ValueError("must be a single folder name that starts with _ or .")
+        return value
+
     @field_validator("public_base_url")
     @classmethod
     def _http_url(cls, value: str) -> str:

@@ -125,7 +125,8 @@ class WebtempHandover:
             self.release(token)
         oldest_allowed = (now - self.ttl).timestamp()
         for folder in self.root.iterdir():
-            if not folder.is_dir() or folder.name in live:
+            # Only token folders are ever deleted, whatever else lives here.
+            if not folder.is_dir() or folder.name in live or not re.fullmatch(TOKEN_RE, folder.name):
                 continue
             if folder.stat().st_mtime < oldest_allowed:
                 shutil.rmtree(folder, ignore_errors=True)

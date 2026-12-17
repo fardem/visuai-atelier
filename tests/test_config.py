@@ -77,3 +77,15 @@ def test_healthz(client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("dirname", ["", " ", ".", "..", "webtemp", "Film", "_a/b", "_a\\b", "../_x", "_bad:name"])
+def test_webtemp_dirname_must_be_a_hidden_single_folder(tmp_path, dirname):
+    # An empty or visible name would put the purge job into BASE_DIR or a project.
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, webtemp_dirname=dirname)
+
+
+@pytest.mark.parametrize("dirname", ["_webtemp", "_public", ".webtemp"])
+def test_webtemp_dirname_accepts_hidden_names(tmp_path, dirname):
+    assert make_settings(tmp_path, webtemp_dirname=dirname).webtemp_dirname == dirname
