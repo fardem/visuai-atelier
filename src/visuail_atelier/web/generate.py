@@ -14,7 +14,7 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..jobs import FINAL, FormAlreadySent, JobRequest
 from ..models import GenerationSpec, get_adapter
-from ..models.gpt_image import OPTION_VALUES, GptImageAdapter
+from ..models.gpt_image import Gpt26Adapter
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
 from .deps import render
@@ -23,7 +23,7 @@ from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
 
-FAMILY = GptImageAdapter.family
+FAMILY = Gpt26Adapter.family
 DEFAULTS = {
     "variant": "sunburst",
     "channel": "standard",
@@ -94,7 +94,8 @@ def generate_page(
         values["prompt"] = ""
     if not any(option.tier == values["tier"] for option in tiers(values["aspect"])):
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
-    adapter = GptImageAdapter()
+    adapter = Gpt26Adapter()
+    settings = {setting.name: setting.values for setting in adapter.capabilities("sunburst", "standard").settings}
     return render(
         request,
         "generate.html",
@@ -108,9 +109,9 @@ def generate_page(
         channels=adapter.channels,
         aspects=aspects(),
         tiers=tiers(values["aspect"]),
-        qualities=OPTION_VALUES["quality"],
-        complexities=OPTION_VALUES["complexity"],
-        max_references=adapter.max_references,
+        qualities=settings["quality"],
+        complexities=settings["complexity"],
+        max_references=adapter.capabilities("sunburst", "standard").max_references,
         can_generate=request.app.state.jobs is not None,
         error=error,
         error_key=error_key,

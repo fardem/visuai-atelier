@@ -1,7 +1,8 @@
 import pytest
 
-from visuail_atelier.models import GenerationSpec, get_adapter
-from visuail_atelier.models.gpt_image import GptImageAdapter, gpt_render_size
+from visuail_atelier.errors import UserError
+from visuail_atelier.models import Capabilities, GenerationSpec, Setting, checked_options, get_adapter
+from visuail_atelier.models.gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter, gpt2_resolution, gpt_render_size
 from visuail_atelier.models.sizes import SIZE_OPTIONS, SizeOption, aspects, find_size, tiers
 
 # Properties of the gpt-image-2.6-* input schema (docs/concept.md §7, checked 17.12.2026).
@@ -72,7 +73,7 @@ def test_model_ids():
 
 
 def test_model_id_rejects_unknown_variant_or_channel():
-    adapter = GptImageAdapter()
+    adapter = Gpt26Adapter()
     with pytest.raises(ValueError):
         adapter.model_id("nova", "standard")
     with pytest.raises(ValueError):
@@ -85,16 +86,17 @@ def test_unknown_family():
 
 
 def test_adapter_facts():
-    adapter = GptImageAdapter()
+    adapter = Gpt26Adapter()
     assert adapter.variants == ("sunburst", "flare")
     assert adapter.channels == ("standard", "adobe", "official")
-    assert adapter.max_references == 16
     assert adapter.max_reference_bytes == 50 * 1024 * 1024
-    assert adapter.default_options() == {"quality": "max", "complexity": "high", "output_format": "png"}
+    caps = adapter.capabilities("sunburst", "standard")
+    assert caps.max_references == 16
+    assert {setting.name: setting.default for setting in caps.settings} == {"quality": "max", "complexity": "high"}
 
 
 def test_payload_without_references():
-    [payload] = GptImageAdapter().build_payloads(spec(count=3))
+    [payload] = Gpt26Adapter().build_payloads(spec(count=3))
     assert "image_urls" not in payload
     assert payload["model"] == "gpt-image-2.6-sunburst"
     assert payload["size"] == "1920x1088"
@@ -106,14 +108,14 @@ def test_payload_without_references():
 
 def test_payload_with_references_keeps_order():
     urls = ("https://a.example/webtemp/t/ref-01.png", "https://a.example/webtemp/t/ref-02.jpg")
-    [payload] = GptImageAdapter().build_payloads(spec(reference_urls=urls))
+    [payload] = Gpt26Adapter().build_payloads(spec(reference_urls=urls))
     assert payload["image_urls"] == list(urls)
 
 
 def test_options_override_defaults():
-    [payload] = GptImageAdapter().build_payloads(spec(options={"quality": "high", "background": "opaque"}))
+    [payload] = Gpt26Adapter().build_payloads(spec(options={"quality": "high"}))
     assert payload["quality"] == "high"
-    assert payload["background"] == "opaque"
+    assert payload["complexity"] == "high"
 
 
 @pytest.mark.parametrize(
@@ -122,34 +124,144 @@ def test_options_override_defaults():
 )
 def test_invalid_options(options):
     with pytest.raises(ValueError):
-        GptImageAdapter().build_payloads(spec(options=options))
+        Gpt26Adapter().build_payloads(spec(options=options))
 
 
 def test_too_many_references():
     urls = tuple(f"https://a.example/webtemp/t/ref-{i:02d}.png" for i in range(1, 18))
     with pytest.raises(ValueError):
-        GptImageAdapter().build_payloads(spec(reference_urls=urls))
+        Gpt26Adapter().build_payloads(spec(reference_urls=urls))
 
 
 @pytest.mark.parametrize("count", [0, 11])
 def test_count_range(count):
     with pytest.raises(ValueError):
-        GptImageAdapter().build_payloads(spec(count=count))
+        Gpt26Adapter().build_payloads(spec(count=count))
 
 
 def test_payload_keys_match_schema():
     urls = ("https://a.example/webtemp/t/ref-01.png",)
-    options = {"quality": "high", "complexity": "low", "background": "auto", "moderation": "low"}
-    [payload] = GptImageAdapter().build_payloads(spec(reference_urls=urls, options=options, count=2))
+    options = {"quality": "high", "complexity": "low"}
+    [payload] = Gpt26Adapter().build_payloads(spec(reference_urls=urls, options=options, count=2))
     assert set(payload) - {"model"} <= SCHEMA_PROPERTIES
 
 
 def test_prompt_length_limit():
-    GptImageAdapter().build_payloads(spec(prompt="x" * 32000))
+    Gpt26Adapter().build_payloads(spec(prompt="x" * 32000))
     with pytest.raises(ValueError):
-        GptImageAdapter().build_payloads(spec(prompt="x" * 32001))
+        Gpt26Adapter().build_payloads(spec(prompt="x" * 32001))
 
 
 def test_empty_prompt_rejected():
     with pytest.raises(ValueError):
-        GptImageAdapter().build_payloads(spec(prompt="   "))
+        Gpt26Adapter().build_payloads(spec(prompt="   "))
+
+
+# --- model choice, stage 1: capabilities and GPT Image 2.5 / 2 ----------------------------
+
+QUALITY_FULL = ("auto", "low", "medium", "high", "xhigh", "max")
+QUALITY_GPT2 = ("auto", "low", "medium", "high")
+URLS = ("https://a.example/webtemp/t/ref-01.png", "https://a.example/webtemp/t/ref-02.png")
+
+
+@pytest.mark.parametrize("family,variant,channel,model", [
+    ("gpt-image-2.6", "sunburst", "standard", "gpt-image-2.6-sunburst"),
+    ("gpt-image-2.6", "flare", "official", "gpt-image-2.6-flare-official"),
+    ("gpt-image-2.5", "flare", "adobe", "gpt-image-2.5-flare-adobe"),
+    ("gpt-image-2.5", "sunburst", "standard", "gpt-image-2.5-sunburst"),
+    ("gpt-image-2", "", "standard", "gpt-image-2"),
+    ("gpt-image-2", "", "beta", "gpt-image-2-beta"),
+    ("gpt-image-2", "", "official", "gpt-image-2-official"),
+])
+def test_model_ids_for_all_gpt_families(family, variant, channel, model):
+    assert get_adapter(family).model_id(variant, channel) == model
+
+
+def test_gpt2_rejects_a_variant():
+    with pytest.raises(ValueError):
+        get_adapter("gpt-image-2").model_id("sunburst", "standard")
+
+
+def settings_of(caps: Capabilities) -> dict[str, tuple[tuple[str, ...], str]]:
+    return {setting.name: (setting.values, setting.default) for setting in caps.settings}
+
+
+@pytest.mark.parametrize("family,variant,channel,expected", [
+    *[("gpt-image-2.6", v, c, {"quality": (QUALITY_FULL, "max"), "complexity": (("low", "medium", "high"), "high")})
+      for v in ("sunburst", "flare") for c in ("standard", "adobe", "official")],
+    *[("gpt-image-2.5", v, c, {"quality": (QUALITY_FULL, "max")})
+      for v in ("sunburst", "flare") for c in ("standard", "adobe", "official")],
+    ("gpt-image-2", "", "standard", {}),
+    ("gpt-image-2", "", "beta", {}),
+    ("gpt-image-2", "", "adobe", {"quality": (QUALITY_GPT2, "high")}),
+    ("gpt-image-2", "", "official", {"quality": (QUALITY_GPT2, "high")}),
+])
+def test_capabilities_per_family_and_channel(family, variant, channel, expected):
+    caps = get_adapter(family).capabilities(variant, channel)
+    assert settings_of(caps) == expected
+    assert (caps.max_references, caps.max_prompt_chars, caps.max_count) == (16, 32000, 10)
+
+
+def test_gpt25_payload_has_no_complexity():
+    [payload] = Gpt25Adapter().build_payloads(spec(family="gpt-image-2.5", variant="flare"))
+    assert set(payload) == {"model", "prompt", "size", "n", "quality", "output_format"}
+    assert payload["size"] == "1920x1088"
+    assert payload["model"] == "gpt-image-2.5-flare"
+    assert payload["output_format"] == "png"
+
+
+def test_gpt2_standard_sends_one_task_per_image():
+    payloads = Gpt2Adapter().build_payloads(spec(family="gpt-image-2", variant="", count=3, reference_urls=URLS))
+    assert payloads == [{"model": "gpt-image-2", "prompt": "A lighthouse at night, cinematic still", "size": "16:9",
+                         "resolution": "2k", "image_urls": list(URLS)}] * 3
+
+
+def test_gpt2_adobe_uses_n_and_quality():
+    [payload] = Gpt2Adapter().build_payloads(spec(family="gpt-image-2", variant="", channel="adobe", count=3))
+    assert payload == {"model": "gpt-image-2-adobe", "prompt": "A lighthouse at night, cinematic still",
+                       "size": "16:9", "resolution": "2k", "n": 3, "quality": "high", "output_format": "png"}
+
+
+def test_gpt2_official_has_no_output_format():
+    [payload] = Gpt2Adapter().build_payloads(spec(family="gpt-image-2", variant="", channel="official"))
+    assert payload["model"] == "gpt-image-2-official"
+    assert "output_format" not in payload
+    assert payload["quality"] == "high"
+
+
+@pytest.mark.parametrize("aspect,tier,resolution", [
+    ("16:9", "HD", "2k"), ("1:1", "1K", "1k"), ("4:3", "XGA", "1k"), ("16:9", "Full HD", "2k"),
+    ("9:16", "QHD", "4k"), ("16:9", "4K UHD", "4k"),
+])
+def test_gpt2_resolution_covers_the_target(aspect, tier, resolution):
+    assert gpt2_resolution(find_size(aspect, tier)) == resolution
+
+
+@pytest.mark.parametrize("family,variant,channel,overrides,key", [
+    ("gpt-image-2.6", "sunburst", "standard", {"prompt": "  "}, "error.prompt_empty"),
+    ("gpt-image-2.6", "sunburst", "standard", {"prompt": "x" * 32001}, "error.prompt_too_long"),
+    ("gpt-image-2.6", "sunburst", "standard",
+     {"reference_urls": tuple(f"https://a.example/r{i}.png" for i in range(17))}, "error.too_many_references"),
+    ("gpt-image-2.6", "sunburst", "standard", {"count": 11}, "error.count"),
+    ("gpt-image-2.5", "flare", "standard", {"options": {"complexity": "high"}}, "error.option"),
+    ("gpt-image-2", "", "adobe", {"options": {"quality": "max"}}, "error.option"),
+])
+def test_checked_options_errors(family, variant, channel, overrides, key):
+    adapter = get_adapter(family)
+    with pytest.raises(UserError) as error:
+        adapter.build_payloads(spec(family=family, variant=variant, channel=channel, **overrides))
+    assert error.value.key == key
+
+
+def test_checked_options_merges_defaults():
+    caps = Capabilities(max_references=2, max_prompt_chars=10, max_count=1,
+                        settings=(Setting("style", ("plain", "fancy"), "plain"),))
+    assert checked_options(caps, spec(prompt="short")) == {"style": "plain"}
+    assert checked_options(caps, spec(prompt="short", options={"style": "fancy"})) == {"style": "fancy"}
+
+
+def test_stored_gpt26_job_builds_the_same_payload():
+    [payload] = get_adapter("gpt-image-2.6").build_payloads(
+        spec(variant="flare", count=2, options={"quality": "max", "complexity": "high"}))
+    assert payload == {"model": "gpt-image-2.6-flare", "prompt": "A lighthouse at night, cinematic still",
+                       "size": "1920x1088", "n": 2, "quality": "max", "complexity": "high", "output_format": "png"}

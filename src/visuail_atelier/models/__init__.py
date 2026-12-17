@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from ..errors import UserError
 from .sizes import SizeOption
 
 
@@ -19,26 +20,71 @@ class GenerationSpec:
     count: int
 
 
+@dataclass(frozen=True)
+class Setting:
+    """A choice the user makes for a model (e.g. quality), with the values the model accepts."""
+
+    name: str
+    values: tuple[str, ...]
+    default: str
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What one model on one channel accepts; settings are listed in display order."""
+
+    max_references: int
+    max_prompt_chars: int
+    max_count: int
+    settings: tuple[Setting, ...]
+
+
+def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:
+    """The model's defaults merged with spec.options, after checking prompt, references, count and values."""
+    if not spec.prompt.strip():
+        raise UserError("prompt must not be empty", "error.prompt_empty")
+    if len(spec.prompt) > caps.max_prompt_chars:
+        raise UserError(f"prompt must not exceed {caps.max_prompt_chars} characters", "error.prompt_too_long",
+                        max=caps.max_prompt_chars)
+    if len(spec.reference_urls) > caps.max_references:
+        raise UserError(f"at most {caps.max_references} reference images", "error.too_many_references",
+                        max=caps.max_references)
+    if not 1 <= spec.count <= caps.max_count:
+        raise UserError(f"count must be 1 to {caps.max_count}", "error.count", max=caps.max_count)
+    settings = {setting.name: setting for setting in caps.settings}
+    options = {setting.name: setting.default for setting in caps.settings}
+    for key, value in spec.options.items():
+        if key not in settings or value not in settings[key].values:
+            raise UserError(f"invalid option {key}={value!r}", "error.option", name=key)
+        options[key] = value
+    return options
+
+
 class ModelAdapter(Protocol):
     family: str
-    variants: tuple[str, ...]
+    variants: tuple[str, ...]  # ("",) for a model without variants
     channels: tuple[str, ...]
-    max_references: int
     max_reference_bytes: int
 
     def model_id(self, variant: str, channel: str) -> str: ...
 
-    def default_options(self) -> dict[str, Any]: ...
+    def capabilities(self, variant: str, channel: str) -> Capabilities: ...
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         """One entry per reAPI task."""
         ...
 
 
-def get_adapter(family: str) -> ModelAdapter:
-    from .gpt_image import GptImageAdapter
+# Family → adapter class. Filled below; tests may add a family with monkeypatch.setitem.
+ADAPTERS: dict[str, type] = {}
 
-    adapters: dict[str, type] = {GptImageAdapter.family: GptImageAdapter}
-    if family not in adapters:
+
+def get_adapter(family: str) -> ModelAdapter:
+    if family not in ADAPTERS:
         raise ValueError(f"unknown model family: {family}")
-    return adapters[family]()
+    return ADAPTERS[family]()
+
+
+from .gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter  # noqa: E402  (needs the names above)
+
+ADAPTERS.update({adapter.family: adapter for adapter in (Gpt26Adapter, Gpt25Adapter, Gpt2Adapter)})

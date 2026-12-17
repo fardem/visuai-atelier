@@ -1,22 +1,30 @@
-"""GPT Image 2.6 (Sunburst, Flare) on reAPI: standard, Adobe and official channel."""
+"""GPT Image on reAPI: 2.6 and 2.5 (Sunburst, Flare) and GPT Image 2, each on its channels.
+
+Fields and values follow the reAPI input schemas checked on 17.12.2026 (docs/concept.md §7).
+"""
 
 import math
 from typing import Any
 
 from ..errors import UserError
-from . import GenerationSpec
+from . import Capabilities, GenerationSpec, Setting, checked_options
+from .sizes import SizeOption
 
 MAX_PROMPT_CHARS = 32_000
+MAX_REFERENCES = 16
+MAX_COUNT = 10
+MAX_REFERENCE_BYTES = 50 * 1024 * 1024
 MAX_EDGE = 3840
 MIN_PIXELS = 655_360
 MAX_PIXELS = 8_294_400
-OPTION_VALUES: dict[str, tuple[str, ...]] = {
-    "quality": ("auto", "low", "medium", "high", "xhigh", "max"),
-    "complexity": ("low", "medium", "high"),
-    "background": ("auto", "opaque", "transparent"),
-    "moderation": ("auto", "low"),
-    "output_format": ("png",),  # the Atelier always stores PNG
-}
+
+QUALITY_FULL = Setting("quality", ("auto", "low", "medium", "high", "xhigh", "max"), "max")
+COMPLEXITY = Setting("complexity", ("low", "medium", "high"), "high")
+QUALITY_GPT2 = Setting("quality", ("auto", "low", "medium", "high"), "high")
+
+# Aspect ratios GPT Image 2 accepts in `size`; every ratio of the size table is among them.
+GPT2_RATIOS = ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21",
+               "3:1", "1:3")
 
 
 def gpt_render_size(width: int, height: int) -> tuple[int, int]:
@@ -31,13 +39,24 @@ def gpt_render_size(width: int, height: int) -> tuple[int, int]:
     return rw, rh
 
 
-class GptImageAdapter:
-    family = "gpt-image-2.6"
-    variants = ("sunburst", "flare")
-    channels = ("standard", "adobe", "official")
-    max_references = 16
-    max_reference_bytes = 50 * 1024 * 1024
-    max_count = 10
+def gpt2_resolution(target: SizeOption) -> str:
+    """Smallest GPT Image 2 tier whose output covers the target.
+
+    Assumption until a test job shows the real sizes: the long edge is about 1024, 2048 or 4096 px.
+    """
+    edge = max(target.width, target.height)
+    if edge <= 1024:
+        return "1k"
+    return "2k" if edge <= 2048 else "4k"
+
+
+class _GptAdapter:
+    """Shared parts: model id from family, variant and channel suffix."""
+
+    family = ""
+    variants: tuple[str, ...] = ()
+    channels: tuple[str, ...] = ()
+    max_reference_bytes = MAX_REFERENCE_BYTES
 
     def model_id(self, variant: str, channel: str) -> str:
         if variant not in self.variants:
@@ -45,35 +64,83 @@ class GptImageAdapter:
         if channel not in self.channels:
             raise UserError(f"unknown channel: {channel}", "error.model")
         suffix = "" if channel == "standard" else f"-{channel}"
-        return f"{self.family}-{variant}{suffix}"
+        name = f"{self.family}-{variant}" if variant else self.family
+        return f"{name}{suffix}"
 
-    def default_options(self) -> dict[str, Any]:
-        return {"quality": "max", "complexity": "high", "output_format": "png"}
+    def _caps(self, *settings: Setting) -> Capabilities:
+        return Capabilities(max_references=MAX_REFERENCES, max_prompt_chars=MAX_PROMPT_CHARS, max_count=MAX_COUNT,
+                            settings=settings)
+
+
+class _PixelSizeAdapter(_GptAdapter):
+    """2.6 and 2.5: exact pixel size, all images in one task (n)."""
+
+    variants = ("sunburst", "flare")
+    channels = ("standard", "adobe", "official")
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
-        """GPT renders all variants in one task (n = count)."""
-        if not spec.prompt.strip():
-            raise UserError("prompt must not be empty", "error.prompt_empty")
-        if len(spec.prompt) > MAX_PROMPT_CHARS:
-            raise UserError(f"prompt must not exceed {MAX_PROMPT_CHARS} characters", "error.prompt_too_long",
-                            max=MAX_PROMPT_CHARS)
-        if len(spec.reference_urls) > self.max_references:
-            raise UserError(f"at most {self.max_references} reference images", "error.too_many_references",
-                            max=self.max_references)
-        if not 1 <= spec.count <= self.max_count:
-            raise UserError(f"count must be 1 to {self.max_count}", "error.count", max=self.max_count)
-        options = self.default_options() | dict(spec.options)
-        for key, value in options.items():
-            if value not in OPTION_VALUES.get(key, ()):
-                raise UserError(f"invalid option {key}={value!r}", "error.option", name=key)
+        model = self.model_id(spec.variant, spec.channel)
+        options = checked_options(self.capabilities(spec.variant, spec.channel), spec)
         width, height = gpt_render_size(spec.target.width, spec.target.height)
         payload: dict[str, Any] = {
-            "model": self.model_id(spec.variant, spec.channel),
+            "model": model,
             "prompt": spec.prompt,
             "size": f"{width}x{height}",
             "n": spec.count,
             **options,
+            "output_format": "png",  # the Atelier always stores PNG
         }
         if spec.reference_urls:
             payload["image_urls"] = list(spec.reference_urls)
+        return [payload]
+
+
+class Gpt26Adapter(_PixelSizeAdapter):
+    family = "gpt-image-2.6"
+
+    def capabilities(self, variant: str, channel: str) -> Capabilities:
+        self.model_id(variant, channel)
+        return self._caps(QUALITY_FULL, COMPLEXITY)
+
+
+class Gpt25Adapter(_PixelSizeAdapter):
+    family = "gpt-image-2.5"
+
+    def capabilities(self, variant: str, channel: str) -> Capabilities:
+        self.model_id(variant, channel)
+        return self._caps(QUALITY_FULL)
+
+
+class Gpt2Adapter(_GptAdapter):
+    """GPT Image 2: aspect ratio plus tier (1k/2k/4k) instead of pixels.
+
+    Standard and Beta take one image per task, so several images become parallel tasks.
+    """
+
+    family = "gpt-image-2"
+    variants = ("",)
+    channels = ("standard", "adobe", "official", "beta")
+
+    def capabilities(self, variant: str, channel: str) -> Capabilities:
+        self.model_id(variant, channel)
+        return self._caps(QUALITY_GPT2) if channel in ("adobe", "official") else self._caps()
+
+    def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
+        model = self.model_id(spec.variant, spec.channel)
+        options = checked_options(self.capabilities(spec.variant, spec.channel), spec)
+        if spec.target.aspect not in GPT2_RATIOS:
+            raise ValueError(f"GPT Image 2 has no aspect ratio {spec.target.aspect}")
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": spec.prompt,
+            "size": spec.target.aspect,
+            "resolution": gpt2_resolution(spec.target),
+        }
+        if spec.reference_urls:
+            payload["image_urls"] = list(spec.reference_urls)
+        if spec.channel in ("standard", "beta"):
+            return [dict(payload) for _ in range(spec.count)]
+        payload.update(n=spec.count, **options)
+        if spec.channel == "adobe":
+            payload["output_format"] = "png"
         return [payload]
