@@ -68,7 +68,8 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
     _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Kosten, Task-ID, Datum
 ```
 
-- Den Basisordner in den Einstellungen festlegen. Projekte in der Oberfläche anlegen und wählen.
+- Den Basisordner in der `.env` festlegen (`BASE_DIR`), die Einstellungsseite zeigt ihn nur an.
+- Projekte in der Oberfläche neu anlegen oder einen vorhandenen Ordner im Basisordner wählen, auch einen, der z. B. im Windows-Explorer angelegt wurde. Fehlende Unterordner legt die App beim Wählen an, vorhandene Dateien bleiben unberührt.
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
 
 ## 5. Ablauf in der Oberfläche
