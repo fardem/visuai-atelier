@@ -16,6 +16,7 @@ from ..projects import (
     create_subfolder,
     ensure_structure,
     list_projects,
+    list_unusable_folders,
     project_dir,
     resolve_inside,
 )
@@ -59,8 +60,15 @@ def safe_back_url(request: Request) -> str:
 
 
 def _projects_page(request: Request, status_code: int = 200, error: str | None = None) -> HTMLResponse:
-    projects = list_projects(request.app.state.settings)
-    return render(request, "projects.html", status_code=status_code, all_projects=projects, error=error)
+    settings = request.app.state.settings
+    return render(
+        request,
+        "projects.html",
+        status_code=status_code,
+        all_projects=list_projects(settings),
+        unusable=list_unusable_folders(settings),
+        error=error,
+    )
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -215,9 +223,10 @@ def webtemp_test_link(request: Request, path: str = Form(...)) -> HTMLResponse:
     try:
         publication = request.app.state.handover.publish([file])
     except ValueError:
-        return settings_page_response(request, 400, test_error=True)
+        return settings_page_response(request, 400, test_error=True, selected_path=path)
     return settings_page_response(
         request,
+        selected_path=path,
         test_link=publication.urls[0],
         test_expires=publication.expires_at.strftime("%Y-%m-%d %H:%M UTC"),
     )

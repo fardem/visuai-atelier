@@ -61,6 +61,22 @@ def list_projects(settings: Settings) -> list[str]:
     return sorted(names, key=str.casefold)
 
 
+def list_unusable_folders(settings: Settings) -> list[tuple[str, str]]:
+    """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB.
+
+    Folders starting with _ . @ # are internal on purpose and not listed.
+    """
+    unusable: list[tuple[str, str]] = []
+    for entry in settings.base_dir.iterdir():
+        if not entry.is_dir() or entry.name.startswith(RESERVED_PREFIXES):
+            continue
+        try:
+            validate_name(entry.name)
+        except InvalidName as exc:
+            unusable.append((entry.name, str(exc)))
+    return sorted(unusable, key=lambda item: item[0].casefold())
+
+
 def project_dir(settings: Settings, name: str) -> Path:
     """Path of an existing project, else NotFound."""
     try:

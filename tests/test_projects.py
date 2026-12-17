@@ -11,6 +11,7 @@ from visuail_atelier.projects import (
     create_subfolder,
     ensure_structure,
     list_projects,
+    list_unusable_folders,
     resolve_inside,
     validate_name,
 )
@@ -187,3 +188,18 @@ def test_create_subfolder_invalid_via_web(client, settings):
     create_project(settings, "Film")
     assert client.post("/projects/Film/folders", data={"path": "../evil"}).status_code == 400
     assert not (settings.base_dir / "evil").exists()
+
+
+def test_unusable_folders_listed_with_reason(settings):
+    for name in ("Film", "CON", "trailing.", "_hidden", ".git", "@eaDir", "#recycle"):
+        (settings.base_dir / name).mkdir()
+    (settings.base_dir / "file.txt").write_text("x")
+    unusable = list_unusable_folders(settings)
+    assert [name for name, _ in unusable] == ["CON", "trailing."]
+    assert all(reason for _, reason in unusable)
+
+
+def test_projects_page_names_unusable_folders(client, settings):
+    (settings.base_dir / "Shot.").mkdir()
+    page = client.get("/").text
+    assert "Shot." in page

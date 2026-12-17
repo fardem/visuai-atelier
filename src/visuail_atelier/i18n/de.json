@@ -98,5 +98,7 @@
   "costs.jobs": "Aufträge",
   "costs.total": "Summe",
   "costs.empty": "Noch keine Kosten.",
-  "generate.already_sent": "Dieses Formular wurde schon mit anderen Werten gesendet (der Browser hat es über „Zurück“ wiederhergestellt). Einstellungen prüfen und erneut auf Generieren drücken."
+  "generate.already_sent": "Dieses Formular wurde schon mit anderen Werten gesendet (der Browser hat es über „Zurück“ wiederhergestellt). Einstellungen prüfen und erneut auf Generieren drücken.",
+  "projects.unusable": "Ordner, die nicht nutzbar sind",
+  "projects.unusable_hint": "Diese Ordner im Basisordner haben Namen, die unter Windows oder SMB ungültig sind. Auf der NAS umbenennen, um sie als Projekte zu nutzen."
 }

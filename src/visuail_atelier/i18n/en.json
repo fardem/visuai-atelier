@@ -98,5 +98,7 @@
   "costs.jobs": "Jobs",
   "costs.total": "Total",
   "costs.empty": "No costs yet.",
-  "generate.already_sent": "This form was already sent with other values (it was restored by the back button). Check the settings and press Generate again."
+  "generate.already_sent": "This form was already sent with other values (it was restored by the back button). Check the settings and press Generate again.",
+  "projects.unusable": "Folders that cannot be used",
+  "projects.unusable_hint": "These folders in the base folder have names that are not valid on Windows or SMB. Rename them on the NAS to use them as projects."
 }

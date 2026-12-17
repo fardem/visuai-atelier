@@ -156,3 +156,19 @@ def test_webtemp_test_link_needs_project(client):
 def test_settings_page_shows_recent_access(client, published):
     client.get(url_path(published))
     assert published.handle[:8] in client.get("/settings").text
+
+
+def test_test_link_keeps_chosen_image(client, settings):
+    create_project(settings, "Film")
+    make_png(settings.base_dir / "Film" / "Referenzen" / "a.png")
+    make_png(settings.base_dir / "Film" / "Referenzen" / "b.png")
+    client.post("/projects/Film/select")
+    page = client.post("/settings/webtemp-test", data={"path": "Referenzen/b.png"}).text
+    assert '<option value="Referenzen/b.png" selected>' in page
+
+
+def test_access_row_without_token_shows_dash(client):
+    client.get("/webtemp/")
+    page = client.get("/settings").text
+    assert "<td>…</td>" not in page
+    assert "<td>—</td>" in page

@@ -32,6 +32,16 @@
   {% endif %}
 </section>
 
+{% if unusable %}
+<section>
+  <h2>{{ t('projects.unusable') }}</h2>
+  <p class="muted">{{ t('projects.unusable_hint') }}</p>
+  <ul>
+    {% for name, reason in unusable %}<li>{{ name }} <span class="muted">– {{ reason }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if current_project %}
 <section>
   <h2>{{ t('folders.new') }} – {{ current_project }}</h2>

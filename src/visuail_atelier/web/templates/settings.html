@@ -21,7 +21,7 @@
   <form class="inline" method="post" action="/settings/webtemp-test">
     <label>{{ t('settings.test.image') }}
       <select name="path">
-        {% for path in images %}<option value="{{ path }}">{{ path }}</option>{% endfor %}
+        {% for path in images %}<option value="{{ path }}"{% if path == selected_path %} selected{% endif %}>{{ path }}</option>{% endfor %}
       </select>
     </label>
     <button type="submit">{{ t('settings.test.create') }}</button>
@@ -48,7 +48,7 @@
     {% for row in access %}
     <tr>
       <td>{{ row.ts[:19] | replace('T', ' ') }}</td><td>{{ row.ip or '' }}</td>
-      <td>{{ row.token_prefix or '' }}…</td><td>{{ row.filename or '' }}</td>
+      <td>{{ (row.token_prefix ~ '…') if row.token_prefix else '—' }}</td><td>{{ row.filename or '—' }}</td>
       <td>{{ row.status }}</td><td class="muted">{{ row.user_agent or '' }}</td>
     </tr>
     {% endfor %}
