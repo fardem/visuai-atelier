@@ -4,6 +4,20 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.3.1] - 2026-12-17
+
+Reordering the references by dragging only. No changes to `.env` are needed.
+
+### Changed
+
+- Reorder by holding a reference and dragging it, with the mouse or on a touch screen: on a phone or tablet, hold it for a moment, then drag; a quick swipe still scrolls the page. A copy of the reference follows the pointer, and its place in the row shows where it will land.
+- With the keyboard, a selected reference moves with the left and right arrow keys.
+- ✕ sits in the corner of each reference.
+
+### Removed
+
+- The ◀ and ▶ buttons.
+
 ## [0.3.0] - 2026-12-17
 
 Order of the references and a larger prompt field. No changes to `.env` are needed.
@@ -11,7 +25,7 @@ Order of the references and a larger prompt field. No changes to `.env` are need
 ### Added
 
 - Generate: the chosen references line up under the prompt in the order they were clicked, numbered as image 1, image 2, …, the order in which the model receives them. A hint explains how to refer to them in the prompt.
-- Change the order by dragging, with ◀ and ▶, or by tapping a number (that reference becomes image 1); ✕ removes one.
+- Change the order by dragging or by tapping a number (that reference becomes image 1); ✕ removes one. The ◀ and ▶ buttons of this release were removed in 0.3.1.
 - The list of available references keeps its order and shows each chosen reference's number.
 - At 16 references the others are greyed out with a note until one is removed.
 - The prompt field grows with the text up to twice its height. A size set by dragging its corner becomes the new starting size and is kept in the browser.

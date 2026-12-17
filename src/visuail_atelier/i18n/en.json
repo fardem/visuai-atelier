@@ -152,10 +152,8 @@
   "error.upload_length": "The browser did not send the size of the upload. Please try again.",
   "generate.selected_references": "Selected references",
   "generate.selected_count": "{count} of {max}",
-  "generate.reference_order_hint": "In the prompt, refer to them as image 1, image 2, … in this order. Drag to reorder; tap a number to make that image image 1.",
+  "generate.reference_order_hint": "In the prompt, refer to them as image 1, image 2, … in this order. Hold and drag to reorder; tap a number to make that image image 1.",
   "generate.reference_limit": "At most {max} references. Remove one to choose another.",
   "generate.make_first": "Make this image 1",
-  "generate.move_left": "Move left",
-  "generate.move_right": "Move right",
   "generate.remove_reference": "Remove"
 }

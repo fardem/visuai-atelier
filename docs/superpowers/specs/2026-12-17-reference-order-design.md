@@ -33,3 +33,7 @@ GPT Image 2.6 sieht von den Referenzen nur die Bilder in ihrer Reihenfolge, kein
 1. Die Höhe des Prompt-Felds wird **pro Browser** gespeichert (localStorage), nicht in der Datenbank: Handy und PC haben unterschiedliche Bildschirme.
 2. Ohne JavaScript lassen sich keine Referenzen wählen (die übrige App braucht für Preis und Größen ohnehin JavaScript).
 3. Die Reihenfolge wird auf dem Server nicht anders geprüft als heute: Pfade, Anzahl ≤ 16, Bilder vorhanden.
+
+## Änderung (17.12.2026, nach 0.3.0)
+
+Auf Wunsch des Nutzers entfallen die Pfeil-Schaltflächen ◀ ▶. Umsortiert wird nur durch Festhalten und Ziehen: mit der Maus sofort, am Touchscreen nach kurzem Halten (ein schnelles Wischen scrollt weiter die Seite). Umgesetzt mit Pointer Events statt HTML5-Drag-and-drop, damit Maus und Finger denselben Weg nehmen. Eine markierte Kachel lässt sich zusätzlich mit den Pfeiltasten verschieben, ohne sichtbare Symbole. Zahl antippen (Bild 1) und ✕ bleiben.

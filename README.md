@@ -251,7 +251,7 @@ The chosen references line up under the prompt in the order you clicked them, ea
 
 > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
 
-Change the order by dragging a reference to another place, with ◀ and ▶, or by tapping its number, which makes it image 1. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once 16 are chosen, the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
+Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once 16 are chosen, the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
 
 If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.
 

@@ -5,7 +5,10 @@
 (function () {
   "use strict";
   var HEIGHT_KEY = "atelier.promptHeight";
-  var dragged = null;
+  var HOLD_MS = 250; // a finger holds a reference this long before it can be dragged
+  var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
+  var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
+  var drag = null;
   var lastHeight = null;
 
   function row() {
@@ -107,59 +110,185 @@
   document.addEventListener("click", function (event) {
     var button = event.target.closest ? event.target.closest(".ref-tile [data-action]") : null;
     var current = row();
-    if (!button || !current) {
+    if (!button || !current || !current.contains(button)) {
       return;
     }
     var tile = button.closest(".ref-tile");
-    var action = button.getAttribute("data-action");
-    if (action === "first") {
+    if (button.getAttribute("data-action") === "first") {
       current.insertBefore(tile, current.firstElementChild);
-    } else if (action === "left" && tile.previousElementSibling) {
-      current.insertBefore(tile, tile.previousElementSibling);
-    } else if (action === "right" && tile.nextElementSibling) {
-      current.insertBefore(tile.nextElementSibling, tile);
-    } else if (action === "remove") {
+      refresh(false);
+    } else if (button.getAttribute("data-action") === "remove") {
       current.removeChild(tile);
+      refresh(true);
     }
-    refresh(action === "remove");
   });
 
-  // Reorder by dragging a tile within the row.
-  document.addEventListener("dragstart", function (event) {
-    var tile = event.target.closest ? event.target.closest(".ref-tile") : null;
-    if (!tile || !row() || !row().contains(tile)) {
+  // A selected (focused) reference moves one place with the left and right arrow keys.
+  document.addEventListener("keydown", function (event) {
+    var tile = event.target;
+    var current = row();
+    if (!current || !tile.classList || !tile.classList.contains("ref-tile") || tile.parentNode !== current) {
       return;
     }
-    dragged = tile;
-    tile.classList.add("dragging");
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", tile.getAttribute("data-path"));
-  });
-  document.addEventListener("dragover", function (event) {
-    var current = row();
-    if (!dragged || !current || !current.contains(event.target)) {
+    if (event.key === "ArrowLeft" && tile.previousElementSibling) {
+      current.insertBefore(tile, tile.previousElementSibling);
+      tile.focus();
+    } else if (event.key === "ArrowRight" && tile.nextElementSibling) {
+      current.insertBefore(tile.nextElementSibling, tile);
+    } else if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
     event.preventDefault();
-    var over = event.target.closest(".ref-tile");
-    if (!over || over === dragged) {
-      return;
-    }
-    var box = over.getBoundingClientRect();
-    var after = event.clientX > box.left + box.width / 2;
-    current.insertBefore(dragged, after ? over.nextElementSibling : over);
     refresh(false);
   });
-  document.addEventListener("drop", function (event) {
-    if (dragged && row() && row().contains(event.target)) {
-      event.preventDefault();
+
+  // --- dragging with mouse, pen or finger ------------------------------------------
+  // The tile stays in the row as a dimmed placeholder that moves to where it would land;
+  // a copy follows the pointer. The mouse drags at once, a finger after a short hold, so
+  // a swipe over the row still scrolls the page.
+
+  function startDrag() {
+    var tile = drag.tile;
+    var box = tile.getBoundingClientRect();
+    var ghost = tile.cloneNode(true);
+    ghost.classList.add("ref-ghost");
+    ghost.removeAttribute("tabindex");
+    ghost.setAttribute("aria-hidden", "true");
+    var field = ghost.querySelector('input[name="references"]');
+    if (field) {
+      field.parentNode.removeChild(field);
+    }
+    ghost.style.left = box.left + "px";
+    ghost.style.top = box.top + "px";
+    ghost.style.width = box.width + "px";
+    document.body.appendChild(ghost);
+    tile.classList.add("dragging");
+    document.body.classList.add("ref-dragging");
+    drag.ghost = ghost;
+    drag.active = true;
+    try {
+      tile.setPointerCapture(drag.pointerId);
+    } catch (error) {
+      // the pointer is already gone; the next pointer event ends the drag
+    }
+    follow();
+  }
+
+  function follow() {
+    drag.ghost.style.transform = "translate(" + (drag.lastX - drag.x) + "px, " + (drag.lastY - drag.y) + "px)";
+    var current = row();
+    if (!current || drag.tile.parentNode !== current) {
+      return; // the row was replaced meanwhile
+    }
+    var area = current.getBoundingClientRect();
+    if (drag.lastY < area.top - 60 || drag.lastY > area.bottom + 60) {
+      return; // far from the row: the reference keeps its place
+    }
+    var nearest = null;
+    var best = Infinity;
+    tiles().forEach(function (tile) {
+      if (tile === drag.tile) {
+        return;
+      }
+      var box = tile.getBoundingClientRect();
+      var centerX = box.left + box.width / 2;
+      var distance = Math.pow(drag.lastX - centerX, 2) + Math.pow(drag.lastY - (box.top + box.height / 2), 2);
+      if (distance < best) {
+        best = distance;
+        nearest = { tile: tile, centerX: centerX };
+      }
+    });
+    if (!nearest) {
+      return;
+    }
+    var before = drag.lastX < nearest.centerX ? nearest.tile : nearest.tile.nextElementSibling;
+    if (before !== drag.tile && before !== drag.tile.nextElementSibling) {
+      current.insertBefore(drag.tile, before);
+      refresh(false);
+    }
+  }
+
+  function endDrag() {
+    if (!drag) {
+      return;
+    }
+    clearTimeout(drag.timer);
+    if (drag.active) {
+      drag.ghost.parentNode.removeChild(drag.ghost);
+      drag.tile.classList.remove("dragging");
+      document.body.classList.remove("ref-dragging");
+      drag.tile.focus({ preventScroll: true });
+      refresh(false);
+    }
+    drag = null;
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var current = row();
+    var tile = event.target.closest ? event.target.closest(".ref-tile") : null;
+    if (drag || !current || !tile || tile.parentNode !== current || event.button !== 0 ||
+        event.target.closest("button")) {
+      return;
+    }
+    drag = {
+      tile: tile,
+      pointerId: event.pointerId,
+      touch: event.pointerType !== "mouse",
+      x: event.clientX,
+      y: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      active: false,
+      timer: null,
+    };
+    if (drag.touch) {
+      drag.timer = setTimeout(function () {
+        if (drag && !drag.active) {
+          startDrag();
+        }
+      }, HOLD_MS);
     }
   });
-  document.addEventListener("dragend", function () {
-    if (dragged) {
-      dragged.classList.remove("dragging");
-      dragged = null;
-      refresh(false);
+
+  document.addEventListener("pointermove", function (event) {
+    if (!drag || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (!drag.active) {
+      var moved = Math.max(Math.abs(drag.lastX - drag.x), Math.abs(drag.lastY - drag.y));
+      if (drag.touch && moved > TOUCH_SLOP) {
+        endDrag(); // a swipe: let the page scroll
+      } else if (!drag.touch && moved >= MOUSE_START) {
+        startDrag();
+      }
+      return;
+    }
+    event.preventDefault();
+    follow();
+  });
+
+  document.addEventListener("pointerup", function (event) {
+    if (drag && event.pointerId === drag.pointerId) {
+      endDrag();
+    }
+  });
+  document.addEventListener("pointercancel", function (event) {
+    if (drag && event.pointerId === drag.pointerId) {
+      endDrag();
+    }
+  });
+
+  // While a finger drags, the page must not scroll and no context menu may open.
+  document.addEventListener("touchmove", function (event) {
+    if (drag && drag.active) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+  document.addEventListener("contextmenu", function (event) {
+    if (drag && event.target.closest && event.target.closest(".ref-tile")) {
+      event.preventDefault();
     }
   });
 

@@ -152,10 +152,8 @@
   "error.upload_length": "Der Browser hat die Größe des Uploads nicht mitgeschickt. Bitte versuche es noch einmal.",
   "generate.selected_references": "Ausgewählte Referenzen",
   "generate.selected_count": "{count} von {max}",
-  "generate.reference_order_hint": "Im Prompt sprichst du sie als Bild 1, Bild 2 … in dieser Reihenfolge an. Ziehen sortiert um, ein Tipp auf die Zahl macht das Bild zu Bild 1.",
+  "generate.reference_order_hint": "Im Prompt sprichst du sie als Bild 1, Bild 2 … in dieser Reihenfolge an. Festhalten und ziehen sortiert um, ein Tipp auf die Zahl macht das Bild zu Bild 1.",
   "generate.reference_limit": "Höchstens {max} Referenzen. Nimm eine heraus, um eine andere zu wählen.",
   "generate.make_first": "Zu Bild 1 machen",
-  "generate.move_left": "Nach links",
-  "generate.move_right": "Nach rechts",
   "generate.remove_reference": "Herausnehmen"
 }

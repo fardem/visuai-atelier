@@ -427,10 +427,39 @@ details.rename input[name="new_name"] {
   border-radius: 4px;
   padding: 0.35rem;
   cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ref-tile:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .ref-tile.dragging {
-  opacity: 0.4;
+  opacity: 0.35;
+}
+
+.ref-tile img {
+  -webkit-user-drag: none;
+}
+
+/* the copy that follows the pointer while a reference is dragged */
+.ref-ghost {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  pointer-events: none;
+  cursor: grabbing;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+body.ref-dragging,
+body.ref-dragging * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .ref-tile img {
@@ -480,16 +509,17 @@ details.rename input[name="new_name"] {
   display: none;
 }
 
-.ref-tools {
-  display: flex;
-  gap: 0.25rem;
-  margin-top: 0.3rem;
-}
-
-.ref-tools button {
-  flex: 1;
-  padding: 0.1rem 0;
+.ref-remove {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: 0.8rem;
+  background: var(--bg);
   font-size: 0.8rem;
+  line-height: 1.5rem;
 }
 
 .tile.pick:has(input:disabled) {

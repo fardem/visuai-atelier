@@ -748,3 +748,16 @@ def test_generate_page_loads_reference_script_outside_swapped_part(web):
     assert page.rindex("</form>") < script
     assert re.search(r'<textarea name="prompt"[^>]*data-autogrow', page)
     assert web.client.get("/static/references.js").status_code == 200
+
+
+def test_selected_reference_tiles_have_no_arrow_buttons(web):
+    (web.project / "References" / "b.png").write_bytes(png_bytes(color="blue"))
+    refs = ["References/b.png", "References/sheet.png"]
+    page = web.client.post("/projects/Film/generate", data=form(prompt="   ", references=refs)).text
+    tiles = re.findall(r'<div class="ref-tile"[^>]*>', page)
+    assert len(tiles) == 3  # two selected and the template for new ones
+    # reordering is by holding and dragging (mouse or finger) or the arrow keys on a focused tile
+    assert all('tabindex="0"' in tile and "draggable" not in tile for tile in tiles)
+    assert 'data-action="left"' not in page and 'data-action="right"' not in page
+    assert "◀" not in page and "▶" not in page
+    assert page.count('data-action="remove"') == 3 and page.count('data-action="first"') == 3
