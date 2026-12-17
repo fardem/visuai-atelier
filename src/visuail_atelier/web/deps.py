@@ -10,6 +10,7 @@ from fastapi import Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from .. import __version__
 from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import NotFound, list_projects, project_dir
 
@@ -51,6 +52,7 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "language_names": LANGUAGE_NAMES,
         "projects": list_projects(request.app.state.settings),
         "current_project": current_project(request),
+        "version": __version__,
     }
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
 

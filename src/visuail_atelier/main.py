@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from . import __version__
 from .clock import Clock, utcnow
 from .config import Settings, load_settings
 from .db import Database
@@ -75,6 +76,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
 
     app = FastAPI(
         title="Visu.AI.l Atelier",
+        version=__version__,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -92,7 +94,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "version": __version__}
 
     app.middleware("http")(webtemp_routes.access_log_middleware)
     app.middleware("http")(same_origin_middleware)

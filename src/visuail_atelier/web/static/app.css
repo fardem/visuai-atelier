@@ -301,3 +301,8 @@ form.save {
 tr.total th {
   border-top: 2px solid var(--line);
 }
+
+.footer {
+  padding: 1rem 1.5rem;
+  font-size: 0.8rem;
+}

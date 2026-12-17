@@ -46,6 +46,56 @@ Everything else needs a login through Authelia in front of the app. The app itse
 
 Folder names inside a project can be changed in `.env`. Folders whose names start with `_ . @ #` are never shown as projects (this also hides Synology's `@eaDir` and `#recycle`).
 
+## Getting the code from GitHub
+
+On the N100 (Debian or Ubuntu). Code and data live in separate folders: `/opt/visuail-atelier/app` and `/opt/visuail-atelier/data`.
+
+1. Install git if it is missing:
+
+   ```bash
+   sudo apt-get install -y git
+   ```
+
+2. Create the folder and clone the repository:
+
+   ```bash
+   sudo mkdir -p /opt/visuail-atelier && sudo chown "$USER": /opt/visuail-atelier
+   ```
+
+   ```bash
+   git clone https://github.com/fardem/visuail-atelier.git /opt/visuail-atelier/app
+   ```
+
+   ```bash
+   cd /opt/visuail-atelier/app
+   ```
+
+3. Optional: use a branch that is not merged yet, or a fixed version:
+
+   ```bash
+   git switch <branch-name>
+   ```
+
+   ```bash
+   git switch --detach v0.0.1
+   ```
+
+   Released versions are git tags (`v0.0.1`, …). `git tag` lists them.
+
+All following commands run in `/opt/visuail-atelier/app`.
+
+### Updating
+
+```bash
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
+Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. `curl -fsS http://127.0.0.1:8080/healthz` shows the running version.
+
 ## Running with Docker
 
 1. Copy the example configuration and fill it in:
@@ -67,10 +117,10 @@ Folder names inside a project can be changed in `.env`. Folders whose names star
 
    `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
 
-2. Create the data folder and give it to the app user:
+2. Create the data folder and give it to the app user (`PUID` and `PGID` from `.env`):
 
    ```bash
-   sudo mkdir -p /opt/visuail-atelier/data && sudo chown 1000:1000 /opt/visuail-atelier/data
+   sudo mkdir -p /opt/visuail-atelier/data && sudo chown "$(sed -n 's/^PUID=//p' .env):$(sed -n 's/^PGID=//p' .env)" /opt/visuail-atelier/data
    ```
 
 3. Build and start:
@@ -85,7 +135,7 @@ Folder names inside a project can be changed in `.env`. Folders whose names star
    curl -fsS http://127.0.0.1:8080/healthz
    ```
 
-   The answer is `{"status":"ok"}`.
+   The answer is `{"status":"ok","version":"0.0.1"}` with the running version.
 
 The app refuses to start if `BASE_DIR` is missing or not writable, for example when the NAS share is not mounted.
 
@@ -145,6 +195,13 @@ docker compose exec atelier python -m visuail_atelier.reapi.mcp
 ```
 
 It prints the credit balance and the price of one Full HD image. Neither costs anything.
+
+## Versioning
+
+- The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0 every release may change behaviour.
+- It is set in one place, `src/visuail_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
+- Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no changelog section.
+- Releases are tagged `vX.Y.Z` on `main`.
 
 ## Development
 

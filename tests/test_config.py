@@ -1,7 +1,10 @@
+import re
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from visuail_atelier import config
+from visuail_atelier import __version__, config
 from visuail_atelier.config import Settings
 
 from .conftest import make_settings
@@ -76,7 +79,21 @@ def test_settings_load_from_env(tmp_path, monkeypatch):
 def test_healthz(client):
     response = client.get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "version": __version__}
+
+
+def test_version_is_semver_and_first_release():
+    assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", __version__)
+    assert __version__ == "0.0.1"
+
+
+def test_changelog_has_section_for_current_version():
+    changelog = (Path(__file__).parent.parent / "CHANGELOG.md").read_text("utf-8")
+    assert re.search(rf"^## \[{re.escape(__version__)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.M)
+
+
+def test_pages_show_version(client):
+    assert f"v{__version__}" in client.get("/").text
 
 
 @pytest.mark.parametrize("dirname", ["", " ", ".", "..", "webtemp", "Film", "_a/b", "_a\\b", "../_x", "_bad:name"])
