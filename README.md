@@ -117,6 +117,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `BASE_DIR_MARKER` | Marker file on the share, default `.visuail-atelier` (see step 3) |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
+   | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
 
    `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
 
@@ -157,6 +158,12 @@ The app trusts Authelia for the login. Never publish the port on all interfaces 
 ## Reverse proxy (NPMplus) and Authelia
 
 Create a proxy host for your subdomain in NPMplus with HTTPS, pointing to the published port, with Authelia in front.
+
+Reference uploads can be large. If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration (the value should be at least `UPLOAD_MAX_MB`):
+
+```nginx
+client_max_body_size 200m;
+```
 
 Authelia needs one exception: `/webtemp/` must be reachable without login, because reAPI fetches the reference images from there. The rule for `/webtemp/` must come **before** the general rule:
 

@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     app.state.jobs = jobs
     app.state.mcp = mcp
     app.state.balance_cache = {"at": None, "value": None}
+    app.state.balance_lock = threading.Lock()
     app.state.workers = set()  # job threads, awaited briefly on shutdown
     app.state.translator = Translator()
     app.state.thumb_slots = threading.BoundedSemaphore(settings.thumbnail_workers)

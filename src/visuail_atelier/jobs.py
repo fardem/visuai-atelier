@@ -25,6 +25,7 @@ from PIL import Image, ImageOps
 from .clock import Clock
 from .config import Settings
 from .db import Database
+from .errors import UserError
 from .gallery import is_image_name
 from .handover import ImageHandover
 from .imaging import fit_exact, image_extension, save_png
@@ -365,18 +366,18 @@ class JobService:
         try:
             return project_dir(self.settings, name)
         except NotFound as exc:
-            raise ValueError(f"unknown project: {name}") from exc
+            raise UserError(f"unknown project: {name}", "error.project", name=name) from exc
 
     @staticmethod
     def _reference_file(project: Path, rel: str) -> Path:
         if not rel or Path(rel).is_absolute():
-            raise ValueError(f"invalid reference: {rel!r}")
+            raise UserError(f"invalid reference: {rel!r}", "error.reference_missing", path=rel)
         try:
             path = resolve_inside(project, rel)
         except NotFound as exc:
-            raise ValueError(f"reference outside the project: {rel}") from exc
+            raise UserError(f"reference outside the project: {rel}", "error.reference_missing", path=rel) from exc
         if not path.is_file() or not is_image_name(path.name):
-            raise ValueError(f"reference is not an image file: {rel}")
+            raise UserError(f"reference is not an image file: {rel}", "error.reference_missing", path=rel)
         return path
 
     def _job_id_for_token(self, client_token: str) -> str | None:

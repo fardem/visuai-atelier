@@ -4,8 +4,8 @@
 <div id="generate-main">
 <h1>{{ t('generate.title') }} <span class="muted">· {{ project }}</span></h1>
 {% if not can_generate %}<p class="error">{{ t('generate.no_key') }}</p>{% endif %}
-{% if error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
-{% if error_key %}<p class="error" role="alert">{{ t(error_key) }}</p>{% endif %}
+{% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
+{% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
 
 <form class="generate" method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"

@@ -100,5 +100,19 @@
   "costs.empty": "Noch keine Kosten.",
   "generate.already_sent": "Dieses Formular wurde schon mit anderen Werten gesendet (der Browser hat es über „Zurück“ wiederhergestellt). Einstellungen prüfen und erneut auf Generieren drücken.",
   "projects.unusable": "Ordner, die nicht nutzbar sind",
-  "projects.unusable_hint": "Diese Ordner im Basisordner haben Namen, die unter Windows oder SMB ungültig sind. Auf der NAS umbenennen, um sie als Projekte zu nutzen."
+  "projects.unusable_hint": "Diese Ordner im Basisordner haben Namen, die unter Windows oder SMB ungültig sind. Auf der NAS umbenennen, um sie als Projekte zu nutzen.",
+  "error.prompt_empty": "Der Prompt ist leer.",
+  "error.prompt_too_long": "Der Prompt ist länger als {max} Zeichen.",
+  "error.too_many_references": "Höchstens {max} Referenzen auswählen.",
+  "error.count": "Die Anzahl der Bilder muss zwischen 1 und {max} liegen.",
+  "error.count_number": "Die Anzahl der Bilder muss eine Zahl sein.",
+  "error.option": "Diese Einstellung ist nicht erlaubt: {name}.",
+  "error.model": "Unbekanntes Modell oder unbekannter Kanal.",
+  "error.size": "Unbekannte Größe.",
+  "error.project": "Unbekanntes Projekt: {name}",
+  "error.reference_missing": "Referenz nicht gefunden: {path}",
+  "error.form_incomplete": "Das Formular ist unvollständig. Seite neu laden.",
+  "error.upload_none": "Mindestens eine Datei auswählen.",
+  "error.upload_too_large": "Der Upload ist größer als {mb} MB.",
+  "error.upload_not_image": "{name} ist kein PNG-, JPEG- oder WebP-Bild."
 }

@@ -23,6 +23,7 @@ from ..projects import (
 from .deps import current_project, render
 
 router = APIRouter()
+SUBFOLDER_DEPTH = 3
 
 
 def not_found() -> HTTPException:
@@ -156,16 +157,27 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
     return FileResponse(thumb, media_type="image/webp")
 
 
-def project_images(request: Request, project: Path, include_inbox: bool = True) -> list[str]:
-    """Project-relative paths of images in the references, images and (optionally) inbox folders."""
+def project_images(request: Request, project: Path, include_inbox: bool = True, recursive: bool = False) -> list[str]:
+    """Project-relative paths of images in the references, images and (optionally) inbox folders.
+
+    With recursive, subfolders are searched too (up to SUBFOLDER_DEPTH levels).
+    """
     settings = request.app.state.settings
     folders = [settings.folder_references, settings.folder_images] + ([settings.folder_inbox] if include_inbox else [])
     paths: list[str] = []
-    for folder in folders:
+
+    def collect(rel: str, depth: int) -> None:
         try:
-            paths += [entry.rel_path for entry in list_folder(project, folder).images]
+            view = list_folder(project, rel)
         except NotFound:
-            continue
+            return
+        paths.extend(entry.rel_path for entry in view.images)
+        if recursive and depth < SUBFOLDER_DEPTH:
+            for sub in view.subfolders:
+                collect(f"{view.rel}/{sub}", depth + 1)
+
+    for folder in folders:
+        collect(folder, 0)
     return paths
 
 
@@ -195,6 +207,7 @@ def settings_page_response(request: Request, status_code: int = 200, **extra) ->
         ("ACCESS_LOG_DAYS", str(settings.access_log_days)),
         ("THUMB_CACHE_DAYS", str(settings.thumb_cache_days)),
         ("THUMBNAIL_WORKERS", str(settings.thumbnail_workers)),
+        ("UPLOAD_MAX_MB", str(settings.upload_max_mb)),
     ]
     return render(
         request,

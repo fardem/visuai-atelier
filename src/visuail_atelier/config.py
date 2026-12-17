@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     thumb_cache_days: int = Field(default=30, ge=1, le=3650)
     thumbnail_workers: int = Field(default=2, ge=1, le=16)
 
+    # Largest reference upload per request (all files together), in MB.
+    upload_max_mb: int = Field(default=200, ge=1, le=4096)
+
     @field_validator("base_dir", "data_dir")
     @classmethod
     def _writable_directory(cls, value: Path) -> Path:

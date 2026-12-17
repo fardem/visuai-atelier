@@ -503,3 +503,101 @@ def test_same_origin_post_allowed(web, headers):
 def test_webtemp_get_not_affected_by_origin_check(web):
     response = web.client.get("/webtemp/x/y", headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 404
+
+
+
+# --- follow-ups from the review ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("lang,overrides,expected", [
+    ("de", {"prompt": "   "}, "Der Prompt ist leer"),
+    ("tr", {"prompt": "   "}, "Prompt boş"),
+    ("de", {"count": "11"}, "Anzahl der Bilder muss zwischen 1 und 10 liegen"),
+    ("de", {"count": "zwei"}, "Anzahl der Bilder muss eine Zahl sein"),
+    ("de", {"references": ["Referenzen/fehlt.png"]}, "Referenz nicht gefunden: Referenzen/fehlt.png"),
+    ("de", {"tier": "8K"}, "Unbekannte Größe"),
+])
+def test_generate_errors_translated(web, lang, overrides, expected):
+    web.client.post("/language", data={"lang": lang})
+    response = web.client.post("/projects/Film/generate", data=form(**overrides))
+    assert response.status_code == 400
+    assert expected in response.text
+    assert web.reapi.submits == []
+
+
+def test_generate_too_many_references_translated(web):
+    refs = []
+    for i in range(17):
+        (web.project / "Referenzen" / f"r{i}.png").write_bytes(png_bytes())
+        refs.append(f"Referenzen/r{i}.png")
+    web.client.post("/language", data={"lang": "de"})
+    response = web.client.post("/projects/Film/generate", data=form(references=refs))
+    assert response.status_code == 400
+    assert "Höchstens 16 Referenzen" in response.text
+
+
+def test_upload_errors_translated(web):
+    web.client.post("/language", data={"lang": "de"})
+    files = [("files", ("evil.png", b"<script>", "image/png"))]
+    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in web.client.post("/projects/Film/references", files=files).text
+
+
+def test_upload_too_large_refused_before_reading(tmp_path, clock):
+    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), upload_max_mb=1)
+    create_project(settings, "Film")
+    with TestClient(create_app(settings, clock, reapi_client=FakeClient(), mcp=FakeMcp())) as client:
+        big = png_bytes() + b"x" * (1024 * 1024)
+        response = client.post("/projects/Film/references", files=[("files", ("big.png", big, "image/png"))])
+    assert response.status_code == 413
+    assert sorted(p.name for p in (settings.base_dir / "Film" / "Referenzen").iterdir()) == []
+
+
+def test_upload_never_overwrites_a_name_taken_meanwhile(web, monkeypatch):
+    from visuail_atelier.web import generate as generate_module
+
+    original = (web.project / "Referenzen" / "sheet.png").read_bytes()
+    real_free_name = generate_module._free_name
+    calls = []
+
+    def stale_free_name(folder, stem, extension):
+        calls.append(stem)
+        if len(calls) == 1:
+            return folder / "sheet.png"  # another upload took this name after the check
+        return real_free_name(folder, stem, extension)
+
+    monkeypatch.setattr(generate_module, "_free_name", stale_free_name)
+    web.client.post("/projects/Film/references", files=[("files", ("sheet.png", png_bytes(color="blue"), "image/png"))])
+    assert (web.project / "Referenzen" / "sheet.png").read_bytes() == original
+    assert (web.project / "Referenzen" / "sheet-2.png").is_file()
+
+
+def test_reference_picker_includes_subfolders(web):
+    nested = web.project / "Bilder" / "Shots" / "S01"
+    nested.mkdir(parents=True)
+    (nested / "frame.png").write_bytes(png_bytes())
+    assert 'value="Bilder/Shots/S01/frame.png"' in web.client.get("/projects/Film/generate").text
+
+
+def test_estimate_uses_matching_tier_while_sizes_change(web):
+    # The aspect select fires the estimate before /sizes has replaced the tier options.
+    response = web.client.post("/projects/Film/estimate", data=form(aspect="1:1", tier="Full HD"))
+    assert "$0.010" in response.text
+    [(model, payload)] = web.mcp.estimates
+    assert payload["size"] == "1024x1024"
+
+
+def test_balance_fetched_once_for_parallel_requests(web):
+    import threading
+
+    def slow_balance():
+        web.mcp.balance_calls += 1
+        time.sleep(0.2)
+        return 19921
+
+    web.mcp.get_balance = slow_balance
+    threads = [threading.Thread(target=web.client.get, args=("/balance",), daemon=True) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert web.mcp.balance_calls == 1

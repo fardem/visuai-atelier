@@ -3,6 +3,7 @@
 import math
 from typing import Any
 
+from ..errors import UserError
 from . import GenerationSpec
 
 MAX_PROMPT_CHARS = 32_000
@@ -40,9 +41,9 @@ class GptImageAdapter:
 
     def model_id(self, variant: str, channel: str) -> str:
         if variant not in self.variants:
-            raise ValueError(f"unknown variant: {variant}")
+            raise UserError(f"unknown variant: {variant}", "error.model")
         if channel not in self.channels:
-            raise ValueError(f"unknown channel: {channel}")
+            raise UserError(f"unknown channel: {channel}", "error.model")
         suffix = "" if channel == "standard" else f"-{channel}"
         return f"{self.family}-{variant}{suffix}"
 
@@ -52,17 +53,19 @@ class GptImageAdapter:
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         """GPT renders all variants in one task (n = count)."""
         if not spec.prompt.strip():
-            raise ValueError("prompt must not be empty")
+            raise UserError("prompt must not be empty", "error.prompt_empty")
         if len(spec.prompt) > MAX_PROMPT_CHARS:
-            raise ValueError(f"prompt must not exceed {MAX_PROMPT_CHARS} characters")
+            raise UserError(f"prompt must not exceed {MAX_PROMPT_CHARS} characters", "error.prompt_too_long",
+                            max=MAX_PROMPT_CHARS)
         if len(spec.reference_urls) > self.max_references:
-            raise ValueError(f"at most {self.max_references} reference images")
+            raise UserError(f"at most {self.max_references} reference images", "error.too_many_references",
+                            max=self.max_references)
         if not 1 <= spec.count <= self.max_count:
-            raise ValueError(f"count must be 1 to {self.max_count}")
+            raise UserError(f"count must be 1 to {self.max_count}", "error.count", max=self.max_count)
         options = self.default_options() | dict(spec.options)
         for key, value in options.items():
             if value not in OPTION_VALUES.get(key, ()):
-                raise ValueError(f"invalid option {key}={value!r}")
+                raise UserError(f"invalid option {key}={value!r}", "error.option", name=key)
         width, height = gpt_render_size(spec.target.width, spec.target.height)
         payload: dict[str, Any] = {
             "model": self.model_id(spec.variant, spec.channel),

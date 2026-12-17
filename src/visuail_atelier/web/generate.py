@@ -12,11 +12,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
+from ..errors import UserError
 from ..imaging import image_extension
 from ..jobs import FINAL, FormAlreadySent, JobRequest
 from ..models import GenerationSpec, get_adapter
 from ..models.gpt_image import OPTION_VALUES, GptImageAdapter
-from ..models.sizes import aspects, find_size, tiers
+from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..projects import InvalidName, validate_name
 from ..reapi.mcp import McpError
 from .deps import render
@@ -36,8 +37,8 @@ DEFAULTS = {
 }
 FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
 BALANCE_CACHE = timedelta(seconds=60)
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 UPLOAD_CHUNK = 1024 * 1024
+NAME_ATTEMPTS = 100
 
 
 def start_job(app, job_id: str) -> None:
@@ -58,7 +59,7 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
     try:
         count = int(values["count"] or 1)
     except ValueError as exc:
-        raise ValueError("count must be a number") from exc
+        raise UserError("count must be a number", "error.count_number") from exc
     estimate = values.get("estimated_credits", "")
     return JobRequest(
         project=project,
@@ -83,6 +84,7 @@ def generate_page(
     references: list[str] | None = None,
     error: str | None = None,
     error_key: str | None = None,
+    error_params: dict[str, object] | None = None,
 ) -> HTMLResponse:
     project = project_or_404(request, name)
     if values is None:
@@ -100,7 +102,7 @@ def generate_page(
         values=values,
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
-        reference_images=project_images(request, project, include_inbox=False),
+        reference_images=project_images(request, project, include_inbox=False, recursive=True),
         variants=adapter.variants,
         channels=adapter.channels,
         aspects=aspects(),
@@ -111,6 +113,7 @@ def generate_page(
         can_generate=request.app.state.jobs is not None,
         error=error,
         error_key=error_key,
+        error_params=error_params or {},
     )
 
 
@@ -121,12 +124,11 @@ def generate_form(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/sizes", response_class=HTMLResponse)
 def size_options(request: Request, aspect: str, tier: str = "") -> HTMLResponse:
-    options = tiers(aspect)
-    if not options:
-        raise HTTPException(status_code=400, detail="unknown aspect ratio")
-    names = [option.tier for option in options]
-    selected = tier if tier in names else ("Full HD" if "Full HD" in names else names[0])
-    response = render(request, "_tiers.html", tiers=options, selected=selected)
+    try:
+        selected = pick_tier(aspect, tier)
+    except UserError:
+        raise HTTPException(status_code=400, detail="unknown aspect ratio") from None
+    response = render(request, "_tiers.html", tiers=tiers(aspect), selected=selected)
     response.headers["HX-Trigger"] = "sizes-updated"
     return response
 
@@ -139,6 +141,11 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     mcp = request.app.state.mcp
     if mcp is not None:
         values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
+        try:
+            # The aspect select fires before /sizes has swapped the size options in.
+            values["tier"] = pick_tier(values["aspect"], values["tier"])
+        except UserError:
+            pass
         base = request.app.state.settings.public_base_url
         urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
         try:
@@ -166,10 +173,13 @@ async def submit_generation(request: Request, name: str) -> Response:
     values, references = await read_generation_form(request)
     try:
         if not values["client_token"]:
-            raise ValueError("the form is incomplete; reload the page")
+            raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
         job_id = await run_in_threadpool(jobs.create_job, job_request(name, values, references), values["client_token"])
     except FormAlreadySent:
         return generate_page(request, name, 409, values=values, references=references, error_key="generate.already_sent")
+    except UserError as exc:
+        return generate_page(request, name, 400, values=values, references=references, error_key=exc.key,
+                             error_params=exc.params)
     except ValueError as exc:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
     start_job(request.app, job_id)  # a second start of the same job is a no-op
@@ -200,36 +210,69 @@ def _free_name(folder: Path, stem: str, extension: str) -> Path:
     return folder / candidate
 
 
+def _move_without_overwrite(temp: Path, folder: Path, stem: str, extension: str) -> Path:
+    """Move temp to the next free name; the name is reserved atomically, so nothing is overwritten."""
+    for _ in range(NAME_ATTEMPTS):
+        target = _free_name(folder, stem, extension)
+        try:
+            with open(target, "xb"):
+                pass  # reserved: fails if another upload took the name since the check
+        except FileExistsError:
+            continue
+        temp.replace(target)
+        return target
+    raise OSError(f"no free name for {stem}.{extension}")
+
+
+async def _stage_uploads(request: Request, folder: Path, limit: int) -> list[tuple[Path, str, str]]:
+    """Write all uploaded files to hidden temp files and check them; UserError leaves nothing behind."""
+    staged: list[tuple[Path, str, str]] = []
+    try:
+        uploads = [item for item in (await request.form()).getlist("files") if isinstance(item, UploadFile)]
+        total = 0
+        for upload in uploads:
+            filename = upload.filename or ""
+            temp = folder / f".upload-{uuid.uuid4().hex}.partial"
+            staged.append((temp, filename, ""))
+            with temp.open("wb") as out:
+                while chunk := await upload.read(UPLOAD_CHUNK):
+                    total += len(chunk)
+                    if total > limit:
+                        raise UserError("upload too large", "error.upload_too_large", mb=limit // (1024 * 1024))
+                    out.write(chunk)
+            try:
+                extension = await run_in_threadpool(image_extension, temp)
+            except ValueError as exc:
+                raise UserError(str(exc), "error.upload_not_image", name=filename) from exc
+            staged[-1] = (temp, filename, extension)
+        if not staged:
+            raise UserError("no files", "error.upload_none")
+    except BaseException:
+        for temp, _, _ in staged:
+            temp.unlink(missing_ok=True)
+        raise
+    return staged
+
+
 @router.post("/projects/{name}/references", response_model=None)
 async def upload_references(request: Request, name: str) -> Response:
     project = project_or_404(request, name)
+    limit = request.app.state.settings.upload_max_mb * 1024 * 1024
+    length = request.headers.get("content-length")
+    if length is None or not length.isdigit() or int(length) > limit:
+        # Refuse before Starlette spools the body to disk.
+        error = UserError("upload too large", "error.upload_too_large", mb=limit // (1024 * 1024))
+        status = 411 if length is None else 413
+        return render(request, "upload_error.html", status_code=status, project=name, error=error)
     folder = project / request.app.state.settings.folder_references
     folder.mkdir(exist_ok=True)
-    uploads = [item for item in (await request.form()).getlist("files") if isinstance(item, UploadFile)]
-    staged: list[tuple[Path, str, str]] = []
-    error = None
     try:
-        for upload in uploads:
-            temp = folder / f".upload-{uuid.uuid4().hex}.partial"
-            staged.append((temp, upload.filename or "", ""))
-            size = 0
-            with temp.open("wb") as out:
-                while chunk := await upload.read(UPLOAD_CHUNK):
-                    size += len(chunk)
-                    if size > MAX_UPLOAD_BYTES:
-                        raise ValueError(f"{upload.filename}: larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
-                    out.write(chunk)
-            staged[-1] = (temp, upload.filename or "", await run_in_threadpool(image_extension, temp))
-        if not staged:
-            raise ValueError("no files")
-    except ValueError as exc:
-        error = str(exc)
-    if error is not None:
-        for temp, _, _ in staged:
-            temp.unlink(missing_ok=True)
-        return render(request, "upload_error.html", status_code=400, project=name, error=error)
+        staged = await _stage_uploads(request, folder, limit)
+    except UserError as exc:
+        status = 413 if exc.key == "error.upload_too_large" else 400
+        return render(request, "upload_error.html", status_code=status, project=name, error=exc)
     for temp, filename, extension in staged:
-        temp.replace(_free_name(folder, _upload_stem(filename), extension))
+        await run_in_threadpool(_move_without_overwrite, temp, folder, _upload_stem(filename), extension)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
@@ -284,13 +327,15 @@ def balance(request: Request) -> HTMLResponse:
     """Credit balance for the header, cached for 60 seconds; "—" when unknown."""
     state = request.app.state
     cache = state.balance_cache
-    now = state.clock()
-    if cache["at"] is None or now - cache["at"] >= BALANCE_CACHE:
-        value = None
-        if state.mcp is not None:
-            try:
-                value = state.mcp.get_balance()
-            except McpError:
-                value = None
-        cache.update(at=now, value=value)
-    return render(request, "_balance.html", balance=cache["value"])
+    with state.balance_lock:  # parallel page loads ask reAPI once
+        now = state.clock()
+        if cache["at"] is None or now - cache["at"] >= BALANCE_CACHE:
+            value = None
+            if state.mcp is not None:
+                try:
+                    value = state.mcp.get_balance()
+                except McpError:
+                    value = None
+            cache.update(at=state.clock(), value=value)
+        value = cache["value"]
+    return render(request, "_balance.html", balance=value)

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from ..errors import UserError
+
 
 @dataclass(frozen=True)
 class SizeOption:
@@ -43,4 +45,12 @@ def find_size(aspect: str, tier: str) -> SizeOption:
     for option in SIZE_OPTIONS:
         if option.aspect == aspect and option.tier == tier:
             return option
-    raise ValueError(f"unknown size: {aspect} {tier}")
+    raise UserError(f"unknown size: {aspect} {tier}", "error.size")
+
+
+def pick_tier(aspect: str, tier: str) -> str:
+    """tier if the aspect ratio offers it, else Full HD, else its first size."""
+    names = [option.tier for option in tiers(aspect)]
+    if not names:
+        raise UserError(f"unknown aspect ratio: {aspect}", "error.size")
+    return tier if tier in names else ("Full HD" if "Full HD" in names else names[0])

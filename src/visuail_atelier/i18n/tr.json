@@ -100,5 +100,19 @@
   "costs.empty": "Henüz maliyet yok.",
   "generate.already_sent": "Bu form başka değerlerle zaten gönderildi (geri tuşuyla geri yüklendi). Ayarları kontrol edip tekrar Oluştur'a basın.",
   "projects.unusable": "Kullanılamayan klasörler",
-  "projects.unusable_hint": "Temel klasördeki bu klasörlerin adları Windows veya SMB'de geçerli değil. Proje olarak kullanmak için NAS'ta yeniden adlandırın."
+  "projects.unusable_hint": "Temel klasördeki bu klasörlerin adları Windows veya SMB'de geçerli değil. Proje olarak kullanmak için NAS'ta yeniden adlandırın.",
+  "error.prompt_empty": "Prompt boş.",
+  "error.prompt_too_long": "Prompt {max} karakterden uzun.",
+  "error.too_many_references": "En fazla {max} referans seçin.",
+  "error.count": "Görsel sayısı 1 ile {max} arasında olmalı.",
+  "error.count_number": "Görsel sayısı bir sayı olmalı.",
+  "error.option": "Bu ayara izin verilmiyor: {name}.",
+  "error.model": "Bilinmeyen model veya kanal.",
+  "error.size": "Bilinmeyen boyut.",
+  "error.project": "Bilinmeyen proje: {name}",
+  "error.reference_missing": "Referans bulunamadı: {path}",
+  "error.form_incomplete": "Form eksik. Sayfayı yeniden yükleyin.",
+  "error.upload_none": "En az bir dosya seçin.",
+  "error.upload_too_large": "Yükleme {mb} MB'tan büyük.",
+  "error.upload_not_image": "{name} bir PNG, JPEG veya WebP görseli değil."
 }
