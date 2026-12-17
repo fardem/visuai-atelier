@@ -15,6 +15,7 @@ Entscheidungen (17.12.2026):
 - Oberfläche hinter Authelia.
 - Referenzbilder für reAPI über einen öffentlichen Übergabeordner `webtemp` auf der NAS.
 - Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
+- Preis und Guthaben fragt die App direkt am reAPI-MCP-Endpunkt ab (`estimate_cost`, `get_balance`), keine eigene Preistabelle (siehe Abschnitt 11).
 
 ## 1. Ziel
 
@@ -286,9 +287,10 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ## 11. Kosten und Kontrolle
 
-- Den Preis vor dem Senden anzeigen (Preistabelle in der App). reAPI bietet eine Schätzung nur per MCP (`estimate_cost`). Die OpenAPI-Spezifikation enthält keinen REST-Endpunkt dafür (Stand 17.12.2026).
+- Den Preis vor dem Senden anzeigen. Die App fragt ihn mit genau den Eingaben des Auftrags über das MCP-Tool `estimate_cost` ab. Bei Varianten (mehrere Aufträge oder `n`) wird der Gesamtpreis angezeigt.
 - Die tatsächlichen Kosten aus `usage.credits` nach jedem Auftrag in die JSON-Datei schreiben.
-- Guthaben anzeigen. Auch dafür gibt es nur das MCP-Tool `get_balance`, keinen REST-Endpunkt in der OpenAPI-Spezifikation.
+- Guthaben anzeigen, über das MCP-Tool `get_balance`.
+- Hintergrund: Die OpenAPI-Spezifikation enthält für Preis und Guthaben keinen REST-Endpunkt (Stand 17.12.2026). Deshalb bekommt die App einen kleinen MCP-Client, siehe Abschnitt 12.
 - Kostenübersicht pro Projekt.
 - Den Button nach dem Klick sperren. Aufträge werden sofort berechnet und dürfen nicht doppelt rausgehen.
 - Kein automatisches Wiederholen. Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
@@ -304,6 +306,12 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Limits: 50 Anfragen pro Sekunde (Abfragen eingerechnet), 100 gleichzeitige Aufträge. Bei HTTP 429 `Retry-After` beachten, sonst exponentiell warten.
 - Fehlercodes: `20003` ungültiger Parameterwert, `20004` Modell nicht unterstützt, `30001` Guthaben reicht nicht, `40001` Auftrag nicht gefunden, `50001`/`50002` Limit erreicht (HTTP 429).
 - `Idempotency-Key` verhindert keine doppelten Aufträge. Jeder angenommene POST wird berechnet.
+- MCP-Endpunkt für Preis und Guthaben: `https://api.reapi.ai/api/mcp`.
+  - Streamable HTTP, zustandslos, genau eine JSON-RPC-Nachricht pro HTTP-Anfrage (keine Batches).
+  - Gleicher Schlüssel wie die REST-API: `Authorization: Bearer <REAPI_API_KEY>`.
+  - Die App ruft nur `estimate_cost` und `get_balance` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
+  - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Antwortformat (JSON oder SSE) und ob vorher ein `initialize` nötig ist, beim Bau mit einem Testaufruf prüfen.
+  - Ist der MCP-Endpunkt nicht erreichbar, zeigt die App „Preis unbekannt“ statt eines geratenen Werts.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
 - Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen.
 - Doku: https://reapi.ai/docs. Modellseiten: `https://reapi.ai/docs/<modell>`. Schemas und Preise: `https://reapi.ai/models/<slug>/llms.txt`.
@@ -338,7 +346,6 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 16. Offen
 
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
-- Wie holt die App Preis und Guthaben? Per REST gibt es dafür keinen Endpunkt. Möglichkeiten: die App ruft `estimate_cost` und `get_balance` direkt am MCP-Endpunkt auf (JSON-RPC über HTTP), oder sie rechnet mit der eigenen Preistabelle und zeigt das Guthaben nicht an.
 - Liefern Nano Banana 2.1 und Pro PNG oder JPEG? Welche Pixelgrößen gibt es je Stufe?
 - Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
 - Welche Schreibweise nimmt `resolution` je Modell an (`4k` oder `4K`)? Die Schemas legen sie nicht fest.
@@ -348,6 +355,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 Erledigt (17.12.2026):
 - Basis-URL der API: `https://api.reapi.ai/v1`.
 - Kostenschätzung per REST: gibt es nicht, nur per MCP (`estimate_cost`).
+- Preis und Guthaben: Die App fragt beides direkt am MCP-Endpunkt ab (Abschnitte 11 und 12).
 
 ## 17. Quellen für den Bau mit Claude Code
 
