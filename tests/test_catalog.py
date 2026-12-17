@@ -1,0 +1,67 @@
+import pytest
+
+from tests.fake_models import use_small_model
+from visuail_atelier.errors import UserError
+from visuail_atelier.models import get_adapter
+from visuail_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key, resolve_choice
+
+
+def test_openai_models_in_order():
+    assert [provider.key for provider in PROVIDERS] == ["openai"]
+    openai = PROVIDERS[0]
+    assert openai.label == "OpenAI"
+    assert [(m.key, m.label) for m in openai.models] == [
+        ("gpt-image-2.6:sunburst", "GPT Image 2.6 Sunburst"),
+        ("gpt-image-2.6:flare", "GPT Image 2.6 Flare"),
+        ("gpt-image-2.5:sunburst", "GPT Image 2.5 Sunburst"),
+        ("gpt-image-2.5:flare", "GPT Image 2.5 Flare"),
+        ("gpt-image-2", "GPT Image 2"),
+    ]
+    assert DEFAULT_MODEL == "gpt-image-2.6:sunburst"
+
+
+def test_every_catalog_model_has_an_adapter():
+    for provider in PROVIDERS:
+        for model in provider.models:
+            adapter = get_adapter(model.family)
+            assert model.variant in adapter.variants
+            assert adapter.channels
+            for channel in adapter.channels:
+                adapter.capabilities(model.variant, channel)
+
+
+def test_resolve_choice_defaults():
+    choice = resolve_choice("", "", "")
+    assert (choice.provider.key, choice.model.key, choice.channel) == ("openai", "gpt-image-2.6:sunburst", "standard")
+    assert choice.channels == ("standard", "adobe", "official")
+    assert [s.name for s in choice.capabilities.settings] == ["quality", "complexity"]
+
+
+def test_resolve_choice_repairs_model_and_channel():
+    choice = resolve_choice("openai", "nope", "adobe")
+    assert (choice.model.key, choice.channel) == ("gpt-image-2.6:sunburst", "adobe")
+    assert resolve_choice("openai", "gpt-image-2", "x").channel == "standard"
+    choice = resolve_choice("openai", "gpt-image-2", "beta")
+    assert choice.channel == "beta"
+    assert choice.channels == ("standard", "adobe", "official", "beta")
+    assert choice.capabilities.settings == ()
+
+
+def test_resolve_choice_unknown_provider_follows_the_model():
+    choice = resolve_choice("nobody", "gpt-image-2.5:flare", "official")
+    assert (choice.provider.key, choice.model.key, choice.channel) == ("openai", "gpt-image-2.5:flare", "official")
+
+
+def test_resolve_choice_switching_provider_takes_its_first_model(monkeypatch):
+    use_small_model(monkeypatch)
+    choice = resolve_choice("test", "gpt-image-2", "adobe")
+    assert (choice.provider.key, choice.model.key, choice.channel) == ("test", "test-small", "standard")
+    assert choice.capabilities.max_references == 2
+
+
+def test_model_by_key():
+    assert model_by_key("gpt-image-2").family == "gpt-image-2"
+    assert model_by_key("gpt-image-2.5:flare").variant == "flare"
+    with pytest.raises(UserError) as error:
+        model_by_key("midjourney")
+    assert error.value.key == "error.model"
