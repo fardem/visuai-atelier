@@ -4,7 +4,7 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
-## [0.0.1] - 2026-12-17
+## [0.1.0] - 2026-12-17
 
 First version: build phases 1 and 2 of [docs/concept.md](docs/concept.md).
 

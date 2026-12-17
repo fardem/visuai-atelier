@@ -77,10 +77,10 @@ On the N100 (Debian or Ubuntu). Code and data live in separate folders: `/opt/vi
    ```
 
    ```bash
-   git switch --detach v0.0.1
+   git switch --detach v0.1.0
    ```
 
-   Released versions are git tags (`v0.0.1`, …). `git tag` lists them.
+   Released versions are git tags (`v0.1.0`, …). `git tag` lists them.
 
 All following commands run in `/opt/visuail-atelier/app`.
 
@@ -135,7 +135,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    curl -fsS http://127.0.0.1:8080/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.0.1"}` with the running version.
+   The answer is `{"status":"ok","version":"0.1.0"}` with the running version.
 
 The app refuses to start if `BASE_DIR` is missing or not writable, for example when the NAS share is not mounted.
 
