@@ -11,6 +11,12 @@
 <p class="notice" role="status">
   {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
   {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
+  {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
+  {% elif notice.done == 'move' %}{{ t('files.done.move', count=notice.count) }}
+  {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
+  {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
+  {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
+  {% if notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
   {% endif %}
 </p>
 {% endif %}
@@ -42,16 +48,44 @@
 {% endif %}
 
 {% if view.images %}
+{% if can_manage %}<label class="select-all" hidden><input type="checkbox" id="select-all"> {{ t('files.select_all') }}</label>{% endif %}
 <div class="grid">
   {% for image in view.images %}
-  <figure class="tile">
+  <figure class="tile{% if can_manage %} managed{% endif %}">
+    {% if can_manage %}<input type="checkbox" name="names" value="{{ image.name }}" form="move-form">{% endif %}
     <a href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" target="_blank" rel="noopener">
       <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}">
     </a>
     <figcaption class="name">{{ image.name }}</figcaption>
+    {% if can_manage %}
+    <details class="rename">
+      <summary>{{ t('files.rename') }}</summary>
+      <form class="inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename">
+        <input type="hidden" name="path" value="{{ view.rel }}">
+        <input type="hidden" name="name" value="{{ image.name }}">
+        <input name="new_name" value="{{ image.name.rsplit('.', 1)[0] }}" required maxlength="64" aria-label="{{ t('files.rename') }}">
+        <button type="submit">{{ t('files.rename_button') }}</button>
+      </form>
+    </details>
+    {% endif %}
   </figure>
   {% endfor %}
 </div>
+{% if can_manage %}
+<form id="move-form" class="move-bar" method="post" action="/projects/{{ project | urlencode }}/gallery/move">
+  <input type="hidden" name="path" value="{{ view.rel }}">
+  <label>{{ t('files.move_to') }}
+    <select name="target_project" hx-get="/gallery/targets" hx-target="#target-path">
+      {% for p in projects %}<option value="{{ p }}"{% if p == project %} selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <select id="target-path" name="target_path" aria-label="{{ t('files.move_to') }}">
+    {% with folders=targets %}{% include "_target_options.html" %}{% endwith %}
+  </select>
+  <button type="submit">{{ t('files.move') }}</button>
+</form>
+{% endif %}
 {% else %}
 <p class="muted">{{ t('gallery.empty') }}</p>
 {% endif %}

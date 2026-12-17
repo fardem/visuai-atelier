@@ -131,5 +131,21 @@
   "files.done.folder": "Ordner {name} angelegt.",
   "files.done.upload": "Hochgeladene Bilder: {count}.",
   "error.folder_exists": "{name} gibt es hier schon.",
-  "error.folder_readonly": "Der Eingang lässt sich in der Galerie nicht ändern. Nutze die Eingangsseite."
+  "error.folder_readonly": "Der Eingang lässt sich in der Galerie nicht ändern. Nutze die Eingangsseite.",
+  "files.select_all": "Alle auswählen",
+  "files.move_to": "Ausgewählte verschieben nach",
+  "files.move": "Verschieben",
+  "files.top_level": "(oberste Ebene)",
+  "files.rename": "Umbenennen",
+  "files.rename_button": "Namen speichern",
+  "files.done.move": "Verschoben: {count}.",
+  "files.done.skipped": "Übersprungen, weil im Ziel schon vorhanden: {names}",
+  "files.done.missing": "Nicht gefunden: {names}",
+  "files.done.more": "… und {count} weitere",
+  "files.done.rename": "Umbenannt in {name}.",
+  "files.open_target": "Zielordner öffnen",
+  "error.nothing_selected": "Wähle mindestens ein Bild aus.",
+  "error.same_folder": "Die Bilder liegen schon in diesem Ordner.",
+  "error.name_exists": "{name} gibt es in diesem Ordner schon.",
+  "error.file_name": "Dieser Dateiname ist nicht zulässig."
 }

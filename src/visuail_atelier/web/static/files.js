@@ -1,7 +1,18 @@
-// Gallery: images dropped anywhere on the page are uploaded into the open folder.
-// Without JavaScript the file picker of the upload form still works.
+// Gallery: "select all" for moving, and images dropped anywhere on the page are
+// uploaded into the open folder. Without JavaScript the file picker still works.
 (function () {
   "use strict";
+  var all = document.getElementById("select-all");
+  if (all) {
+    all.parentNode.hidden = false;
+    all.addEventListener("change", function () {
+      var boxes = document.querySelectorAll('input[name="names"][form="move-form"]');
+      Array.prototype.forEach.call(boxes, function (box) {
+        box.checked = all.checked;
+      });
+    });
+  }
+
   var form = document.getElementById("upload-form");
   var zone = document.getElementById("drop-zone");
   if (!form || !zone) {

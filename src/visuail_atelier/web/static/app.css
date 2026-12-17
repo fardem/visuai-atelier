@@ -338,3 +338,61 @@ tr.total th {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+.tile.managed {
+  position: relative;
+}
+
+.tile.managed > input[type="checkbox"] {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.8rem;
+}
+
+.tile.managed:has(> input:checked) {
+  border-color: var(--accent);
+}
+
+.select-all {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  color: var(--muted);
+}
+
+.select-all[hidden] {
+  display: none;
+}
+
+details.rename {
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+}
+
+details.rename summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+details.rename form {
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+
+details.rename input[name="new_name"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.move-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.move-bar label {
+  color: var(--muted);
+}

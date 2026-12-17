@@ -374,6 +374,18 @@ def test_save_route_moves_file(web):
     assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
 
 
+def test_job_status_page_hides_moved_results(web):
+    result = completed_result(web)
+    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    create_project(web.settings, "Other")
+    assert "Images/F1_v1.png" in web.client.get(f"/jobs/{result['job_id']}/status").text
+    response = web.client.post("/projects/Film/gallery/move", follow_redirects=False, data={
+        "path": "Images", "names": ["F1_v1.png"], "target_project": "Other", "target_path": "Images"})
+    assert response.status_code == 303
+    assert "F1_v1.png" not in web.client.get(f"/jobs/{result['job_id']}/status").text
+    assert (web.settings.base_dir / "Other" / "Images" / "F1_v1.png").is_file()
+
+
 def test_save_route_existing_name_shows_error(web):
     result = completed_result(web)
     (web.project / "Images" / "F1_v1.png").write_bytes(b"keep")

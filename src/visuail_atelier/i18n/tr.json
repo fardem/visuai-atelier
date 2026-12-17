@@ -131,5 +131,21 @@
   "files.done.folder": "{name} klasörü oluşturuldu.",
   "files.done.upload": "Yüklenen görsel: {count}.",
   "error.folder_exists": "{name} burada zaten var.",
-  "error.folder_readonly": "Gelen klasörü galeride değiştirilemez. Gelen sayfasını kullanın."
+  "error.folder_readonly": "Gelen klasörü galeride değiştirilemez. Gelen sayfasını kullanın.",
+  "files.select_all": "Tümünü seç",
+  "files.move_to": "Seçilenleri taşı:",
+  "files.move": "Taşı",
+  "files.top_level": "(en üst düzey)",
+  "files.rename": "Yeniden adlandır",
+  "files.rename_button": "Adı kaydet",
+  "files.done.move": "Taşınan: {count}.",
+  "files.done.skipped": "Hedefte zaten olduğu için atlandı: {names}",
+  "files.done.missing": "Bulunamadı: {names}",
+  "files.done.more": "… ve {count} tane daha",
+  "files.done.rename": "Yeni ad: {name}.",
+  "files.open_target": "Hedef klasörü aç",
+  "error.nothing_selected": "En az bir görsel seçin.",
+  "error.same_folder": "Görseller zaten bu klasörde.",
+  "error.name_exists": "{name} bu klasörde zaten var.",
+  "error.file_name": "Bu dosya adı kullanılamaz."
 }

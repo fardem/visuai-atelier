@@ -184,3 +184,164 @@ def test_gallery_actions_refuse_foreign_origin(web, headers):
     assert response.status_code == 403
     assert not (web.project / "x").exists()
     assert listing(web.project / "Images") == []
+
+
+# --- move -------------------------------------------------------------------------------
+
+ODD = "F1 face #2 & 100%.png"
+
+
+def image(path, color="teal"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(png_bytes(color))
+    return path
+
+
+def move(web, names, target_project="Other", target_path="Images", path="References", **kwargs):
+    data = {"path": path, "names": names, "target_project": target_project, "target_path": target_path}
+    return web.client.post("/projects/Film/gallery/move", data=data, **kwargs)
+
+
+def test_gallery_shows_move_and_rename_controls(web):
+    image(web.project / "References" / "a.png")
+    (web.project / "References" / "Faces").mkdir()
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    assert '<input type="checkbox" name="names" value="a.png" form="move-form">' in page
+    assert 'id="move-form"' in page and 'action="/projects/Film/gallery/move"' in page
+    assert '<option value="Other">Other</option>' in page and '<option value="Film" selected>Film</option>' in page
+    assert 'hx-get="/gallery/targets"' in page and 'hx-target="#target-path"' in page
+    assert '<option value="References/Faces">References/Faces</option>' in page
+    assert 'action="/projects/Film/gallery/rename"' in page and 'name="new_name" value="a"' in page
+    assert 'id="select-all"' in page
+
+
+def test_inbox_has_no_move_or_rename_controls(web):
+    image(web.project / "Inbox" / "a.png")
+    page = web.client.get("/projects/Film/gallery?path=Inbox").text
+    assert 'name="names"' not in page and "/gallery/rename" not in page and 'id="move-form"' not in page
+
+
+def test_move_to_other_project_redirects_and_reports(web):
+    image(web.project / "References" / "a.png")
+    response = move(web, ["a.png"], follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/projects/Film/gallery?path=References&")
+    assert "done=move" in location and "count=1" in location and "to_project=Other" in location
+    assert (web.other / "Images" / "a.png").is_file() and not (web.project / "References" / "a.png").exists()
+    page = web.client.get(location).text
+    assert "Moved: 1." in page
+    assert 'href="/projects/Other/gallery?path=Images"' in page
+
+
+def test_move_report_round_trips_odd_names(web):
+    image(web.project / "References" / ODD)
+    image(web.other / "Images" / ODD, "red")
+    image(web.project / "References" / "Ölçü é.png")
+    response = move(web, [ODD, "Ölçü é.png", "gone #1.png"])
+    assert response.status_code == 200
+    assert "Moved: 1." in response.text
+    assert "Skipped, already in the target folder: F1 face #2 &amp; 100%.png" in response.text
+    assert "Not found: gone #1.png" in response.text
+    assert (web.other / "Images" / "Ölçü é.png").is_file()
+    assert (web.project / "References" / ODD).is_file()
+
+
+def test_move_report_caps_long_lists(web):
+    names = [f"n{i:02d}.png" for i in range(25)]
+    response = move(web, names, follow_redirects=False)
+    location = response.headers["location"]
+    assert location.count("missing=") == 20 and "more=5" in location
+    assert "and 5 more" in web.client.get(location).text
+
+
+def test_move_within_project_in_german(web):
+    image(web.project / "References" / "a.png")
+    german(web)
+    response = move(web, ["a.png"], target_project="Film", target_path="Images")
+    assert "Verschoben: 1." in response.text
+    assert (web.project / "Images" / "a.png").is_file()
+
+
+def test_move_nothing_selected_and_same_folder_are_400(web):
+    image(web.project / "References" / "a.png")
+    response = move(web, [])
+    assert response.status_code == 400 and "Select at least one image." in response.text
+    response = move(web, ["a.png"], target_project="Film", target_path="References")
+    assert response.status_code == 400 and "already in this folder" in response.text
+
+
+@pytest.mark.parametrize("target_project,target_path,status", [
+    ("Film", "../Other", 404), ("Film", "_meta", 404), ("Film", "Inbox", 403), ("Film", "/tmp", 404),
+    ("../Film", "Images", 404), ("Nope", "Images", 404),
+])
+def test_move_with_crafted_target_does_nothing(web, target_project, target_path, status):
+    image(web.project / "References" / "a.png")
+    response = move(web, ["a.png"], target_project=target_project, target_path=target_path)
+    assert response.status_code == status
+    assert listing(web.project / "References") == ["a.png"]
+
+
+def test_move_from_inbox_is_403(web):
+    image(web.project / "Inbox" / "a.png")
+    assert move(web, ["a.png"], path="Inbox").status_code == 403
+    assert listing(web.project / "Inbox") == ["a.png"]
+
+
+# --- rename -----------------------------------------------------------------------------
+
+
+def rename(web, name, new_name, path="Images", **kwargs):
+    return web.client.post("/projects/Film/gallery/rename", data={"path": path, "name": name, "new_name": new_name},
+                           **kwargs)
+
+
+def test_rename_redirects_and_shows_new_name(web):
+    image(web.project / "Images" / "a.png")
+    response = rename(web, "a.png", f" {ODD[:-4]} ", follow_redirects=False)
+    assert response.status_code == 303
+    assert "done=rename" in response.headers["location"]
+    assert listing(web.project / "Images") == [ODD]
+    assert "Renamed to F1 face #2 &amp; 100%.png." in web.client.get(response.headers["location"]).text
+
+
+def test_rename_conflict_is_409(web):
+    image(web.project / "Images" / "a.png")
+    image(web.project / "Images" / "B.png")
+    response = rename(web, "a.png", "b")
+    assert response.status_code == 409
+    assert "b.png already exists in this folder." in response.text
+    assert listing(web.project / "Images") == ["B.png", "a.png"]
+
+
+def test_rename_invalid_name_is_400_and_missing_file_is_404(web):
+    image(web.project / "Images" / "a.png")
+    response = rename(web, "a.png", "CON")
+    assert response.status_code == 400 and "This file name is not allowed." in response.text
+    assert rename(web, "gone.png", "x").status_code == 404
+    assert rename(web, "../a.png", "x").status_code == 404
+    assert rename(web, "a.png", "x", path="Inbox").status_code == 403
+
+
+# --- target folders ---------------------------------------------------------------------
+
+
+def test_targets_fragment_lists_folders_of_chosen_project(web):
+    (web.other / "Images" / "Shots").mkdir()
+    response = web.client.get("/gallery/targets", params={"target_project": "Other"})
+    assert response.status_code == 200
+    assert '<option value="Images/Shots">Images/Shots</option>' in response.text
+    assert '<option value="">(top level)</option>' in response.text
+    assert "Inbox" not in response.text and "_meta" not in response.text
+
+
+def test_targets_fragment_unknown_project_is_404(web):
+    assert web.client.get("/gallery/targets", params={"target_project": "Nope"}).status_code == 404
+    assert web.client.get("/gallery/targets", params={"target_project": "../Film"}).status_code == 404
+
+
+def test_move_refuses_foreign_origin(web):
+    image(web.project / "References" / "a.png")
+    assert move(web, ["a.png"], headers={"Origin": "https://evil.example"}).status_code == 403
+    assert rename(web, "a.png", "b", path="References", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert listing(web.project / "References") == ["a.png"]

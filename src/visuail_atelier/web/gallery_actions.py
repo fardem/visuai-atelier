@@ -3,12 +3,13 @@
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Form, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
-from ..fileops import create_folder, managed_folder, place_without_overwrite
+from ..fileops import create_folder, managed_folder, move_images, place_without_overwrite, rename_image, target_folders
 from ..projects import NotFound
+from .deps import render
 from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -21,6 +22,7 @@ STATUS_BY_KEY = {
     "error.upload_too_large": 413,
 }
 UPLOAD_FALLBACK_STEM = "image"
+REPORT_NAMES = 20  # names per list in the notice after moving; the rest is a count
 
 
 def _status(error: UserError) -> int:
@@ -70,3 +72,52 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
         await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, UPLOAD_FALLBACK_STEM),
                                 extension)
     return back_to_gallery(name, rel, done="upload", count=len(staged))
+
+
+@router.post("/projects/{name}/gallery/move", response_model=None)
+async def move(request: Request, name: str) -> Response:
+    project_or_404(request, name)
+    form = await request.form()
+    rel = str(form.get("path", "")).strip("/")
+    names = [str(item) for item in form.getlist("names")]
+    target_project = str(form.get("target_project", ""))
+    target_rel = str(form.get("target_path", "")).strip("/")
+    state = request.app.state
+    try:
+        report = await run_in_threadpool(move_images, state.settings, state.db, name, rel, names, target_project,
+                                         target_rel)
+    except NotFound:
+        raise not_found() from None
+    except UserError as exc:
+        return gallery_response(request, name, rel, _status(exc), exc)
+    more = max(0, len(report.skipped) - REPORT_NAMES) + max(0, len(report.missing) - REPORT_NAMES)
+    notice: dict[str, object] = {"done": "move", "count": len(report.moved), "skipped": report.skipped[:REPORT_NAMES],
+                                 "missing": report.missing[:REPORT_NAMES], "to_project": target_project,
+                                 "to_path": target_rel}
+    if more:
+        notice["more"] = more
+    return back_to_gallery(name, rel, **notice)
+
+
+@router.post("/projects/{name}/gallery/rename", response_model=None)
+async def rename(request: Request, name: str, path: str = Form(""), file_name: str = Form("", alias="name"),
+                 new_name: str = Form("")) -> Response:
+    project_or_404(request, name)
+    rel = path.strip("/")
+    state = request.app.state
+    try:
+        renamed = await run_in_threadpool(rename_image, state.settings, state.db, name, rel, file_name,
+                                          new_name.strip())
+    except NotFound:
+        raise not_found() from None
+    except UserError as exc:
+        return gallery_response(request, name, rel, _status(exc), exc)
+    return back_to_gallery(name, rel, done="rename", item=renamed)
+
+
+@router.get("/gallery/targets", response_class=HTMLResponse)
+def target_options(request: Request, target_project: str) -> HTMLResponse:
+    """Folders of the chosen project for the move form; reloaded when the project changes."""
+    settings = request.app.state.settings
+    project = project_or_404(request, target_project)
+    return render(request, "_target_options.html", folders=target_folders(settings, project))

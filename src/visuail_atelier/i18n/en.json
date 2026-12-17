@@ -131,5 +131,21 @@
   "files.done.folder": "Folder {name} created.",
   "files.done.upload": "Images uploaded: {count}.",
   "error.folder_exists": "{name} already exists here.",
-  "error.folder_readonly": "The Inbox cannot be changed in the gallery. Use the Inbox page."
+  "error.folder_readonly": "The Inbox cannot be changed in the gallery. Use the Inbox page.",
+  "files.select_all": "Select all",
+  "files.move_to": "Move selected to",
+  "files.move": "Move",
+  "files.top_level": "(top level)",
+  "files.rename": "Rename",
+  "files.rename_button": "Save name",
+  "files.done.move": "Moved: {count}.",
+  "files.done.skipped": "Skipped, already in the target folder: {names}",
+  "files.done.missing": "Not found: {names}",
+  "files.done.more": "… and {count} more",
+  "files.done.rename": "Renamed to {name}.",
+  "files.open_target": "Open target folder",
+  "error.nothing_selected": "Select at least one image.",
+  "error.same_folder": "The images are already in this folder.",
+  "error.name_exists": "{name} already exists in this folder.",
+  "error.file_name": "This file name is not allowed."
 }
