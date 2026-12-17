@@ -1,0 +1,1 @@
+{% if balance is not none %}{{ t('header.balance') }}: {{ balance }} ({{ balance | usd(2) }}){% else %}{{ t('header.balance') }}: —{% endif %}

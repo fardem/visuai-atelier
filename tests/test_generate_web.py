@@ -1,0 +1,491 @@
+import io
+import json
+import re
+import time
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from pydantic import SecretStr
+
+from visuail_atelier.jobs import FINAL, JobRequest
+from visuail_atelier.main import create_app
+from visuail_atelier.projects import create_project
+from visuail_atelier.reapi.client import ReapiError, TaskState
+from visuail_atelier.reapi.mcp import McpError
+
+from .conftest import make_settings
+from .test_jobs import CDN, FakeClient
+
+TEMPLATES = Path(__file__).parent.parent / "src" / "visuail_atelier" / "web" / "templates"
+CATALOG = Path(__file__).parent.parent / "src" / "visuail_atelier" / "i18n" / "en.json"
+
+
+class FakeMcp:
+    def __init__(self, credits=10, balance=19921, error=None):
+        self.credits = credits
+        self.balance = balance
+        self.error = error
+        self.estimates: list[tuple[str, dict]] = []
+        self.balance_calls = 0
+
+    def estimate_cost(self, model, input):
+        self.estimates.append((model, input))
+        if self.error:
+            raise self.error
+        return self.credits
+
+    def get_balance(self):
+        self.balance_calls += 1
+        if self.error:
+            raise self.error
+        return self.balance
+
+
+def png_bytes(size=(16, 16), color="red", fmt="PNG") -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def web(tmp_path, clock):
+    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    project = create_project(settings, "Film")
+    (project / "Referenzen" / "sheet.png").write_bytes(png_bytes())
+    reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    mcp = FakeMcp()
+    app = create_app(settings, clock, reapi_client=reapi, mcp=mcp)
+    with TestClient(app) as client:
+        client.post("/projects/Film/select")
+        yield SimpleNamespace(client=client, app=app, settings=settings, project=project, reapi=reapi, mcp=mcp,
+                              clock=clock)
+
+
+def form(**overrides) -> dict:
+    values = {
+        "client_token": "tok-1",
+        "variant": "sunburst",
+        "channel": "standard",
+        "aspect": "16:9",
+        "tier": "Full HD",
+        "quality": "max",
+        "complexity": "high",
+        "count": "1",
+        "prompt": "F1 at the harbour",
+        "estimated_credits": "10",
+    }
+    values.update(overrides)
+    return values
+
+
+def wait_final(app, job_id: str) -> dict:
+    for _ in range(200):
+        job = app.state.jobs.get_job(job_id)
+        if job["status"] in FINAL:
+            return job
+        time.sleep(0.02)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
+def generate(web, **overrides) -> str:
+    response = web.client.post("/projects/Film/generate", data=form(**overrides), follow_redirects=False)
+    assert response.status_code == 303, response.text
+    return response.headers["location"].rsplit("/", 1)[-1]
+
+
+# --- generate page and jobs -------------------------------------------------------------
+
+
+def test_generate_page_has_form_and_token(web):
+    response = web.client.get("/projects/Film/generate")
+    assert response.status_code == 200
+    assert re.search(r'name="client_token" value="[0-9a-f]{32}"', response.text)
+    assert 'hx-disabled-elt=' in response.text
+    assert "/static/htmx.min.js" in response.text
+    assert 'value="Referenzen/sheet.png"' in response.text
+
+
+def test_generate_form_attributes_not_inherited(web):
+    # Without this the price request inherits the form's hx-target/hx-select and replaces the page.
+    form_tag = re.search(r"<form class=\"generate\"[^>]*>", web.client.get("/projects/Film/generate").text)[0]
+    assert 'hx-disinherit="*"' in form_tag
+
+
+def test_generate_page_new_token_each_time(web):
+    tokens = {re.search(r'name="client_token" value="([0-9a-f]{32})"', web.client.get("/projects/Film/generate").text)[1]
+              for _ in range(2)}
+    assert len(tokens) == 2
+
+
+def test_generate_twice_same_token_one_job(web):
+    first = generate(web)
+    second = generate(web)
+    assert first == second
+    assert wait_final(web.app, first)["status"] == "completed"
+    assert len(web.reapi.submits) == 1
+
+
+def test_generate_htmx_request_gets_hx_redirect(web):
+    response = web.client.post("/projects/Film/generate", data=form(), headers={"HX-Request": "true"})
+    assert response.headers["HX-Redirect"].startswith("/jobs/")
+
+
+def test_generate_stores_job_and_result(web):
+    job = wait_final(web.app, generate(web))
+    assert job["status"] == "completed"
+    assert job["estimated_credits"] == 10
+    assert web.reapi.submits[0]["size"] == "1920x1088"
+    assert len(job["results"]) == 1
+
+
+def test_generate_with_references_uses_public_urls(web):
+    job = wait_final(web.app, generate(web, references=["Referenzen/sheet.png"]))
+    assert job["references"] == ["Referenzen/sheet.png"]
+    [url] = web.reapi.submits[0]["image_urls"]
+    assert url.startswith("https://atelier.example.com/webtemp/") and url.endswith("/ref-01.png")
+
+
+def test_generate_invalid_shows_error(web):
+    response = web.client.post("/projects/Film/generate", data=form(prompt="   "))
+    assert response.status_code == 400
+    assert "prompt" in response.text.lower()
+    assert web.reapi.submits == []
+
+
+def test_generate_rejects_reference_outside_project(web):
+    response = web.client.post("/projects/Film/generate", data=form(references=["../Film/x.png"]))
+    assert response.status_code == 400
+    assert web.reapi.submits == []
+
+
+def test_generate_remembers_last_settings(web):
+    wait_final(web.app, generate(web, variant="flare", channel="adobe", aspect="9:16", tier="QHD", count="2"))
+    page = web.client.get("/projects/Film/generate").text
+    assert re.search(r'<option value="flare" selected', page)
+    assert re.search(r'<option value="adobe" selected', page)
+    assert re.search(r'<option value="9:16" selected', page)
+    assert re.search(r'<option value="QHD" selected', page)
+    assert 'name="count" value="2"' in page
+
+
+def test_generate_without_key(client, settings):
+    create_project(settings, "Film")
+    page = client.get("/projects/Film/generate")
+    assert page.status_code == 200
+    assert "REAPI_API_KEY" in page.text
+    response = client.post("/projects/Film/generate", data=form())
+    assert response.status_code == 503
+
+
+def test_generate_unknown_project_404(web):
+    assert web.client.get("/projects/Nope/generate").status_code == 404
+
+
+def test_sizes_endpoint(web):
+    response = web.client.get("/sizes", params={"aspect": "9:16"})
+    assert response.status_code == 200
+    assert re.findall(r'<option value="([^"]+)"', response.text) == ["HD", "Full HD", "QHD"]
+    assert "1080×1920" in response.text
+    assert web.client.get("/sizes", params={"aspect": "7:5"}).status_code == 400
+
+
+# --- price --------------------------------------------------------------------------------
+
+
+def test_estimate_shows_price(web):
+    response = web.client.post("/projects/Film/estimate", data=form())
+    assert response.status_code == 200
+    assert "10" in response.text and "$0.010" in response.text
+    assert 'name="estimated_credits" value="10"' in response.text
+    [(model, payload)] = web.mcp.estimates
+    assert model == "gpt-image-2.6-sunburst"
+    assert "model" not in payload
+    assert payload["size"] == "1920x1088" and payload["n"] == 1
+
+
+def test_estimate_passes_count_and_references(web):
+    web.client.post("/projects/Film/estimate", data=form(count="3", references=["Referenzen/sheet.png"]))
+    [(model, payload)] = web.mcp.estimates
+    assert payload["n"] == 3
+    assert len(payload["image_urls"]) == 1
+
+
+def test_estimate_without_prompt_still_prices(web):
+    response = web.client.post("/projects/Film/estimate", data=form(prompt=""))
+    assert "$0.010" in response.text
+
+
+def test_estimate_failure_shows_unknown(web):
+    web.mcp.error = McpError("unreachable")
+    response = web.client.post("/projects/Film/estimate", data=form())
+    assert response.status_code == 200
+    assert "Price unknown" in response.text
+    assert 'name="estimated_credits" value=""' in response.text
+
+
+def test_estimate_null_price_shows_unknown(web):
+    web.mcp.credits = None
+    assert "Price unknown" in web.client.post("/projects/Film/estimate", data=form()).text
+
+
+def test_estimate_without_key_shows_unknown(client, settings):
+    create_project(settings, "Film")
+    assert "Price unknown" in client.post("/projects/Film/estimate", data=form()).text
+
+
+# --- reference upload ---------------------------------------------------------------------
+
+
+def test_upload_saves_into_references(web):
+    files = [("files", ("F1 face.png", png_bytes(), "image/png")), ("files", ("jacket.jpg", png_bytes(fmt="JPEG"), "image/jpeg"))]
+    response = web.client.post("/projects/Film/references", files=files, follow_redirects=False)
+    assert response.status_code == 303
+    assert (web.project / "Referenzen" / "F1 face.png").is_file()
+    assert (web.project / "Referenzen" / "jacket.jpg").is_file()
+
+
+def test_upload_extension_follows_content(web):
+    files = [("files", ("photo.png", png_bytes(fmt="JPEG"), "image/png"))]
+    web.client.post("/projects/Film/references", files=files)
+    assert (web.project / "Referenzen" / "photo.jpg").is_file()
+
+
+def test_upload_rejects_non_image(web):
+    files = [("files", ("evil.png", b"<script>alert(1)</script>", "image/png"))]
+    response = web.client.post("/projects/Film/references", files=files)
+    assert response.status_code == 400
+    assert not (web.project / "Referenzen" / "evil.png").exists()
+    assert sorted(p.name for p in (web.project / "Referenzen").iterdir()) == ["sheet.png"]
+
+
+def test_upload_rejects_gif(web):
+    files = [("files", ("anim.gif", png_bytes(fmt="GIF"), "image/gif"))]
+    assert web.client.post("/projects/Film/references", files=files).status_code == 400
+
+
+def test_upload_does_not_overwrite(web):
+    original = (web.project / "Referenzen" / "sheet.png").read_bytes()
+    for _ in range(2):
+        web.client.post("/projects/Film/references", files=[("files", ("sheet.png", png_bytes(color="blue"), "image/png"))])
+    assert (web.project / "Referenzen" / "sheet.png").read_bytes() == original
+    assert (web.project / "Referenzen" / "sheet-2.png").is_file()
+    assert (web.project / "Referenzen" / "sheet-3.png").is_file()
+
+
+@pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "reference.png")])
+def test_upload_sanitizes_names(web, name, expected):
+    web.client.post("/projects/Film/references", files=[("files", (name, png_bytes(), "image/png"))])
+    assert (web.project / "Referenzen" / expected).is_file()
+    assert not (web.settings.base_dir / "evil.png").exists()
+
+
+# --- job status ---------------------------------------------------------------------------
+
+
+def test_status_shows_error_with_request_id(web):
+    web.reapi.submit_error = ReapiError(400, 20003, "Invalid parameter value: size", "req_77")
+    job_id = generate(web)
+    wait_final(web.app, job_id)
+    response = web.client.get(f"/jobs/{job_id}/status")
+    assert response.status_code == 286  # tells htmx to stop polling
+    assert "20003" in response.text and "req_77" in response.text and "Invalid parameter value" in response.text
+
+
+def test_status_polls_while_running(web):
+    job_id = web.app.state.jobs.create_job(
+        JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", "p", [], "16:9", "Full HD"), "queued-only"
+    )
+    response = web.client.get(f"/jobs/{job_id}/status")
+    assert response.status_code == 200
+    assert 'hx-trigger="every 2s"' in response.text
+
+
+def test_job_page_shows_result_link(web):
+    job_id = generate(web)
+    wait_final(web.app, job_id)
+    page = web.client.get(f"/jobs/{job_id}")
+    assert page.status_code == 200
+    assert "/projects/Film/inbox" in page.text
+
+
+def test_job_page_unknown_404(web):
+    assert web.client.get("/jobs/nope").status_code == 404
+    assert web.client.get("/jobs/nope/status").status_code == 404
+
+
+# --- inbox --------------------------------------------------------------------------------
+
+
+def completed_result(web) -> dict:
+    job = wait_final(web.app, generate(web, client_token=f"tok-{time.time_ns()}"))
+    return job["results"][0]
+
+
+def test_inbox_lists_results(web):
+    result = completed_result(web)
+    page = web.client.get("/projects/Film/inbox")
+    assert page.status_code == 200
+    assert result["inbox_path"] in page.text
+    assert f'/results/{result["id"]}/save' in page.text
+
+
+def test_save_form_prefills_suggestion(web):
+    completed_result(web)
+    (web.project / "Bilder" / "F1_v1.png").write_bytes(png_bytes())
+    web.app.state.db.set_setting("ui.last_asset_id", "F1")
+    page = web.client.get("/projects/Film/inbox").text
+    assert 'name="asset_id" value="F1"' in page
+    assert 'name="filename" value="F1_v2.png"' in page
+
+
+def test_suggest_endpoint(web):
+    (web.project / "Bilder" / "F1-K1_v1.png").write_bytes(png_bytes())
+    response = web.client.get("/projects/Film/suggest", params={"asset_id": "F1-K1", "target": "Bilder"})
+    assert 'value="F1-K1_v2.png"' in response.text
+    bad = web.client.get("/projects/Film/suggest", params={"asset_id": "a/b", "target": "Bilder"})
+    assert bad.status_code == 200 and 'value=""' in bad.text
+
+
+def test_save_route_moves_file(web):
+    result = completed_result(web)
+    response = web.client.post(f"/results/{result['id']}/save",
+                               data={"asset_id": "F1", "target": "Bilder", "filename": "F1_v1.png"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert (web.project / "Bilder" / "F1_v1.png").is_file()
+    assert web.app.state.db.get_setting("ui.last_asset_id") == "F1"
+    assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
+
+
+def test_save_route_existing_name_shows_error(web):
+    result = completed_result(web)
+    (web.project / "Bilder" / "F1_v1.png").write_bytes(b"keep")
+    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Bilder", "filename": "F1_v1.png"})
+    assert response.status_code == 409
+    assert (web.project / "Bilder" / "F1_v1.png").read_bytes() == b"keep"
+
+
+def test_save_route_invalid_target(web):
+    result = completed_result(web)
+    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "../x", "filename": "F1_v1.png"})
+    assert response.status_code == 400
+
+
+def test_discard_route(web):
+    result = completed_result(web)
+    response = web.client.post(f"/results/{result['id']}/discard", follow_redirects=False)
+    assert response.status_code == 303
+    assert not (web.project / result["inbox_path"]).exists()
+    assert (web.project / result["original_path"]).exists()
+
+
+def test_result_routes_unknown_404(web):
+    assert web.client.post("/results/nope/discard").status_code == 404
+    assert web.client.post("/results/nope/save", data={"target": "Bilder", "filename": "a.png"}).status_code == 404
+
+
+# --- costs and balance --------------------------------------------------------------------
+
+
+def test_costs_sum_per_model(web):
+    db = web.app.state.db
+    rows = [
+        ("j1", "gpt-image-2.6-sunburst", "standard", 10, "2026-12-01T10:00:00+00:00"),
+        ("j2", "gpt-image-2.6-sunburst", "standard", 20, "2026-12-05T10:00:00+00:00"),
+        ("j3", "gpt-image-2.6-flare-adobe", "adobe", 35, "2026-12-06T10:00:00+00:00"),
+        ("j4", "gpt-image-2.6-sunburst", "standard", 10, "2026-11-30T10:00:00+00:00"),
+    ]
+    with db.connect() as conn:
+        for job_id, model, channel, credits, created in rows:
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
+                       options_json, aspect, tier, target_width, target_height, count, status, credits, created_at)
+                   VALUES (?, ?, 'Film', 'gpt-image-2.6', 'sunburst', ?, ?, 'p', '[]', '{}', '16:9', 'Full HD', 1920, 1080, 1,
+                       'completed', ?, ?)""",
+                (job_id, job_id, model, channel, credits, created),
+            )
+    page = web.client.get("/projects/Film/costs").text
+    rows_html = re.findall(r"<tr class=\"cost\">(.*?)</tr>", page, re.S)
+    flat = [re.sub(r"<[^>]+>", "|", row) for row in rows_html]
+    assert any("2026-12" in r and "gpt-image-2.6-sunburst" in r and "|30|" in r for r in flat)
+    assert any("2026-12" in r and "gpt-image-2.6-flare-adobe" in r and "|35|" in r for r in flat)
+    assert any("2026-11" in r and "|10|" in r for r in flat)
+    assert "75" in page and "$0.075" in page
+
+
+def test_balance_shows_credits(web):
+    response = web.client.get("/balance")
+    assert "19921" in response.text and "$19.92" in response.text
+
+
+def test_balance_failure_shows_dash(web):
+    web.mcp.error = McpError("down")
+    assert web.client.get("/balance").text.strip().endswith("—") or "—" in web.client.get("/balance").text
+
+
+def test_balance_without_key_shows_dash(client):
+    assert "—" in client.get("/balance").text
+
+
+def test_balance_cached_for_60_seconds(web):
+    web.client.get("/balance")
+    web.client.get("/balance")
+    assert web.mcp.balance_calls == 1
+    web.clock.advance(seconds=61)
+    web.client.get("/balance")
+    assert web.mcp.balance_calls == 2
+
+
+def test_header_loads_balance_lazily(web):
+    page = web.client.get("/").text
+    assert 'hx-get="/balance"' in page
+    assert web.mcp.balance_calls == 0
+
+
+def test_nav_links_for_current_project(web):
+    page = web.client.get("/").text
+    for path in ("/projects/Film/generate", "/projects/Film/inbox", "/projects/Film/costs"):
+        assert path in page
+
+
+# --- language and safety ------------------------------------------------------------------
+
+
+def test_ui_strings_translated(web):
+    web.client.post("/language", data={"lang": "de"})
+    page = web.client.get("/projects/Film/generate").text
+    assert "Generieren" in page
+    web.client.post("/language", data={"lang": "tr"})
+    assert "Oluştur" in web.client.get("/projects/Film/generate").text
+
+
+def test_all_template_keys_exist():
+    catalog = json.loads(CATALOG.read_text("utf-8"))
+    used = set()
+    for template in TEMPLATES.glob("*.html"):
+        used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", template.read_text("utf-8")))
+    missing = sorted(key for key in used if key not in catalog)
+    assert not missing, missing
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"},
+                                     {"Sec-Fetch-Site": "same-site"}])
+def test_cross_site_post_rejected(web, headers):
+    response = web.client.post("/projects/Film/generate", data=form(), headers=headers)
+    assert response.status_code == 403
+    assert web.reapi.submits == []
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "http://testserver"}, {"Origin": "https://atelier.example.com"},
+                                     {"Sec-Fetch-Site": "same-origin"}, {}])
+def test_same_origin_post_allowed(web, headers):
+    response = web.client.post("/language", data={"lang": "de"}, headers=headers, follow_redirects=False)
+    assert response.status_code == 303
+
+
+def test_webtemp_get_not_affected_by_origin_check(web):
+    response = web.client.get("/webtemp/x/y", headers={"Sec-Fetch-Site": "cross-site"})
+    assert response.status_code == 404

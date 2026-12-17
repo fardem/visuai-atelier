@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.inbox') }} – {{ project }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.inbox') }} <span class="muted">· {{ project }}</span></h1>
+<p class="muted">{{ t('inbox.hint') }}</p>
+<datalist id="folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
+{% if results %}
+<div class="inbox">
+  {% for r in results %}
+  <article class="tile result">
+    <a href="/files/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" target="_blank" rel="noopener">
+      <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="">
+    </a>
+    <div class="details">
+      <p class="name">{{ r.inbox_path }}</p>
+      <p class="muted">{{ r.model_id }} · {{ r.aspect }} {{ r.tier }} · {{ r.width }}×{{ r.height }}</p>
+      <p class="prompt muted">{{ r.prompt | truncate(200) }}</p>
+      {% if error and failed_id == r.id %}<p class="error" role="alert">{{ t(error) }}</p>{% endif %}
+      <form class="save" method="post" action="/results/{{ r.id }}/save">
+        <label>{{ t('inbox.asset_id') }}
+          <input name="asset_id" value="{{ asset_id }}" size="10" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
+                 hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
+                 hx-trigger="input changed delay:300ms" hx-target="next .filename">
+        </label>
+        <label>{{ t('inbox.target') }}
+          <input name="target" value="{{ target }}" list="folders" size="14" required
+                 hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
+                 hx-trigger="input changed delay:300ms" hx-target="next .filename">
+        </label>
+        <label>{{ t('inbox.filename') }}
+          <span class="filename">{% include "_filename.html" %}</span>
+        </label>
+        <button type="submit">{{ t('inbox.save') }}</button>
+      </form>
+      <form class="discard" method="post" action="/results/{{ r.id }}/discard">
+        <button type="submit" class="danger">{{ t('inbox.discard') }}</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">{{ t('inbox.empty') }}</p>
+{% endif %}
+{% endblock %}

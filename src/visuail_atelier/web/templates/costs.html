@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.costs') }} – {{ project }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.costs') }} <span class="muted">· {{ project }}</span></h1>
+<p class="muted">{{ t('costs.hint') }}</p>
+{% if rows %}
+<table>
+  <tr>
+    <th>{{ t('costs.month') }}</th><th>{{ t('job.model') }}</th><th>{{ t('generate.channel') }}</th>
+    <th>{{ t('costs.jobs') }}</th><th>{{ t('credits') }}</th><th>USD</th>
+  </tr>
+  {% for row in rows %}
+  <tr class="cost"><td>{{ row.month }}</td><td>{{ row.model_id }}</td><td>{{ row.channel }}</td><td>{{ row.jobs }}</td><td>{{ row.credits }}</td><td>{{ row.credits | usd(3) }}</td></tr>
+  {% endfor %}
+  <tr class="total"><th colspan="4">{{ t('costs.total') }}</th><th>{{ total }}</th><th>{{ total | usd(3) }}</th></tr>
+</table>
+{% else %}
+<p class="muted">{{ t('costs.empty') }}</p>
+{% endif %}
+{% endblock %}

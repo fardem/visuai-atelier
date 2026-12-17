@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ t('job.title') }} – {{ job.project }}{% endblock %}
+{% block content %}
+<h1>{{ t('job.title') }} <span class="muted">· {{ job.project }}</span></h1>
+<table class="facts">
+  <tr><th>{{ t('job.model') }}</th><td>{{ job.model_id }}</td></tr>
+  <tr><th>{{ t('generate.size') }}</th><td>{{ job.aspect }} · {{ job.tier }} · {{ job.target_width }}×{{ job.target_height }}</td></tr>
+  <tr><th>{{ t('generate.count') }}</th><td>{{ job.count }}</td></tr>
+  <tr><th>{{ t('generate.prompt') }}</th><td class="prompt">{{ job.prompt }}</td></tr>
+  {% if job.references %}<tr><th>{{ t('generate.references') }}</th><td>{{ job.references | join(', ') }}</td></tr>{% endif %}
+</table>
+{% include "_job_status.html" %}
+<p>
+  <a href="/projects/{{ job.project | urlencode }}/inbox">{{ t('nav.inbox') }}</a> ·
+  <a href="/projects/{{ job.project | urlencode }}/generate">{{ t('job.again') }}</a>
+</p>
+{% endblock %}

@@ -148,11 +148,12 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
     return FileResponse(thumb, media_type="image/webp")
 
 
-def project_images(request: Request, project: Path) -> list[str]:
-    """Project-relative paths of images in the references, images and inbox folders."""
+def project_images(request: Request, project: Path, include_inbox: bool = True) -> list[str]:
+    """Project-relative paths of images in the references, images and (optionally) inbox folders."""
     settings = request.app.state.settings
+    folders = [settings.folder_references, settings.folder_images] + ([settings.folder_inbox] if include_inbox else [])
     paths: list[str] = []
-    for folder in (settings.folder_references, settings.folder_images, settings.folder_inbox):
+    for folder in folders:
         try:
             paths += [entry.rel_path for entry in list_folder(project, folder).images]
         except NotFound:
@@ -170,6 +171,8 @@ def settings_page_response(request: Request, status_code: int = 200, **extra) ->
         ("BASE_DIR", str(settings.base_dir)),
         ("DATA_DIR", str(settings.data_dir)),
         ("PUBLIC_BASE_URL", settings.public_base_url),
+        ("REAPI_BASE_URL", settings.reapi_base_url),
+        ("REAPI_MCP_URL", settings.reapi_mcp_url),
         ("WEBTEMP_TTL_MINUTES", str(settings.webtemp_ttl_minutes)),
         ("WEBTEMP_DIRNAME", settings.webtemp_dirname),
         ("WEBTEMP_DELETE_ON_COMPLETE", str(settings.webtemp_delete_on_complete).lower()),

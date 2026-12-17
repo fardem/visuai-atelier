@@ -1,0 +1,2 @@
+{% for option in tiers %}<option value="{{ option.tier }}"{% if option.tier == selected %} selected{% endif %}>{{ option.tier }} · {{ option.width }}×{{ option.height }}</option>
+{% endfor %}

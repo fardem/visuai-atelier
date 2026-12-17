@@ -4,7 +4,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from fastapi import Request
+from urllib.parse import urlsplit
+
+from fastapi import Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -12,6 +14,14 @@ from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import NotFound, list_projects, project_dir
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+USD_PER_CREDIT = 0.001  # reAPI: 1 credit = 0.001 USD (docs/concept.md §7)
+
+
+def usd(credits: int, digits: int = 3) -> str:
+    return f"${credits * USD_PER_CREDIT:.{digits}f}"
+
+
+TEMPLATES.env.filters["usd"] = usd
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
 
@@ -43,3 +53,29 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "current_project": current_project(request),
     }
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
+
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+async def same_origin_middleware(request: Request, call_next):
+    """Refuse state-changing requests that a browser sent from another site.
+
+    Authelia's session cookie already blocks most of them; this also covers
+    sibling subdomains, which count as the same site for cookies. Generating
+    costs money, so every POST must come from the Atelier's own pages.
+    """
+    if request.method not in SAFE_METHODS:
+        fetch_site = request.headers.get("sec-fetch-site")
+        origin = request.headers.get("origin")
+        own = {_origin(request.app.state.settings.public_base_url), f"{request.url.scheme}://{request.url.netloc}"}
+        if (fetch_site is not None and fetch_site not in ("same-origin", "none")) or (
+            origin is not None and origin not in own
+        ):
+            return Response(status_code=403, content=b"cross-site request refused", media_type="text/plain")
+    return await call_next(request)

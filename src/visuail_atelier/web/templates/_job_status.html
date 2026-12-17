@@ -1,0 +1,29 @@
+<section id="job-status" class="job-status"{% if not final %} hx-get="/jobs/{{ job.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% set status_key = 'status.' ~ job.status %}
+  <p class="status status-{{ job.status }}">{{ t(status_key) }}</p>
+  <p class="muted">
+    {% if job.credits is not none %}{{ t('job.credits') }}: {{ job.credits }} ({{ job.credits | usd(3) }}){% elif job.estimated_credits is not none %}{{ t('job.estimate') }}: {{ job.estimated_credits }} ({{ job.estimated_credits | usd(3) }}){% endif %}
+  </p>
+  {% if job.status == 'unknown' %}<p class="error">{{ t('job.unknown_hint') }}</p>{% endif %}
+  {% if job.error_code or job.error_message %}
+  <p class="error" role="alert">
+    {% if job.error_code %}{{ t('job.error_code') }} {{ job.error_code }}: {% endif %}{{ job.error_message or '' }}
+    {% if job.request_id %}<br><span class="muted">request_id: {{ job.request_id }}</span>{% endif %}
+  </p>
+  {% endif %}
+  {% if job.results %}
+  <div class="grid">
+    {% for result in job.results %}{% set path = result.inbox_path or result.saved_path %}
+    {% if path %}
+    <figure class="tile">
+      <a href="/files/{{ job.project | urlencode }}/{{ path | urlencode }}" target="_blank" rel="noopener">
+        <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">
+      </a>
+      <figcaption class="name">{{ path }}</figcaption>
+    </figure>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <p><a href="/projects/{{ job.project | urlencode }}/inbox">{{ t('job.to_inbox') }}</a></p>
+  {% endif %}
+</section>

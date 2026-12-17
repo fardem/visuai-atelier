@@ -6,15 +6,18 @@ The full concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Status
 
-Build phase 1 is done:
+Build phases 1 and 2 are done:
 
 - Projects: create new ones or pick any existing folder in the base folder; missing subfolders are added.
 - Gallery with cached thumbnails.
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
 - Docker image and docker-compose file.
+- Generating with GPT Image 2.6 (Sunburst and Flare, channels standard, adobe and official), up to 16 references, exact output sizes.
+- Price before sending, credit balance in the header, costs per month, model and channel.
+- Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
 
-Image generation (GPT Image 2.6) follows in build phase 2.
+Presets, approval with write protection and editing in stages follow in later build phases.
 
 ## How it works
 
@@ -59,7 +62,7 @@ Folder names inside a project can be changed in `.env`. Folders whose names star
    | `APP_PUBLISH` | Where the port is published, e.g. `127.0.0.1:8080` |
    | `ATELIER_SUBNET` | Subnet of the app's Docker network, default `172.30.80.0/24`; change it only if it overlaps another network |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
-   | `REAPI_API_KEY` | reAPI key (needed from build phase 2 on) |
+   | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
 
    `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
@@ -121,7 +124,27 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 4. Open the Atelier itself in a private window: it must show the Authelia login.
 5. Check whether CrowdSec AppSec blocks the request. The access log on the settings page shows every request with its status.
 
-A real reAPI job with the link as reference (about $0.01) follows in build phase 2.
+## Generating
+
+1. Choose a project, then **Generate**.
+2. Write the prompt, choose model, channel, aspect ratio, size, quality, complexity and number of images.
+3. Tick references from `Referenzen/` and `Bilder/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten).
+4. The price appears next to the button. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
+5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
+6. Results land in `Eingang/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
+7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays.
+
+If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.
+
+**Costs** shows the credits reAPI actually charged, per month, model and channel (1 credit = $0.001).
+
+### Check the reAPI connection (free)
+
+```bash
+docker compose exec atelier python -m visuail_atelier.reapi.mcp
+```
+
+It prints the credit balance and the price of one Full HD image. Neither costs anything.
 
 ## Development
 

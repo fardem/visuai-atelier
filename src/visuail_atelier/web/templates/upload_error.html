@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ t('generate.upload') }} – {{ project }}{% endblock %}
+{% block content %}
+<h1>{{ t('generate.upload') }}</h1>
+<p class="error" role="alert">{{ t('generate.upload_error') }}: {{ error }}</p>
+<p><a href="/projects/{{ project | urlencode }}/generate">{{ t('back') }}</a></p>
+{% endblock %}
