@@ -471,3 +471,23 @@ def test_recheck_refused_without_task_or_when_done(settings, db, project, handov
     assert done["status"] == "completed"
     assert service.recheck(done["id"]) is False
     assert service.can_recheck(done) is False
+
+
+class JpegClient(FakeClient):
+    """reAPI delivering a JPEG, as Nano Banana 2.1 does."""
+
+    def download(self, url, dest: Path):
+        self.downloads.append(url)
+        Image.new("RGB", (2752, 1536), "navy").save(dest, format="JPEG")
+        return dest
+
+
+def test_jpeg_result_keeps_original_and_inbox_is_png(settings, db, project, handover, clock):
+    job = run(make_service(settings, db, handover, JpegClient(), clock))
+    assert job["status"] == "completed"
+    [result] = job["results"]
+    assert result["original_path"].endswith(".jpg")
+    with Image.open(project / result["original_path"]) as original:
+        assert (original.format, original.size) == ("JPEG", (2752, 1536))
+    with Image.open(project / result["inbox_path"]) as inbox:
+        assert (inbox.format, inbox.size) == ("PNG", (1920, 1080))

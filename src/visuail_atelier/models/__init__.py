@@ -37,6 +37,7 @@ class Capabilities:
     max_prompt_chars: int
     max_count: int
     settings: tuple[Setting, ...]
+    max_pixels: int | None = None  # largest image the model delivers; larger sizes are upscaled
 
 
 def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:
@@ -86,5 +87,7 @@ def get_adapter(family: str) -> ModelAdapter:
 
 
 from .gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter  # noqa: E402  (needs the names above)
+from .nano_banana import NanoBanana2LiteAdapter, NanoBanana3Adapter, NanoBanana21Adapter  # noqa: E402
 
-ADAPTERS.update({adapter.family: adapter for adapter in (Gpt26Adapter, Gpt25Adapter, Gpt2Adapter)})
+ADAPTERS.update({adapter.family: adapter for adapter in (
+    Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter)})
