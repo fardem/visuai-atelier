@@ -131,9 +131,11 @@ Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hoc
 
 ## 7. Modelle und Einstellungen
 
-Feldnamen unterscheiden sich je Modell (z. B. `aspect_ratio` gegenüber `size`, `2k` gegenüber `2K`). Deshalb gibt es pro Modell einen eigenen Adapter. Die Schemas beim Bau mit dem reAPI-MCP prüfen (`get_model_schema`).
+Feldnamen unterscheiden sich je Modell (z. B. `aspect_ratio` gegenüber `size`, `2k` gegenüber `2K`). Deshalb gibt es pro Modell einen eigenen Adapter.
 
-Preise: Schätzung über reAPI vom 17.12.2026, 1 Credit = 0,001 $.
+Schemas am 17.12.2026 mit dem reAPI-MCP geprüft (`get_model_schema`). Die Schemas sind laut reAPI nur ein Teilvertrag: Bedingungen, Grenzen über mehrere Felder und Groß-/Kleinschreibung prüft erst die API. Ein abgelehnter Auftrag liefert HTTP 400 mit der genauen Ursache. `resolution` ist in allen Schemas ein freier Text ohne feste Werteliste.
+
+Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft. 1 Credit = 0,001 $.
 
 ### GPT Image 2.6
 
@@ -142,39 +144,44 @@ Preise: Schätzung über reAPI vom 17.12.2026, 1 Credit = 0,001 $.
   - `-adobe` = nach Qualitätsstufe
   - `-official` = nach Tokens
 - Sunburst ist für Details und Konsistenz über Bearbeitungen gedacht: Standard für Referenzen und Startframes. Flare ist schnell und gut bei Layouts.
+- Sunburst und Flare haben dasselbe Schema.
 - Felder:
-  - `prompt` (bis 32.000 Zeichen)
+  - `prompt` (Pflicht, bis 32.000 Zeichen)
   - `image_urls` (1–16, png/jpeg/webp, bis 50 MB; macht den Auftrag zur Bearbeitung)
   - `mask_url`
+  - `markup_url` (Bedeutung noch nicht geprüft)
   - `size` (BREITExHÖHE)
   - `quality` (auto, low, medium, high, xhigh, max)
   - `complexity` (low, medium, high; Standard high)
-  - `background`
-  - `output_format` (Standard png)
+  - `background` (auto, opaque, transparent)
+  - `output_format` (png, jpeg, gif, svg; Standard png)
+  - `output_compression` (0–100)
   - `n` (1–10, jedes Bild einzeln berechnet)
   - `moderation` (auto, low)
+  - `frame_count` (2–16) und `frame_duration_ms` (ab 20): für animierte Ausgabe, im Atelier nicht genutzt
 - Preise:
   - Standard: 0,010 $ pro Bild, unabhängig von Größe, Qualität und Referenzen.
   - Adobe: high 0,035 $.
-  - Official: max bei 1920×1072 ca. 0,119 $.
+  - Official: max bei 1920×1088 ca. 0,120 $.
 - Vorgabe: Sunburst, Standard-Kanal, quality max, complexity high, png.
 
 ### Nano Banana 3
 
 - IDs: `nano-banana-3` (Standard, pro Bild), `nano-banana-3-official` (nach Tokens).
 - Felder:
-  - `prompt`
+  - `prompt` (laut Schema kein Pflichtfeld, z. B. für `task: upscale`)
   - `task` (generate, upscale, svg_layering)
   - `aspect_ratio` (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1, auto)
   - `resolution` (1k, 2k, 4k, 8k)
   - `image_urls` (bis 14, png/jpeg/webp/heic/heif)
+  - `video_urls` (bis 10, im Atelier nicht genutzt)
   - `mask_url`
-  - `background`
+  - `background` (auto, opaque, transparent)
   - `output_format` (png, jpeg)
   - `thinking_level` (minimal, medium, high)
-  - `google_search`
+  - `google_search`, `google_image_search`
 - Preise:
-  - Standard: 0,023 $ für 1K bis 4K. Die Denkstufe kostet nichts extra.
+  - Standard: 0,023 $ für 1K bis 4K, 8K 0,029 $. Die Denkstufe kostet nichts extra.
   - Official: 4K mit Denkstufe high ca. 0,101 $.
 - Vorgabe: Standard-Kanal, 4k, thinking_level high, png.
 - Extra für später: `task: upscale` vergrößert 1–14 vorhandene Bilder auf 2K, 4K oder 8K.
@@ -182,20 +189,22 @@ Preise: Schätzung über reAPI vom 17.12.2026, 1 Credit = 0,001 $.
 ### Nano Banana Pro (bei reAPI: `gemini-3-pro-image-preview`)
 
 - Felder:
-  - `prompt`
-  - `size` = Seitenverhältnis (1:1 bis 21:9), keine Pixelangabe
+  - `prompt` (Pflicht, bis 32.000 Zeichen)
+  - `size` = Seitenverhältnis (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9), keine Pixelangabe
   - `resolution` (1K, 2K, 4K)
   - `image_urls` (bis 14)
   - `n` = 1
+  - `official_fallback` (ja/nein; Bedeutung noch nicht geprüft)
 - Preise:
   - Standard: 2K 0,025 $, 4K 0,030 $.
   - Official: 2K 0,108 $.
-- Der Name enthält „preview“. Mit einem Testauftrag prüfen, ob das Modell per API abrufbar ist.
+- Der Name enthält „preview“. Das Modell steht in der Modellliste (`list_models`, 17.12.2026). Ob es per API wirklich liefert, zeigt erst ein Testauftrag.
 
 ### Nano Banana 2.1
 
 - ID: `nano-banana-2.1`.
-- Felder: `aspect_ratio`, `resolution`, `image_urls` (bis 14), `thinking_level`. Kein `output_format`.
+- Felder: `prompt` (Pflicht), `aspect_ratio` (dieselbe Liste wie Nano Banana 3), `resolution`, `image_urls` (bis 14), `thinking_level`, `google_search`, `google_image_search`, `video_urls` (im Atelier nicht genutzt).
+- Kein `output_format`, kein `mask_url`, kein `background`.
 - Preis: Standard 2K 0,025 $.
 
 ### Varianten
@@ -277,19 +286,24 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ## 11. Kosten und Kontrolle
 
-- Den Preis vor dem Senden anzeigen (Preistabelle in der App; prüfen, ob reAPI per REST eine Schätzung anbietet).
+- Den Preis vor dem Senden anzeigen (Preistabelle in der App). reAPI bietet eine Schätzung nur per MCP (`estimate_cost`). Die OpenAPI-Spezifikation enthält keinen REST-Endpunkt dafür (Stand 17.12.2026).
 - Die tatsächlichen Kosten aus `usage.credits` nach jedem Auftrag in die JSON-Datei schreiben.
-- Guthaben anzeigen (`GET /api/v1/balance`).
+- Guthaben anzeigen. Auch dafür gibt es nur das MCP-Tool `get_balance`, keinen REST-Endpunkt in der OpenAPI-Spezifikation.
 - Kostenübersicht pro Projekt.
 - Den Button nach dem Klick sperren. Aufträge werden sofort berechnet und dürfen nicht doppelt rausgehen.
 - Kein automatisches Wiederholen. Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
+- Fehlgeschlagene Aufträge erstattet reAPI automatisch, außer ein Modell dokumentiert, dass eine blockierte Ausgabe trotzdem berechnet wird. Maßgeblich ist immer `usage.credits`.
+- Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
 
 ## 12. reAPI – technische Eckdaten
 
 - Authentifizierung: `Authorization: Bearer <REAPI_API_KEY>`.
 - Bilder: `POST /v1/images/generations` liefert eine Task-ID.
-- Basis-URL: Die Doku nennt `https://api.reapi.ai/v1`, andere Seiten `https://reapi.ai/api/v1`. Im Quickstart prüfen.
-- Status: `GET /v1/tasks/{id}`, alle 2–3 Sekunden abfragen. Status `processing`, `completed`, `failed`.
+- Basis-URL: `https://api.reapi.ai/v1` (bestätigt durch Quickstart, OpenAPI-Spezifikation und reAPI-Skill, 17.12.2026). Eine einzelne ältere Doku-Stelle nennt noch `reapi.ai/api/v1`.
+- Status: `GET /v1/tasks/{id}`, laut reAPI alle 1–2 Sekunden abfragen. Status `processing`, `completed`, `failed`.
+- Limits: 50 Anfragen pro Sekunde (Abfragen eingerechnet), 100 gleichzeitige Aufträge. Bei HTTP 429 `Retry-After` beachten, sonst exponentiell warten.
+- Fehlercodes: `20003` ungültiger Parameterwert, `20004` Modell nicht unterstützt, `30001` Guthaben reicht nicht, `40001` Auftrag nicht gefunden, `50001`/`50002` Limit erreicht (HTTP 429).
+- `Idempotency-Key` verhindert keine doppelten Aufträge. Jeder angenommene POST wird berechnet.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
 - Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen.
 - Doku: https://reapi.ai/docs. Modellseiten: `https://reapi.ai/docs/<modell>`. Schemas und Preise: `https://reapi.ai/models/<slug>/llms.txt`.
@@ -324,11 +338,16 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 16. Offen
 
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
-- Basis-URL der API (`api.reapi.ai/v1` oder `reapi.ai/api/v1`).
-- Gibt es eine Kostenschätzung per REST? In der OpenAPI-Spezifikation nachsehen (Abschnitt 17).
+- Wie holt die App Preis und Guthaben? Per REST gibt es dafür keinen Endpunkt. Möglichkeiten: die App ruft `estimate_cost` und `get_balance` direkt am MCP-Endpunkt auf (JSON-RPC über HTTP), oder sie rechnet mit der eigenen Preistabelle und zeigt das Guthaben nicht an.
 - Liefern Nano Banana 2.1 und Pro PNG oder JPEG? Welche Pixelgrößen gibt es je Stufe?
-- Ist `gemini-3-pro-image-preview` per API abrufbar?
+- Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
+- Welche Schreibweise nimmt `resolution` je Modell an (`4k` oder `4K`)? Die Schemas legen sie nicht fest.
+- Was bewirken `markup_url` (GPT) und `official_fallback` (Pro)?
 - Verfallen reAPI-Credits?
+
+Erledigt (17.12.2026):
+- Basis-URL der API: `https://api.reapi.ai/v1`.
+- Kostenschätzung per REST: gibt es nicht, nur per MCP (`estimate_cost`).
 
 ## 17. Quellen für den Bau mit Claude Code
 
@@ -336,7 +355,9 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 - **reAPI-MCP in Claude Code einbinden** (Modelle, Schemas und Kostenschätzung direkt abrufbar):
   `claude mcp add --transport http reapi https://api.reapi.ai/api/mcp --header "Authorization: Bearer <REAPI_API_KEY>"`
+  - Stand 17.12.2026: In den Cloud-Sitzungen von Claude Code ist der MCP bereits als Connector verbunden. Der Befehl wird nur für ein lokales Claude Code gebraucht. Den Schlüssel dort nur lokal eintragen, nie ins Repository.
 - **Agent-Skill von reAPI:** `npx skills add https://reapi.ai` (Index: https://reapi.ai/.well-known/agent-skills/index.json)
+  - Stand 17.12.2026: Liegt im Repository unter `.claude/skills/reapi-api/SKILL.md`, Prüfsumme gleich dem veröffentlichten Index.
 - **OpenAPI-Spezifikation:** https://api.reapi.ai/openapi.json
 - **Übersicht aller Modelle und Seiten:** https://reapi.ai/llms.txt
 - **Komplette Doku in einer Datei:** https://reapi.ai/llms-full.txt
