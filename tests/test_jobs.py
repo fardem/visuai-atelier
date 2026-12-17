@@ -491,3 +491,19 @@ def test_jpeg_result_keeps_original_and_inbox_is_png(settings, db, project, hand
         assert (original.format, original.size) == ("JPEG", (2752, 1536))
     with Image.open(project / result["inbox_path"]) as inbox:
         assert (inbox.format, inbox.size) == ("PNG", (1920, 1080))
+
+
+def test_partly_failed_tasks_keep_delivered_images(settings, db, project, handover, clock):
+    # GPT Image 2 standard sends one task per image; the second one is blocked.
+    blocked = ReapiError(200, 80006, "content blocked", "req_7")
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10), TaskState("failed", [], 0, blocked),
+                                TaskState("completed", [f"{CDN}/2.png"], 10)])
+    job = run(make_service(settings, db, handover, client, clock),
+              request(family="gpt-image-2", variant="", count=3))
+    assert len(client.submits) == 3
+    assert job["status"] == "completed"
+    assert len(job["results"]) == 2
+    assert (job["error_code"], job["request_id"]) == (80006, "req_7")
+    assert job["error_message"].startswith("1 of 3 images failed")
+    assert "content blocked" in job["error_message"]
+    assert job["credits"] == 20

@@ -310,7 +310,14 @@ class JobService:
             self._finish(job_id, "failed", credits=credits, message=f"download failed: {exc}")
             self._release(job_id)
             return
-        self._finish(job_id, "completed", credits=credits)
+        failed = [states[task_id] for task_id in task_ids if states[task_id].status != "completed"]
+        if failed:
+            # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
+            error = next((state.error for state in failed if state.error), None)
+            self._finish(job_id, "completed", credits=credits, error=error,
+                         message=f"{len(failed)} of {len(task_ids)} images failed")
+        else:
+            self._finish(job_id, "completed", credits=credits)
         self._release(job_id)
 
     def _poll(self, job_id: str, task_ids: list[str]) -> dict[str, TaskState] | None:
@@ -467,7 +474,7 @@ class JobService:
             status=status,
             credits=credits,
             error_code=error.code if error else None,
-            error_message=error.message if error else message,
+            error_message=(f"{message}: {error.message}" if message else error.message) if error else message,
             request_id=error.request_id if error else None,
             finished_at=self.clock().isoformat(),
         )
