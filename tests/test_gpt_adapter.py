@@ -229,9 +229,11 @@ def test_gpt2_official_has_no_output_format():
     assert payload["quality"] == "high"
 
 
+# Test jobs on 17.12.2026: "2k" at 16:9 delivered 2736x1536 (standard, official) and 2560x1440 (beta).
 @pytest.mark.parametrize("aspect,tier,resolution", [
     ("16:9", "HD", "2k"), ("1:1", "1K", "1k"), ("4:3", "XGA", "1k"), ("16:9", "Full HD", "2k"),
-    ("9:16", "QHD", "4k"), ("16:9", "4K UHD", "4k"),
+    ("16:9", "QHD", "2k"), ("9:16", "QHD", "2k"), ("21:9", "Full HD", "2k"), ("1:1", "2K", "2k"),
+    ("16:9", "4K UHD", "4k"),
 ])
 def test_gpt2_resolution_covers_the_target(aspect, tier, resolution):
     assert gpt2_resolution(find_size(aspect, tier)) == resolution

@@ -169,6 +169,37 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
   - Official: max bei 1920×1088 ca. 0,120 $.
 - Vorgabe: Sunburst, Standard-Kanal, quality max, complexity high, png.
 
+### GPT Image 2.5
+
+- IDs: `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, jeweils mit den Kanälen Standard, `-adobe`, `-official` wie bei 2.6.
+- Felder wie bei 2.6, aber ohne `complexity`. `quality` auto, low, medium, high, xhigh, max. `n` 1–10. `size` als BREITExHÖHE.
+- Größe: Das Atelier rechnet die Zielgröße wie bei 2.6 auf ein gültiges Maß um und schneidet danach exakt zu.
+- Testauftrag 17.12.2026: Flare, Standard, 16:9 Full HD (angefragt 1920x1088, quality max): geliefert 1920×1088 PNG, 10 Credits.
+- Preise: Standard 0,010 $ pro Bild; Adobe low/medium 0,015 $, high 0,035 $; Official nach Tokens (ab 0,002 $).
+- Vorgabe beim Wechsel auf 2.5: quality max.
+
+### GPT Image 2
+
+- IDs: `gpt-image-2` (Standard), `gpt-image-2-adobe`, `gpt-image-2-official`, `gpt-image-2-beta`. Keine Varianten.
+- Felder:
+  - Standard und Beta: `prompt`, `image_urls`, `size` als Seitenverhältnis (1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 5:4, 4:5, 2:1, 1:2, 21:9, 9:21, 3:1, 1:3), `resolution` (1k, 2k, 4k). Kein `quality`. Standard kennt `n` nur als 1, Beta gar nicht: das Atelier schickt bei mehreren Bildern einen Auftrag pro Bild und rechnet die Preise zusammen.
+  - Adobe und Official: zusätzlich `quality` (auto, low, medium, high; Vorgabe high) und `n` 1–10. Adobe kennt `output_format` (png, jpeg), Official nicht (liefert trotzdem png).
+- Größe: Das Atelier wählt die kleinste Stufe, die die Zielgröße abdeckt, und schneidet danach exakt zu. Gemessen: `2k` bei 16:9 liefert 2736×1536 (Standard, Official) bzw. 2560×1440 (Beta). Also deckt `2k` eine lange Kante bis 2560 ab (Full HD, QHD, 21:9 Full HD, 1:1 2K); darüber `4k`, bis 1024 `1k`. `1k` und `4k` sind noch nicht gemessen.
+- Testaufträge 17.12.2026 (16:9, `2k`, ohne Referenzen):
+
+| Kanal | geliefert | Credits |
+|---|---|---|
+| Standard | 2736×1536 PNG | 10 |
+| Official, quality low | 2736×1536 PNG | 6 |
+| Beta | 2560×1440 PNG | 30 |
+
+- Preise (Schätzung 17.12.2026, 16:9):
+  - Standard 0,010 $ pro Bild, gleich für 1k, 2k, 4k.
+  - Beta 0,030 $ pro Bild bei 2k.
+  - Adobe low/medium 0,015 $, high 0,035 $.
+  - Official nach Tokens: low 2k 0,006 $, high 1k 0,089 $, high 2k 0,181 $. Official mit high ist also deutlich teurer als die anderen Kanäle.
+- Vorgabe beim Wechsel auf GPT Image 2: Standard-Kanal.
+
 ### Nano Banana 3
 
 - IDs: `nano-banana-3` (Standard, pro Bild), `nano-banana-3-official` (nach Tokens).

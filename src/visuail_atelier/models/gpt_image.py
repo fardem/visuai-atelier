@@ -42,12 +42,13 @@ def gpt_render_size(width: int, height: int) -> tuple[int, int]:
 def gpt2_resolution(target: SizeOption) -> str:
     """Smallest GPT Image 2 tier whose output covers the target.
 
-    Assumption until a test job shows the real sizes: the long edge is about 1024, 2048 or 4096 px.
+    Test jobs (17.12.2026, 16:9): "2k" delivered 2736x1536 on standard and official, 2560x1440 on beta,
+    so 2k covers a long edge up to 2560. "1k" (long edge about 1024) and "4k" are not measured yet.
     """
     edge = max(target.width, target.height)
     if edge <= 1024:
         return "1k"
-    return "2k" if edge <= 2048 else "4k"
+    return "2k" if edge <= 2560 else "4k"
 
 
 class _GptAdapter:
