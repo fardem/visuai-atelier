@@ -1,6 +1,8 @@
 // Generate page: the selected references in order (image 1, image 2 … as sent to reAPI),
 // and a prompt field that grows with its text up to twice its base height and remembers
-// a height set by hand. Handlers sit on the document because htmx replaces
+// a height set by hand. The chosen model's limits come from #model-fields, which htmx
+// swaps in when the model changes: what is over a limit is marked and blocks Generate,
+// but nothing is removed or shortened. Handlers sit on the document because htmx replaces
 // #generate-main after a failed submit.
 (function () {
   "use strict";
@@ -26,7 +28,92 @@
 
   function maximum() {
     var current = row();
-    return (current && parseInt(current.getAttribute("data-max"), 10)) || 16;
+    var max = current ? parseInt(current.getAttribute("data-max"), 10) : NaN;
+    return isNaN(max) ? 16 : max;
+  }
+
+  function modelFields() {
+    return document.getElementById("model-fields");
+  }
+
+  // The chosen model's limits onto the row, its texts and the prompt field.
+  function applyLimits() {
+    var fields = modelFields();
+    var current = row();
+    if (!fields || !current) {
+      return;
+    }
+    var max = fields.getAttribute("data-max-references");
+    current.setAttribute("data-max", max);
+    var count = document.getElementById("reference-count");
+    if (count) {
+      count.setAttribute("data-text", fields.getAttribute("data-count-text"));
+    }
+    var limit = document.getElementById("reference-limit");
+    if (limit) {
+      limit.textContent = fields.getAttribute("data-limit-text");
+    }
+    var hint = document.getElementById("reference-hint");
+    if (hint) {
+      hint.textContent = hint.getAttribute("data-text").replace("{max}", max);
+    }
+    var field = promptField();
+    if (field) {
+      field.setAttribute("maxlength", fields.getAttribute("data-max-prompt"));
+    }
+  }
+
+  function fill(text, values) {
+    Object.keys(values).forEach(function (key) {
+      text = text.replace("{" + key + "}", String(values[key]));
+    });
+    return text;
+  }
+
+  function showNote(id, text) {
+    var note = document.getElementById(id);
+    if (note) {
+      note.hidden = !text;
+      note.textContent = text || "";
+    }
+  }
+
+  // Only a button this script disabled is enabled again: without an API key it stays disabled.
+  function blockSubmit(blocked) {
+    var current = row();
+    var form = current ? current.closest("form") : null;
+    var button = form ? form.querySelector('button[type="submit"]') : null;
+    if (!button) {
+      return;
+    }
+    if (blocked && !button.disabled) {
+      button.disabled = true;
+      button.setAttribute("data-limit-blocked", "");
+    } else if (!blocked && button.hasAttribute("data-limit-blocked")) {
+      button.removeAttribute("data-limit-blocked");
+      button.disabled = false;
+    }
+  }
+
+  // References past the model's limit and a prompt longer than it allows are marked, not removed.
+  function checkLimits() {
+    var fields = modelFields();
+    if (!fields) {
+      return;
+    }
+    var max = maximum();
+    var list = tiles();
+    var extra = Math.max(0, list.length - max);
+    list.forEach(function (tile, index) {
+      tile.classList.toggle("over-limit", index >= max);
+    });
+    showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    var field = promptField();
+    var maxPrompt = parseInt(fields.getAttribute("data-max-prompt"), 10);
+    var length = field ? Array.from(field.value).length : 0; // characters as the server counts them
+    var tooLong = !isNaN(maxPrompt) && length > maxPrompt;
+    showNote("prompt-over", tooLong ? fill(fields.getAttribute("data-over-prompt-text"), { length: length, max: maxPrompt }) : "");
+    blockSubmit(extra > 0 || tooLong);
   }
 
   function tileFor(path) {
@@ -41,6 +128,7 @@
     if (!current) {
       return;
     }
+    applyLimits();
     var list = tiles();
     var full = list.length >= maximum();
     var numbers = {};
@@ -63,8 +151,10 @@
     }
     var limit = document.getElementById("reference-limit");
     if (limit) {
-      limit.hidden = !full;
+      // over the limit, #reference-over says what to do instead
+      limit.hidden = maximum() === 0 || list.length !== maximum();
     }
+    checkLimits();
     if (setChanged) {
       var form = current.closest("form");
       if (form) {
@@ -326,6 +416,7 @@
   document.addEventListener("input", function (event) {
     if (event.target.matches && event.target.matches("textarea[data-autogrow]")) {
       grow(event.target);
+      checkLimits();
     }
   });
 

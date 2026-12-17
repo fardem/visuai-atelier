@@ -15,12 +15,22 @@
   <label class="wide">{{ t('generate.prompt') }}
     <textarea name="prompt" rows="7" maxlength="{{ max_prompt }}" required data-autogrow>{{ values.prompt }}</textarea>
   </label>
+  <div class="submit-row">
+    <p id="prompt-over" class="error" hidden></p>
+    <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
+         hx-trigger="load, change from:closest form, sizes-updated from:body, model-updated from:body">
+      <span class="muted">{{ t('generate.price_loading') }}</span>
+      <input type="hidden" name="estimated_credits" value="">
+    </div>
+    <button type="submit"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
+  </div>
 
   <section class="selected-references">
     <p class="selected-head">{{ t('generate.selected_references') }} ·
       <span id="reference-count" data-text="{{ t('generate.selected_count', count='{count}', max=max_references) }}">{{ t('generate.selected_count', count=selected_references | length, max=max_references) }}</span></p>
     <p class="muted hint">{{ t('generate.reference_order_hint') }}</p>
     <p id="reference-limit" class="error" hidden>{{ t('generate.reference_limit', max=max_references) }}</p>
+    <p id="reference-over" class="error" hidden></p>
     <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
       {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
       {% endfor %}
@@ -31,7 +41,7 @@
   {% include "_model_fields.html" %}
 
   <fieldset class="references">
-    <legend>{{ t('generate.references') }} <span class="muted">({{ t('generate.references_hint', max=max_references) }})</span></legend>
+    <legend>{{ t('generate.references') }} <span class="muted">(<span id="reference-hint" data-text="{{ t('generate.references_hint', max='{max}') }}">{{ t('generate.references_hint', max=max_references) }}</span>)</span></legend>
     {% if reference_images %}
     <div class="grid small">
       {% for path in reference_images %}
@@ -48,14 +58,6 @@
     {% endif %}
   </fieldset>
 
-  <div class="submit-row">
-    <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
-         hx-trigger="load, change from:closest form, sizes-updated from:body, model-updated from:body">
-      <span class="muted">{{ t('generate.price_loading') }}</span>
-      <input type="hidden" name="estimated_credits" value="">
-    </div>
-    <button type="submit"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
-  </div>
 </form>
 
 <section>

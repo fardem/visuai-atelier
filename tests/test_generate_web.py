@@ -929,3 +929,37 @@ def test_every_model_setting_has_a_label():
 def test_provider_label_translated(web, lang, label):
     web.client.post("/language", data={"lang": lang})
     assert label in web.client.get("/projects/Film/generate").text
+
+
+# --- the model's limits in the browser ------------------------------------------------------
+
+
+def test_generate_page_has_limit_notes(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert re.search(r'<p id="reference-over"[^>]*\bhidden', page)
+    assert re.search(r'<p id="prompt-over"[^>]*\bhidden', page)
+    fields = re.search(r'<div id="model-fields"[^>]*>', page, re.S).group(0)
+    assert 'data-max-prompt="32000"' in fields
+    assert "{extra}" in re.search(r'data-over-references-text="([^"]*)"', fields).group(1)
+    hint = re.search(r'<span id="reference-hint"[^>]*>', page).group(0)
+    assert 'data-text="' in hint and "{max}" in hint
+
+
+def test_prompt_line_breaks_count_once(web, monkeypatch):
+    # The browser counts a line break as one character; a form sends it as CR LF.
+    use_small_model(monkeypatch)
+    prompt = "ab\r\n" * 13 + "a"  # 40 characters with LF, 53 with CR LF; the model takes 40
+    job = wait_final(web.app, generate(web, provider="test", model="test-small", channel="standard",
+                                       style="plain", prompt=prompt))
+    assert job["status"] == "completed"
+    assert web.reapi.submits[0]["prompt"] == "ab\n" * 13 + "a"
+
+
+
+def test_generate_button_sits_under_the_prompt(web):
+    page = web.client.get("/projects/Film/generate").text
+    prompt = page.index('<textarea name="prompt"')
+    row = page.index('<div class="submit-row">')
+    assert prompt < row < page.index('class="selected-references"')
+    assert row < page.index('id="prompt-over"') < page.index('<div id="price"')
+    assert page.index('<button type="submit"', row) < page.index('class="selected-references"')

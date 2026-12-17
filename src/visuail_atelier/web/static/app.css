@@ -225,13 +225,19 @@ fieldset.references {
   border-color: var(--accent);
 }
 
+/* directly under the prompt, on the right */
 .submit-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: -0.5rem;
+}
+
+/* a prompt too long for the model: said on the left of the row */
+.submit-row #prompt-over {
+  margin: 0 auto 0 0;
 }
 
 .submit-row button,
@@ -452,6 +458,17 @@ details.rename input[name="new_name"] {
 
 .ref-tile.dragging {
   opacity: 0.35;
+}
+
+/* more references than the chosen model takes: kept, but marked until one is removed */
+.ref-tile.over-limit {
+  border-color: var(--danger);
+  outline: 2px dashed var(--danger);
+  outline-offset: 1px;
+}
+
+.ref-tile.over-limit img {
+  opacity: 0.4;
 }
 
 .ref-tile img {

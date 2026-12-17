@@ -53,7 +53,8 @@ async def read_generation_form(request: Request) -> tuple[dict[str, str], list[s
     data = await request.form()
     values = dict.fromkeys(FIELDS, "")
     values.update({name: str(value).strip() for name, value in data.items() if name != "references"})
-    values["prompt"] = str(data.get("prompt", ""))
+    # A form sends line breaks as CR LF; the browser counts them as one character, and so does the limit.
+    values["prompt"] = str(data.get("prompt", "")).replace("\r\n", "\n")
     return values, [str(ref) for ref in data.getlist("references")]
 
 
