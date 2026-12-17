@@ -21,11 +21,16 @@ class FakeClock:
         self.now += timedelta(**kwargs)
 
 
-def make_settings(tmp_path: Path, **overrides) -> Settings:
+MARKER = ".visuail-atelier"
+
+
+def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Settings:
     base = tmp_path / "base"
     data = tmp_path / "data"
     base.mkdir(exist_ok=True)
     data.mkdir(exist_ok=True)
+    if _keep_marker:
+        (base / MARKER).touch()  # marks the real share; missing when the NAS is not mounted
     values = {
         "base_dir": base,
         "data_dir": data,

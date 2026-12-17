@@ -8,8 +8,13 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+WINDOWS_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 class Settings(BaseSettings):
@@ -40,6 +45,16 @@ class Settings(BaseSettings):
 
     default_language: Literal["en", "de", "tr"] = "en"
 
+    # File in BASE_DIR that marks the real share. Without it the app does not start,
+    # so an unmounted NAS never ends up with projects on the local disk. Empty = off.
+    base_dir_marker: str = ".visuail-atelier"
+
+    # Housekeeping: days to keep the public access log and unused thumbnails,
+    # and how many thumbnails may be rendered at the same time.
+    access_log_days: int = Field(default=30, ge=1, le=3650)
+    thumb_cache_days: int = Field(default=30, ge=1, le=3650)
+    thumbnail_workers: int = Field(default=2, ge=1, le=16)
+
     @field_validator("base_dir", "data_dir")
     @classmethod
     def _writable_directory(cls, value: Path) -> Path:
@@ -62,6 +77,37 @@ class Settings(BaseSettings):
         ):
             raise ValueError("must be a single folder name that starts with _ or .")
         return value
+
+    @field_validator("folder_inbox", "folder_references", "folder_images", "folder_original", "folder_meta",
+                     "base_dir_marker")
+    @classmethod
+    def _single_name(cls, value: str, info) -> str:
+        # One file or folder name, valid on Windows/SMB too; leading _ or . (hidden) is fine.
+        if info.field_name == "base_dir_marker" and value == "":
+            return value
+        if (
+            not value
+            or value in {".", ".."}
+            or value[0] == " "
+            or value[-1] in ". "
+            or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in value)
+            or value.split(".")[0].upper() in WINDOWS_RESERVED
+        ):
+            raise ValueError("must be a single folder name, valid on Windows (no / \\ : * ? \" < > |, no trailing dot)")
+        return value
+
+    @model_validator(mode="after")
+    def _folders_differ_and_share_is_mounted(self) -> "Settings":
+        names = [self.folder_inbox, self.folder_references, self.folder_images, self.folder_original, self.folder_meta]
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError("FOLDER_* names must differ from each other")
+        if self.base_dir_marker and not (self.base_dir / self.base_dir_marker).is_file():
+            raise ValueError(
+                f"{self.base_dir} has no file {self.base_dir_marker}: is the NAS share mounted? "
+                f"On first setup create the empty file {self.base_dir_marker} in the top folder of the share "
+                "(or set BASE_DIR_MARKER= to turn this check off)"
+            )
+        return self
 
     @field_validator("public_base_url", "reapi_base_url", "reapi_mcp_url")
     @classmethod

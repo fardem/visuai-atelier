@@ -114,6 +114,9 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
+   | `BASE_DIR_MARKER` | Marker file on the share, default `.visuail-atelier` (see step 3) |
+   | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
+   | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
 
    `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
 
@@ -123,13 +126,21 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    sudo mkdir -p /opt/visuail-atelier/data && sudo chown "$(sed -n 's/^PUID=//p' .env):$(sed -n 's/^PGID=//p' .env)" /opt/visuail-atelier/data
    ```
 
-3. Build and start:
+3. Mark the NAS share once, so the app can tell it from an empty mount point:
+
+   ```bash
+   touch "$(sed -n 's/^HOST_BASE_DIR=//p' .env)/.visuail-atelier"
+   ```
+
+   Without this file the app does not start. If the share is not mounted (for example right after a reboot), the container keeps restarting until it is, instead of writing projects to the local disk.
+
+4. Build and start:
 
    ```bash
    docker compose up -d --build
    ```
 
-4. Check:
+5. Check:
 
    ```bash
    curl -fsS http://127.0.0.1:8080/healthz
@@ -137,7 +148,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
 
    The answer is `{"status":"ok","version":"0.1.0"}` with the running version.
 
-The app refuses to start if `BASE_DIR` is missing or not writable, for example when the NAS share is not mounted.
+The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file, for example when the NAS share is not mounted. `docker compose logs atelier` names the reason.
 
 ### Security: publish the port only to the proxy
 

@@ -7,14 +7,11 @@ system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 
 from pathlib import Path
 
-from .config import Settings
+from .config import WINDOWS_RESERVED, Settings
 
 MAX_NAME_LENGTH = 64
 INVALID_CHARS = frozenset('<>:"/\\|?*')
 RESERVED_PREFIXES = ("_", ".", "@", "#")
-WINDOWS_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
-)
 
 
 class InvalidName(ValueError):

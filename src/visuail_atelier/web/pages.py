@@ -183,6 +183,10 @@ def settings_page_response(request: Request, status_code: int = 200, **extra) ->
         ("FOLDER_ORIGINAL", settings.folder_original),
         ("FOLDER_META", settings.folder_meta),
         ("DEFAULT_LANGUAGE", settings.default_language),
+        ("BASE_DIR_MARKER", settings.base_dir_marker or "—"),
+        ("ACCESS_LOG_DAYS", str(settings.access_log_days)),
+        ("THUMB_CACHE_DAYS", str(settings.thumb_cache_days)),
+        ("THUMBNAIL_WORKERS", str(settings.thumbnail_workers)),
     ]
     return render(
         request,

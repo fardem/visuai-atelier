@@ -67,6 +67,7 @@ def test_settings_load_from_env(tmp_path, monkeypatch):
     data = tmp_path / "d"
     base.mkdir()
     data.mkdir()
+    (base / ".visuail-atelier").touch()
     monkeypatch.setenv("BASE_DIR", str(base))
     monkeypatch.setenv("DATA_DIR", str(data))
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://env.example")
@@ -118,3 +119,44 @@ def test_reapi_urls_from_env(tmp_path):
     settings = make_settings(tmp_path, reapi_base_url="https://proxy.example/v1/", reapi_mcp_url="https://proxy.example/mcp")
     assert settings.reapi_base_url == "https://proxy.example/v1"
     assert settings.reapi_mcp_url == "https://proxy.example/mcp"
+
+
+@pytest.mark.parametrize("field", ["folder_inbox", "folder_references", "folder_images", "folder_original", "folder_meta"])
+@pytest.mark.parametrize("value", ["", " ", ".", "..", "../x", "a/b", "a\\b", "x.", "x ", "a:b", "CON"])
+def test_folder_names_must_be_single_safe_names(tmp_path, field, value):
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, **{field: value})
+
+
+def test_folder_names_must_differ(tmp_path):
+    with pytest.raises(ValidationError, match="differ"):
+        make_settings(tmp_path, folder_images="eingang")
+
+
+def test_hidden_folder_names_allowed(tmp_path):
+    assert make_settings(tmp_path, folder_original=".original").folder_original == ".original"
+
+
+def test_base_dir_marker_missing_fails(tmp_path):
+    settings = make_settings(tmp_path)
+    (settings.base_dir / ".visuail-atelier").unlink()
+    with pytest.raises(ValidationError, match=r"\.visuail-atelier"):
+        make_settings(tmp_path, _keep_marker=False)
+
+
+def test_base_dir_marker_can_be_turned_off(tmp_path):
+    settings = make_settings(tmp_path)
+    (settings.base_dir / ".visuail-atelier").unlink()
+    assert make_settings(tmp_path, base_dir_marker="", _keep_marker=False).base_dir_marker == ""
+
+
+def test_maintenance_defaults(settings):
+    assert settings.access_log_days == 30
+    assert settings.thumb_cache_days == 30
+    assert settings.thumbnail_workers == 2
+
+
+@pytest.mark.parametrize("field", ["access_log_days", "thumb_cache_days", "thumbnail_workers"])
+def test_maintenance_values_must_be_positive(tmp_path, field):
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, **{field: 0})
