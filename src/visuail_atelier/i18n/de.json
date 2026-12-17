@@ -97,5 +97,6 @@
   "costs.month": "Monat",
   "costs.jobs": "Aufträge",
   "costs.total": "Summe",
-  "costs.empty": "Noch keine Kosten."
+  "costs.empty": "Noch keine Kosten.",
+  "generate.already_sent": "Dieses Formular wurde schon mit anderen Werten gesendet (der Browser hat es über „Zurück“ wiederhergestellt). Einstellungen prüfen und erneut auf Generieren drücken."
 }

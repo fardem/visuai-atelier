@@ -129,6 +129,20 @@ def test_generate_twice_same_token_one_job(web):
     assert len(web.reapi.submits) == 1
 
 
+def test_generate_reused_token_with_changed_form_refused(web):
+    first = generate(web)
+    wait_final(web.app, first)
+    response = web.client.post("/projects/Film/generate", data=form(prompt="F1 at the harbour, day"))
+    assert response.status_code == 409
+    assert "already sent" in response.text
+    assert "F1 at the harbour, day</textarea>" in response.text  # the user's edit is kept
+    new_token = re.search(r'name="client_token" value="([0-9a-f]{32})"', response.text)[1]
+    second = generate(web, client_token=new_token, prompt="F1 at the harbour, day")
+    assert second != first
+    wait_final(web.app, second)
+    assert len(web.reapi.submits) == 2
+
+
 def test_generate_htmx_request_gets_hx_redirect(web):
     response = web.client.post("/projects/Film/generate", data=form(), headers={"HX-Request": "true"})
     assert response.headers["HX-Redirect"].startswith("/jobs/")

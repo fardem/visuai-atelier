@@ -7,7 +7,7 @@ from PIL import Image
 
 from visuail_atelier.db import Database
 from visuail_atelier.handover import Publication
-from visuail_atelier.jobs import JobRequest, JobService
+from visuail_atelier.jobs import FormAlreadySent, JobRequest, JobService
 from visuail_atelier.meta import write_meta
 from visuail_atelier.projects import create_project
 from visuail_atelier.reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
@@ -160,6 +160,26 @@ def test_same_client_token_submits_once(settings, db, project, handover, clock):
     service.run_job(first)
     service.run_job(second)
     assert len(client.submits) == 1
+
+
+def test_same_token_same_request_ignores_estimate(settings, db, project, handover, clock):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    first = service.create_job(request(estimated_credits=10), "same")
+    assert service.create_job(request(estimated_credits=None), "same") == first
+
+
+@pytest.mark.parametrize("change", [{"prompt": "F1 at the harbour, day"}, {"count": 2}, {"variant": "flare"},
+                                    {"options": {"quality": "high"}}, {"references": ["Referenzen/a.png"]}])
+def test_same_token_other_request_refused(settings, db, project, handover, clock, change):
+    # Back button: the browser restores the old token, the user edits the form and sends it again.
+    Image.new("RGB", (8, 8)).save(project / "Referenzen" / "a.png")
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    service.create_job(request(), "same")
+    with pytest.raises(FormAlreadySent):
+        service.create_job(request(**change), "same")
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
 
 
 def test_run_job_twice_submits_once(settings, db, project, handover, clock):

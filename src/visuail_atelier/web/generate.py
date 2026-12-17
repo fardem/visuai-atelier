@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from ..imaging import image_extension
-from ..jobs import FINAL, JobRequest
+from ..jobs import FINAL, FormAlreadySent, JobRequest
 from ..models import GenerationSpec, get_adapter
 from ..models.gpt_image import OPTION_VALUES, GptImageAdapter
 from ..models.sizes import aspects, find_size, tiers
@@ -82,6 +82,7 @@ def generate_page(
     values: dict[str, str] | None = None,
     references: list[str] | None = None,
     error: str | None = None,
+    error_key: str | None = None,
 ) -> HTMLResponse:
     project = project_or_404(request, name)
     if values is None:
@@ -109,6 +110,7 @@ def generate_page(
         max_references=adapter.max_references,
         can_generate=request.app.state.jobs is not None,
         error=error,
+        error_key=error_key,
     )
 
 
@@ -166,6 +168,8 @@ async def submit_generation(request: Request, name: str) -> Response:
         if not values["client_token"]:
             raise ValueError("the form is incomplete; reload the page")
         job_id = await run_in_threadpool(jobs.create_job, job_request(name, values, references), values["client_token"])
+    except FormAlreadySent:
+        return generate_page(request, name, 409, values=values, references=references, error_key="generate.already_sent")
     except ValueError as exc:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
     start_job(request.app, job_id)  # a second start of the same job is a no-op

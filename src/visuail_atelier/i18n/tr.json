@@ -97,5 +97,6 @@
   "costs.month": "Ay",
   "costs.jobs": "İşler",
   "costs.total": "Toplam",
-  "costs.empty": "Henüz maliyet yok."
+  "costs.empty": "Henüz maliyet yok.",
+  "generate.already_sent": "Bu form başka değerlerle zaten gönderildi (geri tuşuyla geri yüklendi). Ayarları kontrol edip tekrar Oluştur'a basın."
 }

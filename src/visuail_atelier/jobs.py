@@ -41,6 +41,10 @@ FINAL = ("completed", "failed", "unknown")
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 
 
+class FormAlreadySent(ValueError):
+    """The client token belongs to a job with other values (e.g. a form restored by the back button)."""
+
+
 class _Stopped(Exception):
     """The app is shutting down; the job stays as it is and is resumed at the next start."""
 
@@ -90,10 +94,13 @@ class JobService:
     # --- creating and reading jobs ------------------------------------------------
 
     def create_job(self, req: JobRequest, client_token: str) -> str:
-        """Validate and store a job; the same client token always returns the same job."""
+        """Validate and store a job; the same client token with the same values returns the same job.
+
+        The same token with other values raises FormAlreadySent: the browser restored an old form.
+        """
         existing = self._job_id_for_token(client_token)
         if existing:
-            return existing
+            return self._same_job_or_raise(existing, req)
         adapter = get_adapter(req.family)
         target = find_size(req.aspect, req.tier)
         project = self._project(req.project)
@@ -117,7 +124,17 @@ class JobService:
                     req.estimated_credits, self.clock().isoformat(),
                 ),
             )
-        return self._job_id_for_token(client_token)
+        return self._same_job_or_raise(self._job_id_for_token(client_token), req)
+
+    def _same_job_or_raise(self, job_id: str, req: JobRequest) -> str:
+        job = self.get_job(job_id)
+        stored = (job["project"], job["family"], job["variant"], job["channel"], job["prompt"], job["references"],
+                  job["aspect"], job["tier"], job["options"], job["count"])
+        wanted = (req.project, req.family, req.variant, req.channel, req.prompt, list(req.references),
+                  req.aspect, req.tier, dict(req.options), req.count)
+        if stored != wanted:
+            raise FormAlreadySent("this form was already sent with other values")
+        return job_id
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self.db.connect() as conn:

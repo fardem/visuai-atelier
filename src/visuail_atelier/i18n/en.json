@@ -97,5 +97,6 @@
   "costs.month": "Month",
   "costs.jobs": "Jobs",
   "costs.total": "Total",
-  "costs.empty": "No costs yet."
+  "costs.empty": "No costs yet.",
+  "generate.already_sent": "This form was already sent with other values (it was restored by the back button). Check the settings and press Generate again."
 }
