@@ -20,8 +20,10 @@ class Settings(BaseSettings):
     data_dir: Path
     public_base_url: str
 
-    # reAPI (needed from build phase 2 on).
+    # reAPI (needed from build phase 2 on). URLs default to reAPI's documented endpoints.
     reapi_api_key: SecretStr | None = None
+    reapi_base_url: str = "https://api.reapi.ai/v1"
+    reapi_mcp_url: str = "https://api.reapi.ai/api/mcp"
 
     # Public hand-over folder for reference images.
     webtemp_ttl_minutes: int = Field(default=60, ge=1, le=1440)
@@ -61,7 +63,7 @@ class Settings(BaseSettings):
             raise ValueError("must be a single folder name that starts with _ or .")
         return value
 
-    @field_validator("public_base_url")
+    @field_validator("public_base_url", "reapi_base_url", "reapi_mcp_url")
     @classmethod
     def _http_url(cls, value: str) -> str:
         value = value.strip().rstrip("/")

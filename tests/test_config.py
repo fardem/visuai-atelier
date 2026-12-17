@@ -89,3 +89,15 @@ def test_webtemp_dirname_must_be_a_hidden_single_folder(tmp_path, dirname):
 @pytest.mark.parametrize("dirname", ["_webtemp", "_public", ".webtemp"])
 def test_webtemp_dirname_accepts_hidden_names(tmp_path, dirname):
     assert make_settings(tmp_path, webtemp_dirname=dirname).webtemp_dirname == dirname
+
+
+def test_reapi_urls_default_to_documented_endpoints(tmp_path):
+    settings = make_settings(tmp_path)
+    assert settings.reapi_base_url == "https://api.reapi.ai/v1"
+    assert settings.reapi_mcp_url == "https://api.reapi.ai/api/mcp"
+
+
+def test_reapi_urls_from_env(tmp_path):
+    settings = make_settings(tmp_path, reapi_base_url="https://proxy.example/v1/", reapi_mcp_url="https://proxy.example/mcp")
+    assert settings.reapi_base_url == "https://proxy.example/v1"
+    assert settings.reapi_mcp_url == "https://proxy.example/mcp"

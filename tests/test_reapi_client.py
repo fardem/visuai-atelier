@@ -1,0 +1,218 @@
+import json
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from visuail_atelier.reapi.client import ReapiClient, ReapiError, SubmitOutcomeUnknown, TaskState
+
+BASE = "https://api.reapi.test/v1"
+KEY = "sk-test-123"
+PAYLOAD = {"model": "gpt-image-2.6-sunburst", "prompt": "a lighthouse", "size": "1920x1088", "n": 1}
+
+
+class Recorder:
+    """MockTransport handler that answers from a list and records every request."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def make_client(recorder: Recorder, sleeps: list | None = None) -> ReapiClient:
+    return ReapiClient(
+        BASE,
+        SecretStr(KEY),
+        transport=httpx.MockTransport(recorder),
+        sleep=(sleeps.append if sleeps is not None else lambda seconds: None),
+    )
+
+
+def error_body(code: int, message: str, request_id: str = "req_abc") -> dict:
+    return {"error": {"code": code, "message": message, "request_id": request_id}}
+
+
+def accepted(task_id: str = "task_01") -> httpx.Response:
+    return httpx.Response(200, json={"id": task_id, "model": PAYLOAD["model"], "status": "processing", "created_at": 1})
+
+
+def test_submit_returns_task_id():
+    recorder = Recorder(accepted("task_42"))
+    assert make_client(recorder).submit_image(PAYLOAD) == "task_42"
+    request = recorder.requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == f"{BASE}/images/generations"
+    assert json.loads(request.content) == PAYLOAD
+
+
+def test_submit_sends_bearer():
+    recorder = Recorder(accepted())
+    make_client(recorder).submit_image(PAYLOAD)
+    assert recorder.requests[0].headers["authorization"] == f"Bearer {KEY}"
+
+
+def test_submit_400_parsed():
+    recorder = Recorder(httpx.Response(400, json=error_body(20003, "Invalid parameter value: size", "req_1")))
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder).submit_image(PAYLOAD)
+    error = info.value
+    assert (error.http_status, error.code, error.request_id) == (400, 20003, "req_1")
+    assert "size" in error.message
+
+
+def test_submit_402_insufficient():
+    recorder = Recorder(httpx.Response(402, json=error_body(30001, "Insufficient credits")))
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder).submit_image(PAYLOAD)
+    assert (info.value.http_status, info.value.code) == (402, 30001)
+
+
+def test_submit_429_not_retried():
+    recorder = Recorder(
+        httpx.Response(429, json=error_body(50001, "Rate limit exceeded"), headers={"Retry-After": "7"}), accepted()
+    )
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder).submit_image(PAYLOAD)
+    assert len(recorder.requests) == 1
+    assert info.value.retry_after == 7.0
+
+
+def test_submit_500_not_retried():
+    recorder = Recorder(httpx.Response(500, json=error_body(60099, "Internal error")), accepted())
+    with pytest.raises(ReapiError):
+        make_client(recorder).submit_image(PAYLOAD)
+    assert len(recorder.requests) == 1
+
+
+def test_submit_non_json_error_body():
+    recorder = Recorder(httpx.Response(502, text="<html>Bad gateway</html>"))
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder).submit_image(PAYLOAD)
+    assert info.value.http_status == 502
+    assert info.value.code is None
+
+
+def test_submit_timeout_is_unknown():
+    recorder = Recorder(httpx.ReadTimeout("read timed out"), accepted())
+    with pytest.raises(SubmitOutcomeUnknown):
+        make_client(recorder).submit_image(PAYLOAD)
+    assert len(recorder.requests) == 1
+
+
+def test_submit_dropped_connection_is_unknown():
+    recorder = Recorder(httpx.RemoteProtocolError("server disconnected"))
+    with pytest.raises(SubmitOutcomeUnknown):
+        make_client(recorder).submit_image(PAYLOAD)
+
+
+def test_submit_200_without_id_is_unknown():
+    recorder = Recorder(httpx.Response(200, text="not json"))
+    with pytest.raises(SubmitOutcomeUnknown):
+        make_client(recorder).submit_image(PAYLOAD)
+
+
+def test_submit_connect_error_is_reapi_error():
+    # The connection was never made, so nothing was sent and nothing billed.
+    recorder = Recorder(httpx.ConnectError("connection refused"))
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder).submit_image(PAYLOAD)
+    assert not isinstance(info.value, SubmitOutcomeUnknown)
+    assert info.value.http_status == 0
+
+
+def test_get_task_processing():
+    recorder = Recorder(httpx.Response(200, json={"id": "t", "status": "processing", "output": None, "usage": {"credits": 0}}))
+    state = make_client(recorder).get_task("t")
+    assert state == TaskState(status="processing", image_urls=[], credits=0, error=None)
+    assert str(recorder.requests[0].url) == f"{BASE}/tasks/t"
+
+
+def test_get_task_completed():
+    body = {
+        "id": "t",
+        "status": "completed",
+        "output": {"image_urls": ["https://cdn.reapi.test/0.png", "https://cdn.reapi.test/1.png"]},
+        "usage": {"credits": 20},
+        "error": None,
+    }
+    state = make_client(Recorder(httpx.Response(200, json=body))).get_task("t")
+    assert state.status == "completed"
+    assert state.image_urls == ["https://cdn.reapi.test/0.png", "https://cdn.reapi.test/1.png"]
+    assert state.credits == 20
+    assert state.error is None
+
+
+def test_get_task_failed_has_error():
+    body = {"id": "t", "status": "failed", "output": None, "usage": {"credits": 0},
+            "error": {"code": 80006, "message": "Request violates content policy"}}
+    state = make_client(Recorder(httpx.Response(200, json=body))).get_task("t")
+    assert state.status == "failed"
+    assert state.error.code == 80006
+    assert "content policy" in state.error.message
+
+
+def test_get_task_429_waits_and_retries():
+    sleeps: list[float] = []
+    ok = httpx.Response(200, json={"id": "t", "status": "processing", "usage": {"credits": 0}})
+    recorder = Recorder(
+        httpx.Response(429, json=error_body(50001, "Rate limit"), headers={"Retry-After": "3"}),
+        httpx.Response(503, text="unavailable"),
+        ok,
+    )
+    assert make_client(recorder, sleeps).get_task("t").status == "processing"
+    assert len(recorder.requests) == 3
+    assert sleeps[0] == 3.0
+
+
+def test_get_task_gives_up_after_three_attempts():
+    recorder = Recorder(*[httpx.Response(429, json=error_body(50001, "Rate limit")) for _ in range(3)])
+    with pytest.raises(ReapiError):
+        make_client(recorder, []).get_task("t")
+    assert len(recorder.requests) == 3
+
+
+def test_get_task_404_not_retried():
+    recorder = Recorder(httpx.Response(404, json=error_body(40001, "Task not found")))
+    with pytest.raises(ReapiError) as info:
+        make_client(recorder, []).get_task("t")
+    assert info.value.code == 40001
+    assert len(recorder.requests) == 1
+
+
+def test_download_streams_to_file(tmp_path):
+    recorder = Recorder(httpx.Response(200, content=b"\x89PNG fake image bytes"))
+    dest = make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert dest.read_bytes() == b"\x89PNG fake image bytes"
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_does_not_send_api_key(tmp_path):
+    recorder = Recorder(httpx.Response(200, content=b"x"))
+    make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert "authorization" not in recorder.requests[0].headers
+
+
+def test_download_error_leaves_no_file(tmp_path):
+    recorder = Recorder(httpx.Response(404, text="gone"))
+    with pytest.raises(ReapiError):
+        make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_api_key_not_in_repr():
+    client = make_client(Recorder())
+    assert KEY not in repr(client)
+
+
+def test_download_network_error_is_reapi_error(tmp_path):
+    recorder = Recorder(httpx.ReadError("connection reset"))
+    with pytest.raises(ReapiError):
+        make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
+    assert list(tmp_path.iterdir()) == []
