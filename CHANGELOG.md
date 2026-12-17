@@ -4,6 +4,16 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.3.2] - 2026-12-17
+
+Pages fit on phones. No changes to `.env` are needed.
+
+### Fixed
+
+- On phones no page is wider than the screen any more, so the browser no longer zooms out. The header takes three rows there: name and credits, the menu, project and language.
+- Medium-width windows: the header wraps instead of making the page wider.
+- On phones, wide tables (jobs, costs, settings) scroll sideways on their own, the inbox shows the image above its details, and upload and folder forms wrap.
+
 ## [0.3.1] - 2026-12-17
 
 Reordering the references by dragging only. No changes to `.env` are needed.
