@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from PIL import UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from ..gallery import is_image_name, list_folder, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
@@ -142,8 +142,8 @@ def project_file(request: Request, name: str, path: str) -> FileResponse:
 def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
     file = image_or_404(request, name, path)
     try:
-        thumb = thumbnail(request.app.state.settings.data_dir, file)
-    except (UnidentifiedImageError, OSError):
+        thumb = thumbnail(request.app.state.settings.data_dir, file, slots=request.app.state.thumb_slots)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
 

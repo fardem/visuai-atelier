@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
@@ -15,12 +16,14 @@ from .db import Database
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
+from .maintenance import housekeeping
 from .reapi.client import ReapiClient
 from .reapi.mcp import ReapiMcp
 from .web import generate, inbox, pages, webtemp_routes
 from .web.deps import STATIC_DIR, same_origin_middleware
 
 PURGE_INTERVAL_SECONDS = 60
+HOUSEKEEPING_INTERVAL_SECONDS = 3600
 logger = logging.getLogger("visuail_atelier")
 
 
@@ -32,6 +35,16 @@ async def purge_loop(handover: ImageHandover) -> None:
             await asyncio.to_thread(handover.purge_expired)
         except Exception:
             logger.exception("purging expired hand-over files failed")
+
+
+async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> None:
+    """Trim the access log and the thumbnail cache once an hour until cancelled."""
+    while True:
+        await asyncio.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
+        try:
+            await asyncio.to_thread(housekeeping, settings, db, clock)
+        except Exception:
+            logger.exception("housekeeping failed")
 
 
 def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_client=None, mcp=None) -> FastAPI:
@@ -55,16 +68,22 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db.migrate()
         handover.purge_expired()
+        try:
+            await asyncio.to_thread(housekeeping, settings, db, clock)
+        except Exception:
+            logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
+        keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
         workers: set[asyncio.Future] = app.state.workers
         if jobs is not None:
             workers.add(asyncio.ensure_future(asyncio.to_thread(jobs.resume_pending)))
         try:
             yield
         finally:
-            purger.cancel()
-            with suppress(asyncio.CancelledError):
-                await purger
+            for task in (purger, keeper):
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             if jobs is not None:
                 jobs.stop()  # running jobs stop polling and are resumed at the next start
             if workers:
@@ -91,6 +110,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     app.state.balance_cache = {"at": None, "value": None}
     app.state.workers = set()  # job threads, awaited briefly on shutdown
     app.state.translator = Translator()
+    app.state.thumb_slots = threading.BoundedSemaphore(settings.thumbnail_workers)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

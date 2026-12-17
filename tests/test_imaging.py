@@ -6,7 +6,7 @@ import pytest
 from PIL import Image, ImageCms
 
 from visuail_atelier.handover.webtemp import WebtempHandover
-from visuail_atelier.imaging import fit_exact, save_png, shrink_to_limit
+from visuail_atelier.imaging import fit_exact, image_extension, save_png, shrink_to_limit
 
 
 def row_coded(width: int, height: int) -> Image.Image:
@@ -152,3 +152,11 @@ def test_webtemp_publish_large_jpeg_becomes_png(settings, clock, tmp_path):
 
     assert publication.urls[0].endswith("/ref-01.png")
     assert (settings.webtemp_dir / publication.handle / "ref-01.png").is_file()
+
+
+def test_image_extension_rejects_huge_image(tmp_path, monkeypatch):
+    path = tmp_path / "huge.png"
+    Image.new("RGB", (64, 64)).save(path)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    with pytest.raises(ValueError):
+        image_extension(path)

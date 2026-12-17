@@ -17,6 +17,8 @@ def image_extension(path: Path) -> str:
         with Image.open(path) as img:
             fmt = img.format
             img.verify()
+    except Image.DecompressionBombError as exc:
+        raise ValueError(f"image too large: {path.name}") from exc
     except (UnidentifiedImageError, OSError, SyntaxError) as exc:
         raise ValueError(f"not a readable image: {path.name}") from exc
     if fmt not in EXTENSIONS:

@@ -1,10 +1,14 @@
 import os
+import threading
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from visuail_atelier.gallery import IMAGE_EXTS, list_folder, thumbnail
+from visuail_atelier import gallery
+from visuail_atelier.gallery import IMAGE_EXTS, list_folder, prune_thumbnails, thumbnail
 from visuail_atelier.projects import NotFound, create_project
 
 
@@ -132,3 +136,86 @@ def test_thumb_route(client, project):
 def test_thumb_route_broken_image_404(client, project):
     (project / "Bilder" / "broken.png").write_bytes(b"not an image")
     assert client.get("/thumbs/Film/Bilder/broken.png").status_code == 404
+
+
+def test_thumbnail_hit_marks_old_thumbnail_as_used(settings, project):
+    source = make_image(project / "Bilder" / "a.png")
+    thumb = thumbnail(settings.data_dir, source)
+    set_mtime(thumb, int(time.time()) - 3 * 86400)
+    thumbnail(settings.data_dir, source)
+    assert time.time() - thumb.stat().st_mtime < 60
+
+
+def test_prune_thumbnails_removes_unused(settings, project):
+    now = datetime.now(UTC)
+    old = thumbnail(settings.data_dir, make_image(project / "Bilder" / "old.png"))
+    young = thumbnail(settings.data_dir, make_image(project / "Bilder" / "young.png"))
+    stale_tmp = settings.data_dir / "thumbs" / "x.1234.tmp"
+    stale_tmp.write_bytes(b"half")
+    set_mtime(old, int((now - timedelta(days=31)).timestamp()))
+    set_mtime(stale_tmp, int((now - timedelta(hours=2)).timestamp()))
+    assert prune_thumbnails(settings.data_dir, now, days=30) == 2
+    assert not old.exists() and not stale_tmp.exists()
+    assert young.exists()
+
+
+def test_prune_thumbnails_without_cache_folder(settings):
+    assert prune_thumbnails(settings.data_dir, datetime.now(UTC), days=30) == 0
+
+
+def test_same_thumbnail_rendered_twice_at_once(settings, project, monkeypatch):
+    source = make_image(project / "Bilder" / "a.png")
+    barrier = threading.Barrier(2, timeout=5)
+    save = Image.Image.save
+
+    def save_together(self, fp, *args, **kwargs):
+        barrier.wait()  # both threads write their temp file at the same moment
+        return save(self, fp, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", save_together)
+    errors = []
+
+    def render():
+        try:
+            thumbnail(settings.data_dir, source)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=render, daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert errors == []
+
+
+def test_thumbnail_renders_are_bounded(settings, project, monkeypatch):
+    sources = [make_image(project / "Bilder" / f"{i}.png") for i in range(4)]
+    active, peak, lock = [0], [0], threading.Lock()
+    transpose = gallery.ImageOps.exif_transpose
+
+    def slow_transpose(img, **kwargs):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        with lock:
+            active[0] -= 1
+        return transpose(img, **kwargs)
+
+    monkeypatch.setattr(gallery.ImageOps, "exif_transpose", slow_transpose)
+    slots = threading.BoundedSemaphore(1)
+    threads = [threading.Thread(target=thumbnail, args=(settings.data_dir, s), kwargs={"slots": slots}, daemon=True)
+               for s in sources]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert peak[0] == 1
+    assert len(list((settings.data_dir / "thumbs").glob("*.webp"))) == 4
+
+
+def test_thumb_route_huge_image_404(client, project, monkeypatch):
+    make_image(project / "Bilder" / "huge.png", size=(64, 64))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 64×64 is now a "decompression bomb"
+    assert client.get("/thumbs/Film/Bilder/huge.png").status_code == 404
