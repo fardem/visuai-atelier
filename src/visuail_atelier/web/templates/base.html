@@ -16,6 +16,17 @@
     <nav class="nav">
       {% block nav %}<a href="/">{{ t('nav.projects') }}</a>{% endblock %}
     </nav>
+    <form class="project-select" method="post" action="/projects/select">
+      <label>{{ t('header.project') }}
+        <select name="name" onchange="this.form.submit()">
+          {% if not current_project %}<option value="" selected>{{ t('header.no_project') }}</option>{% endif %}
+          {% for p in projects %}
+          <option value="{{ p }}"{% if p == current_project %} selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <noscript><button type="submit">OK</button></noscript>
+    </form>
     <form class="lang" method="post" action="/language">
       <label>{{ t('language.label') }}
         <select name="lang" onchange="this.form.submit()">

@@ -2,5 +2,19 @@
   "app.name": "Visu.AI.l Atelier",
   "nav.projects": "Projects",
   "language.label": "Language",
-  "home.intro": "Choose or create a project."
+  "header.project": "Project",
+  "header.no_project": "— No project —",
+  "projects.new": "New project",
+  "projects.name": "Project name",
+  "projects.name_hint": "Up to 64 characters, without < > : \" / \\ | ? *, not starting with _ . @ #.",
+  "projects.create": "Create",
+  "projects.all": "All projects",
+  "projects.current": "selected",
+  "projects.select": "Select",
+  "projects.empty": "No projects yet.",
+  "projects.error.invalid_name": "This name is not allowed. Please choose another one.",
+  "projects.error.exists": "A project with this name already exists.",
+  "folders.new": "New subfolder",
+  "folders.create": "Create folder",
+  "folders.error.invalid_name": "This folder path is not allowed."
 }

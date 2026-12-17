@@ -2,5 +2,19 @@
   "app.name": "Visu.AI.l Atelier",
   "nav.projects": "Projekte",
   "language.label": "Sprache",
-  "home.intro": "Projekt wählen oder anlegen."
+  "header.project": "Projekt",
+  "header.no_project": "— Kein Projekt —",
+  "projects.new": "Neues Projekt",
+  "projects.name": "Projektname",
+  "projects.name_hint": "Höchstens 64 Zeichen, ohne < > : \" / \\ | ? *, nicht beginnend mit _ . @ #.",
+  "projects.create": "Anlegen",
+  "projects.all": "Alle Projekte",
+  "projects.current": "ausgewählt",
+  "projects.select": "Auswählen",
+  "projects.empty": "Noch keine Projekte.",
+  "projects.error.invalid_name": "Dieser Name ist nicht zulässig. Bitte einen anderen wählen.",
+  "projects.error.exists": "Ein Projekt mit diesem Namen gibt es schon.",
+  "folders.new": "Neuer Unterordner",
+  "folders.create": "Ordner anlegen",
+  "folders.error.invalid_name": "Dieser Ordnerpfad ist nicht zulässig."
 }

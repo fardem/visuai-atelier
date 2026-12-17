@@ -2,5 +2,19 @@
   "app.name": "Visu.AI.l Atelier",
   "nav.projects": "Projeler",
   "language.label": "Dil",
-  "home.intro": "Bir proje seçin veya oluşturun."
+  "header.project": "Proje",
+  "header.no_project": "— Proje yok —",
+  "projects.new": "Yeni proje",
+  "projects.name": "Proje adı",
+  "projects.name_hint": "En fazla 64 karakter; < > : \" / \\ | ? * kullanılamaz, ad _ . @ # ile başlayamaz.",
+  "projects.create": "Oluştur",
+  "projects.all": "Tüm projeler",
+  "projects.current": "seçili",
+  "projects.select": "Seç",
+  "projects.empty": "Henüz proje yok.",
+  "projects.error.invalid_name": "Bu ad kullanılamaz. Lütfen başka bir ad seçin.",
+  "projects.error.exists": "Bu adda bir proje zaten var.",
+  "folders.new": "Yeni alt klasör",
+  "folders.create": "Klasör oluştur",
+  "folders.error.invalid_name": "Bu klasör yolu kullanılamaz."
 }

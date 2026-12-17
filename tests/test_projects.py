@@ -1,0 +1,189 @@
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from visuail_atelier.main import create_app
+from visuail_atelier.projects import (
+    InvalidName,
+    NotFound,
+    create_project,
+    create_subfolder,
+    ensure_structure,
+    list_projects,
+    resolve_inside,
+    validate_name,
+)
+
+STANDARD = ("Eingang", "Referenzen", "Bilder", "_original", "_meta")
+
+
+def test_create_project_creates_subfolders(settings):
+    path = create_project(settings, "Film 01")
+    assert path == settings.base_dir / "Film 01"
+    for folder in STANDARD:
+        assert (path / folder).is_dir()
+
+
+def test_duplicate_project_rejected(settings):
+    create_project(settings, "Film")
+    with pytest.raises(FileExistsError):
+        create_project(settings, "Film")
+
+
+def test_folder_created_outside_app_is_listed(settings):
+    (settings.base_dir / "From Explorer").mkdir()
+    assert "From Explorer" in list_projects(settings)
+
+
+def test_list_is_sorted(settings):
+    for name in ("b", "A", "c"):
+        (settings.base_dir / name).mkdir()
+    assert list_projects(settings) == ["A", "b", "c"]
+
+
+def test_list_excludes_system_dirs(settings):
+    for name in ("_webtemp", ".hidden", "@eaDir", "#recycle", "Film"):
+        (settings.base_dir / name).mkdir()
+    (settings.base_dir / "file.txt").write_text("x")
+    assert list_projects(settings) == ["Film"]
+
+
+def test_ensure_structure_adds_missing_subfolders(settings):
+    project = settings.base_dir / "Old"
+    (project / "Bilder").mkdir(parents=True)
+    (project / "Bilder" / "keep.png").write_bytes(b"data")
+    ensure_structure(settings, "Old")
+    for folder in STANDARD:
+        assert (project / folder).is_dir()
+    assert (project / "Bilder" / "keep.png").read_bytes() == b"data"
+
+
+def test_ensure_structure_unknown_project(settings):
+    with pytest.raises(NotFound):
+        ensure_structure(settings, "Missing")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", "..", "_x", ".x", "@x", "#x", "a/b", "a\\b", "a:b", "a*b", "CON", "lpt1", "con.txt",
+     "name.", "name ", " name", "x" * 65, "a\x00b", "a\tb"],
+)
+def test_invalid_names_rejected(name):
+    with pytest.raises(InvalidName):
+        validate_name(name)
+
+
+@pytest.mark.parametrize("name", ["Film 01", "F1-K1", "Shots", "S01", "Projekt_ä", "x" * 64])
+def test_valid_names(name):
+    assert validate_name(name) == name
+
+
+def test_subfolder_nested(settings):
+    project = create_project(settings, "Film")
+    path = create_subfolder(project, "Shots/S01")
+    assert path == project / "Shots" / "S01"
+    assert path.is_dir()
+
+
+@pytest.mark.parametrize("rel", ["../x", "Shots//S01", "Shots/../x", "Shots/CON", "/abs"])
+def test_subfolder_invalid(settings, rel):
+    project = create_project(settings, "Film")
+    with pytest.raises(InvalidName):
+        create_subfolder(project, rel)
+
+
+@pytest.mark.parametrize("rel", ["../x", "/etc/passwd", "a/../../x"])
+def test_resolve_inside_rejects_escape(tmp_path, rel):
+    root = tmp_path / "root"
+    root.mkdir()
+    with pytest.raises(NotFound):
+        resolve_inside(root, rel)
+
+
+def test_resolve_inside_rejects_symlink_escape(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    os.symlink(outside, root / "link")
+    with pytest.raises(NotFound):
+        resolve_inside(root, "link/secret.png")
+
+
+def test_resolve_inside_accepts_inner_path(tmp_path):
+    root = tmp_path / "root"
+    (root / "a").mkdir(parents=True)
+    assert resolve_inside(root, "a/b.png") == (root / "a" / "b.png").resolve()
+
+
+def test_projects_page_lists_projects(client, settings):
+    create_project(settings, "Film")
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Film" in response.text
+
+
+def test_create_project_via_web(client, settings):
+    response = client.post("/projects", data={"name": "Film 02"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert (settings.base_dir / "Film 02" / "Eingang").is_dir()
+    assert client.app.state.db.get_setting("ui.current_project") == "Film 02"
+
+
+def test_create_project_invalid_name_via_web(client, settings):
+    response = client.post("/projects", data={"name": "a:b"})
+    assert response.status_code == 400
+    assert not (settings.base_dir / "a:b").exists()
+
+
+def test_create_project_duplicate_via_web(client, settings):
+    create_project(settings, "Film")
+    assert client.post("/projects", data={"name": "Film"}).status_code == 409
+
+
+def test_select_existing_folder_adds_missing_subfolders(client, settings):
+    project = settings.base_dir / "Old"
+    (project / "Bilder").mkdir(parents=True)
+    (project / "Bilder" / "keep.png").write_bytes(b"data")
+    response = client.post("/projects/Old/select", follow_redirects=False)
+    assert response.status_code == 303
+    for folder in STANDARD:
+        assert (project / folder).is_dir()
+    assert (project / "Bilder" / "keep.png").read_bytes() == b"data"
+
+
+def test_select_from_header_form(client, settings):
+    (settings.base_dir / "Old").mkdir()
+    response = client.post("/projects/select", data={"name": "Old"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert client.app.state.db.get_setting("ui.current_project") == "Old"
+
+
+def test_select_unknown_project_404(client):
+    assert client.post("/projects/Missing/select").status_code == 404
+
+
+def test_select_system_folder_404(client, settings):
+    (settings.base_dir / "_webtemp").mkdir()
+    assert client.post("/projects/_webtemp/select").status_code == 404
+
+
+def test_current_project_persists(client, settings, clock):
+    create_project(settings, "Film")
+    client.post("/projects/Film/select")
+    with TestClient(create_app(settings, clock)) as fresh:
+        assert '<option value="Film" selected>' in fresh.get("/").text
+
+
+def test_create_subfolder_via_web(client, settings):
+    create_project(settings, "Film")
+    response = client.post("/projects/Film/folders", data={"path": "Shots/S01"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert (settings.base_dir / "Film" / "Shots" / "S01").is_dir()
+
+
+def test_create_subfolder_invalid_via_web(client, settings):
+    create_project(settings, "Film")
+    assert client.post("/projects/Film/folders", data={"path": "../evil"}).status_code == 400
+    assert not (settings.base_dir / "evil").exists()
