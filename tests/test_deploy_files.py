@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from visuail_atelier.config import Settings
 
@@ -31,14 +32,48 @@ def test_env_example_host_paths_are_relative(name):
     assert re.match(r"\.\.?/", env_example()[name])
 
 
+PROXY_LINES = {"networks:", "  - npm_external-net", "  npm_external-net:",
+               "    # add this if the network is already existing!", "    external: true"}
+
+
+def compose(with_proxy_network: bool = False) -> dict:
+    """docker-compose.yml as parsed YAML; optionally with the NPMplus lines entered."""
+    lines = []
+    for line in (ROOT / "docker-compose.yml").read_text("utf-8").splitlines():
+        found = re.match(r"^(\s*)# (.*)$", line)
+        if with_proxy_network and found and found.group(2) in PROXY_LINES:
+            line = found.group(1) + found.group(2)
+        lines.append(line)
+    return yaml.safe_load("\n".join(lines))
+
+
 def test_app_port_is_the_same_everywhere():
     dockerfile = (ROOT / "Dockerfile").read_text("utf-8")
-    compose = (ROOT / "docker-compose.yml").read_text("utf-8")
-    assert env_example()["APP_PUBLISH"] == f"127.0.0.1:{APP_PORT}"
-    assert f"${{APP_PUBLISH:-127.0.0.1:{APP_PORT}}}:{APP_PORT}" in compose
+    assert compose()["services"]["atelier"]["ports"] == [f"{APP_PORT}:{APP_PORT}"]
     assert f"EXPOSE {APP_PORT}" in dockerfile
     assert f"--port {APP_PORT}" in dockerfile
     assert f"http://127.0.0.1:{APP_PORT}/healthz" in dockerfile
+
+
+def test_network_and_port_live_in_the_compose_file():
+    text = (ROOT / "docker-compose.yml").read_text("utf-8")
+    for name in ("PROXY_NETWORK", "APP_PUBLISH"):
+        assert name not in text
+        assert name not in env_example()
+
+
+def test_default_compose_uses_its_own_network():
+    parsed = compose()
+    assert "networks" not in parsed["services"]["atelier"]
+    assert "networks" not in parsed
+
+
+def test_entering_the_npm_network_keeps_the_port():
+    parsed = compose(with_proxy_network=True)
+    service = parsed["services"]["atelier"]
+    assert service["networks"] == ["npm_external-net"]
+    assert parsed["networks"] == {"npm_external-net": {"external": True}}
+    assert service["ports"] == [f"{APP_PORT}:{APP_PORT}"]
 
 
 def test_local_data_folder_stays_out_of_git_and_image():
@@ -65,10 +100,3 @@ def test_default_proxy_trust_covers_docker_networks(gateway):
 
 def test_default_proxy_trust_excludes_public_addresses():
     assert not any(ipaddress.ip_address("203.0.113.9") in net for net in default_proxy_trust())
-
-
-def test_app_joins_the_proxy_network_from_env():
-    compose = (ROOT / "docker-compose.yml").read_text("utf-8")
-    assert 'name: "${PROXY_NETWORK:?' in compose
-    assert "external: true" in compose
-    assert env_example()["PROXY_NETWORK"] == "npm_external-net"

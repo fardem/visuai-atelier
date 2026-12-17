@@ -86,6 +86,20 @@ git pull
 docker compose up -d --build
 ```
 
+If you changed `docker-compose.yml` yourself (for example entered the NPMplus network) and the file also changed on GitHub, `git pull` stops. Then keep your change like this:
+
+```bash
+git stash
+```
+
+```bash
+git pull
+```
+
+```bash
+git stash pop
+```
+
 Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
 ## Running with Docker
@@ -101,8 +115,6 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `HOST_BASE_DIR` | Folder of the NAS share with the projects, e.g. `../projects` or `/mnt/nas/atelier` |
    | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
    | `PUID`, `PGID` | User and group that own the files on the NAS share |
-   | `PROXY_NETWORK` | Docker network that NPMplus is in, e.g. `npm_external-net`; the app joins it |
-   | `APP_PUBLISH` | Port on the server for direct access: `3060` for the whole LAN, `127.0.0.1:3060` (default) for the server only |
    | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
    | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
@@ -111,6 +123,8 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
+
+   The port (`3060`) and the NPMplus network are set in `docker-compose.yml`, like in any compose file.
 
    `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative or absolute. Relative paths count from the folder with `docker-compose.yml` and must start with `./` or `../`; a bare name such as `data` would become a Docker volume instead of a folder.
 
@@ -158,24 +172,26 @@ The app refuses to start if `BASE_DIR` is missing, not writable or lacks the mar
 
 ### Security: who can reach the app
 
-The app has no login of its own; Authelia in front of NPMplus provides it. NPMplus reaches the app over `PROXY_NETWORK` and does not need the published port.
+The app has no login of its own; Authelia in front of NPMplus provides it.
 
-- `APP_PUBLISH=3060`: the whole LAN reaches `http://<server-ip>:3060` without login, including generating (which costs credits). Fine for a first test.
-- `APP_PUBLISH=127.0.0.1:3060`: only the server itself. Use this once NPMplus with Authelia works.
+- `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches `http://<server-ip>:3060` without login, including generating, which costs credits. Fine for a first test.
+- `"127.0.0.1:3060:3060"`: only the server itself. Use this once NPMplus with Authelia works; NPMplus reaches the app over its Docker network and does not need the port.
 
 ## Reverse proxy (NPMplus) and Authelia
 
-The app joins the Docker network named in `PROXY_NETWORK`. It must exist before the first start:
+NPMplus reaches the app over its Docker network. In `docker-compose.yml`, remove `# ` in front of the two `networks:` lines in the service and in front of the `networks:` block at the end:
 
-```bash
-docker network ls
+```yaml
+    networks:
+      - npm_external-net
+
+networks:
+  npm_external-net:
+    # add this if the network is already existing!
+    external: true
 ```
 
-If NPMplus is not in such a network yet, create one and attach NPMplus to it (in its own compose file, as an `external` network):
-
-```bash
-docker network create npm_external-net
-```
+The network must exist (`docker network ls`). If NPMplus uses another one, put its name in both places. Then restart with `docker compose up -d`; the port keeps working.
 
 Create a proxy host for your subdomain in NPMplus with HTTPS and Authelia in front:
 

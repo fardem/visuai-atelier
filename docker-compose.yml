@@ -3,30 +3,31 @@ services:
     build: .
     image: visuail-atelier
     container_name: visuail-atelier
+    restart: unless-stopped
     env_file: .env
     environment:
-      # Who may set X-Forwarded-For. Requests through the published port come
-      # from the gateway of the app's Docker network, which Docker picks from
-      # the private ranges.
+      # Who may set X-Forwarded-For (for the real client IP in the access log):
+      # the private ranges Docker picks its networks from.
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
-    # NPMplus reaches the app over its Docker network as http://visuail-atelier:3060.
-    networks:
-      - proxy
     # Run as the owner of the NAS files.
     user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # Left the port on the server: http://<server-ip>:3060.
+      # The app has no login of its own; use "127.0.0.1:3060:3060" for this server only.
+      - "3060:3060"
     volumes:
       # Relative host paths count from this file's folder; absolute paths work too.
       # NAS share with the projects (BASE_DIR inside the container).
       - "${HOST_BASE_DIR:?set HOST_BASE_DIR in .env}:/atelier/base"
       # Local disk for the database and thumbnails (DATA_DIR inside the container).
       - "${HOST_DATA_DIR:?set HOST_DATA_DIR in .env}:/atelier/data"
-    ports:
-      # Port on the server for direct access. The app itself has no login.
-      - "${APP_PUBLISH:-127.0.0.1:3060}:3060"
-    restart: unless-stopped
+    # For NPMplus: remove "# " in front of the next two lines and of the
+    # "networks:" block at the end. NPMplus then forwards to visuail-atelier:3060;
+    # the port above keeps working.
+    # networks:
+    #   - npm_external-net
 
-networks:
-  proxy:
-    # The Docker network NPMplus is in. It must exist already.
-    name: "${PROXY_NETWORK:?set PROXY_NETWORK in .env}"
-    external: true
+# networks:
+#   npm_external-net:
+#     # add this if the network is already existing!
+#     external: true
