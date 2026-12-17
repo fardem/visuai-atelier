@@ -16,5 +16,7 @@
   "projects.error.exists": "Ein Projekt mit diesem Namen gibt es schon.",
   "folders.new": "Neuer Unterordner",
   "folders.create": "Ordner anlegen",
-  "folders.error.invalid_name": "Dieser Ordnerpfad ist nicht zulässig."
+  "folders.error.invalid_name": "Dieser Ordnerpfad ist nicht zulässig.",
+  "nav.gallery": "Galerie",
+  "gallery.empty": "Keine Bilder in diesem Ordner."
 }

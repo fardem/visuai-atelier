@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} – {{ t('app.name') }}{% endblock %}
+{% block content %}
+<h1>
+  <a href="/projects/{{ project | urlencode }}/gallery">{{ project }}</a>
+  {% for label, rel in crumbs %} / <a href="/projects/{{ project | urlencode }}/gallery?path={{ rel | urlencode }}">{{ label }}</a>{% endfor %}
+</h1>
+
+{% if view.subfolders %}
+<nav class="folders">
+  {% for folder in view.subfolders %}
+  <a class="tile folder" href="/projects/{{ project | urlencode }}/gallery?path={{ (view.rel ~ '/' ~ folder if view.rel else folder) | urlencode }}">{{ folder }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+{% if view.images %}
+<div class="grid">
+  {% for image in view.images %}
+  <figure class="tile">
+    <a href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" target="_blank" rel="noopener">
+      <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}">
+    </a>
+    <figcaption class="name">{{ image.name }}</figcaption>
+  </figure>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">{{ t('gallery.empty') }}</p>
+{% endif %}
+{% endblock %}

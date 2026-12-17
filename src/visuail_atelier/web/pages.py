@@ -1,10 +1,13 @@
 """User interface pages (behind Authelia)."""
 
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from PIL import UnidentifiedImageError
 
+from ..gallery import is_image_name, list_folder, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import (
     InvalidName,
@@ -14,10 +17,35 @@ from ..projects import (
     ensure_structure,
     list_projects,
     project_dir,
+    resolve_inside,
 )
 from .deps import render
 
 router = APIRouter()
+
+
+def not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="not found")
+
+
+def project_or_404(request: Request, name: str) -> Path:
+    try:
+        return project_dir(request.app.state.settings, name)
+    except NotFound:
+        raise not_found() from None
+
+
+def image_or_404(request: Request, name: str, path: str) -> Path:
+    project = project_or_404(request, name)
+    if not is_image_name(path):
+        raise not_found()
+    try:
+        file = resolve_inside(project, path)
+    except NotFound:
+        raise not_found() from None
+    if not file.is_file():
+        raise not_found()
+    return file
 
 
 def safe_back_url(request: Request) -> str:
@@ -65,7 +93,7 @@ def _select(request: Request, name: str) -> RedirectResponse:
     try:
         ensure_structure(request.app.state.settings, name)
     except NotFound:
-        raise HTTPException(status_code=404, detail="project not found") from None
+        raise not_found() from None
     request.app.state.db.set_setting("ui.current_project", name)
     return RedirectResponse(safe_back_url(request), status_code=303)
 
@@ -82,12 +110,39 @@ def select_project(request: Request, name: str) -> RedirectResponse:
 
 @router.post("/projects/{name}/folders", response_model=None)
 def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLResponse | RedirectResponse:
-    try:
-        project = project_dir(request.app.state.settings, name)
-    except NotFound:
-        raise HTTPException(status_code=404, detail="project not found") from None
+    project = project_or_404(request, name)
     try:
         create_subfolder(project, path.strip().strip("/"))
     except InvalidName:
         return _projects_page(request, 400, "folders.error.invalid_name")
     return RedirectResponse(safe_back_url(request), status_code=303)
+
+
+@router.get("/projects/{name}/gallery", response_class=HTMLResponse)
+def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
+    project = project_or_404(request, name)
+    try:
+        view = list_folder(project, path.strip("/"))
+    except NotFound:
+        raise not_found() from None
+    crumbs: list[tuple[str, str]] = []
+    parts: list[str] = []
+    for segment in view.rel.split("/") if view.rel else []:
+        parts.append(segment)
+        crumbs.append((segment, "/".join(parts)))
+    return render(request, "gallery.html", project=name, view=view, crumbs=crumbs)
+
+
+@router.get("/files/{name}/{path:path}")
+def project_file(request: Request, name: str, path: str) -> FileResponse:
+    return FileResponse(image_or_404(request, name, path))
+
+
+@router.get("/thumbs/{name}/{path:path}")
+def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
+    file = image_or_404(request, name, path)
+    try:
+        thumb = thumbnail(request.app.state.settings.data_dir, file)
+    except (UnidentifiedImageError, OSError):
+        raise not_found() from None
+    return FileResponse(thumb, media_type="image/webp")

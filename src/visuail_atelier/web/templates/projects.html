@@ -18,7 +18,7 @@
   <table>
     {% for p in all_projects %}
     <tr>
-      <td>{{ p }}{% if p == current_project %} <span class="muted">({{ t('projects.current') }})</span>{% endif %}</td>
+      <td><a href="/projects/{{ p | urlencode }}/gallery">{{ p }}</a>{% if p == current_project %} <span class="muted">({{ t('projects.current') }})</span>{% endif %}</td>
       <td>
         <form method="post" action="/projects/{{ p | urlencode }}/select">
           <button type="submit">{{ t('projects.select') }}</button>

@@ -138,3 +138,18 @@ td {
   word-break: break-all;
   margin-top: 0.4rem;
 }
+
+.folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tile.folder {
+  padding: 0.4rem 0.8rem;
+}
+
+figure.tile {
+  margin: 0;
+}

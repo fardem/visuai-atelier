@@ -14,7 +14,10 @@
   <header class="topbar">
     <a class="brand" href="/">Visu.AI.l Atelier</a>
     <nav class="nav">
-      {% block nav %}<a href="/">{{ t('nav.projects') }}</a>{% endblock %}
+      {% block nav %}
+      <a href="/">{{ t('nav.projects') }}</a>
+      {% if current_project %}<a href="/projects/{{ current_project | urlencode }}/gallery">{{ t('nav.gallery') }}</a>{% endif %}
+      {% endblock %}
     </nav>
     <form class="project-select" method="post" action="/projects/select">
       <label>{{ t('header.project') }}

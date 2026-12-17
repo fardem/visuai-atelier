@@ -16,5 +16,7 @@
   "projects.error.exists": "Bu adda bir proje zaten var.",
   "folders.new": "Yeni alt klasör",
   "folders.create": "Klasör oluştur",
-  "folders.error.invalid_name": "Bu klasör yolu kullanılamaz."
+  "folders.error.invalid_name": "Bu klasör yolu kullanılamaz.",
+  "nav.gallery": "Galeri",
+  "gallery.empty": "Bu klasörde görsel yok."
 }

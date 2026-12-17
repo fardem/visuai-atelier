@@ -16,5 +16,7 @@
   "projects.error.exists": "A project with this name already exists.",
   "folders.new": "New subfolder",
   "folders.create": "Create folder",
-  "folders.error.invalid_name": "This folder path is not allowed."
+  "folders.error.invalid_name": "This folder path is not allowed.",
+  "nav.gallery": "Gallery",
+  "gallery.empty": "No images in this folder."
 }
