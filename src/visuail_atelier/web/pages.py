@@ -1,12 +1,15 @@
 """User interface pages (behind Authelia)."""
 
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
+from ..errors import UserError
+from ..fileops import managed_folder
 from ..gallery import is_image_name, list_folder, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import (
@@ -127,8 +130,34 @@ def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLRespon
     return RedirectResponse(safe_back_url(request), status_code=303)
 
 
-@router.get("/projects/{name}/gallery", response_class=HTMLResponse)
-def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
+NOTICES = frozenset({"folder", "upload", "move", "rename"})
+
+
+def _int(value: str | None) -> int:
+    return int(value) if value and value.isdigit() else 0
+
+
+def _notice(request: Request) -> dict[str, Any] | None:
+    """What the last action did, from the query of the redirect after it."""
+    query = request.query_params
+    done = query.get("done")
+    if done not in NOTICES:
+        return None
+    return {
+        "done": done,
+        "count": _int(query.get("count")),
+        "item": query.get("item", ""),
+        "skipped": query.getlist("skipped"),
+        "missing": query.getlist("missing"),
+        "more": _int(query.get("more")),
+        "to_project": query.get("to_project", ""),
+        "to_path": query.get("to_path", ""),
+    }
+
+
+def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
+                     error: UserError | None = None) -> HTMLResponse:
+    settings = request.app.state.settings
     project = project_or_404(request, name)
     try:
         view = list_folder(project, path.strip("/"))
@@ -139,7 +168,31 @@ def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
     for segment in view.rel.split("/") if view.rel else []:
         parts.append(segment)
         crumbs.append((segment, "/".join(parts)))
-    return render(request, "gallery.html", project=name, view=view, crumbs=crumbs)
+    can_manage, in_inbox = True, False
+    try:
+        managed_folder(settings, project, view.rel)
+    except NotFound:
+        can_manage = False
+    except UserError:
+        can_manage, in_inbox = False, True
+    return render(
+        request,
+        "gallery.html",
+        status_code=status_code,
+        project=name,
+        view=view,
+        crumbs=crumbs,
+        can_manage=can_manage,
+        in_inbox=in_inbox,
+        inbox_folder=settings.folder_inbox,
+        notice=_notice(request) if error is None else None,
+        error=error,
+    )
+
+
+@router.get("/projects/{name}/gallery", response_class=HTMLResponse)
+def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
+    return gallery_response(request, name, path)
 
 
 @router.get("/files/{name}/{path:path}")

@@ -122,5 +122,14 @@
   "jobs.empty": "No jobs yet.",
   "job.recheck": "Check again",
   "job.recheck_hint": "Asks reAPI for the status again and fetches finished images. Nothing is sent again, nothing costs extra.",
-  "costs.unknown": "Jobs with unknown cost: {count} (estimated {estimate} credits, {usd}). Check them at reAPI."
+  "costs.unknown": "Jobs with unknown cost: {count} (estimated {estimate} credits, {usd}). Check them at reAPI.",
+  "files.new_folder": "New folder",
+  "files.create_folder": "Create",
+  "files.upload": "Upload",
+  "files.drop_hint": "Or drop images anywhere on this page to upload them here. Existing files are never overwritten.",
+  "files.inbox_hint": "New results are saved or discarded on the Inbox page.",
+  "files.done.folder": "Folder {name} created.",
+  "files.done.upload": "Images uploaded: {count}.",
+  "error.folder_exists": "{name} already exists here.",
+  "error.folder_readonly": "The Inbox cannot be changed in the gallery. Use the Inbox page."
 }

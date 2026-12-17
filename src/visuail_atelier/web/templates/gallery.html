@@ -6,6 +6,33 @@
   {% for label, rel in crumbs %} / <a href="/projects/{{ project | urlencode }}/gallery?path={{ rel | urlencode }}">{{ label }}</a>{% endfor %}
 </h1>
 
+{% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
+{% if notice %}
+<p class="notice" role="status">
+  {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
+  {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
+  {% endif %}
+</p>
+{% endif %}
+
+{% if can_manage %}
+<section class="file-actions">
+  <form class="inline" method="post" action="/projects/{{ project | urlencode }}/gallery/folder">
+    <input type="hidden" name="path" value="{{ view.rel }}">
+    <label>{{ t('files.new_folder') }} <input name="folder_name" required maxlength="64"></label>
+    <button type="submit">{{ t('files.create_folder') }}</button>
+  </form>
+  <form id="upload-form" class="inline" method="post" enctype="multipart/form-data"
+        action="/projects/{{ project | urlencode }}/gallery/upload?path={{ view.rel | urlencode }}">
+    <input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp">
+    <button type="submit">{{ t('files.upload') }}</button>
+  </form>
+  <p id="drop-zone" class="drop-zone muted">{{ t('files.drop_hint') }}</p>
+</section>
+{% elif in_inbox %}
+<p class="muted">{{ t('files.inbox_hint') }} <a href="/projects/{{ project | urlencode }}/inbox">{{ t('nav.inbox') }}</a></p>
+{% endif %}
+
 {% if view.subfolders %}
 <nav class="folders">
   {% for folder in view.subfolders %}
@@ -28,4 +55,5 @@
 {% else %}
 <p class="muted">{{ t('gallery.empty') }}</p>
 {% endif %}
+{% if can_manage %}<script src="/static/files.js" defer></script>{% endif %}
 {% endblock %}

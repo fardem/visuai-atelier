@@ -122,5 +122,14 @@
   "jobs.empty": "Henüz iş yok.",
   "job.recheck": "Tekrar kontrol et",
   "job.recheck_hint": "reAPI'ye durumu tekrar sorar ve hazır görselleri indirir. Hiçbir şey yeniden gönderilmez, ek ücret yoktur.",
-  "costs.unknown": "Maliyeti bilinmeyen işler: {count} (tahmini {estimate} kredi, {usd}). reAPI'de kontrol edin."
+  "costs.unknown": "Maliyeti bilinmeyen işler: {count} (tahmini {estimate} kredi, {usd}). reAPI'de kontrol edin.",
+  "files.new_folder": "Yeni klasör",
+  "files.create_folder": "Oluştur",
+  "files.upload": "Yükle",
+  "files.drop_hint": "Ya da görselleri buraya yüklemek için bu sayfada herhangi bir yere bırakın. Mevcut dosyaların üzerine asla yazılmaz.",
+  "files.inbox_hint": "Yeni sonuçları Gelen sayfasında kaydedin veya silin.",
+  "files.done.folder": "{name} klasörü oluşturuldu.",
+  "files.done.upload": "Yüklenen görsel: {count}.",
+  "error.folder_exists": "{name} burada zaten var.",
+  "error.folder_readonly": "Gelen klasörü galeride değiştirilemez. Gelen sayfasını kullanın."
 }
