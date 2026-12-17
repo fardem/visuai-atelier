@@ -4,6 +4,25 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.6.1] - 2026-12-17
+
+The compose file is yours now, like `.env`. **One step is needed when you update to this version** (below); `.env` stays as it is.
+
+### Changed
+
+- The repository ships `docker-compose.example.yml` instead of `docker-compose.yml`. Copy it once to `docker-compose.yml` and adjust the copy. Git ignores that copy, so `git pull` never changes it and never stops because of it. When the example changes, the changelog says what to carry over.
+
+### Updating from an earlier version
+
+The update removes the repository's `docker-compose.yml`. Keep yours, in the app's folder:
+
+1. `cp docker-compose.yml /tmp/docker-compose.yml.mine`
+2. `git checkout -- docker-compose.yml`
+3. `git pull`
+4. `mv /tmp/docker-compose.yml.mine docker-compose.yml`
+
+`git status` then shows no change for `docker-compose.yml`; nothing needs restarting.
+
 ## [0.6.0] - 2026-12-17
 
 New name: **Visu.AI Atelier** (before: Visu.AI.l Atelier). **Read the steps below before updating**: the container, the image and the marker file are renamed.

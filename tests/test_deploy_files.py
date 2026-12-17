@@ -1,4 +1,4 @@
-"""Checks that .env.example, docker-compose.yml and Dockerfile agree with each other."""
+"""Checks that .env.example, docker-compose.example.yml and Dockerfile agree with each other."""
 import ipaddress
 import subprocess
 import re
@@ -11,6 +11,7 @@ from visuai_atelier.config import Settings
 
 ROOT = Path(__file__).parent.parent
 APP_PORT = "3060"
+COMPOSE = ROOT / "docker-compose.example.yml"  # copied once to docker-compose.yml, which is the user's own
 
 
 def env_example() -> dict[str, str]:
@@ -38,9 +39,9 @@ PROXY_LINES = {"networks:", "  - npm_external-net", "  npm_external-net:",
 
 
 def compose(with_proxy_network: bool = False) -> dict:
-    """docker-compose.yml as parsed YAML; optionally with the NPMplus lines entered."""
+    """The example compose file as parsed YAML; optionally with the NPMplus lines entered."""
     lines = []
-    for line in (ROOT / "docker-compose.yml").read_text("utf-8").splitlines():
+    for line in COMPOSE.read_text("utf-8").splitlines():
         found = re.match(r"^(\s*)# (.*)$", line)
         if with_proxy_network and found and found.group(2) in PROXY_LINES:
             line = found.group(1) + found.group(2)
@@ -57,7 +58,7 @@ def test_app_port_is_the_same_everywhere():
 
 
 def test_network_and_port_live_in_the_compose_file():
-    text = (ROOT / "docker-compose.yml").read_text("utf-8")
+    text = COMPOSE.read_text("utf-8")
     for name in ("PROXY_NETWORK", "APP_PUBLISH"):
         assert name not in text
         assert name not in env_example()
@@ -84,12 +85,12 @@ def test_local_data_folder_stays_out_of_git_and_image():
 
 def test_docker_chooses_the_network():
     # A fixed subnet fails on hosts where it overlaps another network.
-    assert "subnet" not in (ROOT / "docker-compose.yml").read_text("utf-8")
+    assert "subnet" not in COMPOSE.read_text("utf-8")
     assert "ATELIER_SUBNET" not in env_example()
 
 
 def default_proxy_trust() -> list[ipaddress.IPv4Network]:
-    compose = (ROOT / "docker-compose.yml").read_text("utf-8")
+    compose = COMPOSE.read_text("utf-8")
     value = re.search(r"\$\{FORWARDED_ALLOW_IPS:-([^}]*)\}", compose).group(1)
     return [ipaddress.ip_network(part) for part in value.split(",")]
 
@@ -107,7 +108,7 @@ OLD_NAME = re.compile("visu" + r"ail|visu\.ai\." + "l", re.IGNORECASE)  # split 
 
 
 def test_deploy_files_use_the_project_name():
-    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))["services"]["atelier"]
+    compose = yaml.safe_load(COMPOSE.read_text("utf-8"))["services"]["atelier"]
     assert compose["image"] == "visuai-atelier"
     assert compose["container_name"] == "visuai-atelier"
     assert "visuai_atelier.main:create_app" in (ROOT / "Dockerfile").read_text("utf-8")
@@ -125,3 +126,14 @@ def test_old_name_is_gone():
     current = [name for name in files if name != "CHANGELOG.md" and not name.startswith("docs/superpowers/")
                and not name.endswith((".png", ".min.js"))]
     assert [name for name in current if OLD_NAME.search((ROOT / name).read_text("utf-8"))] == []
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+
+
+def test_compose_file_is_the_users_own():
+    # Like .env: the repository ships an example, the real file is ignored, so git pull never touches it.
+    assert git("ls-files", "docker-compose.yml").stdout == ""
+    assert git("check-ignore", "-q", "docker-compose.yml").returncode == 0
+    assert git("ls-files", "docker-compose.example.yml").stdout.strip() == "docker-compose.example.yml"

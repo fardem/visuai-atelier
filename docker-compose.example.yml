@@ -1,3 +1,7 @@
+# Example compose file. Copy it once and adjust the copy:
+#   cp docker-compose.example.yml docker-compose.yml
+# docker-compose.yml is yours: git ignores it, so `git pull` never changes it.
+# When this example changes, CHANGELOG.md says what to carry over.
 services:
   atelier:
     build: .

@@ -12,7 +12,7 @@ Build phases 1 and 2 are done:
 - Gallery with cached thumbnails.
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
-- Docker image and docker-compose file.
+- Docker image and an example compose file.
 - Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2) and with Google's Nano Banana 3, 2.1 and 2 Lite, chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
 - Price before sending, credit balance in the header, costs per month, model and channel.
 - Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
@@ -87,29 +87,23 @@ git pull
 docker compose up -d --build
 ```
 
-If you changed `docker-compose.yml` yourself (for example entered the NPMplus network) and the file also changed on GitHub, `git pull` stops. Then keep your change like this:
+`git pull` never touches your `.env` and `docker-compose.yml`: the repository ships only `.env.example` and `docker-compose.example.yml`.
 
-```bash
-git stash
-```
-
-```bash
-git pull
-```
-
-```bash
-git stash pop
-```
-
-Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` needs new or changed values. Version 0.6.0 renamed the project, container, image and marker file: follow its update steps there. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
+Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docker-compose.yml` need new or changed values. Version 0.6.1 needs one step when you update to it from an earlier version, so that your `docker-compose.yml` stays: see there. Version 0.6.0 renamed the project, container, image and marker file: follow its update steps there. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
 ## Running with Docker
 
-1. Copy the example configuration and fill it in:
+1. Copy the example configuration and the example compose file, and fill them in:
 
    ```bash
    cp .env.example .env
    ```
+
+   ```bash
+   cp docker-compose.example.yml docker-compose.yml
+   ```
+
+   Both copies are yours: git ignores them, so `git pull` never changes them.
 
    | Variable | Meaning |
    |---|---|
