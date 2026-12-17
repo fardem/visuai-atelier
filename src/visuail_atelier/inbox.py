@@ -73,8 +73,14 @@ def _png_filename(filename: str) -> str:
         raise ValueError(f"invalid file name: {exc}") from exc
 
 
-def _free_meta_path(meta_dir: Path, stem: str, fallback: str) -> Path:
-    for name in (f"{stem}.json", f"{stem}__{fallback}.json"):
+META_NAME_ATTEMPTS = 100
+
+
+def free_meta_path(meta_dir: Path, stem: str, fallback: str) -> Path:
+    """`stem.json`, else `stem__fallback.json`, else `stem__fallback-2.json` …; never an existing file."""
+    names = [f"{stem}.json", f"{stem}__{fallback}.json"]
+    names += [f"{stem}__{fallback}-{number}.json" for number in range(2, META_NAME_ATTEMPTS)]
+    for name in names:
         if not (meta_dir / name).exists():
             return meta_dir / name
     raise FileExistsError(f"meta file for {stem} exists")
@@ -104,7 +110,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     old_meta = project / result["meta_path"]
     meta = json.loads(old_meta.read_text("utf-8")) if old_meta.is_file() else {}
     meta["saved_path"] = saved_rel
-    new_meta = _free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
+    new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
     write_meta(new_meta, meta)
     if old_meta != new_meta:
         old_meta.unlink(missing_ok=True)

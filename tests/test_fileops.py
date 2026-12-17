@@ -1,15 +1,69 @@
+import json
+
 import pytest
+from PIL import Image
 
 from visuail_atelier import fileops
+from visuail_atelier.db import Database
 from visuail_atelier.errors import UserError
-from visuail_atelier.fileops import create_folder, free_name, managed_folder, place_without_overwrite, target_folders
+from visuail_atelier.fileops import (
+    create_folder,
+    free_name,
+    managed_folder,
+    move_images,
+    place_without_overwrite,
+    rename_image,
+    target_folders,
+)
+from visuail_atelier.inbox import save_result
 from visuail_atelier.projects import NotFound, create_project
 from visuail_atelier.web.uploads import upload_stem
+
+from .test_inbox import add_result
 
 
 @pytest.fixture
 def project(settings):
     return create_project(settings, "Film")
+
+
+@pytest.fixture
+def other(settings):
+    return create_project(settings, "Other")
+
+
+@pytest.fixture
+def db(settings):
+    database = Database(settings.data_dir / "atelier.db")
+    database.migrate()
+    return database
+
+
+def image(path, color="teal"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 8), color).save(path, format="PNG")
+    return path
+
+
+def saved_result(settings, db, project, rel, idx=1):
+    """A generated image as inbox.save_result leaves it: file at rel, result 'saved', _meta/<stem>.json."""
+    result_id = add_result(db, project, idx)
+    folder, filename = rel.rsplit("/", 1)
+    save_result(settings, db, result_id, folder, filename)
+    return result_id
+
+
+def row(db, result_id):
+    with db.connect() as conn:
+        return dict(conn.execute("SELECT * FROM results WHERE id = ?", (result_id,)).fetchone())
+
+
+def read_json(path):
+    return json.loads(path.read_text("utf-8"))
+
+
+def listing(folder):
+    return sorted(entry.name for entry in folder.iterdir())
 
 
 def test_free_name_skips_names_in_any_case(tmp_path):
@@ -108,3 +162,205 @@ def test_target_folders_sorts_case_insensitively_and_is_capped(settings, project
     assert target_folders(settings, project) == ["", "Images", "Images/A", "Images/b", "Images/c", "References"]
     monkeypatch.setattr(fileops, "MAX_TARGET_FOLDERS", 3)
     assert target_folders(settings, project) == ["", "Images", "Images/A"]
+
+
+# --- move and rename --------------------------------------------------------------------
+
+
+def test_move_plain_images_within_project(settings, db, project):
+    image(project / "References" / "a.png")
+    image(project / "References" / "b.jpg")
+    report = move_images(settings, db, "Film", "References", ["a.png", "b.jpg"], "Film", "Images")
+    assert (report.moved, report.skipped, report.missing) == (["a.png", "b.jpg"], [], [])
+    assert listing(project / "Images") == ["a.png", "b.jpg"]
+    assert listing(project / "References") == []
+
+
+def test_move_into_subfolder_and_top_level(settings, db, project):
+    (project / "Images" / "Shots").mkdir()
+    image(project / "References" / "a.png")
+    move_images(settings, db, "Film", "References", ["a.png"], "Film", "Images/Shots")
+    move_images(settings, db, "Film", "Images/Shots", ["a.png"], "Film", "")
+    assert (project / "a.png").is_file()
+
+
+def test_move_skips_name_taken_in_any_case(settings, db, project):
+    image(project / "References" / "a.png", "red")
+    image(project / "Images" / "A.PNG", "blue")
+    report = move_images(settings, db, "Film", "References", ["a.png"], "Film", "Images")
+    assert (report.moved, report.skipped, report.missing) == ([], ["a.png"], [])
+    assert listing(project / "References") == ["a.png"]
+    assert listing(project / "Images") == ["A.PNG"]
+
+
+def test_move_reports_vanished_and_bad_names(settings, db, project):
+    image(project / "References" / "a.png")
+    (project / "References" / "notes.txt").write_text("x")
+    image(project / "x.png")
+    names = ["gone.png", "../x.png", "notes.txt", "a.png"]
+    report = move_images(settings, db, "Film", "References", names, "Film", "Images")
+    assert report.moved == ["a.png"]
+    assert report.missing == ["gone.png", "../x.png", "notes.txt"]
+    assert (project / "x.png").is_file()
+    assert (project / "References" / "notes.txt").is_file()
+
+
+def test_move_refuses_same_folder_and_empty_selection(settings, db, project):
+    image(project / "References" / "a.png")
+    with pytest.raises(UserError) as exc:
+        move_images(settings, db, "Film", "References", ["a.png"], "Film", "References")
+    assert exc.value.key == "error.same_folder"
+    with pytest.raises(UserError) as exc:
+        move_images(settings, db, "Film", "References", [], "Film", "Images")
+    assert exc.value.key == "error.nothing_selected"
+
+
+@pytest.mark.parametrize("target", ["../Other", "_meta", "Inbox", "/tmp", "Images/../../Other"])
+def test_move_refuses_bad_targets(settings, db, project, other, target):
+    image(project / "References" / "a.png")
+    with pytest.raises((NotFound, UserError)):
+        move_images(settings, db, "Film", "References", ["a.png"], "Film", target)
+    assert listing(project / "References") == ["a.png"]
+
+
+@pytest.mark.parametrize("source", ["Inbox", "_meta", "../Other"])
+def test_move_refuses_bad_sources(settings, db, project, other, source):
+    image(project / "Inbox" / "a.png")
+    with pytest.raises((NotFound, UserError)):
+        move_images(settings, db, "Film", source, ["a.png"], "Film", "Images")
+    assert listing(project / "Inbox") == ["a.png"]
+
+
+def test_move_to_unknown_project_is_not_found(settings, db, project):
+    image(project / "References" / "a.png")
+    for target_project in ("Missing", "../Film", "_x"):
+        with pytest.raises(NotFound):
+            move_images(settings, db, "Film", "References", ["a.png"], target_project, "Images")
+    assert listing(project / "References") == ["a.png"]
+
+
+def test_move_saved_result_within_project_follows_json_and_db(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Film", "References")
+    meta = read_json(project / "_meta" / "F1_v1.json")
+    assert meta["saved_path"] == "References/F1_v1.png"
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("saved", "References/F1_v1.png")
+    assert row(db, rid)["meta_path"] == "_meta/F1_v1.json"
+
+
+def test_move_saved_result_to_other_project_copies_json(settings, db, project, other):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
+    assert (other / "Images" / "F1_v1.png").is_file()
+    new = read_json(other / "_meta" / "F1_v1.json")
+    old = read_json(project / "_meta" / "F1_v1.json")
+    assert new["saved_path"] == "Images/F1_v1.png" and new["moved_from"] == "Film/Images/F1_v1.png"
+    assert new["job_id"] == old["job_id"]
+    assert "saved_path" not in old and old["moved_to"] == "Other/Images/F1_v1.png"
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("moved", None)
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+
+
+def test_move_saved_result_without_json_updates_db(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    (project / "_meta" / "F1_v1.json").unlink()
+    move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Film", "References")
+    assert row(db, rid)["saved_path"] == "References/F1_v1.png"
+    assert listing(project / "_meta") == []
+
+
+def test_json_follows_back_and_forth_and_old_json_does_not_match_new_file(settings, db, project, other):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
+    move_images(settings, db, "Other", "Images", ["F1_v1.png"], "Film", "References")
+    assert "saved_path" not in read_json(other / "_meta" / "F1_v1.json")
+    back = [name for name in listing(project / "_meta") if name != "F1_v1.json"]
+    assert len(back) == 1
+    returned = read_json(project / "_meta" / back[0])
+    assert returned["saved_path"] == "References/F1_v1.png"
+    assert returned["moved_from"] == "Other/Images/F1_v1.png"
+    assert row(db, rid)["status"] == "moved"
+
+    # A new, unrelated file at the old path: no JSON belongs to it.
+    image(project / "Images" / "F1_v1.png", "red")
+    before = {name: (project / "_meta" / name).read_text("utf-8") for name in listing(project / "_meta")}
+    rename_image(settings, db, "Film", "Images", "F1_v1.png", "Unrelated")
+    after = {name: (project / "_meta" / name).read_text("utf-8") for name in listing(project / "_meta")}
+    assert after == before
+
+    # The returned image still finds its JSON.
+    rename_image(settings, db, "Film", "References", "F1_v1.png", "F1_final")
+    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "References/F1_final.png"
+    assert back[0] not in listing(project / "_meta")
+
+
+def test_rename_keeps_extension_and_follows_json(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.PNG")
+    assert rename_image(settings, db, "Film", "Images", "F1_v1.PNG", "F1_final") == "F1_final.PNG"
+    assert listing(project / "Images") == ["F1_final.PNG"]
+    assert listing(project / "_meta") == ["F1_final.json"]
+    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.PNG"
+    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.PNG", "_meta/F1_final.json")
+
+
+def test_rename_plain_image(settings, db, project):
+    image(project / "References" / "a.webp")
+    assert rename_image(settings, db, "Film", "References", "a.webp", "Face") == "Face.webp"
+    assert listing(project / "References") == ["Face.webp"]
+
+
+def test_rename_refuses_existing_name_in_any_case(settings, db, project):
+    image(project / "Images" / "a.png", "red")
+    image(project / "Images" / "B.PNG", "blue")
+    with pytest.raises(UserError) as exc:
+        rename_image(settings, db, "Film", "Images", "a.png", "b")
+    assert (exc.value.key, exc.value.params) == ("error.name_exists", {"name": "b.png"})
+    assert listing(project / "Images") == ["B.PNG", "a.png"]
+
+
+def test_rename_only_case_works(settings, db, project):
+    original = image(project / "Images" / "f1.png").read_bytes()
+    assert rename_image(settings, db, "Film", "Images", "f1.png", "F1") == "F1.png"
+    assert listing(project / "Images") == ["F1.png"]
+    assert (project / "Images" / "F1.png").read_bytes() == original
+
+
+def test_rename_to_same_name_changes_nothing(settings, db, project):
+    image(project / "Images" / "f1.png")
+    assert rename_image(settings, db, "Film", "Images", "f1.png", "f1") == "f1.png"
+    assert listing(project / "Images") == ["f1.png"]
+
+
+@pytest.mark.parametrize("stem", ["_x", "a/b", "CON", "", "x" * 64])
+def test_rename_refuses_invalid_names(settings, db, project, stem):
+    image(project / "Images" / "a.png")
+    with pytest.raises(UserError) as exc:
+        rename_image(settings, db, "Film", "Images", "a.png", stem)
+    assert exc.value.key == "error.file_name"
+    assert listing(project / "Images") == ["a.png"]
+
+
+@pytest.mark.parametrize("name", ["gone.png", "../a.png", "notes.txt"])
+def test_rename_missing_or_bad_file_is_not_found(settings, db, project, name):
+    image(project / "a.png")
+    (project / "Images" / "notes.txt").write_text("x")
+    with pytest.raises(NotFound):
+        rename_image(settings, db, "Film", "Images", name, "new")
+    assert (project / "a.png").is_file()
+
+
+def test_rename_in_inbox_is_refused(settings, db, project):
+    image(project / "Inbox" / "a.png")
+    with pytest.raises(UserError) as exc:
+        rename_image(settings, db, "Film", "Inbox", "a.png", "b")
+    assert exc.value.key == "error.folder_readonly"
+
+
+def test_case_safe_rename_never_overwrites(tmp_path):
+    source = tmp_path / "f1.png"
+    source.write_bytes(b"mine")
+    (tmp_path / "F1.png").write_bytes(b"theirs")  # appeared meanwhile (case-sensitive file system)
+    with pytest.raises(FileExistsError):
+        fileops._rename_case_safe(source, tmp_path / "F1.png")
+    assert (source.read_bytes(), (tmp_path / "F1.png").read_bytes()) == (b"mine", b"theirs")
+    assert listing(tmp_path) == ["F1.png", "f1.png"]
