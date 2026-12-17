@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.settings') }} – {{ t('app.name') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.settings') }}</h1>
+
+<section>
+  <h2>{{ t('settings.config') }}</h2>
+  <p class="muted">{{ t('settings.config_hint') }}</p>
+  <table>
+    {% for name, value in config_rows %}
+    <tr><th>{{ name }}</th><td>{{ value }}</td></tr>
+    {% endfor %}
+    <tr><th>REAPI_API_KEY</th><td>{{ t('settings.key_set') if key_configured else t('settings.key_missing') }}</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>{{ t('settings.test.title') }}</h2>
+  <p class="muted">{{ t('settings.test.hint', minutes=ttl_minutes) }}</p>
+  {% if images %}
+  <form class="inline" method="post" action="/settings/webtemp-test">
+    <label>{{ t('settings.test.image') }}
+      <select name="path">
+        {% for path in images %}<option value="{{ path }}">{{ path }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">{{ t('settings.test.create') }}</button>
+  </form>
+  {% else %}
+  <p class="muted">{{ t('settings.test.no_project') }}</p>
+  {% endif %}
+  {% if test_error %}<p class="error">{{ t('settings.test.error') }}</p>{% endif %}
+  {% if test_link %}
+  <p>{{ t('settings.test.link') }}: <a href="{{ test_link }}" target="_blank" rel="noopener noreferrer">{{ test_link }}</a></p>
+  <p class="muted">{{ t('settings.test.expires') }}: {{ test_expires }}</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>{{ t('settings.access.title') }}</h2>
+  {% if access %}
+  <table>
+    <tr>
+      <th>{{ t('settings.access.time') }}</th><th>{{ t('settings.access.ip') }}</th>
+      <th>{{ t('settings.access.token') }}</th><th>{{ t('settings.access.file') }}</th>
+      <th>{{ t('settings.access.status') }}</th><th>{{ t('settings.access.agent') }}</th>
+    </tr>
+    {% for row in access %}
+    <tr>
+      <td>{{ row.ts[:19] | replace('T', ' ') }}</td><td>{{ row.ip or '' }}</td>
+      <td>{{ row.token_prefix or '' }}…</td><td>{{ row.filename or '' }}</td>
+      <td>{{ row.status }}</td><td class="muted">{{ row.user_agent or '' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">{{ t('settings.access.empty') }}</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -165,7 +165,7 @@ def test_select_unknown_project_404(client):
 
 
 def test_select_system_folder_404(client, settings):
-    (settings.base_dir / "_webtemp").mkdir()
+    (settings.base_dir / "_webtemp").mkdir(exist_ok=True)
     assert client.post("/projects/_webtemp/select").status_code == 404
 
 

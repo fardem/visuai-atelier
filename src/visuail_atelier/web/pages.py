@@ -19,7 +19,7 @@ from ..projects import (
     project_dir,
     resolve_inside,
 )
-from .deps import render
+from .deps import current_project, render
 
 router = APIRouter()
 
@@ -146,3 +146,71 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
     except (UnidentifiedImageError, OSError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
+
+
+def project_images(request: Request, project: Path) -> list[str]:
+    """Project-relative paths of images in the references, images and inbox folders."""
+    settings = request.app.state.settings
+    paths: list[str] = []
+    for folder in (settings.folder_references, settings.folder_images, settings.folder_inbox):
+        try:
+            paths += [entry.rel_path for entry in list_folder(project, folder).images]
+        except NotFound:
+            continue
+    return paths
+
+
+def settings_page_response(request: Request, status_code: int = 200, **extra) -> HTMLResponse:
+    settings = request.app.state.settings
+    project = current_project(request)
+    images = project_images(request, settings.base_dir / project) if project else []
+    with request.app.state.db.connect() as conn:
+        access = [dict(row) for row in conn.execute("SELECT * FROM webtemp_access ORDER BY id DESC LIMIT 50")]
+    config_rows = [
+        ("BASE_DIR", str(settings.base_dir)),
+        ("DATA_DIR", str(settings.data_dir)),
+        ("PUBLIC_BASE_URL", settings.public_base_url),
+        ("WEBTEMP_TTL_MINUTES", str(settings.webtemp_ttl_minutes)),
+        ("WEBTEMP_DIRNAME", settings.webtemp_dirname),
+        ("WEBTEMP_DELETE_ON_COMPLETE", str(settings.webtemp_delete_on_complete).lower()),
+        ("HANDOVER_BACKEND", settings.handover_backend),
+        ("FOLDER_INBOX", settings.folder_inbox),
+        ("FOLDER_REFERENCES", settings.folder_references),
+        ("FOLDER_IMAGES", settings.folder_images),
+        ("FOLDER_ORIGINAL", settings.folder_original),
+        ("FOLDER_META", settings.folder_meta),
+        ("DEFAULT_LANGUAGE", settings.default_language),
+    ]
+    return render(
+        request,
+        "settings.html",
+        status_code=status_code,
+        config_rows=config_rows,
+        key_configured=bool(settings.reapi_api_key and settings.reapi_api_key.get_secret_value()),
+        ttl_minutes=settings.webtemp_ttl_minutes,
+        images=images,
+        access=access,
+        **extra,
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request) -> HTMLResponse:
+    return settings_page_response(request)
+
+
+@router.post("/settings/webtemp-test", response_class=HTMLResponse)
+def webtemp_test_link(request: Request, path: str = Form(...)) -> HTMLResponse:
+    project = current_project(request)
+    if project is None:
+        raise not_found()
+    file = image_or_404(request, project, path)
+    try:
+        publication = request.app.state.handover.publish([file])
+    except ValueError:
+        return settings_page_response(request, 400, test_error=True)
+    return settings_page_response(
+        request,
+        test_link=publication.urls[0],
+        test_expires=publication.expires_at.strftime("%Y-%m-%d %H:%M UTC"),
+    )
