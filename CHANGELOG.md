@@ -4,6 +4,23 @@ All notable changes to Visu.AI.l Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.2.1] - 2026-12-17
+
+Follow-ups to the file management. No changes to `.env` are needed.
+
+### Fixed
+
+- Moving or renaming no longer leaves an empty file with the image name behind when the file system refuses the change.
+- If the JSON file or the result entry of a generated image cannot be updated, the move or rename is undone: the image goes back, the JSON and the database stay as they were.
+- Typing the extension when renaming (`F1.png`) no longer gives `F1.png.png`.
+- A refused change (e.g. no write permission on a folder created over SMB) shows a message in the chosen language instead of a bare error page, in the gallery and when saving from the Inbox.
+- An upload without size information (HTTP 411) gets its own message instead of "larger than … MB".
+
+### Changed
+
+- A generated image moved back into the project where it was made counts as saved there again and shows up on its job status page.
+- The list of target folders reads folder types from the directory listing, without an extra file check per image.
+
 ## [0.2.0] - 2026-12-17
 
 File management in the gallery. No changes to `.env` are needed.

@@ -147,5 +147,7 @@
   "error.nothing_selected": "Wähle mindestens ein Bild aus.",
   "error.same_folder": "Die Bilder liegen schon in diesem Ordner.",
   "error.name_exists": "{name} gibt es in diesem Ordner schon.",
-  "error.file_name": "Dieser Dateiname ist nicht zulässig."
+  "error.file_name": "Dieser Dateiname ist nicht zulässig.",
+  "error.file_system": "Das Dateisystem hat die Änderung abgelehnt, zum Beispiel wegen fehlender Schreibrechte. Es wurde nichts überschrieben.",
+  "error.upload_length": "Der Browser hat die Größe des Uploads nicht mitgeschickt. Bitte versuche es noch einmal."
 }

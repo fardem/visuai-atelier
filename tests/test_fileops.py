@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -280,7 +281,7 @@ def test_json_follows_back_and_forth_and_old_json_does_not_match_new_file(settin
     returned = read_json(project / "_meta" / back[0])
     assert returned["saved_path"] == "References/F1_v1.png"
     assert returned["moved_from"] == "Other/Images/F1_v1.png"
-    assert row(db, rid)["status"] == "moved"
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("saved", "References/F1_v1.png")
 
     # A new, unrelated file at the old path: no JSON belongs to it.
     image(project / "Images" / "F1_v1.png", "red")
@@ -422,3 +423,108 @@ def test_failed_upload_placement_leaves_no_placeholder(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         place_without_overwrite(temp, tmp_path, "a", "png")
     assert sorted(entry.name for entry in tmp_path.iterdir()) == [".t.partial"]
+
+
+# --- follow-ups: typed extension, rollback, moving back ---------------------------------
+
+
+@pytest.mark.parametrize("typed", ["F1.png", "F1.PNG", " F1.png"])
+def test_rename_ignores_a_typed_extension(settings, db, project, typed):
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", typed.strip()) == "F1.png"
+    assert listing(project / "Images") == ["F1.png"]
+
+
+def test_rename_keeps_other_dots(settings, db, project):
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.jpg") == "F1.jpg.png"
+
+
+def snapshot(folder):
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def fail_write_meta(monkeypatch, on_call=1):
+    real, calls = fileops.write_meta, []
+
+    def write_meta(path, data):
+        calls.append(path)
+        if len(calls) == on_call:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, data)
+
+    monkeypatch.setattr(fileops, "write_meta", write_meta)
+
+
+@pytest.mark.parametrize("target", ["References", "Images/Shots"])
+def test_move_within_project_is_undone_when_meta_cannot_be_written(settings, db, project, monkeypatch, target):
+    (project / "Images" / "Shots").mkdir()
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+    fail_write_meta(monkeypatch)
+    with pytest.raises(PermissionError):
+        move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Film", target)
+    assert snapshot(project) == before
+    assert row(db, rid) == row_before
+
+
+@pytest.mark.parametrize("on_call", [1, 2])
+def test_move_to_other_project_is_undone_when_meta_cannot_be_written(settings, db, project, other, monkeypatch,
+                                                                      on_call):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, before_other, row_before = snapshot(project), snapshot(other), row(db, rid)
+    fail_write_meta(monkeypatch, on_call)
+    with pytest.raises(PermissionError):
+        move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
+    assert snapshot(project) == before
+    assert snapshot(other) == before_other
+    assert row(db, rid) == row_before
+
+
+def test_move_to_other_project_is_undone_when_the_database_fails(settings, db, project, other, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, before_other, row_before = snapshot(project), snapshot(other), row(db, rid)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(fileops, "_update_result", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
+    assert (snapshot(project), snapshot(other), row(db, rid)) == (before, before_other, row_before)
+
+
+@pytest.mark.parametrize("new_stem", ["F1_final", "f1_v1"])
+def test_rename_is_undone_when_meta_cannot_be_written(settings, db, project, monkeypatch, new_stem):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+    fail_write_meta(monkeypatch)
+    with pytest.raises(PermissionError):
+        rename_image(settings, db, "Film", "Images", "F1_v1.png", new_stem)
+    assert snapshot(project) == before
+    assert row(db, rid) == row_before
+
+
+def test_rename_is_undone_when_the_database_fails(settings, db, project, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(fileops, "_update_result", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        rename_image(settings, db, "Film", "Images", "F1_v1.png", "F1_final")
+    assert (snapshot(project), row(db, rid)) == (before, row_before)
+
+
+def test_moving_back_to_the_home_project_restores_the_result(settings, db, project, other):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
+    move_images(settings, db, "Other", "Images", ["F1_v1.png"], "Film", "References")
+    result = row(db, rid)
+    assert (result["status"], result["saved_path"]) == ("saved", "References/F1_v1.png")
+    assert read_json(project / result["meta_path"])["saved_path"] == "References/F1_v1.png"
+    # a third trip finds the result through the database again
+    move_images(settings, db, "Film", "References", ["F1_v1.png"], "Other", "Images")
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("moved", None)

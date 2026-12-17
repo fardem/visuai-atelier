@@ -1,5 +1,6 @@
 """Inbox page: name new results, save them into the project or discard them."""
 
+import logging
 from pathlib import Path
 from urllib.parse import quote
 
@@ -10,6 +11,8 @@ from ..inbox import discard_result, get_result, save_result, suggest_name, valid
 from ..projects import RESERVED_PREFIXES, NotFound, resolve_inside
 from .deps import render
 from .pages import not_found, project_or_404
+
+logger = logging.getLogger("visuail_atelier.inbox")
 
 router = APIRouter()
 FOLDER_DEPTH = 2
@@ -116,6 +119,9 @@ def save(
         return inbox_page(request, project, 409, error="inbox.error.exists", failed_id=result_id)
     except ValueError:
         return inbox_page(request, project, 400, error="inbox.error.invalid", failed_id=result_id)
+    except OSError as exc:
+        logger.warning("saving result %s failed: %s", result_id, exc)
+        return inbox_page(request, project, 500, error="error.file_system", failed_id=result_id)
     try:
         request.app.state.db.set_setting("ui.last_asset_id", validate_asset_id(asset_id.strip()))
     except ValueError:

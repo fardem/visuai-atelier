@@ -31,7 +31,7 @@ def length_refusal(request: Request, limit: int) -> tuple[int, UserError] | None
     """411 without Content-Length, 413 above limit, else None. Checked before Starlette spools the body."""
     length = request.headers.get("content-length")
     if length is None:
-        return 411, _too_large(limit)
+        return 411, UserError("upload size missing", "error.upload_length")
     if not length.isdigit() or int(length) > limit:
         return 413, _too_large(limit)
     return None

@@ -386,6 +386,39 @@ def test_job_status_page_hides_moved_results(web):
     assert (web.settings.base_dir / "Other" / "Images" / "F1_v1.png").is_file()
 
 
+def test_job_status_page_shows_result_again_after_moving_back(web):
+    result = completed_result(web)
+    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    create_project(web.settings, "Other")
+    for source, target in (("Film", "Other"), ("Other", "Film")):
+        web.client.post(f"/projects/{source}/gallery/move", data={
+            "path": "Images", "names": ["F1_v1.png"], "target_project": target, "target_path": "Images"})
+    assert "Images/F1_v1.png" in web.client.get(f"/jobs/{result['job_id']}/status").text
+
+
+def test_save_file_system_error_is_explained(web, monkeypatch):
+    result = completed_result(web)
+
+    def refused(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("visuail_atelier.web.inbox.save_result", refused)
+    response = web.client.post(f"/results/{result['id']}/save",
+                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    assert response.status_code == 500
+    assert "The file system refused the change" in response.text
+
+
+def test_reference_upload_without_length_has_its_own_message(web):
+    def body():
+        yield b"--x\r\n"
+
+    response = web.client.post("/projects/Film/references", content=body(),
+                               headers={"content-type": "multipart/form-data; boundary=x"})
+    assert response.status_code == 411
+    assert "did not send the size of the upload" in response.text
+
+
 def test_save_route_existing_name_shows_error(web):
     result = completed_result(web)
     (web.project / "Images" / "F1_v1.png").write_bytes(b"keep")

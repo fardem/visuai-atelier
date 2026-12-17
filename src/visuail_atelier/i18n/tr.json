@@ -147,5 +147,7 @@
   "error.nothing_selected": "En az bir görsel seçin.",
   "error.same_folder": "Görseller zaten bu klasörde.",
   "error.name_exists": "{name} bu klasörde zaten var.",
-  "error.file_name": "Bu dosya adı kullanılamaz."
+  "error.file_name": "Bu dosya adı kullanılamaz.",
+  "error.file_system": "Dosya sistemi değişikliği reddetti, örneğin yazma izni olmadığı için. Hiçbir şeyin üzerine yazılmadı.",
+  "error.upload_length": "Tarayıcı yüklemenin boyutunu göndermedi. Lütfen tekrar deneyin."
 }

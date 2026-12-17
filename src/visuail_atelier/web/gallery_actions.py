@@ -1,5 +1,6 @@
 """File management in the gallery: new folder, upload, move, rename. Every action is a POST."""
 
+import logging
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Form, Request, Response
@@ -14,6 +15,7 @@ from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
+logger = logging.getLogger("visuail_atelier.files")
 
 STATUS_BY_KEY = {
     "error.folder_exists": 409,
@@ -27,6 +29,12 @@ REPORT_NAMES = 20  # names per list in the notice after moving; the rest is a co
 
 def _status(error: UserError) -> int:
     return STATUS_BY_KEY.get(error.key, 400)
+
+
+def file_system_error(exc: OSError) -> UserError:
+    """The NAS refused a change (e.g. no write permission on a folder made over SMB)."""
+    logger.warning("file operation failed: %s", exc)
+    return UserError(str(exc), "error.file_system")
 
 
 def back_to_gallery(name: str, path: str, **notice: object) -> RedirectResponse:
@@ -45,6 +53,8 @@ async def new_folder(request: Request, name: str, path: str = Form(""), folder_n
         raise not_found() from None
     except UserError as exc:
         return gallery_response(request, name, rel, _status(exc), exc)
+    except OSError as exc:
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
     return back_to_gallery(name, rel, done="folder", item=folder_name)
 
 
@@ -68,9 +78,16 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
         staged = await stage_uploads(request, folder, limit)
     except UserError as exc:
         return gallery_response(request, name, rel, _status(exc), exc)
-    for temp, filename, extension in staged:
-        await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, UPLOAD_FALLBACK_STEM),
-                                extension)
+    except OSError as exc:
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
+    try:
+        for index, (temp, filename, extension) in enumerate(staged):
+            await run_in_threadpool(place_without_overwrite, temp, folder,
+                                    upload_stem(filename, UPLOAD_FALLBACK_STEM), extension)
+    except OSError as exc:
+        for temp, _, _ in staged[index:]:
+            temp.unlink(missing_ok=True)
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
     return back_to_gallery(name, rel, done="upload", count=len(staged))
 
 
@@ -90,6 +107,8 @@ async def move(request: Request, name: str) -> Response:
         raise not_found() from None
     except UserError as exc:
         return gallery_response(request, name, rel, _status(exc), exc)
+    except OSError as exc:
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
     more = max(0, len(report.skipped) - REPORT_NAMES) + max(0, len(report.missing) - REPORT_NAMES)
     notice: dict[str, object] = {"done": "move", "count": len(report.moved), "skipped": report.skipped[:REPORT_NAMES],
                                  "missing": report.missing[:REPORT_NAMES], "to_project": target_project,
@@ -112,6 +131,8 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
         raise not_found() from None
     except UserError as exc:
         return gallery_response(request, name, rel, _status(exc), exc)
+    except OSError as exc:
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
     return back_to_gallery(name, rel, done="rename", item=renamed)
 
 

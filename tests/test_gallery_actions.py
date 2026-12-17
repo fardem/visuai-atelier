@@ -345,3 +345,49 @@ def test_move_refuses_foreign_origin(web):
     assert move(web, ["a.png"], headers={"Origin": "https://evil.example"}).status_code == 403
     assert rename(web, "a.png", "b", path="References", headers={"Origin": "https://evil.example"}).status_code == 403
     assert listing(web.project / "References") == ["a.png"]
+
+
+# --- file system errors -----------------------------------------------------------------
+
+FS_ERROR_DE = "Das Dateisystem hat die Änderung abgelehnt"
+
+
+def refuse(monkeypatch, attribute):
+    def refused(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(f"visuail_atelier.web.gallery_actions.{attribute}", refused)
+
+
+def test_file_system_error_when_moving_is_explained(web, monkeypatch):
+    image(web.project / "References" / "a.png")
+    german(web)
+    refuse(monkeypatch, "move_images")
+    response = move(web, ["a.png"])
+    assert response.status_code == 500
+    assert FS_ERROR_DE in response.text
+
+
+def test_file_system_error_when_renaming_creating_or_uploading_is_explained(web, monkeypatch):
+    image(web.project / "Images" / "a.png")
+    for attribute in ("rename_image", "create_folder", "place_without_overwrite"):
+        refuse(monkeypatch, attribute)
+    responses = [
+        rename(web, "a.png", "b"),
+        web.client.post("/projects/Film/gallery/folder", data={"path": "", "folder_name": "x"}),
+        web.client.post("/projects/Film/gallery/upload?path=Images", files=[("files", ("c.png", png_bytes(), "image/png"))]),
+    ]
+    for response in responses:
+        assert response.status_code == 500
+        assert "The file system refused the change" in response.text
+    assert listing(web.project / "Images") == ["a.png"]
+
+
+def test_missing_length_has_its_own_message(web):
+    def body():
+        yield b"--x\r\n"
+
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", content=body(),
+                               headers={"content-type": "multipart/form-data; boundary=x"})
+    assert response.status_code == 411
+    assert "did not send the size of the upload" in response.text
