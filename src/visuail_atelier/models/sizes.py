@@ -1,0 +1,46 @@
+"""Target sizes offered in the user interface (docs/concept.md §6)."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SizeOption:
+    aspect: str
+    tier: str
+    width: int
+    height: int
+
+
+SIZE_OPTIONS: tuple[SizeOption, ...] = (
+    SizeOption("16:9", "HD", 1280, 720),
+    SizeOption("16:9", "Full HD", 1920, 1080),
+    SizeOption("16:9", "QHD", 2560, 1440),
+    SizeOption("16:9", "4K UHD", 3840, 2160),
+    SizeOption("9:16", "HD", 720, 1280),
+    SizeOption("9:16", "Full HD", 1080, 1920),
+    SizeOption("9:16", "QHD", 1440, 2560),
+    SizeOption("4:3", "XGA", 1024, 768),
+    SizeOption("4:3", "Full HD", 1440, 1080),
+    SizeOption("4:3", "QXGA", 2048, 1536),
+    SizeOption("3:4", "XGA", 768, 1024),
+    SizeOption("3:4", "Full HD", 1080, 1440),
+    SizeOption("1:1", "1K", 1024, 1024),
+    SizeOption("1:1", "2K", 2048, 2048),
+    SizeOption("21:9", "Full HD", 2560, 1080),
+)
+
+
+def aspects() -> list[str]:
+    """Aspect ratios in table order, each once."""
+    return list(dict.fromkeys(option.aspect for option in SIZE_OPTIONS))
+
+
+def tiers(aspect: str) -> list[SizeOption]:
+    return [option for option in SIZE_OPTIONS if option.aspect == aspect]
+
+
+def find_size(aspect: str, tier: str) -> SizeOption:
+    for option in SIZE_OPTIONS:
+        if option.aspect == aspect and option.tier == tier:
+            return option
+    raise ValueError(f"unknown size: {aspect} {tier}")
