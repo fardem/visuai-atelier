@@ -37,6 +37,62 @@ MIGRATIONS: list[str] = [
         user_agent TEXT
     );
     """,
+    # 2: generation history (jobs, their reAPI tasks, result files)
+    """
+    CREATE TABLE jobs (
+        id TEXT PRIMARY KEY,
+        client_token TEXT NOT NULL UNIQUE,
+        project TEXT NOT NULL,
+        family TEXT NOT NULL,
+        variant TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        references_json TEXT NOT NULL,
+        options_json TEXT NOT NULL,
+        aspect TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        target_width INTEGER NOT NULL,
+        target_height INTEGER NOT NULL,
+        count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        estimated_credits INTEGER,
+        credits INTEGER,
+        error_code INTEGER,
+        error_message TEXT,
+        request_id TEXT,
+        handover_handle TEXT,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX jobs_status ON jobs (status);
+    CREATE INDEX jobs_project ON jobs (project, created_at);
+    CREATE TABLE job_tasks (
+        job_id TEXT NOT NULL REFERENCES jobs (id),
+        reapi_task_id TEXT NOT NULL UNIQUE,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        credits INTEGER,
+        error_code INTEGER,
+        error_message TEXT,
+        request_id TEXT
+    );
+    CREATE INDEX job_tasks_job ON job_tasks (job_id);
+    CREATE TABLE results (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL REFERENCES jobs (id),
+        idx INTEGER NOT NULL,
+        original_path TEXT NOT NULL,
+        inbox_path TEXT,
+        saved_path TEXT,
+        meta_path TEXT NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (job_id, idx)
+    );
+    """,
 ]
 
 

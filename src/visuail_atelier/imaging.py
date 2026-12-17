@@ -4,10 +4,24 @@ import math
 import shutil
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 SHRINK_STEP = 0.85
+EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
 MIN_EDGE = 16
+
+
+def image_extension(path: Path) -> str:
+    """Extension for the real image format; ValueError for anything but PNG, JPEG or WebP."""
+    try:
+        with Image.open(path) as img:
+            fmt = img.format
+            img.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+        raise ValueError(f"not a readable image: {path.name}") from exc
+    if fmt not in EXTENSIONS:
+        raise ValueError(f"unsupported image format {fmt}: {path.name}")
+    return EXTENSIONS[fmt]
 
 
 def fit_exact(img: Image.Image, width: int, height: int) -> Image.Image:

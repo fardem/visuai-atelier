@@ -13,6 +13,8 @@ from .config import Settings, load_settings
 from .db import Database
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
+from .jobs import JobService
+from .reapi.client import ReapiClient
 from .web import pages, webtemp_routes
 from .web.deps import STATIC_DIR
 
@@ -30,23 +32,40 @@ async def purge_loop(handover: ImageHandover) -> None:
             logger.exception("purging expired hand-over files failed")
 
 
-def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastAPI:
-    """Build the FastAPI app. Without arguments, settings come from the environment."""
+def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_client=None) -> FastAPI:
+    """Build the FastAPI app. Without arguments, settings come from the environment.
+
+    Generation needs REAPI_API_KEY; without it the app runs with projects and gallery only.
+    """
     settings = settings or load_settings()
     db = Database(settings.data_dir / "atelier.db")
     handover = create_handover(settings, db, clock)
+    owns_client = False
+    if reapi_client is None and settings.reapi_api_key and settings.reapi_api_key.get_secret_value():
+        reapi_client = ReapiClient(settings.reapi_base_url, settings.reapi_api_key)
+        owns_client = True
+    jobs = JobService(settings, db, handover, reapi_client, clock) if reapi_client is not None else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db.migrate()
         handover.purge_expired()
         purger = asyncio.create_task(purge_loop(handover))
+        workers: set[asyncio.Future] = app.state.workers
+        if jobs is not None:
+            workers.add(asyncio.ensure_future(asyncio.to_thread(jobs.resume_pending)))
         try:
             yield
         finally:
             purger.cancel()
             with suppress(asyncio.CancelledError):
                 await purger
+            if jobs is not None:
+                jobs.stop()  # running jobs stop polling and are resumed at the next start
+            if workers:
+                await asyncio.wait(workers, timeout=10)
+            if owns_client:
+                reapi_client.close()
 
     app = FastAPI(
         title="Visu.AI.l Atelier",
@@ -59,6 +78,8 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.state.clock = clock
     app.state.db = db
     app.state.handover = handover
+    app.state.jobs = jobs
+    app.state.workers = set()  # job threads, awaited briefly on shutdown
     app.state.translator = Translator()
 
     @app.get("/healthz")

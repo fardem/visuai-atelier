@@ -12,31 +12,18 @@ from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
-
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
-from ..imaging import shrink_to_limit
+from ..imaging import image_extension, shrink_to_limit
 from . import Publication
 
 TOKEN_RE = r"^[A-Za-z0-9_-]{43}$"
 FILENAME_RE = r"^ref-\d{2}\.(png|jpg|webp)$"
-EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
 MAX_FILES = 99
 
 
-def detect_extension(path: Path) -> str:
-    """Extension for the real image format; ValueError for anything but PNG, JPEG or WebP."""
-    try:
-        with Image.open(path) as img:
-            fmt = img.format
-            img.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
-        raise ValueError(f"not a readable image: {path.name}") from exc
-    if fmt not in EXTENSIONS:
-        raise ValueError(f"unsupported image format {fmt}: {path.name}")
-    return EXTENSIONS[fmt]
+detect_extension = image_extension
 
 
 class WebtempHandover:
