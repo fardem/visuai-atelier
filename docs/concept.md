@@ -354,7 +354,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Welches Format liefert Nano Banana Pro (PNG oder JPEG)? Nur mit Testauftrag klärbar.
 - Welche Pixelgrößen gibt es je Stufe (1K, 2K, 4K, 8K) bei Nano Banana? reAPI dokumentiert sie nicht, nur mit Testaufträgen klärbar.
 - Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
-- MCP-Endpunkt: Antwortformat (JSON oder SSE) und ob ein `initialize` nötig ist. Klärbar mit dem API-Schlüssel, ohne Kosten.
+- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit `docker compose exec atelier python -m visuail_atelier.reapi.mcp` (kostenlos, legt keinen Auftrag an).
 
 Erledigt (17.12.2026):
 - Basis-URL der API: `https://api.reapi.ai/v1`.
@@ -365,6 +365,8 @@ Erledigt (17.12.2026):
 - `official_fallback` (Pro): nicht dokumentiert, wird nicht genutzt.
 - Nano Banana 2.1 liefert JPEG.
 - reAPI-Credits verfallen nicht.
+- Ergebnis der MCP-Werkzeuge (geprüft über den MCP-Connector): `estimate_cost` liefert `{"credits": 10, "model": …, "usd": 0.01}` für `gpt-image-2.6-sunburst` 1920×1088; bei ungültiger Eingabe `credits: null` mit Hinweis. `get_balance` liefert `{"balance": <Credits>}`.
+- Antwortformat der REST-API (OpenAPI): Auftrag anlegen liefert `id`; Status `processing`, `completed` oder `failed`; Bilder in `output.image_urls`, Kosten in `usage.credits`, Fehler unter `error` mit `code` und `message`.
 
 ## 17. Quellen für den Bau mit Claude Code
 
