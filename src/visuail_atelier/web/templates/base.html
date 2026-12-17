@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#15171a">
+  <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" href="/static/icon-192.png">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Visu.AI.l Atelier</a>
+    <nav class="nav">
+      {% block nav %}<a href="/">{{ t('nav.projects') }}</a>{% endblock %}
+    </nav>
+    <form class="lang" method="post" action="/language">
+      <label>{{ t('language.label') }}
+        <select name="lang" onchange="this.form.submit()">
+          {% for code, name in language_names.items() %}
+          <option value="{{ code }}"{% if code == lang %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <noscript><button type="submit">OK</button></noscript>
+    </form>
+  </header>
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
