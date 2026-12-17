@@ -58,6 +58,7 @@ class _GptAdapter:
     variants: tuple[str, ...] = ()
     channels: tuple[str, ...] = ()
     max_reference_bytes = MAX_REFERENCE_BYTES
+    reference_formats: tuple[str, ...] | None = None
 
     def model_id(self, variant: str, channel: str) -> str:
         if variant not in self.variants:

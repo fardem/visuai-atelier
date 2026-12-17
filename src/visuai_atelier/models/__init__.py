@@ -66,6 +66,7 @@ class ModelAdapter(Protocol):
     variants: tuple[str, ...]  # ("",) for a model without variants
     channels: tuple[str, ...]
     max_reference_bytes: int
+    reference_formats: tuple[str, ...] | None  # e.g. ("png", "jpg"); None: PNG, JPEG and WebP
 
     def model_id(self, variant: str, channel: str) -> str: ...
 

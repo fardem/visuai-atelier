@@ -202,3 +202,24 @@ def test_purge_never_touches_folders_that_are_not_tokens(handover, settings, clo
     assert handover.purge_expired() == 0
     for name in ("Film", "@eaDir", "#recycle", "O" * 42):
         assert (settings.webtemp_dir / name).is_dir()
+
+
+def test_publish_converts_formats_the_model_does_not_take(handover, settings):
+    webp = make_image(settings.base_dir / "Film" / "References" / "pose.webp", "WEBP", size=(64, 48))
+    publication = handover.publish([webp], formats=("png", "jpg"))
+    assert publication.urls[0].endswith("/ref-01.png")
+    with Image.open(settings.webtemp_dir / publication.handle / "ref-01.png") as out:
+        assert (out.format, out.size) == ("PNG", (64, 48))
+
+
+def test_publish_keeps_allowed_formats(handover, settings, jpg):
+    publication = handover.publish([jpg], formats=("png", "jpg"))
+    assert publication.urls[0].endswith("/ref-01.jpg")
+    assert (settings.webtemp_dir / publication.handle / "ref-01.jpg").read_bytes() == jpg.read_bytes()
+
+
+def test_publish_without_formats_keeps_webp(handover, settings):
+    webp = make_image(settings.base_dir / "Film" / "References" / "pose.webp", "WEBP")
+    publication = handover.publish([webp])
+    assert publication.urls[0].endswith("/ref-01.webp")
+    assert (settings.webtemp_dir / publication.handle / "ref-01.webp").read_bytes() == webp.read_bytes()

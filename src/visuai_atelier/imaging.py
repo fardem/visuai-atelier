@@ -64,20 +64,25 @@ def save_png(img: Image.Image, path: Path, *, optimize: bool = False) -> None:
         raise
 
 
-def shrink_to_limit(src: Path, dst: Path, max_bytes: int) -> Path:
-    """Copy src to dst if it fits max_bytes; else write an optimised PNG, scaled down until it fits."""
-    if src.stat().st_size <= max_bytes:
-        shutil.copyfile(src, dst)
-        return dst
+def png_within_limit(src: Path, dst: Path, max_bytes: int | None) -> Path:
+    """Write src to dst as PNG (EXIF-rotated); with max_bytes, scaled down until the file fits."""
     with Image.open(src) as source:
         img = ImageOps.exif_transpose(source)
         img.load()
     while True:
-        save_png(img, dst, optimize=True)
-        if dst.stat().st_size <= max_bytes:
+        save_png(img, dst, optimize=max_bytes is not None)
+        if max_bytes is None or dst.stat().st_size <= max_bytes:
             return dst
         width, height = (int(edge * SHRINK_STEP) for edge in img.size)
         if min(width, height) < MIN_EDGE:
             dst.unlink(missing_ok=True)
             raise ValueError(f"cannot shrink {src.name} below {max_bytes} bytes")
         img = img.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def shrink_to_limit(src: Path, dst: Path, max_bytes: int) -> Path:
+    """Copy src to dst if it fits max_bytes; else write an optimised PNG, scaled down until it fits."""
+    if src.stat().st_size <= max_bytes:
+        shutil.copyfile(src, dst)
+        return dst
+    return png_within_limit(src, dst, max_bytes)

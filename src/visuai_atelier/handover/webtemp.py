@@ -8,14 +8,14 @@ expiry even before the purge job has deleted the folder.
 import re
 import secrets
 import shutil
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from pathlib import Path
 
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
-from ..imaging import image_extension, shrink_to_limit
+from ..imaging import image_extension, png_within_limit
 from . import Publication
 
 TOKEN_RE = r"^[A-Za-z0-9_-]{43}$"
@@ -38,24 +38,33 @@ class WebtempHandover:
         self.root.mkdir(exist_ok=True)
 
     def publish(
-        self, files: Sequence[Path], *, job_id: str | None = None, max_bytes: int | None = None
+        self,
+        files: Sequence[Path],
+        *,
+        job_id: str | None = None,
+        max_bytes: int | None = None,
+        formats: Collection[str] | None = None,
     ) -> Publication:
         if not 1 <= len(files) <= MAX_FILES:
             raise ValueError(f"publish needs 1 to {MAX_FILES} files")
         extensions = [detect_extension(path) for path in files]  # validates every file first
-        too_big = [max_bytes is not None and path.stat().st_size > max_bytes for path in files]
+        # As PNG: files above max_bytes, and formats the model does not take (e.g. WebP for Seedream 5.0 Lite).
+        as_png = [
+            (max_bytes is not None and path.stat().st_size > max_bytes) or (formats is not None and ext not in formats)
+            for path, ext in zip(files, extensions, strict=True)
+        ]
         names = [
-            f"ref-{index:02d}.{'png' if shrink else ext}"
-            for index, (ext, shrink) in enumerate(zip(extensions, too_big, strict=True), start=1)
+            f"ref-{index:02d}.{'png' if convert else ext}"
+            for index, (ext, convert) in enumerate(zip(extensions, as_png, strict=True), start=1)
         ]
 
         token = secrets.token_urlsafe(32)
         folder = self.root / token
         folder.mkdir()
         try:
-            for path, name, shrink in zip(files, names, too_big, strict=True):
-                if shrink:
-                    shrink_to_limit(path, folder / name, max_bytes)
+            for path, name, convert in zip(files, names, as_png, strict=True):
+                if convert:
+                    png_within_limit(path, folder / name, max_bytes)
                 else:
                     shutil.copyfile(path, folder / name)
         except BaseException:

@@ -160,3 +160,21 @@ def test_image_extension_rejects_huge_image(tmp_path, monkeypatch):
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
     with pytest.raises(ValueError):
         image_extension(path)
+
+
+def test_converted_reference_respects_max_bytes(settings, clock, tmp_path):
+    from visuai_atelier.db import Database
+
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    handover = WebtempHandover(settings, db, clock)
+    src = tmp_path / "noise.webp"
+    Image.frombytes("RGB", (400, 400), os.urandom(400 * 400 * 3)).save(src, format="WEBP", quality=90)
+    limit = 50_000
+
+    publication = handover.publish([src], max_bytes=limit, formats=("png", "jpg"))
+
+    published = settings.webtemp_dir / publication.handle / "ref-01.png"
+    assert published.stat().st_size <= limit
+    with Image.open(published) as out:
+        assert out.format == "PNG"

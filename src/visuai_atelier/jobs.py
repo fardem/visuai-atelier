@@ -172,7 +172,8 @@ class JobService:
             if job["references"]:
                 project = self._project(job["project"])
                 files = [self._reference_file(project, ref) for ref in job["references"]]
-                publication = self.handover.publish(files, job_id=job_id, max_bytes=adapter.max_reference_bytes)
+                publication = self.handover.publish(files, job_id=job_id, max_bytes=adapter.max_reference_bytes,
+                                                    formats=adapter.reference_formats)
                 self._update(job_id, handover_handle=publication.handle)
                 urls = publication.urls
             target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])

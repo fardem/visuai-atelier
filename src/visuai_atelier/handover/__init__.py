@@ -4,7 +4,7 @@ Each backend publishes local files under public URLs for a limited time.
 Only `webtemp` is built; `imgbb` and `r2` can be added as further modules.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +26,12 @@ class ImageHandover(Protocol):
     name: str
 
     def publish(
-        self, files: Sequence[Path], *, job_id: str | None = None, max_bytes: int | None = None
+        self,
+        files: Sequence[Path],
+        *,
+        job_id: str | None = None,
+        max_bytes: int | None = None,
+        formats: Collection[str] | None = None,  # extensions the model takes; others are sent as PNG
     ) -> Publication: ...
 
     def release(self, handle: str) -> None: ...
