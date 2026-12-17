@@ -963,3 +963,10 @@ def test_generate_button_sits_under_the_prompt(web):
     assert prompt < row < page.index('class="selected-references"')
     assert row < page.index('id="prompt-over"') < page.index('<div id="price"')
     assert page.index('<button type="submit"', row) < page.index('class="selected-references"')
+
+
+def test_prompt_field_has_no_maxlength(web):
+    # maxlength would cut a pasted prompt silently; the note under the prompt and the server say it instead.
+    page = web.client.get("/projects/Film/generate").text
+    assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
+    assert "maxlength" not in (Path(__file__).parents[1] / "src/visuail_atelier/web/static/references.js").read_text()

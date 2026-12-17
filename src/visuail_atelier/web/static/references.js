@@ -36,7 +36,8 @@
     return document.getElementById("model-fields");
   }
 
-  // The chosen model's limits onto the row, its texts and the prompt field.
+  // The chosen model's reference limit onto the row and its texts. The prompt field gets no length
+  // attribute: the browser would cut a pasted prompt silently; checkLimits names the length instead.
   function applyLimits() {
     var fields = modelFields();
     var current = row();
@@ -56,10 +57,6 @@
     var hint = document.getElementById("reference-hint");
     if (hint) {
       hint.textContent = hint.getAttribute("data-text").replace("{max}", max);
-    }
-    var field = promptField();
-    if (field) {
-      field.setAttribute("maxlength", fields.getAttribute("data-max-prompt"));
     }
   }
 

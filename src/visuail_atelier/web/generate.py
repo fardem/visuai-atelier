@@ -141,7 +141,6 @@ def generate_page(
         selected_references=references or [],
         reference_images=project_images(request, project, include_inbox=False, recursive=True),
         max_references=fields["choice"].capabilities.max_references,
-        max_prompt=fields["choice"].capabilities.max_prompt_chars,
         can_generate=request.app.state.jobs is not None,
         **fields,
         error=error,
