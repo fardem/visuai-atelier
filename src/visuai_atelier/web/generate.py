@@ -48,6 +48,16 @@ def start_job(app, job_id: str) -> None:
     run_in_worker(app, app.state.jobs.run_job, job_id)
 
 
+def create_job_with_key(app, req: JobRequest, client_token: str) -> str | None:
+    """The job id; None, and no job stored, when there is no reAPI key."""
+    # The lock that web/settings_page.py _save_and_apply holds: removing the key either sees this job as
+    # running or happens before it, never in between.
+    with app.state.reapi_lock:
+        if app.state.jobs.client is None:
+            return None
+        return app.state.jobs.create_job(req, client_token)
+
+
 async def read_generation_form(request: Request) -> tuple[dict[str, str], list[str]]:
     """All single form fields (the model's settings vary), the prompt unstripped, and the references in order."""
     data = await request.form()
@@ -222,7 +232,7 @@ async def submit_generation(request: Request, name: str) -> Response:
         if not values["client_token"]:
             raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
         req = job_request(name, values, references)
-        job_id = await run_in_threadpool(jobs.create_job, req, values["client_token"])
+        job_id = await run_in_threadpool(create_job_with_key, request.app, req, values["client_token"])
     except FormAlreadySent:
         return generate_page(request, name, 409, values=values, references=references, error_key="generate.already_sent")
     except UserError as exc:
@@ -230,6 +240,8 @@ async def submit_generation(request: Request, name: str) -> Response:
                              error_params=exc.params)
     except ValueError as exc:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
+    if job_id is None:
+        raise HTTPException(status_code=503, detail="no reAPI key is set")
     start_job(request.app, job_id)  # a second start of the same job is a no-op
     request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
     target = f"/jobs/{job_id}"

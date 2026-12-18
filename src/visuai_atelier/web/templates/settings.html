@@ -25,7 +25,7 @@
       {% endif %}
     </div>
     <label class="form-label" for="api_key">{{ t('settings.reapi.new_key') }}</label>
-    <input type="password" name="api_key" autocomplete="off" id="api_key" spellcheck="false" autocapitalize="none" placeholder="{{ t('settings.reapi.new_key_hint') }}">
+    <input type="password" name="api_key" autocomplete="new-password" id="api_key" spellcheck="false" autocapitalize="none" placeholder="{{ t('settings.reapi.new_key_hint') }}">
     {% for field, label in (('base_url', t('settings.reapi.base_url')), ('mcp_url', t('settings.reapi.mcp_url'))) %}
     <label class="form-label" for="{{ field }}">{{ label }}</label>
     <div class="field-row">

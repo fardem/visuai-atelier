@@ -27,6 +27,7 @@ from .pages import image_or_404, not_found, project_images
 
 router = APIRouter()
 
+# The keys that web/auth.py change_password puts into ?account_error=.
 ACCOUNT_ERRORS = frozenset({
     "account.error.password_wrong",
     "account.error.password_mismatch",
@@ -120,8 +121,8 @@ def _save_and_apply(app: FastAPI, api_key: str | None, base_url: str, mcp_url: s
     key is to be removed.
     """
     state = app.state
-    # Held from the check to the swap (apply_reapi_config takes it again, hence an RLock in main.py):
-    # two saves at once cannot leave the database and the running clients with different keys.
+    # Held from the check to the swap, like web/generate.py create_job_with_key around a new job, so no job
+    # is created in between; apply_reapi_config takes it again (an RLock, see main.py).
     with state.reapi_lock:
         if api_key == "" and state.jobs.active_count() > 0:
             return None, False

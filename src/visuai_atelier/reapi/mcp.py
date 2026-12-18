@@ -80,7 +80,11 @@ class ReapiMcp:
         return int(credits) if credits is not None else None
 
     def get_balance(self) -> int:
-        return int(self._call_tool("get_balance", {})["balance"])
+        data = self._call_tool("get_balance", {})
+        try:
+            return int(data["balance"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise McpError("get_balance: unreadable result") from exc
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         params = {"name": name, "arguments": arguments}

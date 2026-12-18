@@ -1,5 +1,7 @@
 """Settings page: reAPI key and addresses, connection test, account messages, server card."""
 
+import threading
+
 import pytest
 
 from visuai_atelier.db import Database
@@ -22,6 +24,13 @@ STORED_KEY = "sk-abcdefgh1234"
 FORM = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
 
 
+class ClosableClient(FakeClient):
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
 class ClosableMcp(FakeMcp):
     closed = False
 
@@ -34,7 +43,7 @@ class FakeFactory:
 
     def __init__(self):
         self.configs: list[ReapiConfig] = []
-        self.built: list[tuple[FakeClient, ClosableMcp]] = []
+        self.built: list[tuple[ClosableClient, ClosableMcp]] = []
         self.balance = 4321
         self.error = None
 
@@ -42,7 +51,7 @@ class FakeFactory:
         self.configs.append(config)
         if not config.has_key:
             return None, None
-        pair = (FakeClient(), ClosableMcp(balance=self.balance, error=self.error))
+        pair = (ClosableClient(), ClosableMcp(balance=self.balance, error=self.error))
         self.built.append(pair)
         return pair
 
@@ -84,7 +93,7 @@ def test_only_the_masked_key_is_shown(web):
     page = web.get("/settings").text
     assert "••••1234" in page
     assert "sk-abcdefgh" not in page
-    assert '<input type="password" name="api_key" autocomplete="off"' in page
+    assert '<input type="password" name="api_key" autocomplete="new-password"' in page
 
 
 def test_new_key_applies_without_restart(tmp_path, clock, factory):
@@ -98,6 +107,23 @@ def test_new_key_applies_without_restart(tmp_path, clock, factory):
         assert "Saved" in response.text
         assert "Connected: 4321 credits ($4.32)" in response.text
         assert "••••5678" in response.text and "sk-new-key" not in response.text
+
+
+def test_failed_check_after_saving_keeps_the_new_key(web, factory):
+    factory.error = McpError("MCP HTTP 401")
+    response = web.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM})
+    assert response.status_code == 200
+    assert "Saved" in response.text and "No connection: MCP HTTP 401" in response.text
+    assert stored(web).api_key == "sk-new-key-5678"
+    assert web.app.state.jobs.client is factory.built[-1][0]
+
+
+def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
+    resumed = threading.Event()
+    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
+        client.app.state.jobs.resume_pending = resumed.set
+        assert client.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
+        assert resumed.wait(timeout=5)
 
 
 def test_empty_key_field_keeps_the_key(web, factory):
@@ -169,6 +195,8 @@ def test_connection_test_failure(web, factory):
     assert response.status_code == 200
     assert "No connection: MCP HTTP 401" in response.text
     assert "sk-wrong" not in response.text
+    client, mcp = factory.built[-1]
+    assert client.closed and mcp.closed
 
 
 def test_connection_test_hides_a_quoted_key(web, factory):

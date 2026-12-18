@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.client import ReapiError, TaskState
 from visuai_atelier.reapi.mcp import McpError
+from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_settings, signed_in
 from .fake_models import use_small_model
@@ -197,6 +199,46 @@ def test_generate_without_key(client, settings):
     assert "Generating is not configured" in page.text
     response = client.post("/projects/Film/generate", data=form())
     assert response.status_code == 503
+
+
+def job_rows(app) -> int:
+    with app.state.db.connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+
+
+def test_key_removed_while_the_form_is_read_stores_no_job(web, monkeypatch):
+    build = generate_module.job_request
+
+    def remove_key_then_build(*args):
+        web.app.state.jobs.client = None
+        return build(*args)
+
+    monkeypatch.setattr(generate_module, "job_request", remove_key_then_build)
+    response = web.client.post("/projects/Film/generate", data=form(), follow_redirects=False)
+    assert response.status_code == 503
+    assert job_rows(web.app) == 0
+
+
+def test_job_is_created_under_the_reapi_lock(web, monkeypatch):
+    jobs = web.app.state.jobs
+    create = jobs.create_job
+    free = []
+
+    def probe():
+        acquired = web.app.state.reapi_lock.acquire(blocking=False)
+        free.append(acquired)
+        if acquired:
+            web.app.state.reapi_lock.release()
+
+    def create_and_probe(*args):
+        other = threading.Thread(target=probe)
+        other.start()
+        other.join()
+        return create(*args)
+
+    monkeypatch.setattr(jobs, "create_job", create_and_probe)
+    generate(web)
+    assert free == [False]
 
 
 def test_generate_unknown_project_404(web):

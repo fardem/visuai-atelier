@@ -111,6 +111,13 @@ def test_balance():
     assert server.bodies[0]["params"] == {"name": "get_balance", "arguments": {}}
 
 
+@pytest.mark.parametrize("payload", [{}, {"balance": None}, {"balance": "lots"}])
+def test_unreadable_balance_raises(payload):
+    server = Server(lambda name, arguments: tool_result(payload, structured=True))
+    with pytest.raises(McpError, match="unreadable"):
+        make(server).get_balance()
+
+
 def test_jsonrpc_error_raises():
     server = Server(lambda name, arguments: {"error": {"code": -32602, "message": "Invalid params"}})
     with pytest.raises(McpError, match="Invalid params"):
