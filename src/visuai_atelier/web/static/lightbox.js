@@ -21,7 +21,8 @@
   var toastsPlace = toasts ? toasts.nextSibling : null;
 
   var group = null;
-  var current = null; // the group member shown: the trigger, then the member stepped to
+  var opener = null; // the element clicked to open the lightbox
+  var current = null; // the group member shown: the opener, then the member stepped to
   var src = "";
   var index = 0;
   var detailsUrl = "";
@@ -36,6 +37,13 @@
     return Array.prototype.filter.call(document.querySelectorAll("[data-lightbox]"), function (element) {
       return element.getAttribute("data-lightbox") === group && !element.closest("[hidden]");
     });
+  }
+
+  // The element of a group for an image; htmx may have replaced the one held before.
+  function memberFor(name, source) {
+    return Array.prototype.filter.call(document.querySelectorAll("[data-lightbox]"), function (element) {
+      return element.getAttribute("data-lightbox") === name && element.getAttribute("data-src") === source;
+    })[0] || null;
   }
 
   function position(list) {
@@ -104,6 +112,7 @@
   }
 
   function open(trigger) {
+    opener = trigger;
     group = trigger.getAttribute("data-lightbox");
     var list = members();
     show(trigger, list.indexOf(trigger), list.length);
@@ -128,6 +137,7 @@
       return;
     }
     var shown = src;
+    var shownGroup = group;
     var path = new URL(member.getAttribute("data-details"), window.location.href).searchParams.get("path") || "";
     var failed = dialog.getAttribute("data-delete-failed");
     var body = new FormData();
@@ -153,7 +163,10 @@
           return;
         }
         toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)));
-        (member.closest(".tile") || member).remove();
+        var gone = member.isConnected ? member : memberFor(shownGroup, shown);
+        if (gone) {
+          (gone.closest(".tile") || gone).remove();
+        }
         document.dispatchEvent(new CustomEvent("lightbox:deleted", { detail: { src: shown, path: path } }));
         if (dialog.open && src === shown && !step(1) && !step(-1)) {
           dialog.close();
@@ -226,7 +239,7 @@
   });
 
   // htmx may replace the tiles while the lightbox is open (job page polling, library reload):
-  // counter and arrows follow the new ones.
+  // the shown element, counter and arrows follow the new ones.
   document.addEventListener("htmx:afterSwap", function (event) {
     if (!dialog.open || details.contains(event.target)) {
       return;
@@ -234,6 +247,7 @@
     var list = members();
     var at = position(list);
     if (at !== -1) {
+      current = list[at];
       index = at;
       showPlace(at, list.length);
     }
@@ -245,15 +259,15 @@
     }
   });
 
-  // Focus goes back to the image shown last: its element, or the one that replaced it.
+  // Focus goes back to the opener, or to the element that replaced it.
   dialog.addEventListener("close", function () {
-    var list = members();
-    var at = position(list);
-    var back = current && current.isConnected ? current : at !== -1 ? list[at] : null;
+    var back = opener && (opener.isConnected ? opener :
+      memberFor(opener.getAttribute("data-lightbox"), opener.getAttribute("data-src")));
     if (toasts) {
       toastsHome.insertBefore(toasts, toastsPlace);
     }
     group = null;
+    opener = null;
     current = null;
     src = "";
     detailsUrl = "";
