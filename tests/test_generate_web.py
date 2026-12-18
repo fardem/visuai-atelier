@@ -1112,7 +1112,7 @@ def test_cost_cards(web):
     summary = generate_module.costs_summary(web.app.state.db, "Film", web.clock())
     assert summary == {"today": 10, "days30": 30, "total": 70}
     page = web.client.get("/projects/Film/costs").text
-    assert cost_cards(page) == ["Today 10 credits $0.010", "Last 30 days 30 credits $0.030",
+    assert cost_cards(page) == ["Today (UTC) 10 credits $0.010", "Last 30 days 30 credits $0.030",
                                 "All time 70 credits $0.070"]
     assert page.index("cost-card") < page.index('<tr class="cost">')  # above the table
 
@@ -1132,11 +1132,11 @@ def test_cost_cards_count_whole_utc_days(web):
 
 def test_cost_cards_without_jobs(web):
     assert cost_cards(web.client.get("/projects/Film/costs").text) == [
-        "Today 0 credits $0.000", "Last 30 days 0 credits $0.000", "All time 0 credits $0.000"]
+        "Today (UTC) 0 credits $0.000", "Last 30 days 0 credits $0.000", "All time 0 credits $0.000"]
 
 
-@pytest.mark.parametrize("lang,labels", [("de", ["Heute", "Letzte 30 Tage", "Gesamt"]),
-                                         ("tr", ["Bugün", "Son 30 gün", "Tümü"])])
+@pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt"]),
+                                         ("tr", ["Bugün (UTC)", "Son 30 gün", "Tümü"])])
 def test_cost_cards_translated(web, lang, labels):
     web.client.post("/language", data={"lang": lang})
     cards = cost_cards(web.client.get("/projects/Film/costs").text)
@@ -1762,7 +1762,7 @@ def test_minimax_shows_prompt_enhancement_on(web):
     assert 'name="prompt_enhancement"' not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
 
 
-@pytest.mark.parametrize("lang,label", [("de", "Prompt-Verbesserung"), ("tr", "İstem iyileştirme")])
+@pytest.mark.parametrize("lang,label", [("de", "Prompt-Verbesserung"), ("tr", "Prompt iyileştirme")])
 def test_prompt_enhancement_label_translated(web, lang, label):
     web.client.post("/language", data={"lang": lang})
     assert label in model_fields(web, provider="minimax", model="minimax-h3-image")
@@ -1797,7 +1797,7 @@ def test_foreign_setting_ignored_after_switch(web):
 @pytest.mark.parametrize("lang,hint", [
     ("en", "“off” keeps your prompt word for word; only without reference images."),
     ("de", "„off“ übernimmt den Prompt wörtlich; nur ohne Referenzbilder."),
-    ("tr", "“off” istemi aynen kullanır; yalnızca referans görsel olmadan.")])
+    ("tr", "“off” promptu aynen kullanır; yalnızca referans görsel olmadan.")])
 def test_prompt_enhancement_hint_shown(web, lang, hint):
     web.client.post("/language", data={"lang": lang})
     assert hint in model_fields(web, provider="minimax", model="minimax-h3-image")

@@ -35,6 +35,7 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - **Use as reference** is not offered for trash images.
 - A request from a script without a valid session gets `401` with a JSON error instead of a redirect to the login.
 - The reAPI address must not point to `100.64.0.0/10` (carrier-grade NAT, Tailscale) either.
+- Texts: the cost card reads **Today (UTC)**, the hint in the reference row names the **Library**, and Turkish says "Prompt iyileştirme" like its other prompt labels.
 
 ### Fixed
 

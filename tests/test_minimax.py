@@ -90,7 +90,7 @@ def test_minimax_reference_limits():
 
 
 @pytest.mark.parametrize("lang,label", [("en", "Prompt enhancement"), ("de", "Prompt-Verbesserung"),
-                                        ("tr", "İstem iyileştirme")])
+                                        ("tr", "Prompt iyileştirme")])
 def test_prompt_enhancement_label(lang, label):
     assert Translator().t(lang, "generate.prompt_enhancement") == label
 
@@ -110,6 +110,6 @@ def test_minimax_enhancement_on_with_references_allowed():
 @pytest.mark.parametrize("lang,text", [
     ("en", "Prompt enhancement can only be turned off without reference images."),
     ("de", "Die Prompt-Verbesserung lässt sich nur ohne Referenzbilder abschalten."),
-    ("tr", "İstem iyileştirme yalnızca referans görsel olmadan kapatılabilir.")])
+    ("tr", "Prompt iyileştirme yalnızca referans görsel olmadan kapatılabilir.")])
 def test_enhancement_with_references_message(lang, text):
     assert Translator().t(lang, "error.enhancement_with_references") == text
