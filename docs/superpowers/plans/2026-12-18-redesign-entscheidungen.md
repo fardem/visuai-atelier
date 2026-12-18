@@ -65,6 +65,13 @@ falls die Entscheidung falsch war.
 | R-X | Türkisch einheitlich „Prompt“; im Deutschen Knöpfe im Infinitiv, Meldungen in der Du-Form. | einige Texte |
 | R-Y | Eine zweite kurze Runde für die restlichen Kommentar-Kleinigkeiten. | ein Commit |
 
+### README
+
+| Nr. | Entscheidung | Kosten, falls falsch |
+|---|---|---|
+| R-Z | Die README nennt die Großansicht „Large view“ wie `en.json`. Die Einstellungsseite wird ganz aufgenommen, mit den Pfaden aus Docker (`/atelier/base`, `/atelier/data`). Alle Screenshots stammen aus einem Datenstand. | eine weitere Aufnahmerunde |
+| R-AA | Die Korrekturrunde nimmt jeden Befund der Prüfung, auch die kleinen. Das Häkchen, das auf dem Handy in der kleinen Galerieansicht den Umbenennen-Knopf überdeckte, wird in einem eigenen Commit behoben. | eine etwas größere Runde |
+
 ## Offen gelassen
 
 Die Schlussprüfung hat jede zurückgestellte Kleinigkeit der drei Stufen einzeln bewertet. Was „vor dem Abschluss beheben“
