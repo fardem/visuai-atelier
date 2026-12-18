@@ -18,6 +18,7 @@ falls die Entscheidung falsch war.
 | R6 | Auf Wunsch: am Ende Screenshots und eine neue englische README. | – |
 | R7 | Auf Wunsch: jede Aufgabe und jede Prüfung bekommt `CLAUDE.md` §1–3 als Regel; am Ende eine Textbereinigung. | – |
 | R8 | Der Auftrag wird unter derselben Sperre angelegt wie der Schlüsseltausch in den Einstellungen (zuerst offen gelassen, nach der Prüfung geändert). | kurze Wartezeit beim Speichern |
+| – | Die Tastatursteuerung der Chips prüft, ob `event.key` fehlt (Chrome-Autofill löst sonst einen Fehler aus); in derselben Korrekturrunde. | – |
 | R9 | Das Feld für den reAPI-Schlüssel hat `autocomplete="new-password"`, damit der Browser dort nicht das Login-Passwort einsetzt. | keine |
 | R10 | Ein unlesbares Guthaben zählt als MCP-Fehler; gespeichert bleibt gespeichert. | – |
 | R11 | Kommentare nennen gekoppelte Stellen mit Datei und Name. | – |
