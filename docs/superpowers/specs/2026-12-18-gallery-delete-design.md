@@ -20,8 +20,24 @@ Bilder in der Galerie löschen können, ohne dass ein Fehlgriff sofort endgülti
 - Das Rohbild in `_original` bleibt, wie beim Verwerfen im Eingang.
 - Der Ergebnis-Eintrag in der Datenbank bekommt den Status `deleted` (saved_path leer, meta_path zeigt in den Papierkorb). Die Auftragsseite zeigt das Bild dann nicht mehr. Keine Schemaänderung (Status ist freier Text).
 - Die stündliche Aufräumrunde löscht in jedem Projekt Tagesordner unter `_trash`, die älter als `TRASH_DAYS` Tage sind (Ordnername `JJJJ-MM-TT`, UTC). Andere Dateien und Ordner im Papierkorb bleiben unberührt; Verknüpfungen werden nie verfolgt.
-- Wiederherstellen: von Hand über die Windows-Freigabe (Datei zurückschieben). Meldung nach dem Löschen nennt Ordner und Frist.
+- Wiederherstellen: siehe „Papierkorb wie Kriterion“ unten; von Hand über die Freigabe geht es weiterhin.
 - Inbox bleibt bei „Discard“. Ordner löschen gehört nicht dazu.
+
+## Papierkorb wie Kriterion (Nutzer, 18.12.2026)
+
+Nutzer: „Also kriterion hatt das anders gelöst.“, dann nach dem Vorschlag „Mit Symbolen die über das Bild erscheinen. Auch das download button.“
+
+Vorbild Kriterion (`fardem/kriterion`, Code gelesen): Papierkorb in der App sichtbar, Liste der Löschungen der letzten 30 Tage mit Löschdatum und Resttagen, je Zeile „Wiederherstellen“ (an den alten Ort, fehlender Ordner wird neu angelegt) und „Endgültig löschen“; Löschungen stehen in der Datenbank; Aufräumen beim Start und stündlich; Rückfrage als eigener Dialog mit rotem Knopf und Fokus auf „Abbrechen“; Symbole oben rechts über dem Bild, mit Maus erst beim Darüberfahren, ohne Maus immer sichtbar; Papierkorb-Symbol wird beim Darüberfahren rot.
+
+Für Visu.AI Atelier:
+
+- **Tabelle `trash`** (neue Migration): je gelöschtem Bild Projekt, alter Pfad, Pfad im Papierkorb, Beschreibung vorher/im Papierkorb, Ergebnis-Eintrag, Löschzeit. Die Dateien bleiben in `_trash/<Tag>/…` auf dem NAS.
+- **Seite Papierkorb** je Projekt (`/projects/<Projekt>/trash`), verlinkt in der Galerie mit Anzahl. Kacheln mit Vorschau, Name, Herkunftsordner, Löschdatum, verbleibende Tage; neueste zuerst. Einträge, deren Datei über die Freigabe entfernt wurde, fallen beim Anzeigen weg.
+- **Wiederherstellen**: Bild zurück in seinen alten Ordner (fehlt er, wird er angelegt), alter Name, bei Belegung `-2`; Beschreibung zurück nach `_meta` (saved_path auf den neuen Namen); Ergebnis-Eintrag wieder `saved`. Rückbau bei Fehlern.
+- **Endgültig löschen**: Bild und Beschreibung im Papierkorb entfernen, Zeile weg.
+- **Aufräumen** stündlich und beim Start: Zeilen älter als `TRASH_DAYS` mit ihren Dateien, danach alte Tagesordner (fängt Reste ab).
+- **Symbole über dem Bild** oben rechts, Kriterion-Stil: Galerie ↓ Herunterladen und Papierkorb; Auftragsseite und Eingang ↓ Herunterladen; Papierkorb-Seite ↺ Wiederherstellen und Papierkorb (endgültig). Mit Maus beim Darüberfahren oder Tastaturfokus sichtbar, ohne Maus (Handy) immer. Gefährliche Symbole werden beim Darüberfahren rot. Jedes Symbol hat Titel und Bildschirmleser-Text. „Delete selected“ bleibt als Knopf in der Leiste.
+- **Rückfrage** als eigener Dialog (statt Browser-Fenster): Text, „Cancel“ mit Fokus, roter Knopf („Delete“ bzw. „Delete for good“). Enter oder Esc löschen nichts.
 
 ## Einstellungen (.env, optional)
 

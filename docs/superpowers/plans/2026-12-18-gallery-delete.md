@@ -46,3 +46,34 @@
 - [ ] Tests zuerst: Route löscht und leitet mit Meldung um (Anzahl, Ordner, Tage); ohne Auswahl Fehler; Inbox 403; Galerie zeigt Delete je Bild und Delete selected mit Rückfragetexten; Übersetzungen de/tr.
 - [ ] RED, umsetzen, GREEN, ganze Suite, Browsertest im Scratch (Rückfrage abbrechen → bleibt; bestätigen → weg, Datei im Papierkorb; Mehrfachauswahl; Handy nicht zu breit).
 - [ ] Commit `Add a delete button to the gallery, set version 0.6.3`; main per Fast-Forward; in den Arbeitszweig der Stufe 3 übernehmen.
+
+---
+
+## Erweiterung nach Kriterion (18.12.2026)
+
+Task 2 oben ist als Zwischenstand committet (Knöpfe unter dem Bild); Task 5 ersetzt die Knöpfe durch Symbole.
+
+### Task 3: Tabelle trash, Wiederherstellen, endgültig löschen
+
+**Files:** `db.py` (Migration 2), `fileops.py`, `maintenance.py`; Tests `test_db.py`, `test_fileops.py`, `test_maintenance.py`.
+
+**Interfaces:** `TrashItem(id, original_path, trash_path, deleted_at, days_left)`; `list_trash(settings, db, project_name, now) -> list[TrashItem]` (fehlende Dateien → Zeile weg); `restore_trashed(settings, db, project_name, trash_id) -> str` (neuer Pfad); `discard_trashed(settings, db, project_name, trash_id) -> None`; `delete_images` schreibt die Zeile; `purge_trash(settings, db, now) -> int`.
+
+- [ ] Tests zuerst: Zeile beim Löschen; Wiederherstellen (alter Ort, Unterordner neu angelegt, Name belegt → `-2`, Beschreibung zurück mit neuem saved_path, Ergebnis wieder `saved`, Rückbau bei Fehler, fremdes Projekt/unbekannte Nummer → NotFound); endgültig löschen; Liste (neueste zuerst, Resttage, verschwundene Dateien fallen weg); Aufräumen nach Zeilen und Tagesordnern.
+- [ ] Commit `Keep a list of deleted images, restore them or delete them for good`.
+
+### Task 4: Seite Papierkorb
+
+**Files:** `web/trash.py` (neu, Router), `main.py`, `templates/trash.html`, `templates/gallery.html` (Link mit Anzahl), `i18n/*.json`; Test `tests/test_trash_web.py`.
+
+- [ ] Tests zuerst: Seite listet Kacheln mit Herkunft, Datum, Resttagen; leer → Hinweis; Wiederherstellen/endgültig löschen per POST mit Meldung; unbekannte Nummer 404; fremde Herkunft 403; Galerie verlinkt mit Anzahl; Übersetzungen.
+- [ ] Commit `Add a trash page per project with restore and delete for good`.
+
+### Task 5: Symbole über dem Bild, Rückfrage-Dialog
+
+**Files:** `templates/gallery.html`, `_job_status.html`, `inbox.html`, `trash.html`, `templates/_icons.html` (neu), `base.html` (Dialog), `static/confirm.js` (neu), `static/files.js`, `static/app.css`, `i18n/*.json`; Tests `test_gallery*.py`, `test_generate_web.py`, `test_trash_web.py`.
+
+- [ ] Tests zuerst: Symbole mit `aria-label`/`title`, Formular mit `data-confirm` und Knopftext; Dialog im Grundgerüst; bestehende Download-Tests auf Symbole umstellen.
+- [ ] Commit `Show download, delete and restore as icons over the image, ask in a dialog`.
+
+### Task 6: Doku, Version 0.6.3, Browsertest, main
