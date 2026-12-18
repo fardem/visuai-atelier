@@ -4,6 +4,31 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.10.0] - 2026-12-18
+
+New Generate page. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- **Generate** is one card: model row (chips for provider · model · channel and the model's settings), prompt, numbered reference row, and an image row with aspect ratio, size, number of images, price and **Generate**. Ctrl/⌘+Enter sends.
+- **Library** on the right with the tabs **References** and **Recent**, a filter, a folder chip and **Upload**. A click on an image adds it to the reference row; the row is reordered by dragging.
+- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. A file that is not an image or exceeds `UPLOAD_MAX_MB` is reported; the others are kept.
+- A reference that was moved or deleted shows "missing" and blocks **Generate** until it is removed. The server answers such a job with `error.reference_missing`.
+- Draft per project in the browser: prompt, references, chip values and library folder. **Clear prompt and references** empties prompt and references.
+- After sending, the page stays open and shows a line with the last job.
+- **Repeat with these settings** on the job page opens **Generate** filled from that job (`?from=<job id>`), with an undo. `?ref=<path>` adds references to the row.
+- **Lightbox** (⤢ on library images and the images of a job page): ←/→ step through the images, Esc closes it. It shows size, date, model, channel and prompt, and has **Use as reference**, a download button and a delete button at the top right. Delete moves a project image into the project's trash and discards an inbox result; it is not offered for inbox images under **Recent**.
+- New endpoints: `GET /projects/{name}/details` (image details), `POST /projects/{name}/images/delete` (delete into the trash). `POST /projects/{name}/references` answers `Accept: application/json` with JSON.
+
+### Changed
+
+- `POST /results/{id}/discard` answers `204` to `Accept: application/json`.
+- Sending from the Generate page answers HTMX with `204` and an `HX-Trigger` instead of redirecting to the job page. Without JavaScript the form still opens the job page.
+
+### Removed
+
+- `GET /projects/{name}/sizes` (unused) and `static/references.js` (replaced by `generate.js`).
+
 ## [0.9.0] - 2026-12-18
 
 New look, own login, reAPI settings in the app. `.env` needs attention: `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` are taken over into the app at the first start. Delete them from `.env` afterwards; the app no longer reads them. `docker-compose.yml`: the comment at the port changed, nothing to carry over.

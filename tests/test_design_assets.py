@@ -1,4 +1,4 @@
-"""The look of 0.9.0: self-hosted fonts, the yellow palette, logo B as favicon."""
+"""Self-hosted fonts, the yellow palette, logo B as favicon."""
 
 import re
 import tomllib

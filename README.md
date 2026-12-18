@@ -271,25 +271,41 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 
 ## Generating
 
+The **Generate** page is one card with the library on its right.
+
 1. Choose a project, then **Generate**.
-2. Write the prompt, choose provider, model and channel (see below), aspect ratio, size, the model's settings and number of images. The prompt field grows with the text up to twice its height. Drag its lower right corner to make it bigger or smaller: that size becomes the new starting size and is kept in this browser.
-3. Click references from `References/` and `Images/`, or upload new ones (PNG, JPEG, WebP; existing files are never overwritten). Up to 16 can be chosen, or fewer if the model takes fewer.
-4. The price appears next to **Generate**, on the right under the prompt. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
-5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
-6. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
-7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. The download icon (↓) over the image saves it on your device, on the job page as well.
+2. The model row holds chips for provider · model · channel and the model's settings (see "Choosing the model"). Below it are the prompt and the reference row. The prompt field grows with the text up to twice its height; drag its lower right corner to change that height. The height is kept in this browser.
+3. The image row holds aspect ratio, size, number of images, the price and **Generate**. The price comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
+4. **Generate** sends exactly one job, also on a double click or with Ctrl/⌘+Enter. The page stays open and a line under the card shows the last job with a link to its page. The job page updates every 2 seconds. Without JavaScript the form is sent as a normal POST and opens the job page.
+5. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
+6. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. The download icon (↓) over the image saves it on your device, on the job page as well.
+
+The prompt, the references, the chip values and the library folder are kept per project in this browser as a draft. **Clear prompt and references** empties the first two.
+
+On a job page, **Repeat with these settings** opens **Generate** with the form filled from that job (`?from=<job id>`). **Undo** reverts it, and references that are no longer in the project are left out with a note. `?ref=<path>` adds a reference to the row.
+
+### Library and lightbox
+
+The library lists the images of `References/` and `Images/` under **References** and the 60 newest of `References/`, `Images/` and `Inbox/` under **Recent**. A filter field and a folder chip narrow the list.
+
+- A click on an image adds it to the reference row; a click on a chosen image removes it.
+- **Upload** takes PNG, JPEG and WebP; existing files are never overwritten.
+- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. A file that is not an image or is larger than `UPLOAD_MAX_MB` is reported and skipped; the others are kept.
+- If a chosen reference was moved or deleted, its tile shows "missing" and **Generate** stays blocked until it is removed.
+
+The ⤢ icon on a library image, and the images of a job page, open the lightbox. ←/→ step through the images, Esc closes it. It shows size, date and, for a generated image, model, channel and prompt, and **Use as reference** adds the image to the reference row. At the top right, ↓ downloads the image and the trash icon deletes it: a project image goes into the project's trash (see "Gallery and files"), an inbox result is discarded. Inbox images listed under **Recent** cannot be deleted there.
 
 ### Order of the references
 
-The chosen references line up under the prompt in the order you clicked them, each with its number. The model receives them in this order, so in the prompt you refer to them as image 1, image 2, …:
+The chosen references stand in a row under the prompt, each with its number. The number is the order in which the model receives them, so in the prompt you refer to them as image 1, image 2, …:
 
 > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
 
-Change the order by holding a reference and dragging it to another place: with the mouse, press and drag; on a phone or tablet, hold it with your finger for a moment, then drag. A quick swipe still scrolls the page. Tapping a reference's number makes it image 1. With the keyboard, click a reference to select it and move it with the left and right arrow keys. ✕ removes it, as does clicking it again in the list below. The list below keeps its order and shows the numbers as well. Once the model's limit is reached (16 for GPT Image and MiniMax, 14 for Nano Banana 3 and 2.1 and Seedream 5.0 Lite, 10 for Nano Banana 2 Lite and the other Seedream models), the others are greyed out until you remove one. Choosing references needs JavaScript in the browser.
+New references are appended at the end. Drag a reference to another place to reorder; on a phone or tablet, hold it for a moment first, a quick swipe still scrolls. Tapping a reference's number makes it image 1. With the keyboard, select a reference and move it with the left and right arrow keys. ✕ removes it. Once the model's limit is reached (16 for GPT Image and MiniMax, 14 for Nano Banana 3 and 2.1 and Seedream 5.0 Lite, 10 for Nano Banana 2 Lite and the other Seedream models), the other library images are greyed out until you remove one. Choosing references needs JavaScript in the browser.
 
 ### Choosing the model
 
-First the **provider**, then its **model**, then the **channel** (the channel field appears only when a model has more than one). A line under the choice shows the model's limits: references, images per job and prompt length. Aspect ratio and size work the same for every model; the Atelier always delivers the exact size.
+The model row has one chip for provider · model · channel (the channel is shown only when a model has more than one) and a chip for each of the model's settings. The **i** button shows the model's limits: references, images per job and prompt length. Aspect ratio and size work the same for every model; the Atelier always delivers the exact size.
 
 | Model | Channels | Settings |
 |---|---|---|
