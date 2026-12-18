@@ -53,7 +53,7 @@
   "back": "Zurück",
   "generate.title": "Generieren",
   "generate.submit": "Generieren",
-  "generate.no_key": "Generieren ist nicht eingerichtet: REAPI_API_KEY in der .env setzen und den Container neu starten.",
+  "generate.no_key": "Generieren ist nicht eingerichtet: den reAPI-Schlüssel in den Atelier-Einstellungen eintragen.",
   "generate.error": "Nicht gesendet",
   "generate.prompt": "Prompt",
   "generate.provider": "Anbieter",

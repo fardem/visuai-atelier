@@ -53,7 +53,7 @@
   "back": "Back",
   "generate.title": "Generate",
   "generate.submit": "Generate",
-  "generate.no_key": "Generating is not configured: set REAPI_API_KEY in the .env file and restart the container.",
+  "generate.no_key": "Generating is not configured: set the reAPI key in the Atelier settings.",
   "generate.error": "Not sent",
   "generate.prompt": "Prompt",
   "generate.provider": "Provider",

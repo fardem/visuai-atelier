@@ -16,6 +16,7 @@ import httpx
 from pydantic import SecretStr
 
 from .. import __version__
+from ..config import load_settings
 
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -155,12 +156,17 @@ class ReapiMcp:
 
 
 def main() -> None:
-    from ..config import load_settings
+    from ..db import Database
+    from .settings import import_reapi_from_env, load_reapi_config
 
     settings = load_settings()
-    if not settings.reapi_api_key:
-        raise SystemExit("REAPI_API_KEY is not set")
-    mcp = ReapiMcp(settings.reapi_mcp_url, settings.reapi_api_key)
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    import_reapi_from_env(db, settings)
+    config = load_reapi_config(db)
+    if not config.has_key:
+        raise SystemExit("no reAPI key: set it in the Atelier settings")
+    mcp = ReapiMcp(config.mcp_url, config.secret())
     payload = {"prompt": "test", "size": "1920x1088", "quality": "max", "complexity": "high",
                "output_format": "png", "n": 1}
     print("balance (credits):", mcp.get_balance())

@@ -53,7 +53,7 @@
   "back": "Geri",
   "generate.title": "Oluştur",
   "generate.submit": "Oluştur",
-  "generate.no_key": "Oluşturma ayarlanmamış: .env dosyasında REAPI_API_KEY değerini girin ve konteyneri yeniden başlatın.",
+  "generate.no_key": "Oluşturma ayarlanmamış: reAPI anahtarını Atelier ayarlarında girin.",
   "generate.error": "Gönderilmedi",
   "generate.prompt": "Prompt",
   "generate.provider": "Sağlayıcı",

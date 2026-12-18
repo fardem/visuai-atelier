@@ -112,6 +112,13 @@ class JobService:
 
     # --- creating and reading jobs ------------------------------------------------
 
+    def active_count(self) -> int:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                f"SELECT COUNT(*) AS n FROM jobs WHERE status IN ({','.join('?' * len(ACTIVE))})", ACTIVE
+            ).fetchone()
+        return row["n"]
+
     def create_job(self, req: JobRequest, client_token: str) -> str:
         """Validate and store a job; the same client token with the same values returns the same job.
 

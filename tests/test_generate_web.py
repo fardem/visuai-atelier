@@ -195,7 +195,7 @@ def test_generate_without_key(client, settings):
     create_project(settings, "Film")
     page = client.get("/projects/Film/generate")
     assert page.status_code == 200
-    assert "REAPI_API_KEY" in page.text
+    assert "Generating is not configured" in page.text
     response = client.post("/projects/Film/generate", data=form())
     assert response.status_code == 503
 

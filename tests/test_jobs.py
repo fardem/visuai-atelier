@@ -438,9 +438,14 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
     assert client.submits == []
 
 
-def test_app_without_api_key_has_no_job_service(client):
-    assert client.app.state.jobs is None
-
+def test_active_count(settings, db, project, handover, clock):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    assert service.active_count() == 0
+    first = service.create_job(request(), "tok-a")
+    service.create_job(request(), "tok-b")
+    assert service.active_count() == 2
+    service.run_job(first)
+    assert service.active_count() == 1
 
 
 def test_rejected_key_while_polling_stops_at_once(settings, db, project, handover, clock):

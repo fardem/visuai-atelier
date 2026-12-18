@@ -141,7 +141,7 @@ def generate_page(
         selected_references=references or [],
         reference_images=project_images(request, project, include_inbox=False, recursive=True),
         max_references=fields["choice"].capabilities.max_references,
-        can_generate=request.app.state.jobs is not None,
+        can_generate=request.app.state.jobs.client is not None,
         **fields,
         error=error,
         error_key=error_key,
@@ -215,8 +215,8 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
 async def submit_generation(request: Request, name: str) -> Response:
     project_or_404(request, name)
     jobs = request.app.state.jobs
-    if jobs is None:
-        raise HTTPException(status_code=503, detail="REAPI_API_KEY is not set")
+    if jobs.client is None:
+        raise HTTPException(status_code=503, detail="no reAPI key is set")
     values, references = await read_generation_form(request)
     try:
         if not values["client_token"]:
@@ -265,8 +265,7 @@ async def upload_references(request: Request, name: str) -> Response:
 
 
 def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
-    jobs = request.app.state.jobs
-    job = jobs.get_job(job_id) if jobs is not None else None
+    job = request.app.state.jobs.get_job(job_id)
     if job is None:
         raise not_found()
     return job
@@ -296,6 +295,8 @@ async def recheck_job(request: Request, job_id: str) -> Response:
     """Ask reAPI again for a failed or unknown job and fetch its images. Never resends."""
     _job_or_404(request, job_id)
     jobs = request.app.state.jobs
+    if jobs.client is None:
+        raise HTTPException(status_code=503, detail="no reAPI key is set")
     if not await run_in_threadpool(jobs.claim_recheck, job_id):
         raise HTTPException(status_code=409, detail="this job cannot be checked again")
     run_in_worker(request.app, jobs.continue_job, job_id)

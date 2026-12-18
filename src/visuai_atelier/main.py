@@ -18,10 +18,11 @@ from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
 from .maintenance import housekeeping
-from .reapi.client import ReapiClient
-from .reapi.mcp import ReapiMcp
+from .reapi.services import ReapiFactory, build_reapi, close_quietly
+from .reapi.settings import import_reapi_from_env, load_reapi_config
 from .web import gallery_actions, generate, inbox, pages, trash, webtemp_routes
 from .web.deps import STATIC_DIR, same_origin_middleware
+from .web.generate import run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
@@ -48,24 +49,34 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             logger.exception("housekeeping failed")
 
 
-def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_client=None, mcp=None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock = utcnow,
+    reapi_client=None,
+    mcp=None,
+    reapi_factory: ReapiFactory | None = None,
+) -> FastAPI:
     """Build the FastAPI app. Without arguments, settings come from the environment.
 
-    Generation needs REAPI_API_KEY; without it the app runs with projects and gallery only.
+    Generation needs the reAPI key from the Atelier settings; without it the app runs with projects and
+    gallery only. `reapi_client` and `mcp` replace what the factory would build (tests).
     """
     settings = settings or load_settings()
     if settings.umask is not None:
         os.umask(settings.umask)  # before anything is written: applies to every new file and folder
     db = Database(settings.data_dir / "atelier.db")
     handover = create_handover(settings, db, clock)
-    owns_client = False
-    has_key = bool(settings.reapi_api_key and settings.reapi_api_key.get_secret_value())
-    if reapi_client is None and has_key:
-        reapi_client = ReapiClient(settings.reapi_base_url, settings.reapi_api_key)
-        owns_client = True
-    if mcp is None and has_key:
-        mcp = ReapiMcp(settings.reapi_mcp_url, settings.reapi_api_key)
-    jobs = JobService(settings, db, handover, reapi_client, clock) if reapi_client is not None else None
+    db.migrate()
+    import_reapi_from_env(db, settings)
+    factory = reapi_factory or build_reapi
+    if reapi_client is None and mcp is None:
+        reapi_client, mcp = factory(load_reapi_config(db))
+    elif reapi_client is None or mcp is None:
+        built_client, built_mcp = factory(load_reapi_config(db))
+        reapi_client = reapi_client if reapi_client is not None else built_client
+        mcp = mcp if mcp is not None else built_mcp
+    injected = [obj for obj in (reapi_client, mcp) if obj is not None]  # the caller closes these
+    jobs = JobService(settings, db, handover, reapi_client, clock)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -78,8 +89,8 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
         workers: set[asyncio.Future] = app.state.workers
-        if jobs is not None:
-            workers.add(asyncio.ensure_future(asyncio.to_thread(jobs.resume_pending)))
+        if jobs.client is not None:
+            run_in_worker(app, jobs.resume_pending)
         try:
             yield
         finally:
@@ -87,14 +98,12 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-            if jobs is not None:
-                jobs.stop()  # running jobs stop polling and are resumed at the next start
+            jobs.stop()  # running jobs stop polling and are resumed at the next start
             if workers:
                 await asyncio.wait(workers, timeout=10)
-            if owns_client:
-                reapi_client.close()
-            if isinstance(mcp, ReapiMcp):
-                mcp.close()
+            current = [jobs.client, app.state.mcp]
+            for obj in (*app.state.retired_reapi, *(o for o in current if o is not None and o not in injected)):
+                close_quietly(obj)
 
     app = FastAPI(
         title="Visu.AI Atelier",
@@ -110,6 +119,9 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     app.state.handover = handover
     app.state.jobs = jobs
     app.state.mcp = mcp
+    app.state.reapi_factory = factory
+    app.state.reapi_lock = threading.Lock()
+    app.state.retired_reapi = []  # replaced clients, closed at shutdown: a worker may still use one
     app.state.balance_cache = {"at": None, "value": None}
     app.state.balance_lock = threading.Lock()
     app.state.workers = set()  # job threads, awaited briefly on shutdown
