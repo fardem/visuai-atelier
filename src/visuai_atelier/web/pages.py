@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -75,7 +75,16 @@ def _projects_page(request: Request, status_code: int = 200, error: str | None =
     )
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/", response_model=None)
+def start_page(request: Request) -> HTMLResponse | RedirectResponse:
+    """The Generate page of the last chosen project; the project list if there is none (or its folder is gone)."""
+    name = current_project(request)
+    if name is None:
+        return _projects_page(request)
+    return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
+
+
+@router.get("/projects", response_class=HTMLResponse)
 def projects_page(request: Request) -> HTMLResponse:
     return _projects_page(request)
 
@@ -98,7 +107,7 @@ def new_project(request: Request, name: str = Form(...)) -> HTMLResponse | Redir
     except FileExistsError:
         return _projects_page(request, 409, "projects.error.exists")
     request.app.state.db.set_setting("ui.current_project", name)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
 def _select(request: Request, name: str) -> RedirectResponse:

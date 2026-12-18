@@ -1,3 +1,4 @@
+import shutil
 import os
 
 import pytest
@@ -203,3 +204,42 @@ def test_projects_page_names_unusable_folders(client, settings):
     (settings.base_dir / "Shot.").mkdir()
     page = client.get("/").text
     assert "Shot." in page
+
+
+def test_start_page_without_project_shows_the_project_list(client):
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 200
+    assert 'action="/projects"' in response.text
+
+
+def test_start_page_opens_generate_of_the_last_project(client):
+    client.post("/projects", data={"name": "Film"})
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/projects/Film/generate"
+
+
+def test_start_page_falls_back_when_the_last_project_is_gone(client, settings):
+    client.post("/projects", data={"name": "Film"})
+    shutil.rmtree(settings.base_dir / "Film")
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 200
+    assert 'action="/projects"' in response.text
+
+
+def test_project_list_has_its_own_address(client):
+    client.post("/projects", data={"name": "Film"})
+    page = client.get("/projects")
+    assert page.status_code == 200
+    assert 'action="/projects"' in page.text
+    assert '<a href="/projects">' in page.text
+
+
+def test_new_project_opens_its_generate_page(client):
+    response = client.post("/projects", data={"name": "Film"}, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/generate"
+
+
+def test_project_name_with_space_redirects_quoted(client):
+    client.post("/projects", data={"name": "Mein Film"})
+    assert client.get("/", follow_redirects=False).headers["location"] == "/projects/Mein%20Film/generate"

@@ -17,7 +17,7 @@
     <a class="brand" href="/">Visu.AI Atelier</a>
     <nav class="nav">
       {% block nav %}
-      <a href="/">{{ t('nav.projects') }}</a>
+      <a href="/projects">{{ t('nav.projects') }}</a>
       {% if current_project %}
       <a href="/projects/{{ current_project | urlencode }}/generate">{{ t('nav.generate') }}</a>
       <a href="/projects/{{ current_project | urlencode }}/inbox">{{ t('nav.inbox') }}</a>
