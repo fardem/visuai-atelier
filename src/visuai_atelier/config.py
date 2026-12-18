@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     data_dir: Path
     public_base_url: str
 
-    # reAPI (needed from build phase 2 on). URLs default to reAPI's documented endpoints.
+    # reAPI: the key and addresses now live in the database (reapi/settings.py). REAPI_* here is only
+    # read once, to take over values from an older installation; delete them from .env afterwards.
     reapi_api_key: SecretStr | None = None
     reapi_base_url: str = "https://api.reapi.ai/v1"
     reapi_mcp_url: str = "https://api.reapi.ai/api/mcp"

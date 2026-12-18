@@ -191,5 +191,6 @@
   "generate.remove_reference": "Herausnehmen",
   "generate.model_info": "bis {references} Referenzen · bis {count} Bilder · Prompt bis {prompt} Zeichen",
   "generate.over_references": "Dieses Modell nimmt höchstens {max} Referenzen. Nimm {extra} heraus.",
-  "generate.over_prompt": "Der Prompt hat {length} Zeichen; dieses Modell nimmt höchstens {max}."
+  "generate.over_prompt": "Der Prompt hat {length} Zeichen; dieses Modell nimmt höchstens {max}.",
+  "settings.reapi.error.url": "Die Adresse muss mit https:// beginnen und darf nicht ins eigene Netz zeigen."
 }

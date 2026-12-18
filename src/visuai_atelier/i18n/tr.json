@@ -191,5 +191,6 @@
   "generate.remove_reference": "Çıkar",
   "generate.model_info": "en fazla {references} referans · en fazla {count} görsel · prompt en fazla {prompt} karakter",
   "generate.over_references": "Bu model en fazla {max} referans alır. {extra} tanesini çıkarın.",
-  "generate.over_prompt": "Prompt {length} karakter; bu model en fazla {max} karakter alır."
+  "generate.over_prompt": "Prompt {length} karakter; bu model en fazla {max} karakter alır.",
+  "settings.reapi.error.url": "Adres https:// ile başlamalı ve kendi ağınızı göstermemeli."
 }
