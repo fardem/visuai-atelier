@@ -302,6 +302,7 @@ def test_references_published_and_released(settings, db, project, handover, cloc
 @pytest.mark.parametrize("family,variant,formats,max_pixels", [
     ("doubao-seedream-5-0-lite", "", ("png", "jpg"), 36_000_000),
     ("gpt-image-2.6", "sunburst", None, None),
+    ("kling-image-4-0", "", ("png", "jpg"), None),
 ])
 def test_job_passes_reference_formats(settings, db, project, handover, clock, family, variant, formats, max_pixels):
     job = run(make_service(settings, db, handover, FakeClient(), clock),
