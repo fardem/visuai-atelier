@@ -125,7 +125,7 @@ def test_old_name_is_gone():
     # The history keeps the old name: earlier changelog entries, specs and plans.
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     current = [name for name in files if name != "CHANGELOG.md" and not name.startswith("docs/superpowers/")
-               and not name.endswith((".png", ".ico", ".woff2", ".min.js"))]
+               and not name.endswith((".png", ".webp", ".ico", ".woff2", ".min.js"))]
     assert [name for name in current if OLD_NAME.search((ROOT / name).read_text("utf-8"))] == []
 
 
