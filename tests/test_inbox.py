@@ -279,8 +279,7 @@ def test_inbox_tiles_open_the_lightbox_with_keep_and_discard(client, db, project
     path = f"Inbox/{JOB[:8]}_1.png"
     assert f'data-src="/files/Film/{path}"' in link
     assert f'data-details="/projects/Film/details?path={path}&amp;from=inbox"' in link
-    assert f'data-delete="/results/{result_id}/discard"' in link
-    assert 'data-restore="/projects/Film/trash/restore"' in link
+    assert "data-delete" not in link and "data-restore" not in link  # Discard is in the details only
     assert f'<input type="checkbox" name="ids" value="{result_id}" form="discard-form"' in page
     assert 'action="/projects/Film/inbox/discard"' in page
     assert client.get("/static/inbox.js").status_code == 200

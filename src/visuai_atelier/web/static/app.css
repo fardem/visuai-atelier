@@ -3553,6 +3553,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 
   .lightbox-details {
+    min-height: auto; /* the row grows with the details, so the dialog scrolls and the panel keeps its background */
     overflow: visible;
     padding: 14px max(14px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px))
       max(14px, env(safe-area-inset-left, 0px));

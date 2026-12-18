@@ -156,14 +156,4 @@
       closeKeep(null);
     }
   });
-
-  /* ---- Lightbox ---- */
-
-  document.addEventListener("lightbox:deleted", tidy);
-
-  // A restored result shows only after loading the page again.
-  document.addEventListener("lightbox:restored", function (event) {
-    var query = new URLSearchParams({ done: "restore", count: String(event.detail.count || 1) });
-    window.location.assign(window.location.pathname + "?" + query.toString());
-  });
 })();

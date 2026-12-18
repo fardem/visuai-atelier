@@ -40,7 +40,7 @@
       <figure class="tile managed" data-result="{{ r.id }}">
         <input type="checkbox" name="ids" value="{{ r.id }}" form="discard-form" aria-label="{{ t('files.select') }}: {{ name }}">
         <div class="tile-image">
-          <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox" data-delete="/results/{{ r.id }}/discard" data-restore="{{ project_url }}/trash/restore">
+          <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox">
             <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}">
           </a>
           <div class="tile-tools">
