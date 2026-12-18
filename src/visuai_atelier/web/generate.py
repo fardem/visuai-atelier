@@ -73,7 +73,7 @@ async def read_generation_form(request: Request) -> tuple[dict[str, str], list[s
 def shown_choice(values: dict[str, str]) -> Choice:
     """The valid choice closest to the form values; puts it and valid setting values back into values.
 
-    Used to show the form and to price it while the model fields are being swapped; never when sending.
+    Used to show the form and to price a draft with stale values; never when sending.
     """
     choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""))
     values.update(provider=choice.provider.key, model=choice.model.key, channel=choice.channel)
@@ -241,21 +241,7 @@ def model_fields(request: Request, name: str) -> HTMLResponse:
     row = render(request, "_model_row.html", project=name, can_generate=request.app.state.jobs.client is not None,
                  **model_fields_context(values))
     image_row = TEMPLATES.get_template("_image_row.html").render(row.context | {"oob": True})
-    return HTMLResponse(row.body.decode() + image_row, headers={"HX-Trigger": "model-updated"})
-
-
-@router.get("/sizes", response_class=HTMLResponse)
-def size_options(request: Request, aspect: str, tier: str = "", provider: str = "", model: str = "",
-                 channel: str = "") -> HTMLResponse:
-    """Size options for an aspect ratio; sizes above the chosen model's pixel limit are marked upscaled."""
-    try:
-        selected = pick_tier(aspect, tier)
-    except UserError:
-        raise HTTPException(status_code=400, detail="unknown aspect ratio") from None
-    max_pixels = resolve_choice(provider, model, channel).capabilities.max_pixels
-    response = render(request, "_tiers.html", tiers=tiers(aspect), selected=selected, max_pixels=max_pixels)
-    response.headers["HX-Trigger"] = "sizes-updated"
-    return response
+    return HTMLResponse(row.body.decode() + image_row)
 
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
@@ -268,13 +254,13 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     if mcp is not None:
         values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
         try:
-            # The aspect select fires before /sizes has swapped the size options in.
+            # A draft can carry a size tier that the chosen aspect ratio does not offer.
             values["tier"] = pick_tier(values["aspect"], values["tier"])
         except UserError:
             pass
         base = request.app.state.settings.public_base_url
         urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
-        shown_choice(values)  # the model select fires before the model fields have been swapped in
+        shown_choice(values)  # a draft can carry a model or setting values the catalog no longer offers
         try:
             req = job_request(name, values, references)
             adapter = get_adapter(req.family)

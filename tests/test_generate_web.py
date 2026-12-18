@@ -409,14 +409,6 @@ def test_generate_unknown_project_404(web):
     assert web.client.get("/projects/Nope/generate").status_code == 404
 
 
-def test_sizes_endpoint(web):
-    response = web.client.get("/sizes", params={"aspect": "9:16"})
-    assert response.status_code == 200
-    assert re.findall(r'<option value="([^"]+)"', response.text) == ["HD", "Full HD", "QHD"]
-    assert "1080×1920" in response.text
-    assert web.client.get("/sizes", params={"aspect": "7:5"}).status_code == 400
-
-
 # --- price --------------------------------------------------------------------------------
 
 
@@ -1182,7 +1174,6 @@ def test_model_fields_follow_the_model(web):
     response = web.client.get("/projects/Film/model-fields", params={
         "provider": "openai", "model": "gpt-image-2.5:flare", "channel": "standard", "quality": "max",
         "complexity": "high"})
-    assert response.headers["HX-Trigger"] == "model-updated"
     assert checked(response.text, "quality") == "max"
     assert 'name="complexity"' not in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
@@ -1197,7 +1188,7 @@ def test_model_fields_keep_size_and_count(web):
                         tier="QHD", count="3")
     assert checked(page, "aspect") == "9:16"
     assert checked(page, "tier") == "QHD"
-    assert 'name="count" value="3"' in page
+    assert checked(page, "count") == "3"
 
 
 def test_model_fields_request_carries_no_prompt(web):
@@ -1369,14 +1360,6 @@ def test_lite_marks_upscaled_sizes(web):
     assert 'type="radio" name="channel"' not in page
     assert tier_labels(page) == {"HD": "HD 1280 × 720", "Full HD": "Full HD upscaled 1920 × 1080",
                                  "QHD": "QHD upscaled 2560 × 1440", "4K UHD": "4K UHD upscaled 3840 × 2160"}
-
-
-def test_sizes_endpoint_marks_for_the_model(web):
-    text = web.client.get("/sizes", params={"aspect": "1:1", "provider": "google", "model": "nano-banana-2-lite",
-                                            "channel": "standard"}).text
-    assert ">1K · 1024×1024</option>" in text
-    assert ">2K · 2048×2048 · upscaled</option>" in text
-    assert "upscaled" not in web.client.get("/sizes", params={"aspect": "1:1"}).text
 
 
 def test_aspect_radios_send_the_model(web):
