@@ -95,3 +95,15 @@ Datei- und Bezeichnername.
   offensichtlich ist.
 - Pull Request nur, wenn er verlangt wurde.
 - Ein Plan wird in einem Zug abgearbeitet. Offene Fragen werden vor dem Start gestellt, nicht zwischendurch.
+
+## 5. Gestaltung
+
+- Dunkel und ruhig, Akzent Gelb `#fbbf24`, Hover `#fcd34d`. Kein Orange: Orange gehört zu Kriterion.
+- Farben, Radien, Schriften und Dauer stehen als Variablen im Token-Block von `web/static/app.css`. Außerhalb davon
+  keine neuen Farbwerte.
+- Logo ist „V.“ (`web/static/logo.svg`), auch als Favicon.
+- Schriften liegen in `web/static/fonts/`. Der Browser lädt nichts von fremden Servern.
+- Hover-Zustände und kurze Übergänge (120–160 ms) sind erwünscht. Bei `prefers-reduced-motion: reduce` keine
+  Bewegung.
+- Keine verspielten Effekte: nichts am Mauszeiger, keine Schleife außer dem Drehsymbol laufender Aufträge.
+- Kompakt: Was zusammengehört, steht in einer Zeile. Auswahl über Chips oder Dropdowns statt großer Felder.
