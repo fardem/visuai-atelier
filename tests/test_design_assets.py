@@ -1,4 +1,4 @@
-"""Self-hosted fonts, the yellow palette, logo B as favicon."""
+"""Self-hosted fonts, the yellow palette, the logo "V." as favicon."""
 
 import re
 import tomllib

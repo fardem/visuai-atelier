@@ -147,7 +147,7 @@ class ReapiMcp:
             messages = [body] if isinstance(body, dict) else []
         message = next((m for m in messages if m.get("id") == request_id), None)
         if message is None:
-            # Errors about the session itself come back without our id.
+            # Errors about the session itself come back without request_id.
             message = next((m for m in messages if "error" in m), None)
         if message is None:
             raise McpError(f"MCP HTTP {response.status_code}: no answer to {method}")
