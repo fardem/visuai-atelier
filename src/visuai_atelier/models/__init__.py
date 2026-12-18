@@ -96,10 +96,11 @@ from .nano_banana import NanoBanana2LiteAdapter, NanoBanana3Adapter, NanoBanana2
 from .minimax import MiniMaxH3Adapter  # noqa: E402
 from .qwen import Qwen2Adapter, Qwen3Adapter, Qwen21Adapter  # noqa: E402
 from .wan import WanAdapter  # noqa: E402
+from .z_image import ZImageAdapter, ZImageProAdapter  # noqa: E402
 from .seedream import (  # noqa: E402
     Seedream50FlashAdapter, Seedream50LiteAdapter, Seedream50ProAdapter, Seedream55Adapter)
 
 ADAPTERS.update({adapter.family: adapter for adapter in (
     Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
     Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter, MiniMaxH3Adapter,
-    Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter)})
+    Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter, ZImageProAdapter, ZImageAdapter)})
