@@ -3,7 +3,7 @@
 import asyncio
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
@@ -19,6 +20,7 @@ from ..models import GenerationSpec, get_adapter
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
+from ..projects import NotFound, project_dir
 from ..reapi.mcp import McpError
 from .deps import TEMPLATES, age_parts, json_error, render, wants_json
 from .pages import not_found, project_or_404
@@ -37,6 +39,7 @@ DEFAULTS = {
 FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
+COST_DAYS = 30
 
 
 def run_in_worker(app, func, *args) -> None:
@@ -349,10 +352,27 @@ def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
             "partly_failed": partly_failed(job["error_message"])}
 
 
+def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
+    """Each reference of the job in order, and whether its file is still in the project."""
+    try:
+        project = project_dir(request.app.state.settings, job["project"])
+    except NotFound:
+        return [(path, False) for path in job["references"]]
+    states = []
+    for path in job["references"]:
+        try:
+            JobService._reference_file(project, path)
+            states.append((path, True))
+        except UserError:
+            states.append((path, False))
+    return states
+
+
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = _job_or_404(request, job_id)
-    return render(request, "job_status.html", **_status_context(request, job))
+    return render(request, "job_status.html", references=reference_states(request, job),
+                  **_status_context(request, job))
 
 
 @router.get("/jobs/{job_id}/status", response_class=HTMLResponse)
@@ -377,26 +397,50 @@ async def recheck_job(request: Request, job_id: str) -> Response:
 
 
 @router.get("/projects/{name}/jobs", response_class=HTMLResponse)
-def jobs_page(request: Request, name: str) -> HTMLResponse:
+def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
+    """Running jobs first, then the newest; `part=list` answers only the list, which reloads itself while one runs."""
     project_or_404(request, name)
     with request.app.state.db.connect() as conn:
         rows = [
             dict(row)
             for row in conn.execute(
-                """SELECT id, status, model_id, aspect, tier, count, prompt, credits, estimated_credits, created_at
-                   FROM jobs WHERE project = ? ORDER BY created_at DESC LIMIT ?""",
-                (name, JOB_HISTORY_LIMIT),
+                f"""SELECT id, status, model_id, count, prompt, credits, estimated_credits, created_at
+                    FROM jobs WHERE project = ?
+                    ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
+                (name, *ACTIVE, JOB_HISTORY_LIMIT),
             )
         ]
-    return render(request, "jobs.html", project=name, jobs=rows, limit=JOB_HISTORY_LIMIT)
+    context = {"project": name, "jobs": rows, "running": any(row["status"] in ACTIVE for row in rows)}
+    if part == "list":
+        return render(request, "_job_list.html", **context)
+    return render(request, "jobs.html", limit=JOB_HISTORY_LIMIT, **context)
 
 
 # --- costs and balance ------------------------------------------------------------------
 
 
+def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
+    """Credits charged for the project's jobs created today, in the last 30 days (today included) and in all.
+
+    Days are UTC days.
+    """
+    today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    with db.connect() as conn:
+        # created_at is UTC ISO text (JobService.create_job), so comparing the text compares the times.
+        row = conn.execute(
+            """SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN credits END), 0) AS today,
+                      COALESCE(SUM(CASE WHEN created_at >= ? THEN credits END), 0) AS days30,
+                      COALESCE(SUM(credits), 0) AS total
+               FROM jobs WHERE project = ? AND credits IS NOT NULL""",
+            (today.isoformat(), (today - timedelta(days=COST_DAYS - 1)).isoformat(), project),
+        ).fetchone()
+    return dict(row)
+
+
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)
 def costs_page(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
+    summary = costs_summary(request.app.state.db, name, request.app.state.clock())
     with request.app.state.db.connect() as conn:
         rows = [
             dict(row)
@@ -414,7 +458,8 @@ def costs_page(request: Request, name: str) -> HTMLResponse:
             (name,),
         ).fetchone()
     total = sum(row["credits"] for row in rows)
-    return render(request, "costs.html", project=name, rows=rows, total=total, unknown=dict(unknown))
+    return render(request, "costs.html", project=name, summary=summary, rows=rows, total=total,
+                  unknown=dict(unknown))
 
 
 @router.get("/balance", response_class=HTMLResponse)

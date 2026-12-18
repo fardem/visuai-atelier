@@ -6,6 +6,18 @@
   <a href="/projects/{{ project | urlencode }}/costs" aria-current="page">{{ t('nav.costs') }}</a>
 </nav>
 <h1>{{ t('nav.costs') }} <span class="muted">· {{ project }}</span></h1>
+{% macro cost_card(label, credits) %}
+  <section class="card cost-card">
+    <h2 class="cost-label">{{ label }}</h2>
+    <p class="cost-credits"><b>{{ credits | grouped }}</b> {{ t('credits') }}</p>
+    <p class="cost-usd mono">{{ credits | usd(3) }}</p>
+  </section>
+{% endmacro %}
+<div class="cost-cards">
+  {{ cost_card(t('costs.today'), summary.today) }}
+  {{ cost_card(t('costs.days30'), summary.days30) }}
+  {{ cost_card(t('costs.all_time'), summary.total) }}
+</div>
 <p class="muted">{{ t('costs.hint') }}</p>
 {% if rows %}
 <table>

@@ -1,21 +1,31 @@
 """The trash of a project: deleted gallery images, restore or delete for good. Changes are POSTs."""
 
+from functools import partial
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..config import Settings
 from ..errors import UserError
 from ..fileops import discard_trashed, list_trash, restore_several, restore_trashed
 from ..projects import NotFound
 from .auth import safe_next
 from .deps import json_error, render, wants_json
-from .gallery_actions import back_to_gallery, file_system_error
+from .gallery_actions import file_system_error
 from .pages import not_found, project_or_404
 
 router = APIRouter()
 NOTICES = frozenset({"restore", "discard"})
+
+
+def place_url(settings: Settings, name: str, folder: str) -> str:
+    """The page of the folder an image came from: the inbox page for the Inbox, else the gallery folder."""
+    project_url = f"/projects/{quote(name, safe='')}"
+    if folder.casefold() == settings.folder_inbox.casefold():
+        return f"{project_url}/inbox"
+    return f"{project_url}/gallery?path={quote(folder)}"
 
 
 def trash_response(request: Request, name: str, status_code: int = 200,
@@ -29,7 +39,7 @@ def trash_response(request: Request, name: str, status_code: int = 200,
     return render(request, "trash.html", status_code=status_code, project=name,
                   items=list_trash(state.settings, state.db, name, state.clock()),
                   trash_days=state.settings.trash_days, trash_folder=state.settings.folder_trash,
-                  notice=notice, error=error)
+                  place_url=partial(place_url, state.settings, name), notice=notice, error=error)
 
 
 def back_to_trash(name: str, **notice: str) -> RedirectResponse:
@@ -50,7 +60,8 @@ def _with_notice(url: str, **notice: object) -> str:
 
 @router.post("/projects/{name}/trash/restore", response_model=None)
 async def restore_ids(request: Request, name: str) -> Response:
-    """Several images back at once (Undo after deleting); to `next` or to the folder of the first, with a notice."""
+    """Several images back at once (Undo after deleting); to `next` or to the page of the first one's folder, with a
+    notice."""
     project_or_404(request, name)
     form = await request.form()
     ids = [str(value) for value in form.getlist("ids")]
@@ -81,7 +92,8 @@ async def restore_ids(request: Request, name: str) -> Response:
         return RedirectResponse(_with_notice(safe_next(str(next_url)), done="restore", count=len(restored)),
                                 status_code=303)
     folder = restored[0].rpartition("/")[0]
-    return back_to_gallery(name, folder, done="restore", count=len(restored))
+    return RedirectResponse(_with_notice(place_url(state.settings, name, folder), done="restore", count=len(restored)),
+                            status_code=303)
 
 
 @router.post("/projects/{name}/trash/{trash_id}/restore", response_model=None)

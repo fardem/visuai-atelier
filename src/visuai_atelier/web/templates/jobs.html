@@ -7,25 +7,5 @@
 </nav>
 <h1>{{ t('nav.jobs') }} <span class="muted">· {{ project }}</span></h1>
 <p class="muted">{{ t('jobs.hint', limit=limit) }}</p>
-{% if jobs %}
-<table>
-  <tr>
-    <th>{{ t('jobs.created') }}</th><th>{{ t('jobs.status') }}</th><th>{{ t('job.model') }}</th>
-    <th>{{ t('generate.size') }}</th><th>{{ t('generate.count') }}</th><th>{{ t('credits') }}</th><th>{{ t('generate.prompt') }}</th>
-  </tr>
-  {% for job in jobs %}{% set status_key = 'status.' ~ job.status %}
-  <tr>
-    <td><a href="/jobs/{{ job.id }}">{{ job.created_at[:16] | replace('T', ' ') }}</a></td>
-    <td class="status-{{ job.status }}">{{ t(status_key) }}</td>
-    <td>{{ job.model_id }}</td>
-    <td>{{ job.aspect }} {{ job.tier }}</td>
-    <td>{{ job.count }}</td>
-    <td>{% if job.credits is not none %}{{ job.credits }}{% elif job.estimated_credits is not none %}<span class="muted">~{{ job.estimated_credits }}</span>{% else %}—{% endif %}</td>
-    <td class="muted">{{ job.prompt | truncate(80) }}</td>
-  </tr>
-  {% endfor %}
-</table>
-{% else %}
-<p class="muted">{{ t('jobs.empty') }}</p>
-{% endif %}
+{% include "_job_list.html" %}
 {% endblock %}

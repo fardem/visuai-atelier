@@ -240,3 +240,45 @@ def test_restore_from_the_trash_page_into_a_taken_inbox_name(web):
     assert (web.project / "Inbox" / name).read_bytes() == b"keep me"
     assert listing(web.project / "Inbox") == [f"{JOB[:8]}_1-2.png", name]
     assert f'data-src="/files/Film/Inbox/{JOB[:8]}_1-2.png"' in web.client.get("/projects/Film/inbox").text
+
+
+# --- lightbox and the original place -----------------------------------------------------------
+
+
+def test_trash_tiles_open_the_lightbox(web):
+    delete(web, ["a.png"])
+    result_id = add_result(web.app.state.db, web.project)
+    web.client.post(f"/results/{result_id}/discard")
+    page = web.client.get("/projects/Film/trash").text
+
+    a = tile(page, "a.png")
+    link = re.search(r"<a [^>]*data-lightbox[^>]*>", a).group(0)
+    assert 'data-lightbox="trash"' in link
+    assert f'href="/files/Film/{DAY}/References/a.png"' in link
+    assert f'data-src="/files/Film/{DAY}/References/a.png"' in link
+    assert "data-delete" not in a and "data-details" not in a  # the lightbox offers only Download
+    assert '<a href="/projects/Film/gallery?path=References">from References</a>' in a
+
+    inbox = tile(page, f"{JOB[:8]}_1.png")
+    assert 'data-lightbox="trash"' in inbox and "data-delete" not in inbox
+    assert '<a href="/projects/Film/inbox">from Inbox</a>' in inbox
+
+
+def test_trash_tile_from_the_top_level_links_the_gallery(web):
+    image(web.project / "top.png")
+    web.client.post("/projects/Film/gallery/delete", data={"path": "", "names": ["top.png"]})
+    assert '<a href="/projects/Film/gallery?path=">from (top level)</a>' in tile(
+        web.client.get("/projects/Film/trash").text, "top.png")
+
+
+def test_restored_inbox_result_links_the_inbox_page(web):
+    result_id = add_result(web.app.state.db, web.project)
+    web.client.post(f"/results/{result_id}/discard")
+    response = web.client.post("/projects/Film/trash/1/restore", follow_redirects=False)
+    notice = re.search(r'<p class="notice".*?</p>', web.client.get(response.headers["location"]).text, re.S).group(0)
+    assert 'href="/projects/Film/inbox"' in notice and "gallery" not in notice
+
+    web.client.post(f"/results/{result_id}/discard")
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["2"]}, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/inbox?done=restore&count=1"
+    assert "Restored: 1." in web.client.get(response.headers["location"]).text

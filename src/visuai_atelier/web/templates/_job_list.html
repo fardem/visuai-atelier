@@ -1,0 +1,23 @@
+{% from "_icons.html" import icon_generate %}
+{% if jobs %}
+<div id="job-list" class="job-list"{% if running %} hx-get="/projects/{{ project | urlencode }}/jobs?part=list" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% for job in jobs %}{% set status_key = 'status.' ~ job.status %}
+  <a class="job-row" href="/jobs/{{ job.id }}">
+    <span class="status-chip status-{{ job.status }}">{{ t(status_key) }}</span>
+    <time class="job-time mono" datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }}</time>
+    <span class="job-model mono">{{ job.model_id }}</span>
+    <span class="job-count">{% if job.count == 1 %}{{ t('jobs.image') }}{% else %}{{ t('jobs.images', count=job.count) }}{% endif %}</span>
+    <span class="job-prompt">{{ job.prompt | truncate(120) }}</span>
+    {% if job.credits is not none %}<span class="job-credits">{{ job.credits | grouped }} {{ t('credits') }}</span>
+    {% elif job.estimated_credits is not none %}<span class="job-credits muted" title="{{ t('job.estimate') }}">~{{ job.estimated_credits | grouped }} {{ t('credits') }}</span>
+    {% else %}<span class="job-credits muted">—</span>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div id="job-list" class="empty">
+  {{ icon_generate() }}
+  <p>{{ t('jobs.empty') }}</p>
+  <a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate">{{ t('nav.generate') }}</a>
+</div>
+{% endif %}

@@ -8,31 +8,31 @@
 {% if notice %}
 <p class="notice" role="status">
   {% if notice.done == 'restore' %}{{ t('trash.done.restore', name=notice.item) }}
-  <a href="/projects/{{ project | urlencode }}/gallery?path={{ notice.folder | urlencode }}">{{ t('files.open_target') }}</a>
+  <a href="{{ place_url(notice.folder) }}">{{ t('files.open_target') }}</a>
   {% else %}{{ t('trash.done.discard', name=notice.item) }}{% endif %}
 </p>
 {% endif %}
 <p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder) }}</p>
 
 {% if items %}
-<div class="grid">
-  {% for item in items %}
+<div class="grid trash-grid">
+  {% for item in items %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (item.trash_path | urlencode) %}
   <figure class="tile">
     <div class="tile-image">
-      <a href="/files/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" target="_blank" rel="noopener">
+      <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="trash" data-src="{{ file_url }}">
         <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">
       </a>
       <div class="tile-tools">
-        <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/restore">
-          <button type="submit" class="icon" title="{{ t('trash.restore') }}" aria-label="{{ t('trash.restore') }}: {{ item.name }}">{{ icon_restore() }}</button>
-        </form>
         <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/discard" data-confirm="{{ t('trash.discard_confirm', name=item.name) }}" data-confirm-yes="{{ t('trash.discard') }}">
           <button type="submit" class="icon danger" title="{{ t('trash.discard') }}" aria-label="{{ t('trash.discard') }}: {{ item.name }}">{{ icon_trash() }}</button>
         </form>
       </div>
     </div>
     <figcaption class="name">{{ item.name }}</figcaption>
-    <p class="muted meta-line"><span>{{ t('trash.from', folder=item.folder or t('files.top_level')) }}</span> · <span>{{ t('trash.deleted', date=item.deleted_at.date().isoformat()) }}</span> · <span>{% if item.days_left == 1 %}{{ t('trash.day_left') }}{% else %}{{ t('trash.days_left', count=item.days_left) }}{% endif %}</span></p>
+    <p class="muted meta-line"><a href="{{ place_url(item.folder) }}">{{ t('trash.from', folder=item.folder or t('files.top_level')) }}</a> <span>{{ t('trash.deleted', date=item.deleted_at.date().isoformat()) }}</span> <span>{% if item.days_left == 1 %}{{ t('trash.day_left') }}{% else %}{{ t('trash.days_left', count=item.days_left) }}{% endif %}</span></p>
+    <form class="trash-restore" method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/restore">
+      <button type="submit" class="btn" aria-label="{{ t('trash.restore') }}: {{ item.name }}">{{ icon_restore() }}{{ t('trash.restore') }}</button>
+    </form>
   </figure>
   {% endfor %}
 </div>

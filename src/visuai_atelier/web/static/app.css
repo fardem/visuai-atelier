@@ -1910,7 +1910,7 @@ label.check {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.job-row {
+.job-card .job-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2661,30 +2661,15 @@ body.ref-dragging * {
   }
 }
 
-/* Job status, jobs, costs */
+/* ---- Jobs, costs and the job page ---- */
 
 /* the Jobs | Costs switch above the heading */
 .content > .seg:first-child {
   margin-bottom: 1rem;
 }
 
-table.facts {
-  max-width: 900px;
-  margin-bottom: 1rem;
-}
-
-table.facts th {
-  width: 10rem;
-}
-
 .prompt {
   white-space: pre-wrap;
-}
-
-.job-status .status {
-  margin: 0.5rem 0;
-  font: 600 18px/1.3 var(--font-display);
-  letter-spacing: -0.01em;
 }
 
 .status-completed {
@@ -2700,11 +2685,172 @@ table.facts th {
   color: var(--text-secondary);
 }
 
-.job-actions {
-  display: flex;
-  flex-wrap: wrap;
+/* Status of a job as a pill: running grey with the spinner, done green, failed or unknown red. */
+.status-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.2rem 0.6rem;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.status-chip.status-completed {
+  background: var(--status-ok-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.status-chip:is(.status-failed, .status-unknown) {
+  background: var(--status-danger-soft);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+/* Job list: each row links to its job; the same column widths in every row line them up. */
+.job-list {
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.job-list .job-row {
+  display: grid;
+  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 5.5rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem 1rem;
+  gap: 0.9rem;
+  padding: 0.6rem 0.9rem;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-hairline);
+  transition: var(--transition);
+}
+
+.job-list .job-row:last-child {
+  border-bottom: 0;
+}
+
+.job-list .job-row:hover {
+  color: var(--text-primary);
+  text-decoration: none;
+  background: var(--bg-elevated);
+}
+
+.job-list .job-row:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
+}
+
+.job-row > .status-chip {
+  justify-self: start;
+}
+
+.job-time,
+.job-model {
+  font-size: 12.5px;
+}
+
+.job-model {
+  color: var(--text-primary);
+}
+
+.job-model,
+.job-prompt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-count,
+.job-credits {
+  white-space: nowrap;
+}
+
+.job-credits {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* below 900 px a row takes three lines: status, time and credits; the prompt; model and count */
+@media (max-width: 899px) {
+  .job-list .job-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "status time credits" "prompt prompt prompt" "model model count";
+    gap: 0.3rem 0.75rem;
+    padding: 0.65rem 0.8rem;
+  }
+
+  .job-row > .status-chip {
+    grid-area: status;
+  }
+
+  .job-time {
+    grid-area: time;
+    color: var(--text-muted);
+  }
+
+  .job-credits {
+    grid-area: credits;
+  }
+
+  .job-prompt {
+    grid-area: prompt;
+    color: var(--text-primary);
+  }
+
+  .job-model {
+    grid-area: model;
+    color: var(--text-muted);
+  }
+
+  .job-count {
+    grid-area: count;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+}
+
+/* Costs: three cards above the table */
+.cost-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  max-width: 900px;
+  margin-bottom: 1.25rem;
+}
+
+.cost-card {
+  padding: 0.9rem 1.1rem;
+}
+
+.cost-label {
+  margin: 0 0 0.3rem;
+  font: 600 13px/1.3 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.cost-credits {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cost-credits b {
+  font: 600 24px/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.cost-usd {
+  margin: 0.15rem 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
 }
 
 tr.total > th {
@@ -2715,6 +2861,125 @@ tr.total > th {
 .unknown-cost {
   margin-top: 1rem;
   color: var(--text-secondary);
+}
+
+/* Job page: status and results; prompt, settings and references in a card, beside them from 1100 px */
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.job-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .job-layout {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+}
+
+.job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  margin-bottom: 0.9rem;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.job-head .mono {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.job-to-inbox {
+  margin: 0.75rem 0 0;
+}
+
+.job-spec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.job-spec-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.job-spec-head .btn {
+  min-height: 30px;
+  padding: 0.25rem 0.75rem;
+  font-size: 13px;
+}
+
+.job-spec .prompt {
+  max-height: 18rem;
+  margin: 0 0 0.9rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.job-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.job-chips .aspect-shape {
+  --box: 15px;
+  color: var(--text-muted);
+}
+
+.job-spec h3 {
+  margin: 1.1rem 0 0.5rem;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.job-refs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 72px);
+  gap: 0.5rem;
+}
+
+.job-refs .tile > a,
+.job-refs .tile img {
+  border-radius: calc(var(--radius-md) - 1px);
+}
+
+.job-refs .tile > .badge {
+  top: 4px;
+  left: 4px;
+}
+
+.tile.is-missing {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding-bottom: 0.4rem;
+  font-size: 11px;
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.tile.is-missing:hover {
+  --tile-lift: 0 0 0 0 transparent;
+  border-color: var(--border-hairline);
+  transform: none;
 }
 
 /* ---- Inbox: a group per job, tiles as in the gallery, Keep opens a panel under the tile ---- */
@@ -3257,7 +3522,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 }
 
-/* Trash */
+/* Trash: the place an image came from links there; Restore under each tile */
 
 .tile > .meta-line {
   margin: 0;
@@ -3265,8 +3530,29 @@ body:has(.selection-bar:not([hidden])) .toasts {
   font-size: 12px;
 }
 
-.meta-line span {
-  white-space: nowrap;
+.meta-line > * {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.meta-line a {
+  color: inherit;
+}
+
+.meta-line a:hover {
+  color: var(--accent);
+}
+
+.trash-restore {
+  margin: 0;
+  padding: 0 0.6rem 0.6rem;
+}
+
+.trash-restore .btn {
+  width: 100%;
+  min-height: 32px;
+  padding: 0.3rem 0.6rem;
+  font-size: 13px;
 }
 
 /* Settings: cards in two columns where they fit; forms as label | field rows */
@@ -3711,6 +3997,30 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 
   .library .tile-caption {
+    display: none;
+  }
+
+  /* Costs: the three cards stay side by side */
+  .cost-cards {
+    gap: 0.5rem;
+  }
+
+  .cost-card {
+    padding: 0.7rem 0.75rem;
+  }
+
+  .cost-credits b {
+    font-size: 19px;
+  }
+
+  /* Job page and trash: two tiles per row; Restore without its icon, so the word fits */
+  .job-status .grid,
+  .trash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .trash-restore .btn svg {
     display: none;
   }
 

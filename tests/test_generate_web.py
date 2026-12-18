@@ -1007,6 +1007,211 @@ def test_costs_page_counts_jobs_with_unknown_cost(web):
     assert re.search(r'class="unknown-cost"[^<]*>[^<]*\b1\b', page)
 
 
+# --- job list, cost cards, job page --------------------------------------------------------
+
+
+def insert_job(web, job_id: str, created: str, credits: int | None = None, status: str = "completed",
+               project: str = "Film", estimated: int | None = None) -> None:
+    with web.app.state.db.connect() as conn:
+        conn.execute(
+            """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
+                   options_json, aspect, tier, target_width, target_height, count, status, credits, estimated_credits,
+                   created_at)
+               VALUES (?, ?, ?, 'gpt-image-2.6', 'sunburst', 'gpt-image-2.6-sunburst', 'standard', 'p', '[]', '{}',
+                   '16:9', 'Full HD', 1920, 1080, 1, ?, ?, ?, ?)""",
+            (job_id, job_id, project, status, credits, estimated, created),
+        )
+
+
+def text_of(html: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
+def cost_cards(page: str) -> list[str]:
+    return [text_of(card) for card in re.findall(r'<section class="card cost-card">(.*?)</section>', page, re.S)]
+
+
+def test_cost_cards(web):
+    insert_job(web, "today", "2026-12-17T08:00:00+00:00", credits=10)
+    insert_job(web, "ten-days", "2026-12-07T08:00:00+00:00", credits=20)
+    insert_job(web, "forty-days", "2026-11-07T08:00:00+00:00", credits=40)
+    insert_job(web, "no-cost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=5)
+    insert_job(web, "other", "2026-12-17T09:00:00+00:00", credits=100, project="Other")
+    summary = generate_module.costs_summary(web.app.state.db, "Film", web.clock())
+    assert summary == {"today": 10, "days30": 30, "total": 70}
+    page = web.client.get("/projects/Film/costs").text
+    assert cost_cards(page) == ["Today 10 credits $0.010", "Last 30 days 30 credits $0.030",
+                                "All time 70 credits $0.070"]
+    assert page.index("cost-card") < page.index('<tr class="cost">')  # above the table
+
+
+def test_cost_cards_count_whole_utc_days(web):
+    insert_job(web, "midnight", "2026-12-17T00:00:00+00:00", credits=1)
+    insert_job(web, "before-midnight", "2026-12-16T23:59:59.999999+00:00", credits=2)
+    insert_job(web, "first-of-30", "2026-11-18T00:00:00+00:00", credits=4)
+    insert_job(web, "day-31", "2026-11-17T23:59:59+00:00", credits=8)
+    db = web.app.state.db
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1, "days30": 7, "total": 15}
+    web.clock.advance(hours=11, minutes=59, seconds=59)  # 23:59:59 the same day
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1, "days30": 7, "total": 15}
+    web.clock.advance(seconds=1)
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 0, "days30": 3, "total": 15}
+
+
+def test_cost_cards_without_jobs(web):
+    assert cost_cards(web.client.get("/projects/Film/costs").text) == [
+        "Today 0 credits $0.000", "Last 30 days 0 credits $0.000", "All time 0 credits $0.000"]
+
+
+@pytest.mark.parametrize("lang,labels", [("de", ["Heute", "Letzte 30 Tage", "Gesamt"]),
+                                         ("tr", ["Bugün", "Son 30 gün", "Tümü"])])
+def test_cost_cards_translated(web, lang, labels):
+    web.client.post("/language", data={"lang": lang})
+    cards = cost_cards(web.client.get("/projects/Film/costs").text)
+    assert [card.split(" 0 ")[0] for card in cards] == labels
+
+
+JOB_ROW = re.compile(r'<a class="job-row" href="/jobs/([^"]+)">')
+
+
+def queued_job(web, prompt: str = "p") -> str:
+    return web.app.state.jobs.create_job(
+        JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", prompt, [], "16:9", "Full HD"), f"tok-{prompt}")
+
+
+def test_job_list_refreshes_only_while_running(web):
+    page = web.client.get("/projects/Film/jobs").text
+    assert "No jobs yet." in page and "every 3s" not in page
+    queued = queued_job(web, "waiting job")
+    web.clock.advance(minutes=5)
+    done = wait_final(web.app, generate(web, prompt="finished job"))["id"]
+
+    page = web.client.get("/projects/Film/jobs").text
+    assert JOB_ROW.findall(page) == [queued, done]  # the running job first, although older
+    assert ('<div id="job-list" class="job-list" hx-get="/projects/Film/jobs?part=list" hx-trigger="every 3s" '
+            'hx-swap="outerHTML">') in page
+    part = web.client.get("/projects/Film/jobs?part=list")
+    assert part.status_code == 200
+    assert part.text.lstrip().startswith('<div id="job-list"') and 'class="topbar"' not in part.text
+    assert 'hx-trigger="every 3s"' in part.text and JOB_ROW.findall(part.text) == [queued, done]
+
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (queued,))
+    part = web.client.get("/projects/Film/jobs?part=list").text
+    assert part.lstrip().startswith('<div id="job-list" class="job-list">')
+    assert "hx-trigger" not in part and "hx-get" not in part
+    assert JOB_ROW.findall(part) == [done, queued]  # newest first
+    assert "every 3s" not in web.client.get("/projects/Film/jobs").text
+    assert web.client.get("/projects/Nope/jobs?part=list").status_code == 404
+
+
+def job_row(page: str, job_id: str) -> str:
+    return re.search(rf'<a class="job-row" href="/jobs/{job_id}">(.*?)</a>', page, re.S).group(1)
+
+
+def test_job_rows_show_status_time_model_count_prompt_and_credits(web):
+    done = wait_final(web.app, generate(web, prompt="F1 at the harbour, " + "long " * 60))["id"]
+    queued = queued_job(web, "waiting job")
+    insert_job(web, "lost", "2026-12-16T08:30:00+00:00", status="unknown", estimated=7)
+    page = web.client.get("/projects/Film/jobs").text
+
+    row = job_row(page, done)
+    assert '<span class="status-chip status-completed">Done</span>' in row
+    assert '<time class="job-time mono" datetime="2026-12-17T12:00:00+00:00">2026-12-17 12:00</time>' in row
+    assert '<span class="job-model mono">gpt-image-2.6-sunburst</span>' in row
+    assert '<span class="job-count">1 image</span>' in row
+    assert "F1 at the harbour, long" in row and len(text_of(row)) < 250  # only the start of the prompt
+    assert '<span class="job-credits">10 credits</span>' in row
+
+    assert '<span class="status-chip status-queued">Queued</span>' in job_row(page, queued)
+    lost = job_row(page, "lost")
+    assert '<span class="status-chip status-unknown">Outcome unknown</span>' in lost
+    assert '<span class="job-credits muted" title="Estimate">~7 credits</span>' in lost
+
+
+def test_job_rows_count_images(web):
+    queued = web.app.state.jobs.create_job(
+        JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", "p", [], "16:9", "Full HD", count=3), "tok-3")
+    assert '<span class="job-count">3 images</span>' in job_row(web.client.get("/projects/Film/jobs").text, queued)
+    web.client.post("/language", data={"lang": "de"})
+    assert '<span class="job-count">3 Bilder</span>' in job_row(web.client.get("/projects/Film/jobs").text, queued)
+
+
+def job_chips(page: str) -> list[str]:
+    chips = re.search(r'<div class="job-chips">(.*?)</div>', page, re.S).group(1)
+    return [text_of(chip) for chip in re.split(r'(?=<span class="chip">)', chips) if chip.strip()]
+
+
+def test_job_page_shows_settings_chips_and_references(web):
+    prompt = "F1 at the harbour.\nImage 1 is the sheet & more"
+    job = wait_final(web.app, generate(web, prompt=prompt, references=["References/sheet.png"]))
+    page = web.client.get(f"/jobs/{job['id']}").text
+
+    head = re.search(r'<header class="job-head">(.*?)</header>', page, re.S).group(1)
+    assert '<span class="status-chip status-completed">Done</span>' in head
+    assert "gpt-image-2.6-sunburst" in head and "2026-12-17 12:00 UTC" in head
+    assert "10 credits · $0.010" in text_of(head)
+
+    assert '<p id="job-prompt" class="prompt">F1 at the harbour.\nImage 1 is the sheet &amp; more</p>' in page
+    assert re.search(r'<button type="button" class="btn" data-copy="job-prompt" data-copied="Prompt copied\." '
+                     r'data-copy-selected="[^"]+">[^<]*Copy</button>', page)
+    assert f"/static/job.js?v={__version__}" in page
+
+    assert job_chips(page) == ["Aspect ratio: 16:9", "Full HD 1920 × 1080", "Images 1", "Channel standard",
+                               "Quality max", "Complexity high"]
+
+    refs = re.search(r'<div class="job-refs">(.*?)</div>', page, re.S).group(1)
+    link = re.search(r'<a [^>]*data-lightbox[^>]*>', refs).group(0)
+    assert f'data-lightbox="refs-{job["id"]}"' in link
+    assert 'href="/files/Film/References/sheet.png"' in link and 'data-src="/files/Film/References/sheet.png"' in link
+    assert 'data-details="/projects/Film/details?path=References/sheet.png"' in link
+    assert "data-delete" not in refs
+    assert '<span class="badge">1</span>' in refs
+    assert page.index('class="job-refs"') > page.index('class="job-chips"')
+
+
+def test_job_page_marks_a_missing_reference(web):
+    job = wait_final(web.app, generate(web, references=["References/sheet.png"]))
+    (web.project / "References" / "sheet.png").unlink()
+    refs = re.search(r'<div class="job-refs">(.*?)</div>', web.client.get(f"/jobs/{job['id']}").text, re.S).group(1)
+    assert "data-lightbox" not in refs and "/thumbs/" not in refs
+    assert 'title="References/sheet.png"' in refs and "missing" in refs
+
+
+def test_job_page_shows_progress_while_running(web):
+    job_id = web.app.state.jobs.create_job(
+        JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", "p", [], "16:9", "Full HD", count=3,
+                   estimated_credits=30), "tok-3")
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'downloading' WHERE id = ?", (job_id,))
+        conn.execute(
+            """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path, width, height, status,
+                   created_at)
+               VALUES ('r1', ?, 1, '_original/x_1.png', 'Inbox/x_1.png', '_meta/x_1.json', 32, 18, 'inbox',
+                   '2026-12-17T12:01:00+00:00')""",
+            (job_id,),
+        )
+    status = web.client.get(f"/jobs/{job_id}/status").text
+    head = re.search(r'<header class="job-head">(.*?)</header>', status, re.S).group(1)
+    assert '<span class="status-chip status-downloading">Downloading</span>' in head
+    assert '<span class="job-progress mono">1 / 3</span>' in head
+    assert "Estimate ~30 credits · $0.030" in text_of(head)
+    assert f'data-status="/jobs/{job_id}/status"' in status
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'completed', credits = 20 WHERE id = ?", (job_id,))
+    head = re.search(r'<header class="job-head">(.*?)</header>', web.client.get(f"/jobs/{job_id}/status").text,
+                     re.S).group(1)
+    assert "job-progress" not in head and "20 credits · $0.020" in text_of(head)
+
+
+def test_job_page_texts_translated(web):
+    job_id = queued_job(web, "waiting job")
+    web.client.post("/language", data={"lang": "de"})
+    page = web.client.get(f"/jobs/{job_id}").text
+    assert ">Kopieren</button>" in page and 'data-copied="Prompt kopiert."' in page
+    assert "Seitenverhältnis: 16:9" in " ".join(job_chips(page))
+
+
 # --- reference order --------------------------------------------------------------------
 
 HIDDEN_REF = re.compile(r'<input type="hidden" name="references" value="([^"]*)">')

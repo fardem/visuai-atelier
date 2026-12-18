@@ -1,20 +1,51 @@
 {% extends "base.html" %}
 {% block title %}{{ t('job.title') }} – {{ job.project }}{% endblock %}
 {% block content %}
-<h1>{{ t('job.title') }} <span class="muted">· {{ job.project }}</span></h1>
-<table class="facts">
-  <tr><th>{{ t('job.model') }}</th><td>{{ job.model_id }}</td></tr>
-  <tr><th>{{ t('generate.size') }}</th><td>{{ job.aspect }} · {{ job.tier }} · {{ job.target_width }}×{{ job.target_height }}</td></tr>
-  <tr><th>{{ t('generate.count') }}</th><td>{{ job.count }}</td></tr>
-  <tr><th>{{ t('generate.prompt') }}</th><td class="prompt">{{ job.prompt }}</td></tr>
-  {% if job.references %}<tr><th>{{ t('generate.references') }}</th><td>{{ job.references | join(', ') }}</td></tr>{% endif %}
-</table>
-{% include "_job_status.html" %}
-<p class="job-actions">
-  <a class="btn" href="/projects/{{ job.project | urlencode }}/generate?from={{ job.id | urlencode }}">{{ t('job.repeat') }}</a>
-  <span>
-    <a href="/projects/{{ job.project | urlencode }}/inbox">{{ t('nav.inbox') }}</a> ·
-    <a href="/projects/{{ job.project | urlencode }}/generate">{{ t('job.again') }}</a>
-  </span>
-</p>
+{% set project_url = '/projects/' ~ (job.project | urlencode) %}
+<div class="page-head">
+  <h1>{{ t('job.title') }} <span class="muted">· {{ job.project }}</span></h1>
+  <p class="job-actions">
+    <a class="btn" href="{{ project_url }}/generate">{{ t('job.again') }}</a>
+    <a class="btn btn-primary" href="{{ project_url }}/generate?from={{ job.id | urlencode }}">{{ t('job.repeat') }}</a>
+  </p>
+</div>
+<div class="job-layout">
+  {% include "_job_status.html" %}
+  <section class="card job-spec">
+    <div class="job-spec-head">
+      <h2>{{ t('generate.prompt') }}</h2>
+      <button type="button" class="btn" data-copy="job-prompt" data-copied="{{ t('job.copied') }}" data-copy-selected="{{ t('job.copy_selected') }}">{{ t('job.copy') }}</button>
+    </div>
+    <p id="job-prompt" class="prompt">{{ job.prompt }}</p>
+    {% set w, h = job.aspect.split(':') %}
+    <div class="job-chips">
+      <span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>
+      <span class="chip"><span class="chip-value">{{ job.tier }}</span><span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span></span>
+      <span class="chip"><span class="chip-label">{{ t('generate.count') }}</span><span class="chip-value">{{ job.count }}</span></span>
+      <span class="chip"><span class="chip-label">{{ t('generate.channel') }}</span><span class="chip-value">{{ job.channel }}</span></span>
+      {% for name, value in job.options.items() %}{% set label_key = 'generate.' ~ name %}
+      <span class="chip"><span class="chip-label">{{ t(label_key) }}</span><span class="chip-value">{{ value }}</span></span>
+      {% endfor %}
+    </div>
+    {% if references %}
+    <h3>{{ t('generate.references') }}</h3>
+    <div class="job-refs">
+      {% for path, present in references %}
+      {% if present %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
+      <figure class="tile">
+        <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ path }}" data-lightbox="refs-{{ job.id }}" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ path | urlencode }}"><img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="{{ path }}"></a>
+        <span class="badge">{{ loop.index }}</span>
+      </figure>
+      {% else %}
+      <figure class="tile is-missing" title="{{ path }}">
+        <span class="badge">{{ loop.index }}</span>
+        <span>{{ t('generate.missing') }}</span>
+      </figure>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+</div>
+<script src="{{ static('job.js') }}" defer></script>
 {% endblock %}
