@@ -6,13 +6,18 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.6.3] - 2026-12-18
 
-Delete in the gallery, with a trash that empties itself. No changes to `.env` or `docker-compose.yml` are needed; two new settings are optional (below).
+Delete in the gallery, with a trash like Kriterion's, and icons over the images. No changes to `.env` or `docker-compose.yml` are needed; two new settings are optional (below). The database gets a new table at the first start; nothing to do.
 
 ### Added
 
-- **Delete** under every image in the gallery and **Delete selected** next to **Move**, each with a question first. Deleted images go into a hidden trash folder in the project, one folder per day (`_trash/2026-12-18/Images/F1.png`); nothing is overwritten there. A generated image takes its JSON along and disappears from its job page; `_original/` keeps the raw file.
-- The hourly housekeeping removes trash day folders older than 30 days. Until then an image can be moved back over SMB.
+- **Delete** in the gallery: a trash icon over every image and **Delete selected** next to **Move**. A question comes first, in a dialog with the focus on **Cancel**.
+- **Trash** page per project, linked in the gallery with the number of images: where each image came from, when it was deleted, the days left; **Restore** puts it back where it was (folder made again if missing, never overwriting), **Delete for good** removes it at once. Deleted images are removed by themselves after 30 days (hourly housekeeping and at start).
+- On the NAS the trash is the hidden folder `_trash` in the project, one folder per day (`_trash/2026-12-18/Images/F1.png`). A generated image takes its JSON along and disappears from its job page; restored, it counts as saved again. `_original/` keeps the raw file.
 - Optional `.env` settings: `FOLDER_TRASH` (default `_trash`, must start with `_` or `.`) and `TRASH_DAYS` (default `30`).
+
+### Changed
+
+- **Download** is now an icon (↓) over the image, in the gallery, the inbox and on the job page. With a mouse the icons appear when you point at the image; on a phone they are always there.
 
 ## [0.6.2] - 2026-12-17
 
