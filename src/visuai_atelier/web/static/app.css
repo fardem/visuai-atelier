@@ -3809,10 +3809,11 @@ body:has(.selection-bar:not([hidden])) .toasts {
     border-bottom: 0;
   }
 
-  /* Lightbox: bar on top, the image below it, then the details; the whole dialog scrolls */
+  /* Lightbox: bar on top, the image below it, then the details; the whole dialog scrolls. The stage takes
+     the free height but never less than the image; an auto row would shrink to its min-height under long details. */
   dialog.lightbox[open] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
     grid-template-areas: "bar" "stage" "details";
     overflow-y: auto;
     overscroll-behavior: contain;
