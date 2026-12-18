@@ -73,7 +73,7 @@ Authelia-Kopfzeilen; gespeicherte Einstellungssätze (im Konzept für später); 
 
 - Googles Aussehen ganz übernehmen und wo möglich verbessern. Hover und kurze Übergänge sind erwünscht, nur verspielte,
   nervige Effekte nicht; so war „keine Animationen und Maus-Effekte“ im Konzept gemeint.
-- Gelb statt Orange; ein eigenes Logo, das auch als Favicon taugt (er schwankt zwischen B „V.“ und C „V im Glanz“).
+- Gelb statt Orange; ein eigenes Logo, das auch als Favicon taugt: Logo B „V.“.
 - Ablauf weitgehend von Google übernehmen.
 - Eigene Anmeldung, vorerst ein Benutzer.
 - Server-Werte bleiben in `.env`; reAPI-Schlüssel, Basis-Adresse und MCP-Adresse kommen in die Einstellungen.
@@ -108,11 +108,10 @@ latin-ext (Türkisch: ğ, ş, ı, İ), `font-display: swap`, die Lizenztexte (SI
 
 ### Logo und Favicon
 
-Vorgabe ist **B „V.“** (`logo-b.svg`): gelbe Kachel, dunkles V, Punkt wie in „Visu.AI“; ruhig und bei 16 px noch
+Gewählt ist **B „V.“** (`logo-b.svg`): gelbe Kachel, dunkles V, Punkt wie in „Visu.AI“; ruhig und bei 16 px noch
 scharf. C (`logo-c.svg`, V als Lichtkegel) ist stimmungsvoller, verliert klein aber seine Feinheiten; sein Lichtschein
 dient als Hintergrund der Anmeldeseite. Dateien: `favicon.svg`, `favicon.ico` (16 und 32 px), `apple-touch-icon.png`
-(180 px); im Kopf das Zeichen mit Schriftzug „Visu.AI Atelier“, der Punkt gelb. Wählt der Nutzer C, ändert sich nur
-die Grafik.
+(180 px); im Kopf das Zeichen mit Schriftzug „Visu.AI Atelier“, der Punkt gelb.
 
 ### Bewegung
 
@@ -338,7 +337,7 @@ Jede Stufe mit Tests, Texten in en/de/tr, README, CHANGELOG und eigener Version.
 ## Meine Entscheidungen (zum Prüfen)
 
 1. Authelia bleibt Sache des Proxys; die App-Anmeldung trägt allein, Zwei-Faktor erst später.
-2. Logo B als Vorgabe, der Lichtschein von C auf der Anmeldeseite.
+2. Der Lichtschein von Logo C als Hintergrund der Anmeldeseite.
 3. Nach „Generieren“ bleibt die Seite stehen, statt zur Auftragsseite zu springen.
 4. Entwurf (Prompt, Referenzen, Einstellungen) je Projekt im Browser.
 5. Bibliothek: „Referenzen“ zeigt `References/` und `Images/` wie heute, `References/` zuerst; „Zuletzt“ enthält den
@@ -352,10 +351,6 @@ Jede Stufe mit Tests, Texten in en/de/tr, README, CHANGELOG und eigener Version.
 12. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
 13. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
 14. Projekte weiter nach Name sortiert.
-
-## Offen
-
-- Logo B oder C, endgültig.
 
 ## Dem Bauenden überlassen
 
