@@ -1,15 +1,16 @@
-"""Settings page: reAPI key and addresses, account, hand-over test, server values and the access log."""
+"""Settings page: reAPI key and addresses, account, folder template, hand-over test, server values, access log."""
 
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
 from ..config import Settings
 from ..errors import UserError
 from ..library import recent_library
+from ..projects import FOLDER_TEMPLATE_SETTING, folder_template, parse_folder_template
 from ..reapi.mcp import McpError
 from ..reapi.services import ReapiFactory, apply_reapi_config, close_quietly
 from ..reapi.settings import (
@@ -69,9 +70,10 @@ def settings_page_response(
     status_code: int = 200,
     reapi_form: dict[str, str] | None = None,
     url_errors: dict[str, str] | None = None,
+    template_text: str | None = None,
     **extra: Any,
 ) -> HTMLResponse:
-    """The whole page; `reapi_form` holds addresses the user typed, shown again after a refusal."""
+    """The whole page; `reapi_form` and `template_text` hold what the user typed, shown again after a refusal."""
     state = request.app.state
     settings = state.settings
     project = current_project(request)
@@ -95,6 +97,10 @@ def settings_page_response(
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
+        template_text="\n".join(folder_template(state.db)) if template_text is None else template_text,
+        template_saved=request.query_params.get("template") == "saved",
+        references_folder=settings.folder_references,
+        images_folder=settings.folder_images,
         server_rows=server_rows(settings),
         ttl_minutes=settings.webtemp_ttl_minutes,
         images=images,
@@ -201,6 +207,16 @@ async def check_connection(
     config = ReapiConfig(api_key.strip() or load_reapi_config(app.state.db).api_key, **urls)
     result = await run_in_threadpool(_trial, app.state.reapi_factory, config)
     return render(request, "_reapi_test.html", reapi_test=result)
+
+
+@router.post("/settings/folder-template", response_model=None)
+def save_folder_template(request: Request, folders: str = Form("")) -> HTMLResponse | RedirectResponse:
+    try:
+        paths = parse_folder_template(folders, request.app.state.settings)
+    except UserError as exc:
+        return settings_page_response(request, 400, template_text=folders, template_error=exc)
+    request.app.state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
+    return RedirectResponse("/settings?template=saved#folder-template", status_code=303)
 
 
 @router.post("/settings/webtemp-test", response_class=HTMLResponse)

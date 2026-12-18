@@ -10,6 +10,7 @@ from visuai_atelier.projects import create_project
 from visuai_atelier.web.deps import active_nav, static_url
 
 from .conftest import signed_in
+from .test_jobs import request
 
 
 @pytest.fixture
@@ -95,11 +96,36 @@ def test_project_chip_lists_projects_as_post_buttons(web_film):
     assert 'href="/projects">' in chip and 'href="/projects#new">' in chip
 
 
+def chip_next(html: str, project: str) -> str:
+    """The page that choosing `project` in the project chip opens."""
+    chip = block(html, r'<div class="chip project-chip" data-chip>.*?</div>\s*</div>')
+    form = block(chip, rf'<form method="post" action="/projects/{project}/select">.*?</form>')
+    return re.search(r'<input type="hidden" name="next" value="([^"]+)">', form).group(1)
+
+
+@pytest.mark.parametrize("page", ["generate", "inbox", "jobs", "costs", "trash"])
+def test_project_chip_keeps_the_page_kind(web_film, page):
+    assert chip_next(web_film.get(f"/projects/Film/{page}").text, "Other") == f"/projects/Other/{page}"
+
+
+def test_project_chip_opens_the_gallery_top_level(web_film):
+    html = web_film.get("/projects/Film/gallery?path=Images").text
+    assert chip_next(html, "Other") == "/projects/Other/gallery"
+    response = web_film.post("/projects/Other/select", data={"next": "/projects/Other/gallery"}, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Other/gallery"
+
+
+def test_project_chip_opens_generate_from_other_pages(web_film):
+    job_id = web_film.app.state.jobs.create_job(request(), "tok-1")
+    for path in ("/projects", "/settings", f"/jobs/{job_id}"):
+        assert chip_next(web_film.get(path).text, "Other") == "/projects/Other/generate", path
+
+
 def test_project_chip_without_project(client):
     html = client.get("/projects").text
     assert '<span class="chip-value">No project</span>' in html
     assert "/generate" not in html and "/inbox" not in html  # project pages need a project
-    assert 'id="new"' in html  # the target of "New project"
+    assert 'id="new-project"' in html  # the dialog that /projects#new opens
 
 
 def test_language_chip_posts_each_language(web_film):

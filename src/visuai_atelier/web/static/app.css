@@ -1128,8 +1128,10 @@ button.danger:not(.icon):hover {
   border-radius: var(--radius-md);
 }
 
-/* The question before deleting: focus on Cancel, so Enter or Esc never delete. */
-dialog.confirm {
+/* Dialogs: the question before deleting (focus on Cancel, so Enter or Esc never delete) and small
+   forms (.form-dialog: New project). */
+dialog.confirm,
+dialog.form-dialog {
   width: min(26rem, calc(100vw - 2rem));
   max-width: none;
   padding: 1.25rem 1.35rem 1.1rem;
@@ -1140,12 +1142,36 @@ dialog.confirm {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
 }
 
-dialog.confirm[open] {
+dialog.form-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+}
+
+:is(dialog.confirm, dialog.form-dialog)[open] {
   animation: rise-in var(--dur) var(--ease);
 }
 
-dialog.confirm::backdrop {
+:is(dialog.confirm, dialog.form-dialog)::backdrop {
   background: rgba(5, 6, 8, 0.72);
+}
+
+.form-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.form-dialog h2 {
+  margin: 0 0 0.5rem;
+}
+
+.form-dialog .error {
+  margin: 0 0 0.35rem;
+}
+
+.form-dialog .dialog-hint {
+  margin: 0;
+  font-size: 12.5px;
 }
 
 .confirm-text {
@@ -1153,7 +1179,8 @@ dialog.confirm::backdrop {
   overflow-wrap: anywhere;
 }
 
-.confirm-buttons {
+.confirm-buttons,
+.dialog-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
@@ -1695,6 +1722,148 @@ form.inline > label {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 0.75rem;
+}
+
+/* ---- Projects: cards with a mosaic of the newest images; the whole card is one button ---- */
+
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.project-card-form {
+  display: flex;
+  margin: 0;
+}
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  font: 400 13px/1.45 var(--font-sans);
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: normal;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.project-card:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-lift);
+  transform: translateY(-2px);
+}
+
+.project-card:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+/* 1 image fills the area, 2 side by side, 3 with the newest large on the left, 4 in a square */
+.project-mosaic {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  aspect-ratio: 16 / 10;
+  background: var(--surface-media);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.project-mosaic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.project-mosaic.is-1 img {
+  grid-area: 1 / 1 / 3 / 3;
+}
+
+.project-mosaic.is-2 img,
+.project-mosaic.is-3 img:first-child {
+  grid-row: 1 / 3;
+}
+
+.project-mosaic.is-0 {
+  place-items: center;
+  grid-template: 1fr / 1fr;
+}
+
+.project-mosaic.is-0 img {
+  width: 48px;
+  height: 48px;
+  opacity: 0.5;
+}
+
+.project-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.7rem 0.9rem 0.75rem;
+}
+
+.project-name {
+  font: 600 15px/1.35 var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.project-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.3rem;
+  margin-top: 0.15rem;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* New project: the folder template under its box, dimmed while the box is not ticked */
+.template-choice {
+  margin-top: 0.6rem;
+}
+
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.template-list {
+  max-height: 11rem;
+  overflow-y: auto;
+  margin: 0.45rem 0 0;
+  padding: 0.45rem 0.7rem;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  list-style: none;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  transition: var(--transition);
+}
+
+.template-choice:has(input:not(:checked)) .template-list {
+  opacity: 0.45;
 }
 
 /* ---- Generate: the job card and the library ---- */
@@ -2865,6 +3034,30 @@ details.rename button {
   padding-top: 0.25rem;
 }
 
+.template-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.template-form textarea {
+  font: 400 13px/1.6 var(--font-mono);
+}
+
+.template-form textarea[aria-invalid="true"] {
+  border-color: var(--status-danger);
+}
+
+.template-form p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.template-form .field-error {
+  color: var(--status-danger);
+}
+
 .values :is(th, td) {
   padding-block: 0.4rem;
 }
@@ -3118,6 +3311,25 @@ details.rename button {
     max-width: none;
   }
 
+  /* Projects: two cards side by side */
+  .project-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .project-text {
+    padding: 0.55rem 0.65rem 0.6rem;
+  }
+
+  .project-name {
+    font-size: 14px;
+  }
+
+  .project-card,
+  .project-foot {
+    font-size: 12px;
+  }
+
   /* Generate: chip panels open under their row at its full width; the button gets wide */
   .job-card .chip {
     position: static;
@@ -3210,6 +3422,7 @@ details.rename button {
   }
 
   .tile:hover,
+  .project-card:hover,
   .toast.is-leaving {
     transform: none;
   }

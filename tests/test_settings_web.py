@@ -1,12 +1,13 @@
 """Settings page: reAPI key and addresses, connection test, account messages, server card."""
 
+import re
 import threading
 
 import pytest
 
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
-from visuai_atelier.projects import create_project
+from visuai_atelier.projects import DEFAULT_FOLDER_TEMPLATE, create_project
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.reapi.settings import (
     DEFAULT_BASE_URL,
@@ -244,7 +245,7 @@ def test_server_card_has_no_reapi_rows(client):
 
 def test_cards_in_order(client):
     page = client.get("/settings").text
-    titles = ["reAPI", "Account", "Test public link", "Server", "Recent public access"]
+    titles = ["reAPI", "Account", "Folder template", "Test public link", "Server", "Recent public access"]
     positions = [page.index(f"<h2>{title}</h2>") for title in titles]
     assert positions == sorted(positions)
 
@@ -263,3 +264,32 @@ def test_account_messages(client):
 def test_unknown_account_error_is_ignored(client):
     page = client.get("/settings?account_error=login.error.invalid").text
     assert "Wrong username or password." not in page and "login.error.invalid" not in page
+
+
+def template_field(page: str) -> str:
+    return re.search(r'<textarea name="folders"[^>]*>(.*?)</textarea>', page, re.S).group(1)
+
+
+def test_folder_template_card_shows_the_default(client):
+    page = client.get("/settings").text
+    assert template_field(page) == "\n".join(DEFAULT_FOLDER_TEMPLATE)
+    assert 'action="/settings/folder-template"' in page
+
+
+def test_save_folder_template(client):
+    response = client.post("/settings/folder-template", data={"folders": "Images/A\r\n\r\nimages/a\r\nReferences/B\r\n"},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert client.app.state.db.get_setting("ui.folder_template") == ["Images/A", "References/B"]
+    page = client.get(response.headers["location"]).text
+    assert "Folder template saved." in page
+    assert template_field(page) == "Images/A\nReferences/B"
+
+
+def test_invalid_folder_template_names_the_line(client):
+    response = client.post("/settings/folder-template", data={"folders": "Images/A\nInbox/x\n"})
+    assert response.status_code == 400
+    assert "Line 2: “Inbox/x” is not allowed." in response.text
+    assert template_field(response.text) == "Images/A\nInbox/x\n"
+    assert 'aria-invalid="true"' in response.text
+    assert client.app.state.db.get_setting("ui.folder_template") is None

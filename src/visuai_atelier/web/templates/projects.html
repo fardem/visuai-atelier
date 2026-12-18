@@ -1,36 +1,42 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon_plus, icon_projects %}
+{% block title %}{{ t('nav.projects') }} – {{ t('app.name') }}{% endblock %}
 {% block content %}
-<h1>{{ t('nav.projects') }}</h1>
-{% if error %}<p class="error">{{ t(error) }}</p>{% endif %}
+<div class="page-head">
+  <h1>{{ t('nav.projects') }}</h1>
+  {% if cards %}<a class="btn btn-primary" href="#new">{{ icon_plus() }}{{ t('projects.new') }}</a>{% endif %}
+</div>
+{% if error %}<p class="error" role="alert">{{ t(error) }}</p>{% endif %}
 
-<section id="new">
-  <h2>{{ t('projects.new') }}</h2>
-  <form class="inline" method="post" action="/projects">
-    <input name="name" required maxlength="64" placeholder="{{ t('projects.name') }}">
-    <button type="submit" class="btn btn-primary">{{ t('projects.create') }}</button>
+{% if cards %}
+<div class="project-grid">
+  {% for card, age in cards %}
+  {% set url_name = card.name | urlencode %}
+  <form method="post" action="/projects/{{ url_name }}/select" class="project-card-form">
+    <input type="hidden" name="next" value="/projects/{{ url_name }}/generate">
+    <button type="submit" class="project-card">
+      <span class="project-mosaic is-{{ card.previews | length }}">
+        {% for rel in card.previews %}<img src="/thumbs/{{ url_name }}/{{ rel | urlencode }}" alt="" loading="lazy">{% else %}<img src="{{ static('logo.svg') }}" alt="" width="48" height="48">{% endfor %}
+      </span>
+      <span class="project-text">
+        <span class="project-name">{{ card.name }}</span>
+        <span class="project-stats">{{ t('projects.images_one') if card.image_count == 1 else t('projects.images', n=card.image_count | grouped) }} · {{ t('projects.inbox', n=card.inbox_count | grouped) }}</span>
+        <span class="project-foot">
+          <span>{{ t(age[0], n=age[1]) if age else t('projects.no_activity') }}</span>
+          {% if card.name == current_project %}<span class="badge">{{ t('projects.current') }}</span>{% endif %}
+        </span>
+      </span>
+    </button>
   </form>
-  <p class="muted">{{ t('projects.name_hint') }}</p>
-</section>
-
-<section>
-  <h2>{{ t('projects.all') }}</h2>
-  {% if all_projects %}
-  <table>
-    {% for p in all_projects %}
-    <tr>
-      <td><a href="/projects/{{ p | urlencode }}/gallery">{{ p }}</a>{% if p == current_project %} <span class="muted">({{ t('projects.current') }})</span>{% endif %}</td>
-      <td>
-        <form method="post" action="/projects/{{ p | urlencode }}/select">
-          <button type="submit" class="btn">{{ t('projects.select') }}</button>
-        </form>
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% else %}
-  <p class="muted">{{ t('projects.empty') }}</p>
-  {% endif %}
-</section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty">
+  {{ icon_projects() }}
+  <p>{{ t('projects.empty') }}</p>
+  <a class="btn btn-primary" href="#new">{{ icon_plus() }}{{ t('projects.new') }}</a>
+</div>
+{% endif %}
 
 {% if unusable %}
 <section>
@@ -42,13 +48,26 @@
 </section>
 {% endif %}
 
-{% if current_project %}
-<section>
-  <h2>{{ t('folders.new') }} – {{ current_project }}</h2>
-  <form class="inline" method="post" action="/projects/{{ current_project | urlencode }}/folders">
-    <input name="path" required placeholder="Shots/S01">
-    <button type="submit" class="btn">{{ t('folders.create') }}</button>
+<dialog id="new-project" class="form-dialog" aria-labelledby="new-project-title"{% if new_error %} open{% endif %}>
+  <form method="post" action="/projects">
+    <h2 id="new-project-title">{{ t('projects.new') }}</h2>
+    {% if new_error %}<p class="error" id="new-project-error" role="alert">{{ t(new_error) }}</p>{% endif %}
+    <label class="form-label" for="new-project-name">{{ t('projects.name') }}</label>
+    <input id="new-project-name" name="name" value="{{ new_name }}" required maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="{% if new_error %}new-project-error {% endif %}new-project-hint"{% if new_error %} aria-invalid="true"{% endif %} autofocus>
+    <p class="muted dialog-hint" id="new-project-hint">{{ t('projects.name_hint') }}</p>
+    {% if template_folders %}
+    <div class="template-choice">
+      <label class="check"><input type="checkbox" name="template" value="1"{% if use_template %} checked{% endif %}>{{ t('projects.use_template') }}</label>
+      <ul class="template-list mono">
+        {% for path in template_folders %}<li>{{ path }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <div class="dialog-buttons">
+      <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('projects.create') }}</button>
+    </div>
   </form>
-</section>
-{% endif %}
+</dialog>
+<script src="{{ static('projects.js') }}" defer></script>
 {% endblock %}

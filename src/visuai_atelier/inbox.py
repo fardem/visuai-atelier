@@ -42,6 +42,17 @@ def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PA
     return pattern.format(id=asset_id, n=max(taken) + 1) + ".png"
 
 
+def count_inbox(db: Database, project: str) -> int:
+    """Results of the project still waiting in the inbox."""
+    with db.connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) FROM results JOIN jobs ON jobs.id = results.job_id
+               WHERE jobs.project = ? AND results.status = 'inbox'""",
+            (project,),
+        ).fetchone()
+    return row[0]
+
+
 def get_result(db: Database, result_id: str) -> dict[str, Any] | None:
     with db.connect() as conn:
         row = conn.execute(

@@ -1,5 +1,6 @@
 """Shared helpers for web routes: current language, page rendering and JSON answers to scripts."""
 
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import __version__
 from ..i18n import SUPPORTED_LANGUAGES
+from ..inbox import count_inbox
 from ..projects import NotFound, list_projects, project_dir
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -78,15 +80,27 @@ def active_nav(path: str) -> str | None:
 
 def inbox_count(request: Request, project: str | None) -> int:
     """Results of the project still waiting in the inbox; 0 without a project."""
-    if project is None:
-        return 0
-    with request.app.state.db.connect() as conn:
-        row = conn.execute(
-            """SELECT COUNT(*) FROM results JOIN jobs ON jobs.id = results.job_id
-               WHERE jobs.project = ? AND results.status = 'inbox'""",
-            (project,),
-        ).fetchone()
-    return row[0]
+    return 0 if project is None else count_inbox(request.app.state.db, project)
+
+
+def chip_page(path: str) -> str:
+    """The page that choosing another project in the project chip opens: the same kind of page, else Generate."""
+    parts = path.strip("/").split("/")
+    if len(parts) == 3 and parts[0] == "projects" and parts[2] in NAV_BY_PROJECT_PAGE:
+        return parts[2]
+    return "generate"
+
+
+def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
+    """Translation key and number for how long ago `then` was."""
+    seconds = max(int((now - then).total_seconds()), 0)
+    if seconds < 60:
+        return "last_job.age_now", 0
+    if seconds < 3600:
+        return "last_job.age_minutes", seconds // 60
+    if seconds < 86400:
+        return "last_job.age_hours", seconds // 3600
+    return "last_job.age_days", seconds // 86400
 
 
 def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
@@ -100,6 +114,7 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "current_project": project,
         "active_nav": active_nav(request.url.path),
         "inbox_count": inbox_count(request, project),
+        "chip_page": chip_page(request.url.path),
         "version": __version__,
         "user": getattr(request.state, "user", None),
     }

@@ -1,17 +1,24 @@
+import re
 import shutil
 import os
 
 import pytest
+from PIL import Image
 
+from visuai_atelier.db import Database
+from visuai_atelier.errors import UserError
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import (
+    DEFAULT_FOLDER_TEMPLATE,
     InvalidName,
     NotFound,
     create_project,
     create_subfolder,
     ensure_structure,
+    folder_template,
     list_projects,
     list_unusable_folders,
+    parse_folder_template,
     resolve_inside,
     validate_name,
 )
@@ -19,6 +26,21 @@ from visuai_atelier.projects import (
 from .conftest import signed_in
 
 STANDARD = ("Inbox", "References", "Images", "_original", "_meta")
+
+
+@pytest.fixture
+def db(settings) -> Database:
+    database = Database(settings.data_dir / "atelier.db")
+    database.migrate()
+    return database
+
+
+def cards(html: str) -> dict[str, str]:
+    """Each project card's HTML by project name."""
+    found = re.findall(r'<form method="post" action="/projects/([^"/]+)/select" class="project-card-form">(.*?)</form>',
+                       html, re.S)
+    assert found, "no project cards"
+    return dict(found)
 
 
 def test_create_project_creates_subfolders(settings):
@@ -244,3 +266,164 @@ def test_new_project_opens_its_generate_page(client):
 def test_project_name_with_space_redirects_quoted(client):
     client.post("/projects", data={"name": "Mein Film"})
     assert client.get("/", follow_redirects=False).headers["location"] == "/projects/Mein%20Film/generate"
+
+
+def test_duplicate_project_ignores_case(settings):
+    create_project(settings, "Film")
+    with pytest.raises(FileExistsError):
+        create_project(settings, "FILM")
+
+
+# --- folder template --------------------------------------------------------------------
+
+
+def test_template_defaults(db):
+    assert folder_template(db) == list(DEFAULT_FOLDER_TEMPLATE)
+
+
+def test_template_can_be_empty(db):
+    db.set_setting("ui.folder_template", [])
+    assert folder_template(db) == []
+
+
+def test_parse_template_skips_blank_and_duplicate_lines(settings):
+    assert parse_folder_template("Images/A\n\nimages/a\nReferences/B\n", settings) == ["Images/A", "References/B"]
+
+
+def test_parse_template_keeps_the_first_spelling(settings):
+    text = " images/Scenes/Intro \nIMAGES/scenes/Chorus/\nreferences/x"
+    assert parse_folder_template(text, settings) == ["Images/Scenes/Intro", "Images/Scenes/Chorus", "References/x"]
+
+
+@pytest.mark.parametrize("line", ["../x", "Images/_geheim", "Inbox/x", "Other/x", "Images/a:b"])
+def test_parse_template_refuses(settings, line):
+    with pytest.raises(UserError) as refused:
+        parse_folder_template(line, settings)
+    assert refused.value.key == "template.error.line"
+    assert refused.value.params == {"line": 1, "path": line}
+
+
+def test_parse_template_counts_blank_lines(settings):
+    with pytest.raises(UserError) as refused:
+        parse_folder_template("Images/A\n\nImages/.x\n", settings)
+    assert refused.value.params == {"line": 3, "path": "Images/.x"}
+
+
+def test_create_project_with_folders(settings):
+    path = create_project(settings, "Film", ["Images/Scenes/Intro", "References/Characters"])
+    assert (path / "Images" / "Scenes" / "Intro").is_dir() and (path / "References" / "Characters").is_dir()
+
+
+def test_new_project_with_template(client, settings):
+    client.post("/projects", data={"name": "With", "template": "1"})
+    for rel in DEFAULT_FOLDER_TEMPLATE:
+        assert (settings.base_dir / "With" / rel).is_dir(), rel
+    client.post("/projects", data={"name": "Without"})
+    project = settings.base_dir / "Without"
+    assert sorted(entry.name for entry in project.iterdir()) == sorted(STANDARD)
+    assert not any((project / "Images").iterdir()) and not any((project / "References").iterdir())
+
+
+def test_new_project_uses_the_saved_template(client, settings):
+    client.app.state.db.set_setting("ui.folder_template", ["Images/Shots"])
+    response = client.post("/projects", data={"name": "Film", "template": "1"}, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/generate"
+    assert (settings.base_dir / "Film" / "Images" / "Shots").is_dir()
+    assert not (settings.base_dir / "Film" / "Images" / "Startframes").exists()
+
+
+def test_new_project_dialog(client):
+    page = client.get("/projects").text
+    dialog = re.search(r'<dialog id="new-project".*?</dialog>', page, re.S).group(0)
+    assert 'action="/projects"' in dialog and 'name="name"' in dialog
+    assert re.search(r'<input type="checkbox" name="template" value="1" checked', dialog)
+    for rel in DEFAULT_FOLDER_TEMPLATE:
+        assert f"<li>{rel}</li>" in dialog
+    assert " open" not in dialog.split(">")[0]
+    assert 'href="#new"' in page  # the main button and the empty state
+    assert "/folders" not in page  # "New folder" is in the gallery
+
+
+def test_refused_name_opens_the_dialog_again(client):
+    response = client.post("/projects", data={"name": "a:b"})
+    assert response.status_code == 400
+    dialog = re.search(r'<dialog id="new-project".*?</dialog>', response.text, re.S).group(0)
+    assert re.match(r'<dialog id="new-project"[^>]* open', dialog)
+    assert "This name is not allowed." in dialog and 'value="a:b"' in dialog
+    assert 'name="template" value="1" checked' not in dialog
+
+
+# --- project cards ----------------------------------------------------------------------
+
+
+def add_image(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (4, 4)).save(path, format="PNG")
+
+
+def test_project_cards(client, settings):
+    film = create_project(settings, "Film")
+    create_project(settings, "Empty")
+    add_image(film / "Images" / "a.png")
+    add_image(film / "References" / "b.png")
+    client.post("/projects/Film/select")
+    found = cards(client.get("/projects").text)
+    assert list(found) == ["Empty", "Film"]
+    assert 'class="badge"' in found["Film"] and 'class="badge"' not in found["Empty"]
+    assert "2 images · 0 in inbox" in found["Film"]
+    assert len(re.findall(r'<img src="/thumbs/Film/', found["Film"])) == 2
+    assert 'class="project-mosaic is-2"' in found["Film"]
+    assert 'class="project-mosaic is-0"' in found["Empty"] and "logo.svg" in found["Empty"]
+    assert "No activity yet" in found["Empty"]
+
+
+def test_project_card_shows_one_image_in_the_singular(client, settings):
+    add_image(create_project(settings, "Film") / "Images" / "a.png")
+    assert "1 image · 0 in inbox" in cards(client.get("/projects").text)["Film"]
+
+
+def test_card_selects_and_opens_generate(client, settings):
+    create_project(settings, "A")
+    card = cards(client.get("/projects").text)["A"]
+    assert '<input type="hidden" name="next" value="/projects/A/generate">' in card
+    assert re.search(r'<button type="submit" class="project-card', card)
+    response = client.post("/projects/A/select", data={"next": "/projects/A/generate"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/projects/A/generate"
+    assert client.app.state.db.get_setting("ui.current_project") == "A"
+
+
+def test_card_of_a_name_with_space(client, settings):
+    create_project(settings, "Mein Film")
+    card = cards(client.get("/projects").text)["Mein%20Film"]
+    assert 'value="/projects/Mein%20Film/generate"' in card
+
+
+@pytest.mark.parametrize("next_url", ["//evil.example", "https://evil.example/", "/\\evil.example", ""])
+def test_select_ignores_foreign_next(client, settings, next_url):
+    create_project(settings, "Film")
+    response = client.post("/projects/Film/select", data={"next": next_url},
+                           headers={"referer": "http://testserver/projects/Film/gallery?path=Images"},
+                           follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/gallery?path=Images"
+    response = client.post("/projects/Film/select", data={"next": next_url}, follow_redirects=False)
+    assert response.headers["location"] == "/"
+
+
+def test_select_from_header_form_follows_next(client, settings):
+    create_project(settings, "Film")
+    response = client.post("/projects/select", data={"name": "Film", "next": "/projects/Film/inbox"},
+                           follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/inbox"
+
+
+def test_projects_page_without_projects_shows_the_empty_state(client):
+    page = client.get("/projects").text
+    assert 'class="empty"' in page and "No projects yet." in page
+    assert "project-card" not in page
+
+
+def test_dialog_without_a_template_has_no_box(client):
+    client.app.state.db.set_setting("ui.folder_template", [])
+    dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
+    assert 'name="template"' not in dialog and "template-list" not in dialog

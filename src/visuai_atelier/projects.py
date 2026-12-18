@@ -5,13 +5,19 @@ DaVinci. Names starting with `_ . @ #` are reserved for the app and for NAS
 system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 """
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from .config import WINDOWS_RESERVED, Settings
+from .db import Database
+from .errors import UserError
 
 MAX_NAME_LENGTH = 64
 INVALID_CHARS = frozenset('<>:"/\\|?*')
 RESERVED_PREFIXES = ("_", ".", "@", "#")
+DEFAULT_FOLDER_TEMPLATE = ("References/Characters", "References/Locations", "References/Sheets",
+                           "Images/Startframes", "Images/Scenes/Intro", "Images/Scenes/Verse_1", "Images/Scenes/Chorus")
+FOLDER_TEMPLATE_SETTING = "ui.folder_template"
 
 
 class InvalidName(ValueError):
@@ -97,13 +103,17 @@ def ensure_structure(settings: Settings, name: str) -> Path:
     return path
 
 
-def create_project(settings: Settings, name: str) -> Path:
+def create_project(settings: Settings, name: str, folders: Iterable[str] = ()) -> Path:
+    """A new project with the standard subfolders, then `folders` (paths such as `Images/Scenes`)."""
     validate_name(name)
     path = settings.base_dir / name
-    if path.exists():
+    if any(entry.name.casefold() == name.casefold() for entry in settings.base_dir.iterdir()):  # SMB ignores case
         raise FileExistsError(name)
     path.mkdir()
-    return ensure_structure(settings, name)
+    ensure_structure(settings, name)
+    for rel in folders:
+        create_subfolder(path, rel)
+    return path
 
 
 def create_subfolder(project: Path, rel: str) -> Path:
@@ -124,3 +134,31 @@ def resolve_inside(root: Path, rel: str) -> Path:
     if not candidate.is_relative_to(base):
         raise NotFound(rel)
     return candidate
+
+
+def folder_template(db: Database) -> list[str]:
+    """The folders that a new project gets when "Create folder template" is ticked."""
+    saved = db.get_setting(FOLDER_TEMPLATE_SETTING)
+    return list(DEFAULT_FOLDER_TEMPLATE if saved is None else saved)
+
+
+def parse_folder_template(text: str, settings: Settings) -> list[str]:
+    """Paths below the references or images folder, one per line; blank and repeated lines are dropped, and a folder
+    keeps its first spelling (SMB ignores case). UserError names the first line that cannot be used."""
+    spelling = {top.casefold(): top for top in (settings.folder_references, settings.folder_images)}
+    paths: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        rel = line.strip().strip("/")
+        if not rel:
+            continue
+        parts = rel.split("/")
+        if parts[0].casefold() not in spelling or not all(_is_valid(part) for part in parts):
+            raise UserError(f"folder template line {number} is not usable", "template.error.line", line=number,
+                            path=line.strip())
+        path = ""
+        for part in parts:
+            written = f"{path}/{part}" if path else part
+            path = spelling.setdefault(written.casefold(), written)
+        if path not in paths:
+            paths.append(path)
+    return paths

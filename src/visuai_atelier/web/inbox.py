@@ -122,6 +122,8 @@ def save(
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         return inbox_page(request, project, 500, error="error.file_system", failed_id=result_id)
+    finally:
+        request.app.state.overview.forget(project)
     try:
         request.app.state.db.set_setting("ui.last_asset_id", validate_asset_id(asset_id.strip()))
     except ValueError:
@@ -140,6 +142,8 @@ def discard(request: Request, result_id: str) -> Response:
         if wants_json(request):
             return json_error(request, 400, "inbox.error.invalid")
         return inbox_page(request, result["project"], 400, error="inbox.error.invalid", failed_id=result_id)
+    finally:
+        request.app.state.overview.forget(result["project"])
     if wants_json(request):
         return Response(status_code=204)
     return RedirectResponse(f"/projects/{quote(result['project'])}/inbox", status_code=303)

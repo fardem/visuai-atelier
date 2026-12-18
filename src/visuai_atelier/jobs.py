@@ -94,6 +94,7 @@ class JobService:
         poll_interval: float = 2.0,
         sleep: Callable[[float], object] | None = None,
         max_poll_seconds: float = 30 * 60,
+        on_result: Callable[[str], object] = lambda project: None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -104,6 +105,7 @@ class JobService:
         self._stopping = threading.Event()
         self.sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self.max_poll_seconds = max_poll_seconds
+        self.on_result = on_result  # called with the project name after each stored result
         self.started_at = clock()
 
     def stop(self) -> None:
@@ -461,6 +463,7 @@ class JobService:
                         (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
                          job["target_width"], job["target_height"], self.clock().isoformat()),
                     )
+                self.on_result(job["project"])
 
     # --- helpers --------------------------------------------------------------------
 

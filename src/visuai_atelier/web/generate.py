@@ -20,7 +20,7 @@ from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
-from .deps import TEMPLATES, json_error, render, wants_json
+from .deps import TEMPLATES, age_parts, json_error, render, wants_json
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -203,18 +203,6 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
                          missing_from_job=missing)
 
 
-def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
-    """Translation key and number for the age of a job."""
-    seconds = max(int((now - then).total_seconds()), 0)
-    if seconds < 60:
-        return "last_job.age_now", 0
-    if seconds < 3600:
-        return "last_job.age_minutes", seconds // 60
-    if seconds < 86400:
-        return "last_job.age_hours", seconds // 3600
-    return "last_job.age_days", seconds // 86400
-
-
 @router.get("/projects/{name}/last-job", response_class=HTMLResponse)
 def last_job(request: Request, name: str) -> HTMLResponse:
     """Status line of the project's newest job; empty without one."""
@@ -300,6 +288,7 @@ async def submit_generation(request: Request, name: str) -> Response:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
     if job_id is None:
         raise HTTPException(status_code=503, detail="no reAPI key is set")
+    request.app.state.overview.forget(name)  # the project card shows the newest job as the last activity
     start_job(request.app, job_id)  # a second start of the same job is a no-op
     request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
     target = f"/jobs/{job_id}"
@@ -333,10 +322,13 @@ async def upload_references(request: Request, name: str) -> Response:
         status = 413 if exc.key == "error.upload_too_large" else 400
         return _upload_refusal(request, name, status, exc)
     paths = []
-    for temp, filename, extension in staged:
-        placed = await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, "reference"),
-                                         extension)
-        paths.append(placed.relative_to(project).as_posix())
+    try:
+        for temp, filename, extension in staged:
+            placed = await run_in_threadpool(place_without_overwrite, temp, folder,
+                                             upload_stem(filename, "reference"), extension)
+            paths.append(placed.relative_to(project).as_posix())
+    finally:
+        request.app.state.overview.forget(name)
     if wants_json(request):
         return JSONResponse({"paths": paths}, status_code=201)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)

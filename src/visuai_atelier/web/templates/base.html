@@ -33,6 +33,7 @@
         {% for p in projects %}
         <form method="post" action="/projects/{{ p | urlencode }}/select">
           <button type="submit"{% if p == current_project %} aria-current="true"{% endif %}>{{ p }}</button>
+          <input type="hidden" name="next" value="/projects/{{ p | urlencode }}/{{ chip_page }}">
         </form>
         {% endfor %}
         {% if projects %}<hr>{% endif %}

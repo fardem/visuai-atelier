@@ -20,12 +20,14 @@ from ..projects import (
     create_project,
     create_subfolder,
     ensure_structure,
+    folder_template,
     list_projects,
     list_unusable_folders,
     project_dir,
     resolve_inside,
 )
-from .deps import current_project, render
+from .auth import safe_next
+from .deps import age_parts, current_project, render
 
 router = APIRouter()
 
@@ -64,15 +66,30 @@ def safe_back_url(request: Request) -> str:
     return "/"
 
 
-def _projects_page(request: Request, status_code: int = 200, error: str | None = None) -> HTMLResponse:
-    settings = request.app.state.settings
+def _projects_page(request: Request, status_code: int = 200, error: str | None = None, new_error: str | None = None,
+                   new_name: str = "", use_template: bool = True) -> HTMLResponse:
+    """The project cards; with `new_error`, the "New project" dialog opens again with what was sent."""
+    state = request.app.state
+    now = state.clock()
+    cards = []
+    for name in list_projects(state.settings):
+        try:
+            summary = state.overview.summary(state.settings, state.db, name)
+        except NotFound:  # removed since the listing
+            continue
+        last = summary.last_activity
+        cards.append((summary, None if last is None else age_parts(now, datetime.fromtimestamp(last, UTC))))
     return render(
         request,
         "projects.html",
         status_code=status_code,
-        all_projects=list_projects(settings),
-        unusable=list_unusable_folders(settings),
+        cards=cards,
+        unusable=list_unusable_folders(state.settings),
+        template_folders=folder_template(state.db),
         error=error,
+        new_error=new_error,
+        new_name=new_name,
+        use_template=use_template,
     )
 
 
@@ -99,35 +116,45 @@ def set_language(request: Request, lang: str = Form(...)) -> RedirectResponse:
 
 
 @router.post("/projects", response_model=None)
-def new_project(request: Request, name: str = Form(...)) -> HTMLResponse | RedirectResponse:
+def new_project(request: Request, name: str = Form(...), template: str = Form("")) -> HTMLResponse | RedirectResponse:
+    """`template=1` also creates the folders of the folder template."""
     name = name.strip()
+    use_template = template == "1"
+    folders = folder_template(request.app.state.db) if use_template else ()
     try:
-        create_project(request.app.state.settings, name)
+        create_project(request.app.state.settings, name, folders)
     except InvalidName:
-        return _projects_page(request, 400, "projects.error.invalid_name")
+        return _projects_page(request, 400, new_error="projects.error.invalid_name", new_name=name,
+                              use_template=use_template)
     except FileExistsError:
-        return _projects_page(request, 409, "projects.error.exists")
+        return _projects_page(request, 409, new_error="projects.error.exists", new_name=name, use_template=use_template)
+    request.app.state.overview.forget(name)  # the cache may still hold a removed project of the same name
     request.app.state.db.set_setting("ui.current_project", name)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
-def _select(request: Request, name: str) -> RedirectResponse:
+def _select(request: Request, name: str, next_url: str | None) -> RedirectResponse:
+    """To `next_url` if it is a path on this site, else back to the page the form was on."""
     try:
         ensure_structure(request.app.state.settings, name)
     except NotFound:
         raise not_found() from None
     request.app.state.db.set_setting("ui.current_project", name)
-    return RedirectResponse(safe_back_url(request), status_code=303)
+    target = safe_next(next_url)
+    if target != next_url:
+        target = safe_back_url(request)
+    return RedirectResponse(target, status_code=303)
 
 
 @router.post("/projects/select")
-def select_project_from_form(request: Request, name: str = Form(...)) -> RedirectResponse:
-    return _select(request, name)
+def select_project_from_form(request: Request, name: str = Form(...),
+                             next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
+    return _select(request, name, next_url)
 
 
 @router.post("/projects/{name}/select")
-def select_project(request: Request, name: str) -> RedirectResponse:
-    return _select(request, name)
+def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
+    return _select(request, name, next_url)
 
 
 @router.post("/projects/{name}/folders", response_model=None)

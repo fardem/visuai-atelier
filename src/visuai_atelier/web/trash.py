@@ -53,6 +53,8 @@ async def restore(request: Request, name: str, trash_id: int) -> Response:
         return trash_response(request, name, 409 if exc.key == "error.trash_gone" else 400, exc)
     except OSError as exc:
         return trash_response(request, name, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
     folder = restored.rsplit("/", 1)[0] if "/" in restored else ""
     return back_to_trash(name, done="restore", item=restored, folder=folder)
 

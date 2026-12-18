@@ -159,6 +159,8 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
         for temp, _, _ in staged[index:]:
             temp.unlink(missing_ok=True)
         return gallery_response(request, name, rel, 500, file_system_error(exc))
+    finally:
+        request.app.state.overview.forget(name)
     return back_to_gallery(name, rel, done="upload", count=len(staged))
 
 
@@ -180,6 +182,9 @@ async def move(request: Request, name: str) -> Response:
         return gallery_response(request, name, rel, _status(exc), exc)
     except OSError as exc:
         return gallery_response(request, name, rel, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
+        state.overview.forget(target_project)
     more = max(0, len(report.skipped) - REPORT_NAMES) + max(0, len(report.missing) - REPORT_NAMES)
     notice: dict[str, object] = {"done": "move", "count": len(report.moved), "skipped": report.skipped[:REPORT_NAMES],
                                  "missing": report.missing[:REPORT_NAMES], "to_project": target_project,
@@ -205,6 +210,8 @@ async def delete(request: Request, name: str) -> Response:
         return gallery_response(request, name, rel, _status(exc), exc)
     except OSError as exc:
         return gallery_response(request, name, rel, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
     notice: dict[str, object] = {"done": "delete", "count": len(report.deleted),
                                  "missing": report.missing[:REPORT_NAMES]}
     more = max(0, len(report.missing) - REPORT_NAMES)
@@ -228,6 +235,8 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
         return _refusal(request, name, folder, _status(exc), exc)
     except OSError as exc:
         return _refusal(request, name, folder, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
     if not report.deleted:
         raise not_found()
     if wants_json(request):
@@ -256,6 +265,8 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
         return gallery_response(request, name, rel, _status(exc), exc)
     except OSError as exc:
         return gallery_response(request, name, rel, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
     return back_to_gallery(name, rel, done="rename", item=renamed)
 
 

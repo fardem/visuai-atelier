@@ -19,6 +19,7 @@ from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
 from .maintenance import housekeeping
+from .overview import OverviewCache
 from .reapi.services import ReapiFactory, build_reapi, close_quietly
 from .reapi.settings import import_reapi_from_env, load_reapi_config
 from .users import UserStore
@@ -84,7 +85,8 @@ def create_app(
             mcp = built_mcp
         else:
             close_quietly(built_mcp)
-    jobs = JobService(settings, db, handover, reapi_client, clock)
+    overview = OverviewCache(clock=clock)
+    jobs = JobService(settings, db, handover, reapi_client, clock, on_result=overview.forget)
     users = UserStore(db, clock)
     setup_code = None
     if not users.has_users():
@@ -131,6 +133,7 @@ def create_app(
     app.state.db = db
     app.state.handover = handover
     app.state.jobs = jobs
+    app.state.overview = overview
     app.state.users = users
     app.state.login_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
