@@ -4,6 +4,14 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.7.2] - 2026-12-18
+
+Fix. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Fixed
+
+- Seedream 5.0 Lite takes references up to 36 megapixels. A larger photo is now handed over as a PNG scaled to fit, instead of being sent unchanged and refused by reAPI.
+
 ## [0.7.1] - 2026-12-18
 
 Fixes. No changes to `.env` or `docker-compose.yml` are needed.
