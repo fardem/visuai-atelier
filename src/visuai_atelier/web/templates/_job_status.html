@@ -8,7 +8,7 @@
   {% if job.status == 'unknown' %}<p class="error">{{ t('job.unknown_hint') }}</p>{% endif %}
   {% if can_recheck %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck">
-    <button type="submit">{{ t('job.recheck') }}</button>
+    <button type="submit" class="btn">{{ t('job.recheck') }}</button>
     <span class="muted">{{ t('job.recheck_hint') }}</span>
   </form>
   {% endif %}

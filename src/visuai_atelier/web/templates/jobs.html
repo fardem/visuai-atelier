@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ t('nav.jobs') }} – {{ project }}{% endblock %}
 {% block content %}
+<nav class="seg" aria-label="{{ t('nav.jobs') }} · {{ t('nav.costs') }}">
+  <a href="/projects/{{ project | urlencode }}/jobs" aria-current="page">{{ t('nav.jobs') }}</a>
+  <a href="/projects/{{ project | urlencode }}/costs">{{ t('nav.costs') }}</a>
+</nav>
 <h1>{{ t('nav.jobs') }} <span class="muted">· {{ project }}</span></h1>
 <p class="muted">{{ t('jobs.hint', limit=limit) }}</p>
 {% if jobs %}

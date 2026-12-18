@@ -30,12 +30,12 @@
   <form class="inline" method="post" action="/projects/{{ project | urlencode }}/gallery/folder">
     <input type="hidden" name="path" value="{{ view.rel }}">
     <label>{{ t('files.new_folder') }} <input name="folder_name" required maxlength="64"></label>
-    <button type="submit">{{ t('files.create_folder') }}</button>
+    <button type="submit" class="btn">{{ t('files.create_folder') }}</button>
   </form>
   <form id="upload-form" class="inline" method="post" enctype="multipart/form-data"
         action="/projects/{{ project | urlencode }}/gallery/upload?path={{ view.rel | urlencode }}">
     <input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp">
-    <button type="submit">{{ t('files.upload') }}</button>
+    <button type="submit" class="btn">{{ t('files.upload') }}</button>
   </form>
   <p id="drop-zone" class="drop-zone muted">{{ t('files.drop_hint') }}</p>
   <p class="trash-link"><a href="/projects/{{ project | urlencode }}/trash">{{ t('trash.link', count=trash_count) }}</a></p>
@@ -60,7 +60,7 @@
       {% for s in sorts %}{% set sort_key = 'gallery.sort_' ~ s %}<option value="{{ s }}"{% if s == sort %} selected{% endif %}>{{ t(sort_key) }}</option>{% endfor %}
     </select>
   </label>
-  <noscript><button type="submit">OK</button></noscript>
+  <noscript><button type="submit" class="btn">OK</button></noscript>
 </form>
 {% for section in view.sections %}
 <details class="folder-section" open>
@@ -93,7 +93,7 @@
           <input type="hidden" name="path" value="{{ section.rel }}">
           <input type="hidden" name="name" value="{{ image.name }}">
           <input name="new_name" value="{{ image.name.rsplit('.', 1)[0] }}" required maxlength="64" aria-label="{{ t('files.rename') }}">
-          <button type="submit">{{ t('files.rename_button') }}</button>
+          <button type="submit" class="btn">{{ t('files.rename_button') }}</button>
         </form>
       </details>
       {% endif %}
@@ -114,7 +114,7 @@
   <select id="target-path" name="target_path" aria-label="{{ t('files.move_to') }}">
     {% with folders=targets %}{% include "_target_options.html" %}{% endwith %}
   </select>
-  <button type="submit">{{ t('files.move') }}</button>
+  <button type="submit" class="btn">{{ t('files.move') }}</button>
   <button type="submit" class="danger" formaction="/projects/{{ project | urlencode }}/gallery/delete"
           data-confirm-selected="{{ t('files.delete_confirm_selected', count='{count}') }}" data-confirm-yes="{{ t('files.delete') }}">{{ t('files.delete_selected') }}</button>
 </form>

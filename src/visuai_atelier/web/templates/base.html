@@ -2,7 +2,7 @@
 <html lang="{{ lang }}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0a0b0e">
   <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
@@ -13,50 +13,96 @@
   <link rel="apple-touch-icon" href="{{ static('apple-touch-icon.png') }}">
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
+  <script src="{{ static('ui.js') }}" defer></script>
 </head>
 <body>
+  {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus %}
+  {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
+  {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
   <header class="topbar">
-    <a class="brand" href="/">Visu.AI Atelier</a>
-    <nav class="nav">
-      {% block nav %}
-      <a href="/projects">{{ t('nav.projects') }}</a>
+    <a class="brand" href="/" aria-label="{{ t('app.name') }}">
+      <img src="{{ static('logo.svg') }}" alt="" width="28" height="28">
+      <span class="brand-name">Visu<span class="brand-dot">.</span>AI <span class="brand-sub">Atelier</span></span>
+    </a>
+    <div class="chip project-chip" data-chip>
+      <button type="button" class="chip-button" aria-expanded="false" aria-controls="project-panel">
+        <span class="visually-hidden">{{ t('header.project') }}:</span>
+        <span class="chip-value">{{ current_project or t('header.no_project') }}</span>
+      </button>
+      <div class="chip-panel" id="project-panel" hidden>
+        {% for p in projects %}
+        <form method="post" action="/projects/{{ p | urlencode }}/select">
+          <button type="submit"{% if p == current_project %} aria-current="true"{% endif %}>{{ p }}</button>
+        </form>
+        {% endfor %}
+        {% if projects %}<hr>{% endif %}
+        <a href="/projects">{{ icon_arrow() }}{{ t('projects.all') }}</a>
+        <a href="/projects#new">{{ icon_plus() }}{{ t('projects.new') }}</a>
+      </div>
+    </div>
+    <nav class="nav" aria-label="{{ t('nav.label') }}">
+      <a href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ t('nav.projects') }}</a>
       {% if current_project %}
-      <a href="/projects/{{ current_project | urlencode }}/generate">{{ t('nav.generate') }}</a>
-      <a href="/projects/{{ current_project | urlencode }}/inbox">{{ t('nav.inbox') }}</a>
-      <a href="/projects/{{ current_project | urlencode }}/jobs">{{ t('nav.jobs') }}</a>
-      <a href="/projects/{{ current_project | urlencode }}/gallery">{{ t('nav.gallery') }}</a>
-      <a href="/projects/{{ current_project | urlencode }}/costs">{{ t('nav.costs') }}</a>
+      <a href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ t('nav.generate') }}</a>
+      <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }}{% if inbox_count %} <span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+      <a href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ t('nav.gallery') }}</a>
+      <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
       {% endif %}
-      <a href="/settings">{{ t('nav.settings') }}</a>
-      {% endblock %}
     </nav>
-    <span class="balance muted" hx-get="/balance" hx-trigger="load">{{ t('header.balance') }}: …</span>
-    <form class="project-select" method="post" action="/projects/select">
-      <label>{{ t('header.project') }}
-        <select name="name" onchange="this.form.submit()">
-          {% if not current_project %}<option value="" selected>{{ t('header.no_project') }}</option>{% endif %}
-          {% for p in projects %}
-          <option value="{{ p }}"{% if p == current_project %} selected{% endif %}>{{ p }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <noscript><button type="submit">OK</button></noscript>
-    </form>
-    <form class="lang" method="post" action="/language">
-      <label>{{ t('language.label') }}
-        <select name="lang" onchange="this.form.submit()">
-          {% for code, name in language_names.items() %}
-          <option value="{{ code }}"{% if code == lang %} selected{% endif %}>{{ name }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <noscript><button type="submit">OK</button></noscript>
-    </form>
+    <span class="balance" hx-get="/balance" hx-trigger="load"><span class="balance-label">{{ t('header.balance') }}</span> <b>…</b></span>
+    <div class="topbar-tools">
+      <div class="chip lang-chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="lang-panel" title="{{ t('language.label') }}" aria-label="{{ t('language.label') }}: {{ language_names[lang] }}">
+          <span class="chip-value">{{ lang | upper }}</span>
+        </button>
+        <div class="chip-panel is-end" id="lang-panel" hidden>
+          <form method="post" action="/language">
+            {% for code, name in language_names.items() %}
+            <button type="submit" name="lang" value="{{ code }}"{% if code == lang %} aria-current="true"{% endif %}>{{ name }} <small>{{ code | upper }}</small></button>
+            {% endfor %}
+          </form>
+        </div>
+      </div>
+      <a class="icon-btn" href="/settings" title="{{ t('nav.settings') }}" aria-label="{{ t('nav.settings') }}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ icon_settings() }}</a>
+      <form method="post" action="/logout">
+        <button type="submit" class="icon-btn" title="{{ t('nav.logout') }}" aria-label="{{ t('nav.logout') }}">{{ icon_logout() }}</button>
+      </form>
+    </div>
   </header>
   <main class="content">
     {% block content %}{% endblock %}
   </main>
   <footer class="footer muted">Visu.AI Atelier v{{ version }}</footer>
+  <nav class="tabbar" aria-label="{{ t('nav.label') }}">
+    <a class="tab" href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ icon_projects() }}<span>{{ t('nav.projects') }}</span></a>
+    {% if current_project %}
+    <a class="tab" href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ icon_generate() }}<span>{{ t('nav.generate') }}</span></a>
+    <a class="tab" href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ icon_inbox() }}<span>{{ t('nav.inbox') }}</span>{% if inbox_count %}<span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+    <a class="tab" href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ icon_gallery() }}<span>{{ t('nav.gallery') }}</span></a>
+    {% endif %}
+    <div class="chip tab-more" data-chip>
+      <button type="button" class="tab chip-button{% if active_nav in ('jobs', 'settings') %} is-active{% endif %}" aria-expanded="false" aria-controls="more-panel">{{ icon_more() }}<span>{{ t('nav.more') }}</span></button>
+      <div class="chip-panel is-up is-end" id="more-panel" hidden>
+        {% if current_project %}
+        <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' and leaf == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
+        <a href="{{ project_url }}/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
+        <a href="{{ project_url }}/trash"{% if active_nav == 'gallery' and leaf == 'trash' %} aria-current="page"{% endif %}>{{ t('trash.title') }}</a>
+        {% endif %}
+        <a href="/settings"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ t('nav.settings') }}</a>
+        <hr>
+        <form method="post" action="/language">
+          {% for code, name in language_names.items() %}
+          <button type="submit" name="lang" value="{{ code }}"{% if code == lang %} aria-current="true"{% endif %}>{{ name }} <small>{{ code | upper }}</small></button>
+          {% endfor %}
+        </form>
+        <hr>
+        <form method="post" action="/logout">
+          <button type="submit">{{ t('nav.logout') }}</button>
+        </form>
+      </div>
+    </div>
+  </nav>
+  <div id="toasts" class="toasts" role="status" aria-live="polite">{% block toasts %}{% endblock %}</div>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
     <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-buttons">

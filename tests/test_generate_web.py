@@ -780,7 +780,7 @@ def test_generate_page_loads_reference_script_outside_swapped_part(web):
     main_start = page.index('<div id="generate-main">')
     assert script > main_start and page.count('id="generate-main"') == 1
     # the script sits after the swapped part, so an htmx swap never loads it twice
-    assert page.rindex("</form>") < script
+    assert page.rindex("</form>", 0, page.index("</main>")) < script
     assert re.search(r'<textarea name="prompt"[^>]*data-autogrow', page)
     assert web.client.get("/static/references.js").status_code == 200
 

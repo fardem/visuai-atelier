@@ -17,6 +17,6 @@
     <input type="password" name="password2" autocomplete="new-password" minlength="{{ min_length }}" required>
   </label>
   {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
-  <button type="submit">{{ t('setup.submit') }}</button>
+  <button type="submit" class="btn btn-primary">{{ t('setup.submit') }}</button>
 </form>
 {% endblock %}

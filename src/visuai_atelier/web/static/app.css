@@ -2,7 +2,7 @@
    (the one exception is the spinner of running jobs).
 
    Sections: 1 fonts · 2 tokens · 3 base · 4 form fields and tables · 5 building blocks ·
-   6 page frame · 7 page classes · 8 phones · 9 reduced motion.
+   6 page frame · 7 page classes · 8 narrow screens and phones · 9 reduced motion.
 
    Colours, radii and motion come from the tokens in section 2. Written out are only see-through
    variants of palette colours as rgba() (::backdrop may not see the tokens), the black of shadows,
@@ -352,9 +352,10 @@ hr {
   font-variant-numeric: tabular-nums;
 }
 
-/* The focus ring of the whole app; components that use box-shadow for a state repeat it last. */
+/* The focus ring of the app, repeated last by components with a box-shadow state; forced-colors
+   mode drops shadows and draws the transparent outline instead. */
 :focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
@@ -383,7 +384,7 @@ hr {
 }
 
 :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
@@ -535,19 +536,13 @@ hr {
   height: 16px;
 }
 
-.btn-primary,
-.submit-row button,
-form.save button,
-.auth-card button {
+.btn-primary {
   color: var(--accent-ink);
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.btn-primary:hover,
-.submit-row button:hover,
-form.save button:hover,
-.auth-card button:hover {
+.btn-primary:hover {
   color: var(--accent-ink);
   background: var(--accent-hover);
   border-color: var(--accent-hover);
@@ -576,8 +571,7 @@ button.danger:not(.icon):hover {
   box-shadow: none;
 }
 
-.btn-primary:disabled:hover,
-.submit-row button:disabled:hover {
+.btn-primary:disabled:hover {
   background: var(--accent);
   border-color: var(--accent);
   box-shadow: none;
@@ -905,6 +899,11 @@ button.danger:not(.icon):hover {
   transform: translateY(-2px);
 }
 
+/* a tile with a form (rename, delete) or a text field stays in place, so nothing moves under the pointer */
+.tile:has(form, input[type="text"]):hover {
+  transform: none;
+}
+
 .tile.is-selected,
 .tile.pick:has(> input:checked),
 .tile.managed:has(> input:checked) {
@@ -1171,9 +1170,6 @@ dialog.confirm::backdrop {
 /* Focus last, so that no hover or active state hides it. */
 .btn:focus-visible,
 :where(button):focus-visible,
-.submit-row button:focus-visible,
-form.save button:focus-visible,
-.auth-card button:focus-visible,
 .chip-button:focus-visible,
 .seg > :focus-visible,
 .icon-btn:focus-visible,
@@ -1203,29 +1199,50 @@ form.save button:focus-visible,
 
 
 /* ---------------------------------------------------------------------------------------------
-   6 · Page frame: header, content, footer, sign-in
+   6 · Page frame: top bar, content, footer, phone tab bar, sign-in
    --------------------------------------------------------------------------------------------- */
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Top bar */
 .topbar {
   position: relative;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 1.25rem;
-  padding: 0.6rem 1.25rem;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem max(1.25rem, env(safe-area-inset-right, 0px)) 0.6rem max(1.25rem, env(safe-area-inset-left, 0px));
   background: rgba(17, 19, 24, 0.92);
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 0.55rem;
-  font: 700 17px/1.2 var(--font-display);
+  font: 700 16px/1.2 var(--font-display);
   letter-spacing: -0.02em;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.brand img {
+  display: block;
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
 
 a.brand:hover {
@@ -1233,19 +1250,49 @@ a.brand:hover {
   text-decoration: none;
 }
 
-/* the logo mark in front of the name, as long as the markup brings none of its own */
-.brand:not(:has(img, svg))::before {
-  content: "";
+.brand-dot {
+  color: var(--accent);
+}
+
+.brand-sub {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.project-chip .chip-button {
+  justify-content: space-between;
+  min-width: 150px;
+  max-width: 240px;
+}
+
+.chip-button .chip-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* project names may be long: they wrap in the panel instead of widening it */
+.project-chip .chip-panel {
+  min-width: max(100%, 15rem);
+  max-width: 22rem;
+}
+
+.project-chip .chip-panel button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chip-panel svg {
   flex: none;
-  width: 26px;
-  height: 26px;
-  background: url("logo.svg") center / contain no-repeat;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
 }
 
 .nav {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 0.2rem;
 }
@@ -1258,6 +1305,7 @@ a.brand:hover {
   font-size: 14px;
   font-weight: 500;
   color: var(--text-muted);
+  white-space: nowrap;
   border-radius: var(--radius-sm);
 }
 
@@ -1277,6 +1325,13 @@ a.brand:hover {
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
+.nav .badge {
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.35rem;
+  font-size: 10.5px;
+}
+
 .balance,
 .price,
 #price {
@@ -1285,6 +1340,7 @@ a.brand:hover {
 }
 
 .balance {
+  flex: none;
   padding: 0.22rem 0.65rem;
   font-size: 12px;
   font-weight: 500;
@@ -1294,42 +1350,131 @@ a.brand:hover {
   border-radius: 999px;
 }
 
-.project-select,
-.lang {
+.balance b {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.topbar-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.topbar-tools > form {
+  display: flex;
   margin: 0;
 }
 
-.project-select label,
-.lang label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.project-select select,
-.lang select {
-  min-height: 32px;
-  padding-top: 0.3rem;
-  padding-bottom: 0.3rem;
-  font-size: 13px;
+.lang-chip .chip-button {
+  min-height: 30px;
+  padding: 0 0.45rem 0 0.55rem;
+  font: 600 12px/1 var(--font-mono);
 }
 
 .content {
   max-width: 1400px;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: 1.5rem max(1.5rem, env(safe-area-inset-right, 0px)) 1.5rem max(1.5rem, env(safe-area-inset-left, 0px));
 }
 
 .footer {
   max-width: 1400px;
   margin: 0 auto;
-  padding: 1rem 1.5rem 1.5rem;
+  padding: 1rem max(1.5rem, env(safe-area-inset-right, 0px)) 1.5rem max(1.5rem, env(safe-area-inset-left, 0px));
   font: 400 12px/1.5 var(--font-mono);
 }
 
-/* Sign-in and first setup: a small card in the middle, the light cone of logo C behind it. */
+/* Phone tab bar: shown only under 640 px (section 8) */
+.tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.tabbar .tab-more {
+  display: flex;
+}
+
+.tabbar .tab {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0.2rem;
+  font: 600 10.5px/1.2 var(--font-sans);
+  color: var(--text-muted);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transition: var(--transition);
+}
+
+.tabbar .tab::after {
+  display: none;
+}
+
+.tabbar .tab svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tabbar .tab > span:not(.badge) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabbar .tab:hover,
+.tabbar .tab[aria-expanded="true"] {
+  color: var(--text-primary);
+  text-decoration: none;
+  background: none;
+}
+
+.tabbar .tab[aria-current="page"],
+.tabbar .tab.is-active {
+  color: var(--accent);
+}
+
+.tabbar .tab:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
+}
+
+.tabbar .tab .badge {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 5px);
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.3rem;
+  font-size: 10px;
+}
+
+.tabbar .chip-panel {
+  right: 0.5rem;
+  bottom: calc(100% + 0.5rem);
+}
+
+/* Sign-in and setup */
 body.auth {
   display: grid;
   place-items: center;
@@ -1338,34 +1483,49 @@ body.auth {
   padding: 1.5rem;
 }
 
-body.auth::after {
-  content: "";
+.auth-glow {
   position: fixed;
   top: 50%;
   left: 50%;
   z-index: -1;
   width: min(760px, 150vw);
+  max-width: none;
+  height: auto;
   aspect-ratio: 64 / 72;
-  background: url("glow.svg") center / contain no-repeat;
   opacity: 0.16;
   -webkit-mask-image: linear-gradient(transparent 12%, #000 40%);
   mask-image: linear-gradient(transparent 12%, #000 40%);
   transform: translate(-50%, -54%);
   pointer-events: none;
+  user-select: none;
+}
+
+.auth-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  width: min(100%, 360px);
+}
+
+.auth-main > .brand {
+  gap: 0.7rem;
+  margin: 0;
+  font-size: 21px;
+}
+
+.auth-main > .brand img {
+  width: 40px;
+  height: 40px;
 }
 
 .auth-card {
-  width: min(100%, 360px);
+  width: 100%;
   padding: 1.6rem 1.5rem 1.5rem;
   background: rgba(17, 19, 24, 0.94);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-}
-
-.auth-card .brand {
-  margin: 0 0 1.25rem;
-  font-size: 18px;
 }
 
 .auth-card h1 {
@@ -1388,7 +1548,7 @@ body.auth::after {
   color: var(--text-secondary);
 }
 
-.auth-card button {
+.auth-card .btn {
   width: 100%;
   min-height: 40px;
   margin-top: 0.25rem;
@@ -1539,7 +1699,7 @@ fieldset.references > legend .muted {
   color: var(--text-secondary);
 }
 
-.submit-row button {
+.submit-row .btn {
   min-height: 40px;
   padding: 0.55rem 1.4rem;
 }
@@ -1585,7 +1745,7 @@ fieldset.references > legend .muted {
 }
 
 .ref-tile:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
@@ -1710,6 +1870,11 @@ body.ref-dragging * {
 }
 
 /* Job status, jobs, costs */
+
+/* the Jobs | Costs switch above the heading */
+.content > .seg:first-child {
+  margin-bottom: 1rem;
+}
 
 table.facts {
   max-width: 900px;
@@ -1981,51 +2146,24 @@ details.rename button {
 
 
 /* ---------------------------------------------------------------------------------------------
-   8 · Phones: the header takes three rows (name and credits, menu, project and language), so no
-   page is wider than the screen and nothing is zoomed out.
+   8 · Narrow screens: the navigation gets its own row below 1280 px; below 640 px the tab bar
+   takes it over, with the language, settings and sign out.
    --------------------------------------------------------------------------------------------- */
 
-@media (max-width: 700px) {
-  .topbar {
-    gap: 0.5rem 0.75rem;
-    padding: 0.6rem 0.75rem;
+@media (max-width: 1279px) {
+  .nav {
+    order: 1;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: -0.75rem; /* the first word lines up with the logo */
   }
 
   .balance {
     margin-left: auto;
   }
+}
 
-  .nav {
-    order: 3;
-    flex: 1 1 100%;
-    gap: 0.15rem;
-  }
-
-  .nav a {
-    padding: 0.35rem 0.6rem;
-  }
-
-  .project-select,
-  .lang {
-    order: 4;
-    min-width: 0;
-  }
-
-  .project-select {
-    flex: 1 1 0;
-  }
-
-  .project-select label,
-  .lang label {
-    display: flex;
-  }
-
-  .project-select select {
-    flex: 1;
-    min-width: 0;
-    max-width: 100%;
-  }
-
+@media (max-width: 700px) {
   /* 16 px keeps iOS from zooming into a field on focus, whatever size a page gives it */
   input:not([type="checkbox"], [type="radio"], [type="file"]),
   select,
@@ -2034,7 +2172,7 @@ details.rename button {
   }
 
   .content {
-    padding: 1rem 0.75rem;
+    padding: 1rem max(0.75rem, env(safe-area-inset-right, 0px)) 1rem max(0.75rem, env(safe-area-inset-left, 0px));
   }
 
   /* wide tables (jobs, costs, settings) scroll sideways inside the page; narrow ones keep the full width */
@@ -2059,12 +2197,55 @@ details.rename button {
   }
 
   .footer {
-    padding: 1rem 0.75rem;
+    padding: 1rem max(0.75rem, env(safe-area-inset-right, 0px)) 1rem max(0.75rem, env(safe-area-inset-left, 0px));
   }
 }
 
-/* phones: messages sit above the bottom tab bar and use the width of the screen */
 @media (max-width: 639px) {
+  /* the end of the page stays above the tab bar */
+  body {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .topbar {
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+    padding: 0.5rem max(0.75rem, env(safe-area-inset-right, 0px)) 0.5rem max(0.75rem, env(safe-area-inset-left, 0px));
+  }
+
+  .topbar .brand-name,
+  .nav,
+  .topbar-tools,
+  .balance-label,
+  .balance-usd {
+    display: none;
+  }
+
+  .project-chip {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .project-chip .chip-button {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .project-chip .chip-panel {
+    min-width: 100%;
+    max-width: 100%;
+  }
+
+  .balance {
+    margin-left: 0;
+    padding: 0.22rem 0.55rem;
+  }
+
+  .tabbar {
+    display: grid;
+  }
+
   .toasts {
     right: 0.75rem;
     bottom: calc(76px + env(safe-area-inset-bottom, 0px));

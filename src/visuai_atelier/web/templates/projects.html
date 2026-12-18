@@ -3,11 +3,11 @@
 <h1>{{ t('nav.projects') }}</h1>
 {% if error %}<p class="error">{{ t(error) }}</p>{% endif %}
 
-<section>
+<section id="new">
   <h2>{{ t('projects.new') }}</h2>
   <form class="inline" method="post" action="/projects">
     <input name="name" required maxlength="64" placeholder="{{ t('projects.name') }}">
-    <button type="submit">{{ t('projects.create') }}</button>
+    <button type="submit" class="btn btn-primary">{{ t('projects.create') }}</button>
   </form>
   <p class="muted">{{ t('projects.name_hint') }}</p>
 </section>
@@ -21,7 +21,7 @@
       <td><a href="/projects/{{ p | urlencode }}/gallery">{{ p }}</a>{% if p == current_project %} <span class="muted">({{ t('projects.current') }})</span>{% endif %}</td>
       <td>
         <form method="post" action="/projects/{{ p | urlencode }}/select">
-          <button type="submit">{{ t('projects.select') }}</button>
+          <button type="submit" class="btn">{{ t('projects.select') }}</button>
         </form>
       </td>
     </tr>
@@ -47,7 +47,7 @@
   <h2>{{ t('folders.new') }} – {{ current_project }}</h2>
   <form class="inline" method="post" action="/projects/{{ current_project | urlencode }}/folders">
     <input name="path" required placeholder="Shots/S01">
-    <button type="submit">{{ t('folders.create') }}</button>
+    <button type="submit" class="btn">{{ t('folders.create') }}</button>
   </form>
 </section>
 {% endif %}

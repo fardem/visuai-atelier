@@ -176,7 +176,7 @@ def test_current_project_persists(client, settings, clock):
     create_project(settings, "Film")
     client.post("/projects/Film/select")
     with signed_in(create_app(settings, clock)) as fresh:
-        assert '<option value="Film" selected>' in fresh.get("/").text
+        assert '<span class="chip-value">Film</span>' in fresh.get("/").text
 
 
 def test_create_subfolder_via_web(client, settings):

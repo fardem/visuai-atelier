@@ -36,7 +36,7 @@
         <label>{{ t('inbox.filename') }}
           <span class="filename">{% include "_filename.html" %}</span>
         </label>
-        <button type="submit">{{ t('inbox.save') }}</button>
+        <button type="submit" class="btn btn-primary">{{ t('inbox.save') }}</button>
       </form>
       <form class="discard" method="post" action="/results/{{ r.id }}/discard">
         <button type="submit" class="danger">{{ t('inbox.discard') }}</button>

@@ -22,7 +22,7 @@
       <span class="muted">{{ t('generate.price_loading') }}</span>
       <input type="hidden" name="estimated_credits" value="">
     </div>
-    <button type="submit"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
+    <button type="submit" class="btn btn-primary"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
   </div>
 
   <section class="selected-references">
@@ -64,7 +64,7 @@
   <h2>{{ t('generate.upload') }}</h2>
   <form class="inline" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data">
     <input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp">
-    <button type="submit">{{ t('generate.upload_button') }}</button>
+    <button type="submit" class="btn">{{ t('generate.upload_button') }}</button>
   </form>
   <p class="muted">{{ t('generate.upload_hint') }}</p>
 </section>

@@ -13,9 +13,12 @@
   <link rel="apple-touch-icon" href="{{ static('apple-touch-icon.png') }}">
 </head>
 <body class="auth">
-  <main class="auth-card">
-    <p class="brand">{{ t('app.name') }}</p>
-    {% block card %}{% endblock %}
+  <img class="auth-glow" src="{{ static('glow.svg') }}" alt="">
+  <main class="auth-main">
+    <p class="brand"><img src="{{ static('logo.svg') }}" alt="" width="40" height="40"><span class="brand-name">Visu<span class="brand-dot">.</span>AI <span class="brand-sub">Atelier</span></span></p>
+    <div class="auth-card">
+      {% block card %}{% endblock %}
+    </div>
   </main>
 </body>
 </html>

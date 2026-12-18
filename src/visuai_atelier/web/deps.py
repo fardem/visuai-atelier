@@ -52,14 +52,48 @@ def current_project(request: Request) -> str | None:
     return name
 
 
+NAV_BY_PROJECT_PAGE = {"generate": "generate", "inbox": "inbox", "gallery": "gallery", "trash": "gallery",
+                       "jobs": "jobs", "costs": "jobs"}
+
+
+def active_nav(path: str) -> str | None:
+    """The navigation point to mark as the current page, or None."""
+    parts = path.strip("/").split("/")
+    if parts == ["projects"]:
+        return "projects"
+    if parts == ["settings"]:
+        return "settings"
+    if parts[0] == "jobs" and len(parts) > 1:
+        return "jobs"
+    if parts[0] == "projects" and len(parts) == 3:
+        return NAV_BY_PROJECT_PAGE.get(parts[2])
+    return None
+
+
+def inbox_count(request: Request, project: str | None) -> int:
+    """Results of the project still waiting in the inbox; 0 without a project."""
+    if project is None:
+        return 0
+    with request.app.state.db.connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) FROM results JOIN jobs ON jobs.id = results.job_id
+               WHERE jobs.project = ? AND results.status = 'inbox'""",
+            (project,),
+        ).fetchone()
+    return row[0]
+
+
 def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
     lang = current_language(request)
+    project = current_project(request)
     base_context = {
         "lang": lang,
         "t": partial(request.app.state.translator.t, lang),
         "language_names": LANGUAGE_NAMES,
         "projects": list_projects(request.app.state.settings),
-        "current_project": current_project(request),
+        "current_project": project,
+        "active_nav": active_nav(request.url.path),
+        "inbox_count": inbox_count(request, project),
         "version": __version__,
         "user": getattr(request.state, "user", None),
     }

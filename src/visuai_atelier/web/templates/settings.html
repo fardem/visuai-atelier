@@ -24,7 +24,7 @@
         {% for path in images %}<option value="{{ path }}"{% if path == selected_path %} selected{% endif %}>{{ path }}</option>{% endfor %}
       </select>
     </label>
-    <button type="submit">{{ t('settings.test.create') }}</button>
+    <button type="submit" class="btn">{{ t('settings.test.create') }}</button>
   </form>
   {% else %}
   <p class="muted">{{ t('settings.test.no_project') }}</p>
