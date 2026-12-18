@@ -4,6 +4,21 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.12.0] - 2026-12-18
+
+Nine models from Alibaba and Kuaishou. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- Provider Alibaba: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2.1, Qwen Image 2, Wan 2.7 Image Pro, Wan 2.7 Image, Z-Image Pro and Z-Image, one channel each. Limits per model are in `README.md` (Models), values and test jobs in `docs/concept.md` §7.
+- Provider Kuaishou: Kling Image 4, one channel. WebP references are handed over as PNG.
+- Setting Thinking mode (on, off) for Wan 2.7 Image and Image Pro. Setting Prompt enhancement for Qwen Image 3.0, 3.0 Pro and 2.1 and Z-Image Pro.
+- Z-Image and Z-Image Pro take no reference images. The Library shows "This model takes no reference images."; chosen references block Generate until they are removed.
+
+### Changed
+
+- The note under a setting belongs to the setting: Prompt enhancement on MiniMax keeps "only without reference images", on the other models it reads "“off” keeps your prompt word for word.", and Thinking mode reads "Only without reference images."
+
 ## [0.11.0] - 2026-12-18
 
 Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.yml` are needed. The database is migrated to version 5 at the first start.

@@ -307,12 +307,106 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 - Abschalten geht nur ohne Referenzbilder (Schema: „Generation only“). Das Atelier sperrt „aus“ mit Referenzen vor dem Senden: kein Preis, beim Generieren eine Meldung, und unter der Einstellung steht ein Hinweis.
 - Die Schätzung lag über dem echten Preis; die Kostenseite zeigt den echten.
 
+### Qwen Image (Alibaba)
+
+- IDs: `qwen-image-3.0-pro`, `qwen-image-3.0`, `qwen-image-2.1`, `qwen-image-2`. Je ein Kanal.
+- Felder (Doku und Schemas 18.12.2026):
+  - 3.0 und 3.0 Pro: `prompt` (bis 20.000 Zeichen), `size`, `image_urls` (bis 3, je bis 10 MB), `n` (bis 6), `prompt_extend`
+  - 2.1: `prompt` (bis 5.000 Zeichen), `aspect_ratio`, `resolution` (1K, 2K), `image_urls` (bis 10; JPEG, PNG, WebP, je bis 30 MB und 25 MP), `output_format`, `enhance_prompt`. Kein `n`.
+  - 2: `prompt` (bis 800 Zeichen), `image_size` (Seitenverhältnis), `image_url` (eine Referenz; keine Grenze dokumentiert, das Atelier nimmt bis 10 MB), `output_format`. Kein `n`. 21:9, 3:2 und 2:3 nur mit Referenz.
+- Die Modellseite von 3.0 nennt für `size` nur Seitenverhältnisse. `"BREITE*HÖHE"` wird trotzdem genau geliefert: 262.144 bis 6.553.600 px, Kante bis 2560.
+- Testaufträge 18.12.2026 (alle PNG):
+
+| Auftrag | geliefert | Credits |
+|---|---|---|
+| 2, 16:9, ohne Referenz | 2688×1536 | 31 |
+| 2, 16:9, 1 Referenz | 1920×1080 | 31 |
+| 2.1, 16:9 `1K` | 1376×768 | 20 |
+| 2.1, 16:9 `2K`, 2 Referenzen | 2752×1536 | 40 |
+| 3.0, `size: "16:9"` + `1K` | 1280×720 | 24 |
+| 3.0, `size: "1920*1080"` | 1920×1080 | 24 |
+| 3.0, `size: "3840*2160"` | abgelehnt: Fehler 80007 „total pixels must be between 262144 and 6553600“ | 0 |
+| 3.0 Pro, 16:9 `2K`, 1 Referenz | 2048×1152 | 72 |
+| 3.0 Pro, `size: "2560*1440"`, 1 Referenz | 2560×1440 | 38 |
+
+- Größe im Atelier:
+  - 3.0 und 3.0 Pro: exakte Pixel, auch 21:9. 4K UHD geht als 2560×1440 hinaus und wird hochgerechnet.
+  - 2.1: Seitenverhältnis und die kleinste Stufe, die die Zielgröße abdeckt (`1K` bis 1376×768, `2K` bis 2752×1536 Pixel).
+  - 2: nur Seitenverhältnis. Ohne Referenz geht 21:9 als 16:9 hinaus; das Atelier schneidet auf die Zielgröße zu.
+- Grenze für „hochgerechnet“: 3.0 6.553.600 Pixel, 2.1 4.227.072, 2 2.073.600 (der kleinere Messwert, mit Referenz).
+- Prompt-Verbesserung: 3.0 und 3.0 Pro `prompt_extend` (Vorgabe aus), 2.1 `enhance_prompt` (Vorgabe an). Qwen 2 hat keine.
+- Preise: 3.0 und 3.0 Pro berechnen 3 Credits je Referenz und Auftrag. 3.0 Pro kostet mit Pixelangabe 35 Credits (2560×1440), mit `2K` 69; das Atelier schickt deshalb Pixel.
+
+### Wan 2.7 (Alibaba)
+
+- IDs: `wan2.7-image-pro`, `wan2.7-image`. Je ein Kanal.
+- Felder: `prompt` (bis 5.000 Zeichen), `size`, `image_urls` (bis 9), `n` (bis 4), `watermark`, `thinking_mode`.
+- `size` als `"BREITE*HÖHE"` wird genau geliefert, auch wenn die Modellseite nur Seitenverhältnisse nennt. Grenzen: ab 786.432 px, bis 4.194.304 px; Pro ohne Referenzen bis 8.294.400 px.
+- Für Referenzen ist keine Grenze dokumentiert; das Atelier nimmt bis 10 MB je Bild.
+- Testaufträge 18.12.2026 (alle PNG mit Alphakanal):
+
+| Auftrag | geliefert | Credits |
+|---|---|---|
+| 2.7, 16:9 `2k` | 2048×1152 | 25 |
+| 2.7, 16:9 `1k`, 2 Referenzen | 1280×720 | 25 |
+| 2.7, `size: "1920*1080"`, mit 1 Referenz, `"1024*768"` | genau so groß | je 25 |
+| 2.7, `size: "3840*2160"` | abgelehnt: Fehler 80003 „exceeds the limit for t2i … 4194304 (2K)“ | 0 |
+| 2.7 Pro, 16:9 + `resolution: "4k"` | 2048×1152 | 62 |
+| 2.7 Pro, `size: "3840*2160"` | 3840×2160 | 62 |
+| 2.7 Pro, 4K mit Referenz | abgelehnt: Fehler 20003 bzw. 80003 „i2i … 4194304 (2K)“ | 0 |
+
+- Größe im Atelier: exakte Pixel, auch 21:9. 4K UHD geht bei Pro ohne Referenzen als 3840×2160 hinaus, sonst als 2720×1536 und wird hochgerechnet.
+- Grenze für „hochgerechnet“: 4.194.304 Pixel bei beiden. 4K UHD ist deshalb auch bei Pro markiert, obwohl ohne Referenzen echtes 4K kommt.
+- Denkmodus (`thinking_mode`, an/aus, Vorgabe an). Wirkt laut Doku nur ohne Referenzen.
+- `watermark: false`. Das PNG mit Alphakanal speichert das Atelier wie jedes andere Ergebnis.
+
+### Z-Image (Alibaba)
+
+- IDs: `z-image-pro`, `z-image`. Je ein Kanal. Beide nehmen keine Referenzbilder.
+- Felder:
+  - Pro: `prompt` (keine Grenze dokumentiert; das Atelier nimmt bis 32.000 Zeichen), `width` und `height` (je 256 bis 2560), `prompt_extend`
+  - Z-Image: `prompt` (bis 1.000 Zeichen), `aspect_ratio` (1:1, 4:3, 3:4, 16:9, 9:16)
+  - Kein `n`: ein Auftrag je Bild.
+- Testaufträge 18.12.2026 (PNG):
+
+| Auftrag | geliefert | Credits |
+|---|---|---|
+| Z-Image, 16:9 | 1280×720 | 5 |
+| Z-Image Pro, 1920×1080 | 1920×1080 | 20 |
+
+- Größe im Atelier: Pro exakte Pixel mit Kante bis 2560; 4K UHD geht als 2560×1440 hinaus und wird hochgerechnet. Z-Image nur Seitenverhältnis; 21:9 geht als 16:9 hinaus und wird zugeschnitten.
+- Grenze für „hochgerechnet“: Pro 6.553.600 Pixel, Z-Image 921.600 (1280×720).
+- Prompt-Verbesserung bei Pro (`prompt_extend`, Vorgabe aus).
+- Bei beiden zeigt die Bibliothek „Dieses Modell nimmt keine Referenzbilder.“ statt des Referenzlimits. Gewählte Referenzen sperren „Generieren“ wie ein überschrittenes Limit; das Atelier entfernt keine.
+
+### Kling Image 4 (Kuaishou)
+
+- ID: `kling-image-4-0`, ein Kanal. `kling-image-4-0-long-image` ist nicht im Katalog.
+- Felder:
+  - `contents`: ein Eintrag `{"type": "prompt", "text": …}` (bis 21.000 Zeichen), je Referenz `{"type": "refer_image", "url": …}` (bis 10)
+  - `settings.aspect_ratio`, `settings.resolution` (2k, 4k), `settings.n` (bis 9)
+  - `options.watermark_info.enabled` (das Atelier schickt `false`)
+- Referenzen: nur JPEG und PNG, je bis 30 MB, jede Seite ab 300 px, Seitenverhältnis 2:5 bis 5:2. WebP übergibt das Atelier als PNG. Seitenlänge und Seitenverhältnis prüft das Atelier nicht.
+- Im Prompt versteht Kling `@Image1`; „image 1“ hat im Test ebenfalls gewirkt. Das Atelier schreibt den Prompt nicht um.
+- Testaufträge 18.12.2026 (PNG mit Alphakanal):
+
+| Auftrag | geliefert | Credits |
+|---|---|---|
+| 16:9 `2k` | 2720×1536 | 60 |
+| 21:9 `4k`, 2 Referenzen | 6272×2651 | 96 |
+
+- Größe im Atelier: Seitenverhältnis und `2k` bis 4.194.304 Pixel, darüber `4k`. Keine Größe ist „hochgerechnet“.
+- Preise: 3 Credits je Referenz und Auftrag.
+- Keine Einstellungen.
+
 ### Varianten
 
 - GPT: über `n` (jedes Bild wird einzeln berechnet).
 - Nano Banana: mehrere Aufträge parallel abschicken. Scheitert einer (z. B. Inhaltssperre), behält der Auftrag die übrigen Bilder und nennt, wie viele fehlen.
 - Seedream: wie Nano Banana, ein Auftrag pro Bild.
 - MiniMax: über `n`, alle Bilder in einem Auftrag.
+- Qwen 3.0 und 3.0 Pro, Wan 2.7 und Kling: über `n` (Kling `settings.n`), alle Bilder in einem Auftrag.
+- Qwen 2.1, Qwen 2, Z-Image und Z-Image Pro: wie Nano Banana, ein Auftrag pro Bild.
 
 ## 8. Übergabeordner `webtemp` (Modul `webtemp`)
 
@@ -444,17 +538,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 4. Nano Banana 3, Pro und 2.1.
 5. Freigabe mit Schreibschutz, Bearbeitung in Etappen („Als Referenz übernehmen“).
 6. Später: Nano-Banana-Upscale, Masken.
-7. Weitere Modelle (Wunsch vom 18.12.2026; nach dem neuen Design, also nach Stufe 0.11.0). Laut reAPI-Modellliste gibt es alle unter diesen Kennungen:
-   - Alibaba:
-     - Qwen Image 3.0 und 3.0 Pro (`qwen-image-3.0`, `qwen-image-3.0-pro`)
-     - Qwen Image 2.1 und 2 (`qwen-image-2.1`, `qwen-image-2`)
-     - Wan 2.7 Image und Pro (`wan2.7-image`, `wan2.7-image-pro`)
-     - Z-Image und Pro (`z-image`, `z-image-pro`)
-   - Kuaishou: Kling Image 4 (`kling-image-4-0`). Daneben gibt es `kling-image-4-0-long-image`, das nicht gewünscht ist.
-   - Je Modell vor dem Bau klären:
-     - Schema und Preis (`get_model_schema`, `estimate_cost`)
-     - Referenzbilder und Größen
-     - gelieferte Pixelgröße und Format, mit je einem Testauftrag wie in §7
+7. Weitere Modelle (Wunsch vom 18.12.2026), erledigt am 18.12.2026: Alibaba (Qwen Image 3.0 Pro, 3.0, 2.1 und 2, Wan 2.7 Image Pro und Image, Z-Image Pro und Z-Image) und Kuaishou (Kling Image 4). Werte und Messungen in §7.
 
 ## 16. Offen
 

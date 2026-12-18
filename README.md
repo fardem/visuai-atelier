@@ -296,7 +296,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.11.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.12.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -416,32 +416,51 @@ It prints the credit balance and the price of one GPT Image 2.6 Sunburst image a
 
 The model chip opens three columns: Provider, Model and Channel. Choosing a provider selects its first model; the channel column appears only for a model with more than one channel. Default: OpenAI · GPT Image 2.6 Sunburst · standard, 16:9 Full HD, 1 image. Without a draft, Generate opens with the settings of the last job sent.
 
-| Provider | Model | Channels | Settings (default) | References | Prompt characters |
-|---|---|---|---|---|---|
-| OpenAI | GPT Image 2.6 Sunburst, Flare | standard, adobe, official | Quality (max), Complexity (high) | 16 | 32,000 |
-| OpenAI | GPT Image 2.5 Sunburst, Flare | standard, adobe, official | Quality (max) | 16 | 32,000 |
-| OpenAI | GPT Image 2 | standard, adobe, official, beta | Quality (high), on adobe and official only | 16 | 32,000 |
-| Google | Nano Banana 3 | standard, official | Thinking (high) | 14 | 262,144 |
-| Google | Nano Banana 2.1 | standard, official | Thinking (high) | 14 | 262,144 |
-| Google | Nano Banana 2 Lite | standard | none | 10 | 20,000 |
-| ByteDance | Seedream 5.5 | standard | none | 10 | 32,000 |
-| ByteDance | Seedream 5.0 Pro, Flash | standard | none | 10 | 32,000 |
-| ByteDance | Seedream 5.0 Lite | standard | none | 14 | 4,000 |
-| MiniMax | MiniMax H3, H3 Highspeed | standard | Prompt enhancement (on) | 16 | 32,000 |
+| Provider | Model | Channels | Settings (default) | References | Prompt characters | Images per job |
+|---|---|---|---|---|---|---|
+| OpenAI | GPT Image 2.6 Sunburst, Flare | standard, adobe, official | Quality (max), Complexity (high) | 16 | 32,000 | 10 |
+| OpenAI | GPT Image 2.5 Sunburst, Flare | standard, adobe, official | Quality (max) | 16 | 32,000 | 10 |
+| OpenAI | GPT Image 2 | standard, adobe, official, beta | Quality (high), on adobe and official only | 16 | 32,000 | 10 |
+| Google | Nano Banana 3 | standard, official | Thinking (high) | 14 | 262,144 | 10 |
+| Google | Nano Banana 2.1 | standard, official | Thinking (high) | 14 | 262,144 | 10 |
+| Google | Nano Banana 2 Lite | standard | none | 10 | 20,000 | 10 |
+| ByteDance | Seedream 5.5 | standard | none | 10 | 32,000 | 10 |
+| ByteDance | Seedream 5.0 Pro, Flash | standard | none | 10 | 32,000 | 10 |
+| ByteDance | Seedream 5.0 Lite | standard | none | 14 | 4,000 | 10 |
+| MiniMax | MiniMax H3, H3 Highspeed | standard | Prompt enhancement (on) | 16 | 32,000 | 10 |
+| Alibaba | Qwen Image 3.0 Pro | standard | Prompt enhancement (off) | 3 | 20,000 | 6 |
+| Alibaba | Qwen Image 3.0 | standard | Prompt enhancement (off) | 3 | 20,000 | 6 |
+| Alibaba | Qwen Image 2.1 | standard | Prompt enhancement (on) | 10 | 5,000 | 10 |
+| Alibaba | Qwen Image 2 | standard | none | 1 | 800 | 10 |
+| Alibaba | Wan 2.7 Image Pro | standard | Thinking mode (on) | 9 | 5,000 | 4 |
+| Alibaba | Wan 2.7 Image | standard | Thinking mode (on) | 9 | 5,000 | 4 |
+| Alibaba | Z-Image Pro | standard | Prompt enhancement (off) | none | 32,000 | 10 |
+| Alibaba | Z-Image | standard | none | none | 1,000 | 10 |
+| Kuaishou | Kling Image 4 | standard | none | 10 | 21,000 | 9 |
 
-Every model takes up to 10 images per job.
-
-- Channels: standard is a flat price per image, adobe is priced by quality level, official is billed by tokens. MiniMax is billed by tokens although its channel is named standard. Official at a high quality can cost much more; check the price before sending.
+- Channels: on GPT Image and Nano Banana, standard is a flat price per image; adobe is priced by quality level, official is billed by tokens. MiniMax is billed by tokens although its channel is named standard. Official at a high quality can cost much more; check the price before sending.
+- Qwen Image 3.0, 3.0 Pro and Kling Image 4 charge 3 credits per reference.
 - Sunburst is meant for details and consistency (references, start frames). Flare is fast and good at layouts.
 - On a model change, settings the new model also has keep their value; the others take its defaults. If more references are chosen than the new model takes, or the prompt is too long, a note says so and Generate stays blocked. Nothing is removed or shortened automatically.
-- GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash and both MiniMax models are asked for a pixel size; for GPT Image the Atelier rounds both edges up to a multiple of 16 (1920×1088). GPT Image 2, Nano Banana 3 and 2.1 get an aspect ratio and a level (1k, 2k, 4k), Seedream 5.0 Lite an aspect ratio and a level (2K, 3K, 4K), Nano Banana 2 Lite only an aspect ratio. The Atelier then scales the result to cover the target size and crops the centre.
-- A size larger than the model delivers is marked "upscaled" in the size list. This applies to Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9) and to 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels).
+- Z-Image and Z-Image Pro take no reference images. The Library shows "This model takes no reference images." and adds no image to the row.
+- The size goes to the model in one of three forms. The Atelier then scales the result to cover the target size and crops the centre.
+  - Pixel size: GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash, both MiniMax models, Qwen Image 3.0 and 3.0 Pro, both Wan 2.7 models and Z-Image Pro. For GPT Image the Atelier rounds both edges up to a multiple of 16 (1920×1088).
+  - Aspect ratio and level: GPT Image 2, Nano Banana 3 and 2.1 (1k, 2k, 4k), Seedream 5.0 Lite (2K, 3K, 4K), Qwen Image 2.1 (1K, 2K) and Kling Image 4 (2k, 4k).
+  - Aspect ratio only: Nano Banana 2 Lite, Qwen Image 2 and Z-Image. Z-Image gets 21:9 as 16:9; Qwen Image 2 does too when no reference is chosen.
+- A size larger than the model delivers is marked "upscaled" in the size list. This applies to:
+  - 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels), Qwen Image 3.0, 3.0 Pro and 2.1, both Wan 2.7 models and Z-Image Pro
+  - Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9)
+  - Qwen Image 2 above 2,073,600 pixels (1920×1080) and Z-Image above 921,600 pixels (1280×720)
+- Wan 2.7 Image Pro delivers 4K UHD at full size when no reference is chosen; the size list marks it "upscaled" all the same.
 - Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down.
-- GPT Image 2 standard and beta, Nano Banana and Seedream make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
+- GPT Image 2 standard and beta, Nano Banana, Seedream, Qwen Image 2.1 and 2 and both Z-Image models make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
 - Nano Banana 3 and 2.1 take Thinking: minimal, medium or high.
+- Wan 2.7 Image and Image Pro take Thinking mode: on or off. It acts only without reference images.
 - Seedream 5.0 Lite takes JPEG and PNG references up to 36 megapixels; the Atelier hands WebP and larger images over as PNG that fits.
+- Kling Image 4 takes JPEG and PNG references only; the Atelier hands WebP over as PNG. reAPI requires each side of a Kling reference to be at least 300 px and its aspect ratio to lie between 2:5 and 5:2.
 - Seedream 5.0 Pro charges an image even when its content filter blocks it.
 - MiniMax Prompt enhancement on: MiniMax first rewrites a short prompt into a detailed description. Off sends the prompt word for word; MiniMax allows that only without references, so with references the Atelier shows "Price unknown" and sends nothing.
+- Prompt enhancement on Qwen Image 3.0, 3.0 Pro and 2.1 and Z-Image Pro: on lets the model expand the prompt. Off sends the prompt word for word, also with references.
 
 ## Versioning
 
