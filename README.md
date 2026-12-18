@@ -116,6 +116,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
    | `BASE_DIR_MARKER` | Marker file on the share, default `.visuai-atelier` (see step 3) |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
+   | `FOLDER_TRASH`, `TRASH_DAYS` | Hidden trash folder in each project (default `_trash`, must start with `_` or `.`) and days until deleted images are removed for good, default 30 |
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
    | `UMASK` | Optional: permission mask for new files and folders, e.g. `002` so the group may write too (files 664, folders 775), as Samba does. Empty: the container's default `022` |
@@ -238,7 +239,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 4. The price appears next to **Generate**, on the right under the prompt. It comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
 5. **Generate** sends exactly one job. A double click or a reload of the form never sends a second one. The status page updates every 2 seconds.
 6. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
-7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. **Download** saves the image on your device, on the job page as well.
+7. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. The download icon (↓) over the image saves it on your device, on the job page as well.
 
 ### Order of the references
 
@@ -285,15 +286,19 @@ It prints the credit balance and the price of one Full HD image. Neither costs a
 
 The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS. In the top level of a project and in every visible folder except `Inbox`:
 
-- **Download** under each image saves it on your device under its own name, also in the installed app on a phone.
+- **Icons over each image**, top right: ↓ saves it on your device under its own name (also in the installed app on a phone), the trash can deletes it. With a mouse they appear when you point at the image; on a phone they are always there.
 - **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
 - **Move**: tick images (or **Select all**), choose a project and a folder, then **Move**. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
 - **Rename** under an image: enter the new name; the extension stays (typing it again does no harm).
+- **Delete**: the trash icon over an image, or **Delete selected** next to **Move** for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash.
+- **Trash** (link in the gallery, with the number of images): deleted images with the folder they came from, the day they were deleted and the days left. **Restore** (↺) puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.
+
+On the NAS the trash is a hidden folder in the project, one folder per day (`_trash/2026-12-18/Images/F1.png`, the folder path kept). A generated image takes its JSON along (`_trash/<day>/_meta/`) and disappears from its job page; restored, it counts as saved again. `_original/` keeps the raw file, as with **Discard** in the inbox.
 
 Generated images take their JSON file from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`), and the old one notes where the image went (`moved_to`); costs, history and `_original/` stay with the project where the image was made. Moved back there, it counts as a saved result of its job again. If the JSON or the database cannot follow, the move is undone.
 
-`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting files and renaming folders are not part of the app; use SMB for that.
+`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting folders and renaming folders are not part of the app; use SMB for that.
 
 ## Versioning
 

@@ -87,7 +87,7 @@ def test_healthz(client):
 
 def test_version_is_semver_and_current_release():
     assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", __version__)
-    assert __version__ == "0.6.2"
+    assert __version__ == "0.6.3"
 
 
 def test_changelog_has_section_for_current_version():
@@ -133,6 +133,34 @@ def test_folder_names_must_be_single_safe_names(tmp_path, field, value):
 def test_folder_names_must_differ(tmp_path):
     with pytest.raises(ValidationError, match="differ"):
         make_settings(tmp_path, folder_images="inbox")
+
+
+def test_trash_defaults(settings):
+    assert settings.folder_trash == "_trash"
+    assert settings.trash_days == 30
+
+
+@pytest.mark.parametrize("value", ["Trash", "trash", "", "_a/b", "..", "_x.", "_a:b"])
+def test_trash_folder_must_be_a_hidden_single_name(tmp_path, value):
+    # A visible trash folder would show in the gallery and could be deleted into itself.
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, folder_trash=value)
+
+
+@pytest.mark.parametrize("value", ["_papierkorb", ".trash"])
+def test_trash_folder_accepts_hidden_names(tmp_path, value):
+    assert make_settings(tmp_path, folder_trash=value).folder_trash == value
+
+
+def test_trash_folder_must_differ_from_the_other_folders(tmp_path):
+    with pytest.raises(ValidationError, match="differ"):
+        make_settings(tmp_path, folder_trash="_META")
+
+
+@pytest.mark.parametrize("days", [0, 3651])
+def test_trash_days_within_range(tmp_path, days):
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, trash_days=days)
 
 
 def test_hidden_folder_names_allowed(tmp_path):

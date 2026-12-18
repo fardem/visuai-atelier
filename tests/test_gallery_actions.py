@@ -1,4 +1,6 @@
 import io
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -391,3 +393,143 @@ def test_missing_length_has_its_own_message(web):
                                headers={"content-type": "multipart/form-data; boundary=x"})
     assert response.status_code == 411
     assert "did not send the size of the upload" in response.text
+
+
+# --- delete into the trash ----------------------------------------------------------------
+
+TRASH_DAY = "_trash/2026-12-17"  # the test clock's day
+
+
+def delete(web, names, path="References", **kwargs):
+    return web.client.post("/projects/Film/gallery/delete", data={"path": path, "names": names}, **kwargs)
+
+
+def test_gallery_shows_delete_controls(web):
+    image(web.project / "References" / ODD)
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    tools = re.search(r'<div class="tile-tools">(.*?)</div>', page, re.S)
+    assert tools, "no icons over the image"
+    form = re.search(r'<form class="delete"[^>]*>(.*?)</form>', tools.group(1), re.S)
+    assert form, "no delete form over the image"
+    assert ('<form class="delete" method="post" action="/projects/Film/gallery/delete" '
+            'data-confirm="Move F1 face #2 &amp; 100%.png to the trash?" data-confirm-yes="Delete">') in form.group(0)
+    assert '<input type="hidden" name="path" value="References">' in form.group(1)
+    assert '<input type="hidden" name="names" value="F1 face #2 &amp; 100%.png">' in form.group(1)
+    assert ('<button type="submit" class="icon danger" title="Delete" '
+            'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
+    bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
+    assert re.search(r'<button type="submit" class="danger" formaction="/projects/Film/gallery/delete"\s+'
+                     r'data-confirm-selected="Move \{count\} images to the trash\?" data-confirm-yes="Delete">'
+                     r'Delete selected</button>', bar)
+
+
+def test_pages_ask_in_a_dialog_with_the_focus_on_cancel(web):
+    page = web.client.get("/projects/Film/gallery").text
+    dialog = re.search(r'<dialog id="confirm-dialog"[^>]*>(.*?)</dialog>', page, re.S)
+    assert dialog, "no question dialog"
+    assert '<button type="button" class="confirm-no" autofocus>Cancel</button>' in dialog.group(1)
+    assert '<button type="button" class="confirm-yes">Delete</button>' in dialog.group(1)
+    assert '<script src="/static/confirm.js" defer></script>' in page
+    script = (Path(__file__).parents[1] / "src/visuai_atelier/web/static/confirm.js").read_text()
+    assert "showModal" in script and "data-confirm" in script
+    assert "window.confirm" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/files.js").read_text()
+
+
+def test_inbox_has_no_delete_controls(web):
+    image(web.project / "Inbox" / "a.png")
+    page = web.client.get("/projects/Film/gallery?path=Inbox").text
+    assert "/gallery/delete" not in page
+
+
+def test_delete_redirects_and_reports(web):
+    image(web.project / "References" / "a.png")
+    response = delete(web, ["a.png"], follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/projects/Film/gallery?path=References&")
+    assert "done=delete" in location and "count=1" in location
+    assert listing(web.project / "References") == []
+    assert (web.project / TRASH_DAY / "References" / "a.png").is_file()
+    page = web.client.get(location).text
+    assert "Moved to the trash: 1. They stay in the hidden folder _trash of the project for 30 days." in page
+    assert 'value="a.png"' not in page
+
+
+def test_delete_from_the_move_bar_ignores_the_target_fields(web):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "b.png")
+    response = web.client.post("/projects/Film/gallery/delete", data={
+        "path": "References", "names": ["a.png", "b.png"], "target_project": "Other", "target_path": "Images"})
+    assert "Moved to the trash: 2." in response.text
+    assert listing(web.project / TRASH_DAY / "References") == ["a.png", "b.png"]
+    assert listing(web.other / "Images") == []
+
+
+def test_delete_reports_missing_names(web):
+    image(web.project / "References" / ODD)
+    response = delete(web, [ODD, "gone #1.png"])
+    assert "Moved to the trash: 1." in response.text
+    assert "Not found: gone #1.png" in response.text
+    assert (web.project / TRASH_DAY / "References" / ODD).is_file()
+
+
+def test_delete_report_caps_long_lists(web):
+    response = delete(web, [f"n{i:02d}.png" for i in range(25)], follow_redirects=False)
+    location = response.headers["location"]
+    assert location.count("missing=") == 20 and "more=5" in location
+    assert "and 5 more" in web.client.get(location).text
+
+
+def test_delete_nothing_selected_is_400(web):
+    response = delete(web, [])
+    assert response.status_code == 400 and "Select at least one image." in response.text
+
+
+@pytest.mark.parametrize("path,status", [("Inbox", 403), ("_meta", 404), ("_trash", 404), ("../Other", 404)])
+def test_delete_from_inbox_or_hidden_folders_is_refused(web, path, status):
+    image(web.project / "Inbox" / "a.png")
+    image(web.project / "_trash" / "a.png")
+    assert delete(web, ["a.png"], path=path).status_code == status
+    assert listing(web.project / "Inbox") == ["a.png"] and listing(web.project / "_trash") == ["a.png"]
+
+
+def test_delete_unknown_project_is_404(web):
+    response = web.client.post("/projects/Nope/gallery/delete", data={"path": "Images", "names": ["a.png"]})
+    assert response.status_code == 404
+
+
+def test_delete_refuses_foreign_origin(web):
+    image(web.project / "References" / "a.png")
+    assert delete(web, ["a.png"], headers={"Origin": "https://evil.example"}).status_code == 403
+    assert listing(web.project / "References") == ["a.png"]
+
+
+def test_delete_file_system_error_is_explained(web, monkeypatch):
+    image(web.project / "References" / "a.png")
+    refuse(monkeypatch, "delete_images")
+    german(web)
+    response = delete(web, ["a.png"])
+    assert response.status_code == 500 and FS_ERROR_DE in response.text
+
+
+@pytest.mark.parametrize("lang,button,confirm,done", [
+    ("de", "Löschen", "a.png in den Papierkorb legen?",
+     "In den Papierkorb gelegt: 1. Sie bleiben 30 Tage im versteckten Ordner _trash des Projekts."),
+    ("tr", "Sil", "a.png çöp kutusuna taşınsın mı?",
+     "Çöp kutusuna taşınan: 1. Projenin gizli _trash klasöründe 30 gün kalır."),
+])
+def test_delete_texts_translated(web, lang, button, confirm, done):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "b.png")
+    web.client.post("/language", data={"lang": lang})
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    assert f'title="{button}"' in page and f'data-confirm="{confirm}"' in page
+    assert f'<button type="button" class="confirm-yes">{button}</button>' in page
+    assert done in delete(web, ["a.png"]).text
+
+
+
+@pytest.mark.parametrize("lang,cancel", [("de", "Abbrechen"), ("tr", "Vazgeç"), ("en", "Cancel")])
+def test_question_dialog_translated(web, lang, cancel):
+    web.client.post("/language", data={"lang": lang})
+    assert f'<button type="button" class="confirm-no" autofocus>{cancel}</button>' in web.client.get("/").text

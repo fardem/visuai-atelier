@@ -55,5 +55,13 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="footer muted">Visu.AI Atelier v{{ version }}</footer>
+  <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
+    <p id="confirm-text" class="confirm-text"></p>
+    <div class="confirm-buttons">
+      <button type="button" class="confirm-no" autofocus>{{ t('dialog.cancel') }}</button>
+      <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
+    </div>
+  </dialog>
+  <script src="/static/confirm.js" defer></script>
 </body>
 </html>

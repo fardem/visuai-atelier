@@ -1,14 +1,19 @@
-"""Housekeeping: keep the access log, old token rows and the thumbnail cache small."""
+"""Housekeeping: keep the access log, old token rows and the thumbnail cache small, and empty the trash."""
 
 import logging
-from datetime import datetime, timedelta
+import re
+import shutil
+from datetime import date, datetime, timedelta
 
 from .clock import Clock
 from .config import Settings
 from .db import Database
+from .fileops import purge_trash_rows
 from .gallery import prune_thumbnails
+from .projects import list_projects
 
 logger = logging.getLogger("visuai_atelier")
+DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def prune_access_log(db: Database, now: datetime, days: int) -> int:
@@ -27,6 +32,36 @@ def prune_deleted_tokens(db: Database, now: datetime, days: int) -> int:
         ).rowcount
 
 
+def purge_trash(settings: Settings, db: Database, now: datetime) -> int:
+    """Empty the trash: listed images older than trash_days, then day folders (YYYY-MM-DD) from before then in
+    every project, which also catches files the list no longer knows. Returns images plus folders removed.
+
+    Only such folders directly in the trash go; other names stay, and links are never followed.
+    """
+    removed = purge_trash_rows(settings, db, now)
+    cutoff = (now - timedelta(days=settings.trash_days)).date()
+    for name in list_projects(settings):
+        trash = settings.base_dir / name / settings.folder_trash
+        if trash.is_symlink() or not trash.is_dir():
+            continue
+        for entry in trash.iterdir():
+            if entry.is_symlink() or not entry.is_dir() or not DAY_FOLDER.fullmatch(entry.name):
+                continue
+            try:
+                day = date.fromisoformat(entry.name)
+            except ValueError:
+                continue
+            if day >= cutoff:
+                continue
+            try:
+                shutil.rmtree(entry)
+            except OSError as exc:
+                logger.warning("could not empty trash folder %s: %s", entry, exc)
+                continue
+            removed += 1
+    return removed
+
+
 def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, int]:
     """Run all clean-ups once; return how much each removed."""
     now = clock()
@@ -34,6 +69,7 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "access_log": prune_access_log(db, now, settings.access_log_days),
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
+        "trash": purge_trash(settings, db, now),
     }
     if any(result.values()):
         logger.info("housekeeping removed %s", result)

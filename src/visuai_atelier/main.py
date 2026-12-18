@@ -20,7 +20,7 @@ from .jobs import JobService
 from .maintenance import housekeeping
 from .reapi.client import ReapiClient
 from .reapi.mcp import ReapiMcp
-from .web import gallery_actions, generate, inbox, pages, webtemp_routes
+from .web import gallery_actions, generate, inbox, pages, trash, webtemp_routes
 from .web.deps import STATIC_DIR, same_origin_middleware
 
 PURGE_INTERVAL_SECONDS = 60
@@ -126,6 +126,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow, reapi_cl
     app.include_router(webtemp_routes.router)
     app.include_router(pages.router)
     app.include_router(gallery_actions.router)
+    app.include_router(trash.router)
     app.include_router(generate.router)
     app.include_router(inbox.router)
     return app

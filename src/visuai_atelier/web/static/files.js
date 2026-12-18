@@ -1,5 +1,6 @@
-// Gallery: "select all" for moving, and images dropped anywhere on the page are
-// uploaded into the open folder. Without JavaScript the file picker still works.
+// Gallery: "select all" for moving and deleting, and images dropped anywhere on the page are
+// uploaded into the open folder. Without JavaScript the file picker still works. The question
+// before deleting is in confirm.js.
 (function () {
   "use strict";
   var all = document.getElementById("select-all");

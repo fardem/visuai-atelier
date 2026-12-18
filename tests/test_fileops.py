@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -10,11 +11,15 @@ from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (
     create_folder,
+    delete_images,
+    discard_trashed,
+    list_trash,
     free_name,
     managed_folder,
     move_images,
     place_without_overwrite,
     rename_image,
+    restore_trashed,
     target_folders,
 )
 from visuai_atelier.inbox import save_result
@@ -528,3 +533,346 @@ def test_moving_back_to_the_home_project_restores_the_result(settings, db, proje
     # a third trip finds the result through the database again
     move_images(settings, db, "Film", "References", ["F1_v1.png"], "Other", "Images")
     assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("moved", None)
+
+
+# --- delete into the trash -------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 18, 9, 30, tzinfo=UTC)
+DAY = "_trash/2026-12-18"
+
+
+def test_delete_moves_plain_image_into_the_day_folder(settings, db, project):
+    image(project / "References" / "sheet.png")
+    report = delete_images(settings, db, "Film", "References", ["sheet.png"], NOW)
+    assert (report.deleted, report.missing) == (["sheet.png"], [])
+    assert listing(project / "References") == []
+    assert (project / DAY / "References" / "sheet.png").is_file()
+
+
+def test_delete_saved_result_takes_json_and_marks_the_result(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    meta_before = read_json(project / "_meta" / "F1_v1.json")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert (project / DAY / "Images" / "F1_v1.png").is_file()
+    assert listing(project / "_meta") == []
+    assert read_json(project / DAY / "_meta" / "F1_v1.json") == meta_before  # still names the old place
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"]) == ("deleted", None)
+    assert row(db, rid)["meta_path"] == f"{DAY}/_meta/F1_v1.json"
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]  # the original stays
+
+
+def test_delete_keeps_the_subfolder_path(settings, db, project):
+    image(project / "Images" / "Scene 1" / "F1.png")
+    delete_images(settings, db, "Film", "Images/Scene 1", ["F1.png"], NOW)
+    assert (project / DAY / "Images" / "Scene 1" / "F1.png").is_file()
+    assert listing(project / "Images" / "Scene 1") == []
+
+
+def test_delete_from_the_top_level(settings, db, project):
+    image(project / "loose.png")
+    delete_images(settings, db, "Film", "", ["loose.png"], NOW)
+    assert (project / DAY / "loose.png").is_file()
+
+
+def test_delete_same_name_twice_a_day_never_overwrites(settings, db, project):
+    image(project / "Images" / "F1.png", "red")
+    delete_images(settings, db, "Film", "Images", ["F1.png"], NOW)
+    image(project / "Images" / "f1.PNG", "blue")
+    delete_images(settings, db, "Film", "Images", ["f1.PNG"], NOW)
+    assert listing(project / DAY / "Images") == ["F1.png", "f1-2.PNG"]
+    assert Image.open(project / DAY / "Images" / "F1.png").getpixel((0, 0)) == (255, 0, 0)
+
+
+def test_delete_names_the_json_after_the_image_in_the_trash(settings, db, project):
+    image(project / DAY / "Images" / "F1_v1.png")  # deleted earlier the same day
+    (project / DAY / "_meta").mkdir(parents=True)
+    (project / DAY / "_meta" / "F1_v1.json").write_text("{}", "utf-8")
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert listing(project / DAY / "Images") == ["F1_v1-2.png", "F1_v1.png"]
+    assert read_json(project / DAY / "_meta" / "F1_v1-2.json")["saved_path"] == "Images/F1_v1.png"
+    assert row(db, rid)["meta_path"] == f"{DAY}/_meta/F1_v1-2.json"
+
+
+def test_delete_without_json_still_marks_the_result(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    (project / "_meta" / "F1_v1.json").unlink()
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert (project / DAY / "Images" / "F1_v1.png").is_file()
+    assert row(db, rid)["status"] == "deleted"
+    assert not (project / DAY / "_meta").exists()
+
+
+def test_delete_with_unreadable_json_leaves_it_alone(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    (project / "_meta" / "F1_v1.json").write_text("{broken", "utf-8")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert (project / DAY / "Images" / "F1_v1.png").is_file()
+    assert listing(project / "_meta") == ["F1_v1.json"]
+    assert row(db, rid)["status"] == "deleted"
+
+
+def test_delete_reports_vanished_and_bad_names(settings, db, project):
+    image(project / "Images" / "a.png")
+    (project / "Images" / "notes.txt").write_text("x")
+    report = delete_images(settings, db, "Film", "Images", ["a.png", "gone.png", "notes.txt", "../x.png", "a.png"],
+                           NOW)
+    assert (report.deleted, report.missing) == (["a.png"], ["gone.png", "notes.txt", "../x.png"])
+    assert listing(project / "Images") == ["notes.txt"]
+
+
+def test_delete_refuses_empty_selection(settings, db, project):
+    with pytest.raises(UserError) as error:
+        delete_images(settings, db, "Film", "Images", [], NOW)
+    assert error.value.key == "error.nothing_selected"
+
+
+@pytest.mark.parametrize("source,error", [("Inbox", UserError), ("_meta", NotFound), ("_trash", NotFound),
+                                          ("../Other", NotFound)])
+def test_delete_refuses_inbox_and_hidden_folders(settings, db, project, other, source, error):
+    image(project / "_trash" / "x.png")
+    image(project / "Inbox" / "x.png")
+    with pytest.raises(error):
+        delete_images(settings, db, "Film", source, ["x.png"], NOW)
+    assert (project / "Inbox" / "x.png").is_file() and (project / "_trash" / "x.png").is_file()
+
+
+def test_failed_delete_leaves_no_placeholder(settings, db, project, monkeypatch):
+    image(project / "References" / "a.png")
+    refuse_replace(monkeypatch, "a.png")
+    with pytest.raises(PermissionError):
+        delete_images(settings, db, "Film", "References", ["a.png"], NOW)
+    assert listing(project / "References") == ["a.png"]
+    assert not list((project / "_trash").rglob("*.png"))
+
+
+def test_delete_is_undone_when_the_json_cannot_follow(settings, db, project, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+    refuse_replace(monkeypatch, "F1_v1.json")
+    with pytest.raises(PermissionError):
+        delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert snapshot(project) == before
+    assert row(db, rid) == row_before
+
+
+def test_delete_is_undone_when_the_database_fails(settings, db, project, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(fileops, "_update_result", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert snapshot(project) == before
+    assert row(db, rid) == row_before
+
+
+def test_custom_trash_folder_name(tmp_path):
+    from .conftest import make_settings
+
+    settings = make_settings(tmp_path, folder_trash=".papierkorb")
+    project = create_project(settings, "Film")
+    database = Database(settings.data_dir / "atelier.db")
+    database.migrate()
+    image(project / "Images" / "a.png")
+    delete_images(settings, database, "Film", "Images", ["a.png"], NOW)
+    assert (project / ".papierkorb" / "2026-12-18" / "Images" / "a.png").is_file()
+
+
+# --- the list of deleted images: restore, delete for good ---------------------------------
+
+
+def trash_rows(db):
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM trash ORDER BY id")]
+
+
+def test_delete_records_each_image(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    image(project / "References" / "sheet.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    delete_images(settings, db, "Film", "References", ["sheet.png"], NOW)
+    first, second = trash_rows(db)
+    assert {k: first[k] for k in ("project", "original_path", "trash_path", "meta_original", "meta_trash",
+                                  "result_id", "deleted_at")} == {
+        "project": "Film", "original_path": "Images/F1_v1.png", "trash_path": f"{DAY}/Images/F1_v1.png",
+        "meta_original": "_meta/F1_v1.json", "meta_trash": f"{DAY}/_meta/F1_v1.json", "result_id": rid,
+        "deleted_at": NOW.isoformat()}
+    assert (second["original_path"], second["meta_original"], second["result_id"]) == ("References/sheet.png", None,
+                                                                                      None)
+
+
+def test_delete_is_undone_when_the_list_cannot_be_written(settings, db, project, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    before, row_before = snapshot(project), row(db, rid)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(fileops, "_record_trash", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    assert snapshot(project) == before
+    assert row(db, rid) == row_before
+    assert trash_rows(db) == []
+
+
+def test_list_trash_newest_first_with_days_left(settings, db, project):
+    image(project / "Images" / "a.png")
+    image(project / "Images" / "b.png")
+    delete_images(settings, db, "Film", "Images", ["a.png"], NOW - timedelta(days=10, hours=1))
+    delete_images(settings, db, "Film", "Images", ["b.png"], NOW)
+    items = list_trash(settings, db, "Film", NOW)
+    assert [(i.name, i.folder, i.days_left) for i in items] == [("b.png", "Images", 30), ("a.png", "Images", 20)]
+    assert items[0].trash_path == f"{DAY}/Images/b.png"
+    assert items[0].deleted_at == NOW
+
+
+def test_list_trash_drops_images_removed_over_the_share(settings, db, project, other):
+    image(project / "Images" / "a.png")
+    image(project / "Images" / "b.png")
+    delete_images(settings, db, "Film", "Images", ["a.png", "b.png"], NOW)
+    (project / DAY / "Images" / "a.png").unlink()
+    assert [i.name for i in list_trash(settings, db, "Film", NOW)] == ["b.png"]
+    assert [r["original_path"] for r in trash_rows(db)] == ["Images/b.png"]
+    assert list_trash(settings, db, "Other", NOW) == []
+
+
+def test_list_trash_shows_the_name_it_had(settings, db, project):
+    image(project / DAY / "Images" / "F1.png")
+    image(project / "Images" / "F1.png")
+    delete_images(settings, db, "Film", "Images", ["F1.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert (item.name, item.trash_path) == ("F1.png", f"{DAY}/Images/F1-2.png")
+
+
+def test_restore_puts_the_image_and_json_back(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    meta_before = read_json(project / "_meta" / "F1_v1.json")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert restore_trashed(settings, db, "Film", item.id) == "Images/F1_v1.png"
+    assert (project / "Images" / "F1_v1.png").is_file()
+    assert read_json(project / "_meta" / "F1_v1.json") == meta_before
+    assert (row(db, rid)["status"], row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == (
+        "saved", "Images/F1_v1.png", "_meta/F1_v1.json")
+    assert trash_rows(db) == []
+    assert not list((project / "_trash").rglob("*.*"))
+
+
+def test_restore_recreates_a_missing_folder(settings, db, project):
+    image(project / "Images" / "Scene 1" / "S1.png")
+    delete_images(settings, db, "Film", "Images/Scene 1", ["S1.png"], NOW)
+    (project / "Images" / "Scene 1").rmdir()
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert restore_trashed(settings, db, "Film", item.id) == "Images/Scene 1/S1.png"
+    assert (project / "Images" / "Scene 1" / "S1.png").is_file()
+
+
+def test_restore_never_overwrites(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    image(project / "Images" / "f1_V1.png", "red")  # the name was taken meanwhile, other case
+    (project / "_meta" / "F1_v1.json").write_text("{}", "utf-8")
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert restore_trashed(settings, db, "Film", item.id) == "Images/F1_v1-2.png"
+    assert listing(project / "Images") == ["F1_v1-2.png", "f1_V1.png"]
+    assert read_json(project / "_meta" / "F1_v1-2.json")["saved_path"] == "Images/F1_v1-2.png"
+    assert read_json(project / "_meta" / "F1_v1.json") == {}
+    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_v1-2.png", "_meta/F1_v1-2.json")
+
+
+def test_restore_plain_image_without_json(settings, db, project):
+    image(project / "References" / "sheet.png")
+    delete_images(settings, db, "Film", "References", ["sheet.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert restore_trashed(settings, db, "Film", item.id) == "References/sheet.png"
+    assert listing(project / "_meta") == []
+
+
+def test_restore_does_not_revive_a_result_saved_elsewhere(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    fileops._update_result(db, rid, status="saved", saved_path="Images/other.png")  # changed meanwhile
+    [item] = list_trash(settings, db, "Film", NOW)
+    restore_trashed(settings, db, "Film", item.id)
+    assert row(db, rid)["saved_path"] == "Images/other.png"
+
+
+def test_restore_is_undone_when_the_database_fails(settings, db, project, monkeypatch):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    before, row_before, trash_before = snapshot(project), row(db, rid), trash_rows(db)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(fileops, "_update_result", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        restore_trashed(settings, db, "Film", item.id)
+    assert snapshot(project) == before
+    assert (row(db, rid), trash_rows(db)) == (row_before, trash_before)
+
+
+def test_restore_of_an_image_gone_from_the_trash(settings, db, project):
+    image(project / "Images" / "a.png")
+    delete_images(settings, db, "Film", "Images", ["a.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    (project / item.trash_path).unlink()
+    with pytest.raises(UserError) as error:
+        restore_trashed(settings, db, "Film", item.id)
+    assert error.value.key == "error.trash_gone"
+    assert trash_rows(db) == []
+
+
+@pytest.mark.parametrize("project_name,trash_id", [("Other", None), ("Film", 999)])
+def test_restore_and_discard_unknown_entries_are_not_found(settings, db, project, other, project_name, trash_id):
+    image(project / "Images" / "a.png")
+    delete_images(settings, db, "Film", "Images", ["a.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    with pytest.raises(NotFound):
+        restore_trashed(settings, db, project_name, trash_id or item.id)
+    with pytest.raises(NotFound):
+        discard_trashed(settings, db, project_name, trash_id or item.id)
+    assert len(trash_rows(db)) == 1
+
+
+def test_restore_refuses_a_row_pointing_outside_the_trash(settings, db, project):
+    image(project / "Images" / "keep.png")
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO trash (project, original_path, trash_path, deleted_at)
+                        VALUES ('Film', 'References/keep.png', 'Images/keep.png', ?)""", (NOW.isoformat(),))
+    with pytest.raises(NotFound):
+        restore_trashed(settings, db, "Film", 1)
+    with pytest.raises(NotFound):
+        discard_trashed(settings, db, "Film", 1)
+    assert (project / "Images" / "keep.png").is_file()
+
+
+def test_discard_deletes_for_good(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    [item] = list_trash(settings, db, "Film", NOW)
+    discard_trashed(settings, db, "Film", item.id)
+    assert not list((project / "_trash").rglob("*.*"))
+    assert trash_rows(db) == []
+    assert row(db, rid)["status"] == "deleted"
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+
+
+
+@pytest.mark.parametrize("original", ["_evil/a.png", "Inbox/new/a.png", "inbox/a.png", "../Other/a.png"])
+def test_restore_never_makes_a_folder_the_gallery_may_not_change(settings, db, project, other, original):
+    image(project / DAY / "Images" / "a.png")
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO trash (project, original_path, trash_path, deleted_at)
+                        VALUES ('Film', ?, ?, ?)""", (original, f"{DAY}/Images/a.png", NOW.isoformat()))
+    with pytest.raises((NotFound, UserError)):
+        restore_trashed(settings, db, "Film", 1)
+    assert not (project / "_evil").exists() and not (project / "Inbox" / "new").exists()
+    assert listing(other) == sorted(entry.name for entry in other.iterdir()) and not (other / "a.png").exists()
+    assert (project / DAY / "Images" / "a.png").is_file()

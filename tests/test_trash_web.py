@@ -1,0 +1,135 @@
+import re
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import create_project
+
+from .conftest import make_settings
+from .test_gallery_actions import image, listing
+
+DAY = "_trash/2026-12-17"  # the test clock's day
+
+
+@pytest.fixture
+def web(tmp_path, clock):
+    settings = make_settings(tmp_path)
+    project = create_project(settings, "Film")
+    other = create_project(settings, "Other")
+    app = create_app(settings, clock)
+    with TestClient(app) as client:
+        client.post("/projects/Film/select")
+        yield SimpleNamespace(client=client, settings=settings, project=project, other=other, app=app)
+
+
+def delete(web, names, path="References"):
+    for name in names:
+        image(web.project / path / name)
+    response = web.client.post("/projects/Film/gallery/delete", data={"path": path, "names": names},
+                               follow_redirects=False)
+    assert response.status_code == 303
+
+
+def tile(page, name):
+    found = re.search(rf'<figure class="tile">(?:(?!</figure>).)*?{re.escape(name)}(?:(?!</figure>).)*</figure>', page,
+                      re.S)
+    assert found, f"no tile for {name}"
+    return found.group(0)
+
+
+def test_trash_page_lists_deleted_images(web):
+    delete(web, ["a.png"])
+    delete(web, ["S1.png"], path="Images")
+    page = web.client.get("/projects/Film/trash").text
+    assert page.index("S1.png") < page.index("a.png")  # newest first (same time: higher number first)
+    a = tile(page, "a.png")
+    assert f'src="/thumbs/Film/{DAY}/References/a.png"' in a
+    assert "from References" in a and "30 days left" in a and "2026-12-17" in a
+    assert 'action="/projects/Film/trash/1/restore"' in a
+    assert 'action="/projects/Film/trash/1/discard"' in a
+    assert 'data-confirm="Delete a.png for good? This cannot be undone."' in a
+    assert "Deleted images stay here for 30 days" in page
+
+
+def test_trash_page_empty(web):
+    page = web.client.get("/projects/Film/trash").text
+    assert "The trash is empty." in page
+
+
+def test_trash_page_unknown_project_is_404(web):
+    assert web.client.get("/projects/Nope/trash").status_code == 404
+
+
+def test_restore_route_puts_the_image_back(web):
+    delete(web, ["a.png"])
+    response = web.client.post("/projects/Film/trash/1/restore", follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/projects/Film/trash?") and "done=restore" in location
+    assert listing(web.project / "References") == ["a.png"]
+    page = web.client.get(location).text
+    assert "Restored: References/a.png." in page
+    assert 'href="/projects/Film/gallery?path=References"' in page
+    assert "The trash is empty." in page
+
+
+def test_discard_route_deletes_for_good(web):
+    delete(web, ["a.png"])
+    response = web.client.post("/projects/Film/trash/1/discard", follow_redirects=False)
+    assert response.status_code == 303
+    assert "Deleted for good: a.png." in web.client.get(response.headers["location"]).text
+    assert not list((web.project / "_trash").rglob("*.png"))
+
+
+@pytest.mark.parametrize("action", ["restore", "discard"])
+@pytest.mark.parametrize("url", ["/projects/Film/trash/9/{}", "/projects/Other/trash/1/{}", "/projects/Nope/trash/1/{}",
+                                 "/projects/Film/trash/x/{}"])
+def test_unknown_trash_entries_are_404(web, action, url):
+    delete(web, ["a.png"])
+    assert web.client.post(url.format(action)).status_code in (404, 422)
+    assert (web.project / DAY / "References" / "a.png").is_file()
+
+
+def test_restore_of_an_image_gone_from_the_trash_is_explained(web):
+    delete(web, ["a.png"])
+    (web.project / DAY / "References" / "a.png").unlink()
+    response = web.client.post("/projects/Film/trash/1/restore")
+    assert response.status_code == 409
+    assert "This image is no longer in the trash." in response.text
+
+
+def test_trash_routes_refuse_foreign_origin(web):
+    delete(web, ["a.png"])
+    for action in ("restore", "discard"):
+        response = web.client.post(f"/projects/Film/trash/1/{action}", headers={"Origin": "https://evil.example"})
+        assert response.status_code == 403
+    assert (web.project / DAY / "References" / "a.png").is_file()
+
+
+def test_gallery_links_to_the_trash_with_its_count(web):
+    page = web.client.get("/projects/Film/gallery").text
+    assert 'href="/projects/Film/trash"' in page and "Trash (0)" in page
+    delete(web, ["a.png", "b.png"])
+    assert "Trash (2)" in web.client.get("/projects/Film/gallery?path=References").text
+
+
+def test_one_day_left_is_singular(web, clock):
+    delete(web, ["a.png"])
+    clock.advance(days=29, hours=1)
+    assert "1 day left" in web.client.get("/projects/Film/trash").text
+
+
+@pytest.mark.parametrize("lang,texts", [
+    ("de", ["Papierkorb", "aus References", "noch 30 Tage", "gelöscht am 2026-12-17", "Wiederherstellen",
+            "a.png endgültig löschen? Das lässt sich nicht rückgängig machen."]),
+    ("tr", ["Çöp kutusu", "References klasöründen", "30 gün kaldı", "Geri yükle",
+            "a.png kalıcı olarak silinsin mi? Bu geri alınamaz."]),
+])
+def test_trash_texts_translated(web, lang, texts):
+    delete(web, ["a.png"])
+    web.client.post("/language", data={"lang": lang})
+    page = web.client.get("/projects/Film/trash").text
+    for text in texts:
+        assert text in page, text

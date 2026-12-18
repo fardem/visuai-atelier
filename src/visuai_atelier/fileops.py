@@ -9,6 +9,7 @@ import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -136,6 +137,22 @@ def target_folders(settings: Settings, project: Path) -> list[str]:
 class MoveReport:
     moved: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # name taken in the target folder
+    missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
+
+
+@dataclass(frozen=True)
+class TrashItem:
+    id: int
+    name: str  # the name it had in the gallery
+    folder: str  # where it was, relative to the project ("" = top level)
+    trash_path: str  # where it is now, relative to the project
+    deleted_at: datetime
+    days_left: int
+
+
+@dataclass
+class DeleteReport:
+    deleted: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
 
 
@@ -473,3 +490,229 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         _put_back(dest, source)
         raise
     return new_name
+
+
+# --- delete into the trash -------------------------------------------------------------------
+
+
+def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
+                  meta_trash: str | None, result_id: str | None, now: datetime) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (project_name, original_path, trash_path, meta_original, meta_trash, result_id, now.isoformat()),
+        )
+
+
+def _trash_follow(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
+                  day: Path, trashed: Path, old_rel: str, now: datetime) -> None:
+    """The meta file goes into the day's trash, named after the trashed image; the result row is marked deleted;
+    the trash list gets a row.
+
+    The meta file keeps its content, so its saved_path still says where the image belongs.
+    On any failure every step done so far is undone before the error goes on.
+    """
+    undo: list[Callable[[], object]] = []
+    try:
+        meta_rel = companion.db_meta_path
+        meta = companion.meta
+        meta_original = meta_trash = None
+        if meta is not None:
+            meta_dir = day / settings.folder_meta
+            meta_dir.mkdir(parents=True, exist_ok=True)
+            moved = place_without_overwrite(meta, meta_dir, trashed.stem, "json")
+            undo.append(lambda: _put_back(moved, meta))
+            meta_original = meta.relative_to(project).as_posix()
+            meta_rel = meta_trash = moved.relative_to(project).as_posix()
+        if companion.result_id is not None:
+            _update_result(db, companion.result_id, status="deleted", saved_path=None, meta_path=meta_rel)
+            undo.append(lambda: _update_result(db, companion.result_id, status="saved", saved_path=old_rel,
+                                               meta_path=companion.db_meta_path))
+        _record_trash(db, project_name, old_rel, trashed.relative_to(project).as_posix(), meta_original, meta_trash,
+                      companion.result_id, now)
+    except BaseException:
+        _undo(undo)
+        raise
+
+
+def delete_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
+                  now: datetime) -> DeleteReport:
+    """Move images from a gallery folder into the project's trash. Never overwrites.
+
+    They go to `<trash>/<YYYY-MM-DD>/<folder path>/` (UTC day), so the housekeeping can remove a whole day
+    after trash_days and a person on the share can see where each image belongs.
+    """
+    project = project_dir(settings, project_name).resolve()
+    source = managed_folder(settings, project, rel)
+    if not names:
+        raise UserError("no images selected", "error.nothing_selected")
+    day = project / settings.folder_trash / now.date().isoformat()
+    folder = day / source.relative_to(project)
+    report = DeleteReport()
+    for name in dict.fromkeys(names):
+        if not _is_plain_image(source, name):
+            report.missing.append(name)
+            continue
+        old_rel = (source / name).relative_to(project).as_posix()
+        companion = _find_companion(settings, db, project_name, project, old_rel)
+        folder.mkdir(parents=True, exist_ok=True)
+        stem, extension = name.rsplit(".", 1)
+        try:
+            trashed = place_without_overwrite(source / name, folder, stem, extension)
+        except FileNotFoundError:
+            report.missing.append(name)
+            continue
+        try:
+            _trash_follow(settings, db, project_name, project, companion, day, trashed, old_rel, now)
+        except BaseException:
+            _put_back(trashed, source / name)
+            raise
+        report.deleted.append(name)
+    return report
+
+
+def _in_trash(settings: Settings, project: Path, rel: str | None) -> Path | None:
+    """A path from the trash list, only if it lies in the project's trash folder (rows are never trusted blindly)."""
+    if not rel:
+        return None
+    parts = PurePosixPath(rel).parts
+    if len(parts) < 2 or parts[0] != settings.folder_trash or ".." in parts:
+        return None
+    try:
+        path = resolve_inside(project, rel)
+    except NotFound:
+        return None
+    trash = (project / settings.folder_trash).resolve()
+    return path if path.is_relative_to(trash) and path != trash else None
+
+
+def _trash_row(db: Database, project_name: str, trash_id: int) -> Any:
+    with db.connect() as conn:
+        return conn.execute("SELECT * FROM trash WHERE id = ? AND project = ?", (trash_id, project_name)).fetchone()
+
+
+def _drop_trash_row(db: Database, trash_id: int) -> None:
+    with db.connect() as conn:
+        conn.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
+
+
+def list_trash(settings: Settings, db: Database, project_name: str, now: datetime) -> list[TrashItem]:
+    """Deleted images of a project, newest first. Rows whose file is gone (removed over the share) are dropped."""
+    project = project_dir(settings, project_name).resolve()
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM trash WHERE project = ? ORDER BY deleted_at DESC, id DESC",
+                            (project_name,)).fetchall()
+    items: list[TrashItem] = []
+    for found in rows:
+        path = _in_trash(settings, project, found["trash_path"])
+        if path is None or not path.is_file():
+            _drop_trash_row(db, found["id"])
+            continue
+        deleted_at = datetime.fromisoformat(found["deleted_at"])
+        original = PurePosixPath(found["original_path"])
+        folder = original.parent.as_posix()
+        items.append(TrashItem(found["id"], original.name, "" if folder == "." else folder, found["trash_path"],
+                               deleted_at, max(0, settings.trash_days - (now - deleted_at).days)))
+    return items
+
+
+def count_trash(db: Database, project_name: str) -> int:
+    with db.connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM trash WHERE project = ?", (project_name,)).fetchone()[0]
+
+
+def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
+    """Put a deleted image back where it was (the folder is made again if missing); returns its path.
+
+    Never overwrites: a name taken meanwhile gets -2, -3 ... Its meta file goes back to the meta folder with
+    saved_path set, and its result counts as saved again unless it was changed since.
+    On any failure every step done so far is undone before the error goes on.
+    """
+    project = project_dir(settings, project_name).resolve()
+    found = _trash_row(db, project_name, trash_id)
+    source = _in_trash(settings, project, found["trash_path"]) if found is not None else None
+    if found is None or source is None:
+        raise NotFound(str(trash_id))
+    if not source.is_file():
+        _drop_trash_row(db, trash_id)
+        raise UserError("the image is no longer in the trash", "error.trash_gone")
+    original = PurePosixPath(found["original_path"])
+    folder_rel = "" if original.parent.as_posix() == "." else original.parent.as_posix()
+    if folder_rel:
+        parts = tuple(folder_rel.split("/"))
+        if any(not part or _hidden(part) for part in parts) or _is_inbox(settings, parts):
+            raise NotFound(folder_rel)  # checked before a missing folder is made again
+        folder = resolve_inside(project, folder_rel)
+        if not folder.exists():
+            folder.mkdir(parents=True)
+    folder = managed_folder(settings, project, folder_rel)  # still a folder the gallery may change
+    stem, extension = original.name.rsplit(".", 1)
+    restored = place_without_overwrite(source, folder, stem, extension)
+    new_rel = restored.relative_to(project).as_posix()
+    undo: list[Callable[[], object]] = [lambda: _put_back(restored, source)]
+    try:
+        meta_trash = _in_trash(settings, project, found["meta_trash"])
+        data = _read_meta(meta_trash) if meta_trash is not None and meta_trash.is_file() else None
+        meta_rel = None
+        if data is not None:
+            data["saved_path"] = new_rel
+            meta_dir = project / settings.folder_meta
+            meta_dir.mkdir(exist_ok=True)
+            target = free_meta_path(meta_dir, restored.stem, "restored")
+            write_meta(target, data)
+            undo.append(lambda: target.unlink(missing_ok=True))
+            meta_rel = target.relative_to(project).as_posix()
+        result_id = found["result_id"]
+        if result_id is not None:
+            with db.connect() as conn:
+                result = conn.execute("SELECT status, meta_path FROM results WHERE id = ?", (result_id,)).fetchone()
+            if result is not None and result["status"] == "deleted":
+                _update_result(db, result_id, status="saved", saved_path=new_rel,
+                               meta_path=meta_rel or result["meta_path"])
+                undo.append(lambda: _update_result(db, result_id, status="deleted", saved_path=None,
+                                                   meta_path=result["meta_path"]))
+        _drop_trash_row(db, trash_id)
+    except BaseException:
+        _undo(undo)
+        raise
+    if meta_rel is not None and meta_trash is not None:
+        meta_trash.unlink(missing_ok=True)  # last: until here it still described the image
+    return new_rel
+
+
+def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
+    """Delete an image in the trash for good, with its meta file; returns the name it had.
+
+    The result stays marked deleted.
+    """
+    project = project_dir(settings, project_name).resolve()
+    found = _trash_row(db, project_name, trash_id)
+    source = _in_trash(settings, project, found["trash_path"]) if found is not None else None
+    if found is None or source is None:
+        raise NotFound(str(trash_id))
+    source.unlink(missing_ok=True)
+    meta = _in_trash(settings, project, found["meta_trash"])
+    if meta is not None:
+        meta.unlink(missing_ok=True)
+    _drop_trash_row(db, trash_id)
+    return PurePosixPath(found["original_path"]).name
+
+
+def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:
+    """Delete images listed in the trash for longer than trash_days, with their meta files; return how many."""
+    cutoff = (now - timedelta(days=settings.trash_days)).isoformat()
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id, project FROM trash WHERE deleted_at < ?", (cutoff,)).fetchall()
+    removed = 0
+    for found in rows:
+        try:
+            discard_trashed(settings, db, found["project"], found["id"])
+        except (NotFound, InvalidName):
+            _drop_trash_row(db, found["id"])  # project or path no longer there: nothing on disk to remove
+        except OSError as exc:
+            logger.warning("could not empty trash entry %s: %s", found["id"], exc)
+            continue
+        removed += 1
+    return removed
+

@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     folder_images: str = "Images"
     folder_original: str = "_original"
     folder_meta: str = "_meta"
+    # Deleted gallery images go into day folders here (hidden, never shown in the gallery)
+    # and are removed for good after trash_days days.
+    folder_trash: str = "_trash"
+    trash_days: int = Field(default=30, ge=1, le=3650)
 
     default_language: Literal["en", "de", "tr"] = "en"
 
@@ -99,7 +103,7 @@ class Settings(BaseSettings):
         return value
 
     @field_validator("folder_inbox", "folder_references", "folder_images", "folder_original", "folder_meta",
-                     "base_dir_marker")
+                     "folder_trash", "base_dir_marker")
     @classmethod
     def _single_name(cls, value: str, info) -> str:
         # One file or folder name, valid on Windows/SMB too; leading _ or . (hidden) is fine.
@@ -116,9 +120,18 @@ class Settings(BaseSettings):
             raise ValueError("must be a single folder name, valid on Windows (no / \\ : * ? \" < > |, no trailing dot)")
         return value
 
+    @field_validator("folder_trash")
+    @classmethod
+    def _hidden_trash(cls, value: str) -> str:
+        # A visible trash would show in the gallery, and images could be deleted into it from itself.
+        if not value.startswith(("_", ".")):
+            raise ValueError("must start with _ or . (a hidden folder)")
+        return value
+
     @model_validator(mode="after")
     def _folders_differ_and_share_is_mounted(self) -> "Settings":
-        names = [self.folder_inbox, self.folder_references, self.folder_images, self.folder_original, self.folder_meta]
+        names = [self.folder_inbox, self.folder_references, self.folder_images, self.folder_original, self.folder_meta,
+                 self.folder_trash]
         if len({name.casefold() for name in names}) != len(names):
             raise ValueError("FOLDER_* names must differ from each other")
         if self.base_dir_marker and not (self.base_dir / self.base_dir_marker).is_file():
