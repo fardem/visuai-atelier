@@ -36,11 +36,13 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - A request from a script without a valid session gets `401` with a JSON error instead of a redirect to the login.
 - The reAPI address must not point to `100.64.0.0/10` (carrier-grade NAT, Tailscale) either.
 - Texts: the cost card reads **Today (UTC)**, the hint in the reference row names the **Library**, and Turkish says "Prompt iyileştirme" like its other prompt labels.
+- `README.md` rewritten, with screenshots of the pages in `docs/screenshots/`.
 
 ### Fixed
 
 - After the session had ended, **Delete** and **Undo** in the lightbox reported success although nothing was changed.
 - JPEG photos with a second embedded picture (MPO, common from phones) are accepted on upload and as references; the details show them as JPEG.
+- **Keep** offered a folder named like the Inbox in another letter case (e.g. `inbox`) as target; such folders are now left out.
 
 ## [0.10.0] - 2026-12-18
 

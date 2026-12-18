@@ -1,55 +1,213 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai): consistent start frames and reference images with presets, multi-reference editing and exact output sizes.
+Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
 
-The full concept (German) is in [docs/concept.md](docs/concept.md).
+The concept (German) is in [docs/concept.md](docs/concept.md).
 
-## Status
+![Generate page](docs/screenshots/generate.webp)
 
-Build phases 1 and 2 are done:
+## Contents
 
-- Projects as cards: create new ones (optionally with a folder template) or pick any existing folder in the base folder; missing subfolders are added.
-- Gallery with folder tree, search and cached thumbnails.
-- User interface in English, German and Turkish.
-- Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
-- Docker image and an example compose file.
-- Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2), with Google's Nano Banana 3, 2.1 and 2 Lite, ByteDance's Seedream 5.5, 5.0 Pro, 5.0 Flash and 5.0 Lite and MiniMax H3 and H3 Highspeed, chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
-- Price before sending, credit balance in the header, costs per month, model and channel.
-- Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), keep them in the project or discard them.
-- File management in the gallery: new folders, uploads (also by drag and drop), moving between folders and projects, renaming.
+- [Pages](#pages): [Generate](#generate), [Library and lightbox](#library-and-lightbox), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
+- [On the phone](#on-the-phone)
+- [How it works](#how-it-works)
+- [Folders](#folders)
+- [Installation](#installation)
+- [First test](#first-test)
+- [Check the reAPI connection](#check-the-reapi-connection)
+- [Models](#models)
+- [Versioning](#versioning)
+- [Development](#development)
 
-Presets, approval with write protection and editing in stages follow in later build phases.
+## Pages
+
+The top bar holds the project chip, the pages, the credit balance, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The balance is cached for 60 seconds.
+
+### Generate
+
+The Generate page is the screenshot above: the job card on the left, the Library on the right.
+
+- Model row: a chip for provider · model · channel, a chip for each setting of the model, and `i` for the model's limits. See [Models](#models).
+- Prompt: grows with the text up to 12 lines. Drag its lower right corner to set the start height; this browser keeps it. ✕ in the prompt is Clear prompt and references.
+- Reference row: the number on each reference is the order in which the model receives it. In the prompt, refer to them as image 1, image 2, …:
+
+  > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
+
+- Drag a reference to reorder; on a touch screen, hold it for a moment first. A click on its number makes it image 1. With the keyboard, select it and move it with ← and →. ✕ removes it.
+- Image row: aspect ratio (16:9, 9:16, 4:3, 3:4, 1:1, 21:9), size (from XGA 1024×768 to 4K UHD 3840×2160), Images (how many per job), the price and Generate.
+- The price comes from reAPI's free `estimate_cost`. "Price unknown" means reAPI could not price the job.
+- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The page stays open; the page head shows the last job with its status and a link.
+- Once the model's reference limit is reached, the other Library images are greyed out. A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
+
+Prompt, references, chip values and the Library folder are kept per project in this browser.
+
+Each result leaves three files in the project:
+
+- `Inbox/<job>_<n>.png`: PNG at the exact target size, e.g. 1920×1080.
+- `_original/<job>_<n>.<ext>`: the file as reAPI delivered it, e.g. 1920×1088.
+- `_meta/<job>_<n>.json`: model, prompt, settings, references, task ID and credits.
+
+### Library and lightbox
+
+The Library has two tabs: References lists the images in `References/` and `Images/`, Recent the 60 newest of `References/`, `Images/` and `Inbox/`. Filter and Folder narrow the list.
+
+- A click on an image adds it to the reference row; a second click removes it.
+- Upload, the `+` tile (Choose files) and files dragged from the file manager onto the card or the Library go into `References/` and join the row.
+- PNG, JPEG and WebP only, checked by content. If one file is not an image or the upload is larger than `UPLOAD_MAX_MB` in total, nothing is stored and a message names the reason.
+- Existing files are never overwritten: a taken name gets `-2`, `-3`, ….
+
+The lightbox (Large view) opens from every image tile: ⤢ (Show large) on a Library image, a click on a tile in the gallery, the inbox, the trash and on a job page. ← and → step through the images, Esc closes it.
+
+![Lightbox](docs/screenshots/lightbox.webp)
+
+The details show Name, Folder, File (`W × H · format · size`) and Date (UTC); for a generated image also Prompt, Model, Channel, Options, Format, Credits and References. The actions depend on the page:
+
+- Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
+- Inbox: the Keep form and Discard in the details; after either, the next image opens.
+- Trash: no Use as reference, no Repeat with these settings and no Delete.
+
+### Projects
+
+![Projects page](docs/screenshots/projects.webp)
+
+- Every folder directly in `BASE_DIR` is a project. A card shows the 4 newest images, the number of images and of inbox results, and the last activity; the current project has the badge "selected". The numbers are cached for 60 seconds.
+- A click on a card opens the project's Generate page. The project chip in the top bar switches projects and stays on the same kind of page.
+- New project asks for the Project name: up to 64 characters, valid on Windows and SMB, not starting with `_ . @ #`. With Create folder template (on by default), the project also gets the folders of the Folder template on the Settings page.
+- Every project gets `Inbox/`, `References/`, `Images/`, `_original/` and `_meta/`. Selecting an existing folder adds the missing ones.
+- Folders starting with `_ . @ #` are never projects; this also hides Synology's `@eaDir` and `#recycle`. Folders with names that are not valid on Windows are listed under "Folders that cannot be used".
+
+### Inbox
+
+![Inbox page](docs/screenshots/inbox.webp)
+
+- New results, grouped by job: model, size, age, prompt and Open job.
+- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to `Images`; a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
+- Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
+- Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
+
+### Gallery and files
+
+The gallery manages the image files of a project, also from outside the home network where the NAS share is not reachable.
+
+![Gallery page](docs/screenshots/gallery.webp)
+
+- The folder tree on the left shows image counts and links to Inbox and Trash. Breadcrumbs and subfolder chips sit above the images.
+- The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
+- Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small. Sort and View are kept.
+- Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
+- Upload (button, or drop files anywhere on the page) puts images into the open folder: PNG, JPEG and WebP, checked by content, all or nothing. A taken name gets `-2`, `-3`, ….
+- New folder creates one folder in the open folder. Folder names follow the rules for project names.
+- Ticked images (Select all works per section) open the selection bar: Move to, Use as reference, Delete.
+- Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
+- Rename keeps the extension.
+- Delete asks first, with the focus on Cancel, so Enter or Esc never delete. The images go into the project's trash, and the notice offers Undo.
+
+A generated image takes its JSON from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`) and the old one notes the target (`moved_to`). Costs, job history and `_original/` stay with the project where the image was made. If the JSON or the database cannot follow, the move is undone.
+
+The app does not delete or rename folders; use SMB for that.
+
+### Jobs and costs
+
+![Jobs page](docs/screenshots/jobs.webp)
+
+- Jobs lists the latest 200 jobs of the project, running ones first, each with a status chip. While a job runs, the list reloads every 3 seconds.
+- A job page shows the status (updated every 2 seconds), the prompt with Copy, the settings, the references and the results with Download. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
+- If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
+- Outcome unknown means the answer from reAPI was lost while sending. The app never sends a job again: check the task list at reAPI first.
+- Check again, on a failed or unknown job with a reAPI task, asks reAPI once more and fetches finished images. It sends nothing.
+- After a restart, jobs with a reAPI task are polled again. Jobs without one are marked failed or unknown and never sent again.
+
+![Costs page](docs/screenshots/costs.webp)
+
+Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 30 days, All time, and a table per month, model and channel. 1 credit = $0.001. A line below names the jobs with unknown cost and their estimate.
+
+### Trash
+
+![Trash page](docs/screenshots/trash.webp)
+
+- Each project has its own trash. A tile shows the folder the image came from, the deletion date and the days left.
+- Restore puts an image back. A missing folder is created again, and a name taken meanwhile gets `-2`. A discarded inbox result returns to the inbox.
+- Delete for good (trash icon on the tile, confirmed) removes the image at once.
+- After `TRASH_DAYS` days (default 30), the housekeeping removes deleted images. It runs at start and every hour.
+- On the NAS the trash is the hidden folder `_trash` in the project, one folder per day, with the folder path kept: `_trash/2026-12-18/Images/F1.png`. A generated image's JSON goes into `_trash/<day>/_meta/`, and the image disappears from its job page; restored, it counts as saved again.
+
+### Settings
+
+![Settings page](docs/screenshots/settings.webp)
+
+- reAPI: the stored key (masked), New key (empty keeps the current key), Base address and MCP address, Save, Test connection and Remove key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point into the own network.
+- Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
+- Folder template: one path per line, starting with `References/` or `Images/` (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). New projects get these folders.
+- Test public link: see [First test](#first-test).
+- Server: the values from `.env`, read-only. Changes apply after a restart.
+- Recent public access: the last 50 requests to `/webtemp`.
+
+### Sign-in
+
+![Sign-in page](docs/screenshots/sign-in.webp)
+
+- Without a session only `/login`, `/setup`, `/healthz`, `/favicon.ico`, `/static/*` and `/webtemp/*` answer.
+- A session lasts 30 days from its last use.
+- After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest of these failures is 15 minutes old. Wrong setup codes and wrong current passwords on the Settings page count too.
+- Each failure writes one log line, for example for CrowdSec: `login failed ip=203.0.113.9 user="admin"`. The password form writes `password change failed ip=… user="…"`.
+
+The first user and a forgotten password: see [Installation](#first-user-and-forgotten-password).
+
+## On the phone
+
+A tab bar at the bottom holds Projects, Generate, Inbox, Gallery and More (Jobs, Costs, Trash, Settings, language, Sign out).
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/phone-generate.webp" alt="Generate page on a phone" width="260"></td>
+    <td><img src="docs/screenshots/phone-gallery.webp" alt="Gallery page on a phone" width="260"></td>
+    <td><img src="docs/screenshots/phone-lightbox.webp" alt="Lightbox on a phone" width="260"></td>
+  </tr>
+  <tr>
+    <td>Generate: the Library follows below the job card.</td>
+    <td>Gallery: the Folders chip replaces the tree; the tile tools are always visible.</td>
+    <td>Lightbox: the details follow below the image.</td>
+  </tr>
+</table>
 
 ## How it works
 
-reAPI accepts reference images only as public HTTPS URLs. The Atelier copies the chosen references into `BASE_DIR/_webtemp/<token>/ref-01.png` and hands reAPI a link like `https://atelier.example.com/webtemp/<token>/ref-01.png`.
+reAPI accepts reference images only as public HTTPS URLs. For each job the Atelier copies the chosen references into `BASE_DIR/_webtemp/<token>/` and hands reAPI links like `https://atelier.example.com/webtemp/<token>/ref-01.png`.
 
-- A token has 256 bits of randomness and is new for every job.
-- Files are named `ref-01.png`, `ref-02.jpg`, … so no project or file names leave the NAS.
-- Only PNG, JPEG and WebP are served, by GET or HEAD only. There is no directory listing; anything else under `/webtemp` answers 404.
-- Links stop working after `WEBTEMP_TTL_MINUTES` (default 60). A background job deletes expired folders every minute and at startup.
-- Every request to `/webtemp` is logged (time, IP, first 8 characters of the token, file, status, client). The settings page shows the last 50.
+- The token has 256 bits of randomness and is new for every job.
+- The files are named `ref-01.png`, `ref-02.jpg`, …, so no project or file names leave the NAS.
+- A reference that a model does not take in its format or size is handed over as a PNG that fits.
+- `/webtemp` serves only these PNG, JPEG and WebP files, by GET or HEAD. There is no directory listing; other paths answer 404.
+- The copies are deleted when the job has finished (`WEBTEMP_DELETE_ON_COMPLETE=true`). The links stop working after `WEBTEMP_TTL_MINUTES` (default 60) in any case. A background task deletes expired folders every minute and at start.
+- Every request to `/webtemp` is logged: time, IP, the first 8 characters of the token, file, status and client.
 
-Everything else needs the app's own login (see "Sign-in"). Authelia in front of the app is still recommended.
+Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in front of the app is still recommended.
 
 ## Folders
 
 ```
-<BASE_DIR>/
-  _webtemp/       temporary public copies for reAPI, deleted automatically
+<BASE_DIR>/                  NAS share
+  .visuai-atelier            marker file (BASE_DIR_MARKER)
+  _webtemp/                  temporary public copies for reAPI
   <Project>/
-    Inbox/        new results, not yet named
-    References/   sheets and approved reference images
-    Images/       named, saved results
-    _original/    unprocessed originals from the model
-    _meta/        one JSON file per image
+    Inbox/                   new results, not yet named
+    References/              reference images and sheets
+    Images/                  named, saved results
+    _original/               results as reAPI delivered them
+    _meta/                   one JSON file per generated image
+    _trash/                  deleted images, one folder per day
+<DATA_DIR>/                  local disk
+  atelier.db                 SQLite: users, sessions, jobs, settings, trash, access log
+  thumbs/                    thumbnail cache
 ```
 
-Folder names inside a project can be changed in `.env`. Folders whose names start with `_ . @ #` are never shown as projects (this also hides Synology's `@eaDir` and `#recycle`).
+The folder names inside a project are set in `.env` (`FOLDER_*`). `atelier.db` holds the reAPI key in plain text: protect backups of `DATA_DIR` like a password.
 
-## Getting the code from GitHub
+## Installation
 
-On the N100 (Debian or Ubuntu). `main` always holds the current version.
+### Getting the code
+
+On the server (Debian or Ubuntu). `main` holds the current version.
 
 1. Install git if it is missing:
 
@@ -57,7 +215,7 @@ On the N100 (Debian or Ubuntu). `main` always holds the current version.
    sudo apt-get install -y git
    ```
 
-2. Clone the repository into a folder of your choice, for example `/opt/visuai-atelier`:
+2. Clone the repository, for example into `/opt/visuai-atelier`:
 
    ```bash
    git clone https://github.com/fardem/visuai-atelier.git /opt/visuai-atelier
@@ -67,33 +225,11 @@ On the N100 (Debian or Ubuntu). `main` always holds the current version.
    cd /opt/visuai-atelier
    ```
 
-3. Optional: a fixed version instead of the latest one:
-
-   ```bash
-   git switch --detach v0.1.0
-   ```
-
-   Released versions are git tags (`v0.1.0`, …). `git tag` lists them; `git switch main` goes back to the latest.
-
 All following commands run in this folder. Relative paths in `.env` count from here, too.
 
-### Updating
+### Running with Docker
 
-```bash
-git pull
-```
-
-```bash
-docker compose up -d --build
-```
-
-`git pull` never touches your `.env` and `docker-compose.yml`: the repository ships only `.env.example` and `docker-compose.example.yml`.
-
-Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docker-compose.yml` need new or changed values. Version 0.6.1 needs one step when you update to it from an earlier version, so that your `docker-compose.yml` stays: see there. Version 0.6.0 renamed the project, container, image and marker file: follow its update steps there. `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
-
-## Running with Docker
-
-1. Copy the example configuration and the example compose file, and fill them in:
+1. Copy the example configuration and the example compose file:
 
    ```bash
    cp .env.example .env
@@ -103,38 +239,35 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    cp docker-compose.example.yml docker-compose.yml
    ```
 
-   Both copies are yours: git ignores them, so `git pull` never changes them.
+   Git ignores both copies, so `git pull` never changes them. Fill in `.env`:
 
-   | Variable | Meaning |
-   |---|---|
-   | `HOST_BASE_DIR` | Folder of the NAS share with the projects, e.g. `../projects` or `/mnt/nas/atelier` |
-   | `HOST_DATA_DIR` | Folder on the local disk for database and thumbnails, default `./data` (not on the NAS: SQLite locking over SMB/NFS is unreliable) |
-   | `PUID`, `PGID` | User and group that own the files on the NAS share. `stat -c 'PUID=%u PGID=%g' <folder>` shows them for a folder SMB users already work in |
-   | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
-   | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
-   | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
-   | `BASE_DIR_MARKER` | Marker file on the share, default `.visuai-atelier` (see step 3) |
-   | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
-   | `FOLDER_TRASH`, `TRASH_DAYS` | Hidden trash folder in each project (default `_trash`, must start with `_` or `.`) and days until deleted images are removed for good, default 30 |
-   | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
-   | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
-   | `UMASK` | Optional: permission mask for new files and folders, e.g. `002` so the group may write too (files 664, folders 775), as Samba does. Empty: the container's default `022` |
+   | Variable | Default | Meaning |
+   |---|---|---|
+   | `HOST_BASE_DIR` | required, e.g. `../projects` | Folder of the NAS share with the projects |
+   | `HOST_DATA_DIR` | required, e.g. `./data` | Folder on the local disk for database and thumbnails. Not on the NAS: SQLite locking over SMB/NFS is unreliable |
+   | `PUID`, `PGID` | `1000` | User and group that own new files on the share. `stat -c 'PUID=%u PGID=%g' <folder>` shows them for a folder SMB users already work in |
+   | `PUBLIC_BASE_URL` | required | Public HTTPS address of the app, as reAPI and the browser reach it |
+   | `FORWARDED_ALLOW_IPS` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Proxies that may set `X-Forwarded-For` (see [Reverse proxy](#reverse-proxy-npmplus-and-authelia)) |
+   | `UMASK` | empty: `022` | Permission mask for new files and folders. `002` lets the group write too (files 664, folders 775), as Samba does |
+   | `UPLOAD_MAX_MB` | `200` | Largest upload per request, all files together |
+   | `WEBTEMP_TTL_MINUTES` | `60` | Minutes until a public reference link expires (1 to 1440) |
+   | `TRASH_DAYS` | `30` | Days until deleted images are removed for good |
+   | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | `30` | Days to keep the access log and unused thumbnails |
+   | `THUMBNAIL_WORKERS` | `2` | Thumbnails rendered at the same time |
+   | `BASE_DIR_MARKER` | `.visuai-atelier` | Marker file on the share (step 3). Empty: no check |
+   | `DEFAULT_LANGUAGE` | `en` | `en`, `de` or `tr`; the language chosen in the app wins |
 
-   The reAPI key and addresses are not set here but in the app (see "Sign-in" and "reAPI settings" below). `REAPI_*` values still in `.env` are taken over once at the first start; delete them afterwards.
+   `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative or absolute. A relative path counts from the folder with `docker-compose.yml` and starts with `./` or `../`; a bare name such as `data` becomes a Docker volume instead of a folder.
 
-   The port (`3060`) and the NPMplus network are set in `docker-compose.yml`, like in any compose file.
+   `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: the mount points inside the container. `.env.example` describes the other settings (folder names, hand-over). The port (`3060`) and the NPMplus network are set in `docker-compose.yml`.
 
-   `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative or absolute. Relative paths count from the folder with `docker-compose.yml` and must start with `./` or `../`; a bare name such as `data` would become a Docker volume instead of a folder.
-
-   `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: these are the mount points inside the container.
-
-2. Define a small helper in your shell that reads a value from `.env` (only for the next two steps):
+2. Define a helper that reads a value from `.env` (only for the next two steps):
 
    ```bash
    env_value() { sed -n "s/^$1=[[:space:]]*//p" .env | tail -n 1; }
    ```
 
-   Create the data folder and give it to the app user (`PUID` and `PGID` from `.env`; as root, leave out `sudo`):
+   Create the data folder and give it to the app user (as root, leave out `sudo`):
 
    ```bash
    mkdir -p "$(env_value HOST_DATA_DIR)"
@@ -150,7 +283,7 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    touch "$(env_value HOST_BASE_DIR)/.visuai-atelier"
    ```
 
-   Without this file the app does not start. If the share is not mounted (for example right after a reboot), the container keeps restarting until it is, instead of writing projects to the local disk.
+   Without this file the app does not start. If the share is not mounted, for example right after a reboot, the container restarts until it is, instead of writing projects to the local disk.
 
 4. Build and start:
 
@@ -164,15 +297,13 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.1.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.11.0"}` with the running version.
 
-The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file, for example when the NAS share is not mounted. `docker compose logs atelier` names the reason.
+The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file. `docker compose logs atelier` names the reason.
 
-### Sign-in
+### First user and forgotten password
 
-The app has its own login. Only `/login`, `/setup`, `/healthz`, `/favicon.ico`, `/static/*` and `/webtemp/*` work without it.
-
-1. At the first start there is no user. The log shows a setup code:
+1. At the first start there is no user, and the log shows a setup code:
 
    ```bash
    docker compose logs atelier
@@ -182,37 +313,26 @@ The app has its own login. Only `/login`, `/setup`, `/healthz`, `/favicon.ico`, 
    WARNING ... No user yet. Open /setup and enter the code XXXX-XXXX
    ```
 
-2. Open `/setup`, enter the code, a user name and a password of at least 10 characters.
-3. Sessions last 30 days from the last use. **Sign out everywhere** on the settings page ends all of them; changing the password there ends the sessions on other devices.
-4. Forgotten password: set a new one, which also ends all sessions.
+2. Open `/setup` and enter the setup code, a username and a password of at least 10 characters. The code is new at every start until the first user exists.
+3. A forgotten password is set anew on the command line; this also ends all sessions of the user:
 
    ```bash
    docker compose exec -it atelier python -m visuai_atelier.users reset-password <name>
    ```
 
-After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest failure leaves the window. Wrong current passwords on the password form count too. Each failure writes one log line, for example for CrowdSec:
+### reAPI key
 
-```text
-login failed ip=203.0.113.9 user="admin"
-```
+Open Settings → reAPI and enter the key from <https://reapi.ai/settings/apikeys>. Without a key the app runs, but generating, prices and the balance are off. Base and MCP address only change if reAPI moves them.
 
-The password form logs `password change failed ip=… user="…"`.
-
-### reAPI settings
-
-Open **Settings → reAPI** and enter the key from <https://reapi.ai/settings/apikeys>. Without a key the app runs, but generating, price and balance are off. Base and MCP address are only changed if reAPI moves them. **Test connection** shows the credit balance; **Remove key** is refused while a job runs.
-
-`REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` from an older `.env` are taken over once at the first start. Delete them from `.env` afterwards; the settings page lists any that remain.
+`REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` from an older `.env` fill only entries the app does not have yet. Delete them from `.env` afterwards; the reAPI card lists any that remain.
 
 ### Security: who can reach the app
 
-The app has its own login; Authelia in front of NPMplus is still recommended.
-
-- `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches the login page at `http://<server-ip>:3060`. Fine for a first test.
+- `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches the login page at `http://<server-ip>:3060`. Enough for a first test.
 - `"127.0.0.1:3060:3060"`: only the server itself. Use this once NPMplus works; NPMplus reaches the app over its Docker network and does not need the port.
-- Devices in the listed `FORWARDED_ALLOW_IPS` ranges are trusted to send `X-Forwarded-For`. A device in your own network could therefore fake its IP and avoid the login throttle.
+- Devices in the `FORWARDED_ALLOW_IPS` ranges are trusted to send `X-Forwarded-For`. A device in the own network can therefore fake its IP and avoid the login throttle.
 
-## Reverse proxy (NPMplus) and Authelia
+### Reverse proxy (NPMplus) and Authelia
 
 NPMplus reaches the app over its Docker network. In `docker-compose.yml`, remove `# ` in front of the two `networks:` lines in the service and in front of the `networks:` block at the end:
 
@@ -222,13 +342,13 @@ NPMplus reaches the app over its Docker network. In `docker-compose.yml`, remove
 
 networks:
   npm_external-net:
-    # add this if the network is already existing!
+    # created by NPMplus, so compose only joins it
     external: true
 ```
 
 The network must exist (`docker network ls`). If NPMplus uses another one, put its name in both places. Then restart with `docker compose up -d`; the port keeps working.
 
-Create a proxy host for your subdomain in NPMplus with HTTPS and Authelia in front:
+Create a proxy host for the subdomain in NPMplus, with HTTPS and Authelia in front:
 
 | Field | Value |
 |---|---|
@@ -236,13 +356,13 @@ Create a proxy host for your subdomain in NPMplus with HTTPS and Authelia in fro
 | Forward Hostname / IP | `visuai-atelier` |
 | Forward Port | `3060` |
 
-Reference uploads can be large. If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration (the value should be at least `UPLOAD_MAX_MB`):
+If an upload ends with "413 Request Entity Too Large" from NPMplus, add this to the proxy host's custom configuration, with a value of at least `UPLOAD_MAX_MB`:
 
 ```nginx
 client_max_body_size 200m;
 ```
 
-Authelia needs one exception: `/webtemp/` must be reachable without login, because reAPI fetches the reference images from there. The rule for `/webtemp/` must come **before** the general rule:
+Authelia needs one exception: reAPI fetches the references from `/webtemp/` without a login. The rule for `/webtemp/` must come before the general rule:
 
 ```yaml
 access_control:
@@ -255,93 +375,37 @@ access_control:
       policy: two_factor
 ```
 
-The access log shows the real client IP: NPMplus sends it in `X-Forwarded-For`, and the app accepts that header from the private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which covers NPMplus on the shared Docker network. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect npm_external-net` shows.
+NPMplus sends the client IP in `X-Forwarded-For`. The app accepts that header from the private ranges, which covers NPMplus on the shared Docker network. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect npm_external-net` shows.
 
 ### Install as an app
 
-In Edge or Chrome, open the Atelier and choose "Install app". It then gets its own window and a desktop icon. The manifest is requested with credentials, so it works behind Authelia.
+In Edge or Chrome, open the Atelier and choose "Install app". It then has its own window and a desktop icon. The manifest is requested with credentials, so this works behind Authelia.
+
+### Updating
+
+Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
+
+```bash
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
+`curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
 ## First test
 
 1. Open the Atelier, create a project and put an image into its `References` folder.
-2. Open **Settings**, choose the image under "Test public link" and create a test link.
+2. Open Settings, choose the image under Test public link and click Create test link.
 3. Open the link in a private browser window: it must load without login.
 4. Open the Atelier itself in a private window: it must show a login (Authelia's, if it is in front, then the app's own).
-5. Check whether CrowdSec AppSec blocks the request. The access log on the settings page shows every request with its status.
+5. Check whether CrowdSec AppSec blocks the request. Recent public access on the Settings page shows every request with its status.
 
-## Generating
+## Check the reAPI connection
 
-The **Generate** page is one card with the library on its right.
-
-1. Choose a project, then **Generate**.
-2. The model row holds chips for provider · model · channel and the model's settings (see "Choosing the model"). Below it are the prompt and the reference row. The prompt field grows with the text up to twice its height; drag its lower right corner to change that height. The height is kept in this browser.
-3. The image row holds aspect ratio, size, number of images, the price and **Generate**. The price comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
-4. **Generate** sends exactly one job, also on a double click or with Ctrl/⌘+Enter. The page stays open and a line in the page head shows the last job with a link to its page. The job page updates every 2 seconds. Without JavaScript the form is sent as a normal POST and opens the job page.
-5. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
-6. In the **Inbox**, **Keep** opens a small form: enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …); the next free name is suggested. **Save** moves the image into the chosen folder. **Discard** moves it into the project's trash (see "Gallery and files"). The download icon (↓) over the image saves it on your device, on the job page as well.
-
-The prompt, the references, the chip values and the library folder are kept per project in this browser as a draft. **Clear prompt and references** empties the first two.
-
-On a job page, **Repeat with these settings** opens **Generate** with the form filled from that job (`?from=<job id>`). **Undo** reverts it, and references that are no longer in the project are left out with a note. `?ref=<path>` adds a reference to the row.
-
-### Library and lightbox
-
-The library lists the images of `References/` and `Images/` under **References** and the 60 newest of `References/`, `Images/` and `Inbox/` under **Recent**. A filter field and a folder chip narrow the list.
-
-- A click on an image adds it to the reference row; a click on a chosen image removes it.
-- **Upload** takes PNG, JPEG and WebP; existing files are never overwritten.
-- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. All or nothing: if one file is not an image or the upload is larger than `UPLOAD_MAX_MB` in total, nothing is uploaded and a message names the reason.
-- If a chosen reference was moved or deleted, its tile shows "missing" and **Generate** stays blocked until it is removed.
-
-Every image tile opens the lightbox: the ⤢ icon on a library image, a click on a tile in the gallery, the inbox, the trash and on the job page. ←/→ step through the images, Esc closes it. The details panel shows name, folder, **File** (`W × H · FORMAT · size`), date and, for a generated image, prompt, model, channel, options, format, credits and references. The actions depend on the page:
-
-- **Gallery, library, job page:** **Use as reference** adds the image to the reference row; **Repeat with these settings** and **Open job** appear for a generated image. At the top right, ↓ downloads the image and the trash icon moves it into the project's trash, with **Undo**.
-- **Inbox:** **Keep** and **Discard** sit in the details panel; after either, the next image opens. **Use as reference** opens **Generate** with the image in the reference row. Inbox images listed under **Recent** cannot be deleted there.
-- **Trash:** read-only details and the download; no **Use as reference**, no **Repeat with these settings**.
-
-### Order of the references
-
-The chosen references stand in a row under the prompt, each with its number. The number is the order in which the model receives them, so in the prompt you refer to them as image 1, image 2, …:
-
-> Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
-
-New references are appended at the end. Drag a reference to another place to reorder; on a phone or tablet, hold it for a moment first, a quick swipe still scrolls. Tapping a reference's number makes it image 1. With the keyboard, select a reference and move it with the left and right arrow keys. ✕ removes it. Once the model's limit is reached (16 for GPT Image and MiniMax, 14 for Nano Banana 3 and 2.1 and Seedream 5.0 Lite, 10 for Nano Banana 2 Lite and the other Seedream models), the other library images are greyed out until you remove one. Choosing references needs JavaScript in the browser.
-
-### Choosing the model
-
-The model row has one chip for provider · model · channel (the channel is shown only when a model has more than one) and a chip for each of the model's settings. The **i** button shows the model's limits: references, images per job and prompt length. Aspect ratio and size work the same for every model; the Atelier always delivers the exact size.
-
-| Model | Channels | Settings |
-|---|---|---|
-| GPT Image 2.6 Sunburst, Flare | standard, adobe, official | quality, complexity |
-| GPT Image 2.5 Sunburst, Flare | standard, adobe, official | quality |
-| GPT Image 2 | standard, adobe, official, beta | quality on adobe and official only |
-| Nano Banana 3 (Google) | standard, official | thinking level |
-| Nano Banana 2.1 (Google) | standard, official | thinking level |
-| Nano Banana 2 Lite (Google) | standard | none |
-| Seedream 5.5 (ByteDance) | standard | none |
-| Seedream 5.0 Pro, Flash, Lite (ByteDance) | standard | none |
-| MiniMax H3, H3 Highspeed | standard | prompt enhancement |
-
-Sunburst is meant for details and consistency (references, start frames), Flare is fast and good at layouts. Standard is a flat price per image; official is billed by tokens and can cost much more at quality high, so check the price before sending.
-
-GPT Image 2 standard and beta and the Nano Banana models make one image per request: with several images the Atelier sends one request per image, still as one job. If some of them fail (for example blocked by Google's content filter), the job keeps the images that arrived and says how many failed and why. Nano Banana 3 and 2.1 take a thinking level (minimal, medium, high; default high). Nano Banana 2 Lite is the cheapest of the three: it takes up to 10 references and 20,000 characters and always delivers about 1376×768 pixels at 16:9.
-
-Seedream also makes one image per request. Seedream 5.5, 5.0 Pro and Flash and both MiniMax models are asked for the exact pixel size. Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down, so nothing is upscaled. Seedream 5.0 Lite works in levels (2K, 3K, 4K) and takes up to 14 references, JPEG and PNG only and up to 36 megapixels (the Atelier hands WebP and larger images over as PNG that fits), and prompts up to 4,000 characters. Seedream 5.0 Pro charges an image even when its content filter blocks it.
-
-MiniMax makes all images of a job in one request. Its setting **prompt enhancement** is on by default: MiniMax first rewrites a short prompt into a detailed description. Set it to off to send the prompt word for word; MiniMax allows that only without reference images, so with references the Atelier shows no price and sends nothing until you switch it on or remove them. MiniMax bills by tokens: the price before sending is reAPI's estimate and was higher than the actual charge in tests.
-
-A size larger than the model delivers is marked **upscaled** in the size field: you can still choose it, but the Atelier scales the model's image up to the exact size, so it holds no more detail than the model's own. Today this applies to Nano Banana 2 Lite, where every size above about 1 megapixel is marked, and to 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels); the other models deliver every size in the list.
-
-When you switch to another model, settings it also knows stay, the others take its defaults. The last choice is kept. If more references are chosen than the new model takes, the extra ones are marked and a note says how many to remove; a prompt that is too long gets a note as well. **Generate** stays blocked until both fit; nothing is removed or shortened for you.
-
-If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.
-
-**Jobs** lists the jobs of the project with a status chip; while a job runs, the list reloads every 3 seconds. **Costs** shows cards for today, the last 30 days and all time, and the credits reAPI actually charged per month, model and channel (1 credit = $0.001).
-
-### Check the reAPI connection (free)
-
-Click **Test connection** under Settings → reAPI. It shows the credit balance and costs nothing.
+Test connection under Settings → reAPI shows the credit balance and costs nothing.
 
 On the command line, the same check reads the key and addresses from the database:
 
@@ -349,54 +413,44 @@ On the command line, the same check reads the key and addresses from the databas
 docker compose exec atelier python -m visuai_atelier.reapi.mcp
 ```
 
-It prints the credit balance and the price of one Full HD image. Neither costs anything.
+It prints the credit balance and the price of one GPT Image 2.6 Sunburst image at 1920×1088. Neither costs anything.
 
-## Projects
+## Models
 
-**Projects** shows one card per project: a mosaic of its four newest images, "{n} images · {m} in inbox", the last activity and a badge on the current project. A click on a card selects the project and opens its **Generate** page. The numbers are cached for 60 seconds. Choosing another project in the top bar keeps the kind of page that is open.
+The model chip opens three columns: Provider, Model and Channel. Choosing a provider selects its first model; the channel column appears only for a model with more than one channel. Default: OpenAI · GPT Image 2.6 Sunburst · standard, 16:9 Full HD, 1 image. Without a draft, Generate opens with the settings of the last job sent.
 
-**New project** has the option **Create folder template** (checked by default) and lists the folders it creates. The template is a card on the **Settings** page: one path per line, checked like folder names and starting with the references or the images folder (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). It is stored in the database (`ui.folder_template`).
+| Provider | Model | Channels | Settings (default) | References | Prompt characters |
+|---|---|---|---|---|---|
+| OpenAI | GPT Image 2.6 Sunburst, Flare | standard, adobe, official | Quality (max), Complexity (high) | 16 | 32,000 |
+| OpenAI | GPT Image 2.5 Sunburst, Flare | standard, adobe, official | Quality (max) | 16 | 32,000 |
+| OpenAI | GPT Image 2 | standard, adobe, official, beta | Quality (high), on adobe and official only | 16 | 32,000 |
+| Google | Nano Banana 3 | standard, official | Thinking (high) | 14 | 262,144 |
+| Google | Nano Banana 2.1 | standard, official | Thinking (high) | 14 | 262,144 |
+| Google | Nano Banana 2 Lite | standard | none | 10 | 20,000 |
+| ByteDance | Seedream 5.5 | standard | none | 10 | 32,000 |
+| ByteDance | Seedream 5.0 Pro, Flash | standard | none | 10 | 32,000 |
+| ByteDance | Seedream 5.0 Lite | standard | none | 14 | 4,000 |
+| MiniMax | MiniMax H3, H3 Highspeed | standard | Prompt enhancement (on) | 16 | 32,000 |
 
-## Inbox
+Every model takes up to 10 images per job.
 
-The **Inbox** page groups the results by job, each group with model, format, age, prompt and a link to the job.
-
-- **Keep** opens a small form (see "Generating", step 6).
-- **Discard** moves the image into the project's trash, and the notice offers **Undo**. Tick several images to discard them together.
-- A click on an image opens the lightbox with **Keep** and **Discard** in the details panel; after either, the next image opens.
-
-## Gallery and files
-
-The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS.
-
-A folder tree on the left lists the folders with their number of images; **Inbox** and **Trash** are linked below it. On a phone the tree is the **Folders** chip. Breadcrumbs above the images and chips for the subfolders open a folder on its own.
-
-The gallery shows every image below the open folder, in one section per folder with its path and the number of images; click a section's heading to fold it. The open folder comes first, the others by path. `Inbox` and hidden folders are left out (the inbox has its own page). The search field filters by name. **Sort** orders the images inside each section: newest first (default), oldest first, name A–Z or name Z–A; names sort naturally (`F2` before `F10`). **View** switches between large and small tiles. Both choices are kept.
-
-In the top level of a project and in every visible folder except `Inbox`:
-
-- **Click on an image** opens the lightbox. Over each image, with the checkbox and the tools: rename, ↓ saves it on your device under its own name (also in the installed app on a phone), the trash can deletes it. With a mouse they appear when you point at the image; on a phone they are always there.
-- **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
-- **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
-- **Selection bar**: tick images (also in several sections; **Select all** works per section). The bar offers **Move to**, **Use as reference** and **Delete**.
-- **Move to**: choose a project and a folder, then **Move**. Images already in the target folder are skipped. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
-- **Rename** (pencil icon in the tile tools): enter the new name; the extension stays (typing it again does no harm).
-- **Drag onto a folder**: dragging images onto a folder in the tree moves them there. A drop on the same folder or on **Inbox** is refused with a notice.
-- **Delete**: the trash icon over an image, or **Delete** in the selection bar for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash, and the notice offers **Undo**.
-- **Trash** (link in the tree, with the number of images): each deleted image shows the folder it came from, the day it was deleted and the days left. **Restore** puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.
-
-On the NAS the trash is a hidden folder in the project, one folder per day (`_trash/2026-12-18/Images/F1.png`, the folder path kept). A generated image takes its JSON along (`_trash/<day>/_meta/`) and disappears from its job page; restored, it counts as saved again. `_original/` keeps the raw file, as with **Discard** in the inbox.
-
-Generated images take their JSON file from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`), and the old one notes where the image went (`moved_to`); costs, history and `_original/` stay with the project where the image was made. Moved back there, it counts as a saved result of its job again. If the JSON or the database cannot follow, the move is undone.
-
-`Inbox` is view-only in the gallery: keep or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting folders and renaming folders are not part of the app; use SMB for that.
+- Channels: standard is a flat price per image, adobe is priced by quality level, official is billed by tokens. Official at a high quality can cost much more; check the price before sending.
+- Sunburst is meant for details and consistency (references, start frames). Flare is fast and good at layouts.
+- On a model change, settings the new model also has keep their value; the others take its defaults. If more references are chosen than the new model takes, or the prompt is too long, a note says so and Generate stays blocked. Nothing is removed or shortened automatically.
+- GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash and both MiniMax models are asked for a pixel size; GPT Image rounds both edges up to a multiple of 16 (1920×1088). GPT Image 2 and Nano Banana get an aspect ratio and a level (1k, 2k, 4k), Seedream 5.0 Lite an aspect ratio and a level (2K, 3K, 4K). The Atelier then scales the result to cover the target size and crops the centre.
+- A size larger than the model delivers is marked "upscaled" in the size list. This applies to Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9) and to 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels).
+- Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down.
+- GPT Image 2 standard and beta, Nano Banana and Seedream make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
+- Nano Banana 3 and 2.1 take Thinking: minimal, medium or high.
+- Seedream 5.0 Lite takes JPEG and PNG references up to 36 megapixels; the Atelier hands WebP and larger images over as PNG that fits.
+- Seedream 5.0 Pro charges an image even when its content filter blocks it.
+- MiniMax Prompt enhancement on: MiniMax first rewrites a short prompt into a detailed description. Off sends the prompt word for word; MiniMax allows that only without references, so with references the Atelier shows "Price unknown" and sends nothing.
 
 ## Versioning
 
-- The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0 every release may change behaviour.
+- The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0, every release may change behaviour.
 - It is set in one place, `src/visuai_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
-- Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no changelog section.
-- Releases are tagged `vX.Y.Z` on `main`.
+- Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no section there.
 
 ## Development
 
@@ -411,10 +465,10 @@ python3 -m venv .venv
 ```
 
 ```bash
-.venv/bin/pytest
+timeout 600 .venv/bin/pytest
 ```
 
-Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders:
+Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders, with the marker file in `BASE_DIR` or `BASE_DIR_MARKER=` empty:
 
 ```bash
 .venv/bin/uvicorn visuai_atelier.main:create_app --factory --reload
