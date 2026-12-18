@@ -1,21 +1,8 @@
-// Gallery: "select all" for moving and deleting, a question before deleting, and images
-// dropped anywhere on the page are uploaded into the open folder. Without JavaScript the
-// file picker still works, and deleting goes into the trash without the question.
+// Gallery: "select all" for moving and deleting, and images dropped anywhere on the page are
+// uploaded into the open folder. Without JavaScript the file picker still works. The question
+// before deleting is in confirm.js.
 (function () {
   "use strict";
-  // Delete asks first: one image (data-confirm on its form) or the checked ones (data-confirm-selected).
-  document.addEventListener("submit", function (event) {
-    var button = event.submitter;
-    var text = event.target.getAttribute("data-confirm");
-    if (button && button.hasAttribute("data-confirm-selected")) {
-      var count = document.querySelectorAll('input[name="names"][form="move-form"]:checked').length;
-      text = count ? button.getAttribute("data-confirm-selected").replace("{count}", count) : null;
-    }
-    if (text && !window.confirm(text)) {
-      event.preventDefault();
-    }
-  });
-
   var all = document.getElementById("select-all");
   if (all) {
     all.parentNode.hidden = false;

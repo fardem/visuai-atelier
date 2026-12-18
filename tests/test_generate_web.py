@@ -381,20 +381,23 @@ def test_save_route_moves_file(web):
 def test_job_status_offers_download(web):
     result = completed_result(web)
     html = web.client.get(f"/jobs/{result['job_id']}/status").text
-    assert f'<a class="download" href="/files/Film/{quote(result["inbox_path"])}?download=1" download>' in html
+    assert (f'<a class="icon" href="/files/Film/{quote(result["inbox_path"])}?download=1" download title="Download" '
+            f'aria-label="Download: {result["inbox_path"]}"><svg') in html
+    assert '<div class="tile-tools">' in html
 
 
 def test_inbox_offers_download(web):
     result = completed_result(web)
     html = web.client.get("/projects/Film/inbox").text
-    assert f'<a class="download" href="/files/Film/{quote(result["inbox_path"])}?download=1" download>' in html
+    image_part = html[html.index('<div class="tile-image">'):html.index('<div class="details">')]
+    assert f'<a class="icon" href="/files/Film/{quote(result["inbox_path"])}?download=1" download title="Download"' in image_part
 
 
 @pytest.mark.parametrize("lang,label", [("de", "Herunterladen"), ("tr", "İndir")])
 def test_download_label_translated(web, lang, label):
     completed_result(web)
     web.client.post("/language", data={"lang": lang})
-    assert f"download>{label}</a>" in web.client.get("/projects/Film/inbox").text
+    assert f'download title="{label}" aria-label="{label}: ' in web.client.get("/projects/Film/inbox").text
 
 
 def test_job_status_page_hides_moved_results(web):

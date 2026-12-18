@@ -151,6 +151,7 @@
   "files.delete_selected": "Seçilenleri sil",
   "files.delete_confirm": "{name} çöp kutusuna taşınsın mı?",
   "files.delete_confirm_selected": "{count} görsel çöp kutusuna taşınsın mı?",
+  "dialog.cancel": "Vazgeç",
   "files.done.delete": "Çöp kutusuna taşınan: {count}. Projenin gizli {folder} klasöründe {days} gün kalır.",
   "trash.title": "Çöp kutusu",
   "trash.link": "Çöp kutusu ({count})",

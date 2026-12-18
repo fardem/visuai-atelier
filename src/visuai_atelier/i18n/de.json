@@ -151,6 +151,7 @@
   "files.delete_selected": "Ausgewählte löschen",
   "files.delete_confirm": "{name} in den Papierkorb legen?",
   "files.delete_confirm_selected": "{count} Bilder in den Papierkorb legen?",
+  "dialog.cancel": "Abbrechen",
   "files.done.delete": "In den Papierkorb gelegt: {count}. Sie bleiben {days} Tage im versteckten Ordner {folder} des Projekts.",
   "trash.title": "Papierkorb",
   "trash.link": "Papierkorb ({count})",

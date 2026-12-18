@@ -162,35 +162,105 @@ figure.tile {
   margin: 0;
 }
 
-/* looks like a button; a link, so the browser saves the file (gallery, inbox, job status) */
-a.download {
-  display: inline-block;
-  margin-top: 0.4rem;
-  padding: 0.25rem 0.6rem;
+/* Icons over an image (gallery, inbox, job status, trash), top right: with a mouse they show on hover
+   or keyboard focus, without one (phones) always. */
+.tile-image {
+  position: relative;
+}
+
+.tile-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.tile:hover .tile-tools,
+.tile-tools:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tile-tools {
+    opacity: 1;
+  }
+}
+
+.tile-tools form {
+  margin: 0;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.icon:hover,
+.icon:focus-visible {
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.icon.danger:hover,
+.icon.danger:focus-visible {
+  color: #111;
+  background: var(--danger);
+}
+
+.meta-line {
+  margin: 0.2rem 0 0;
   font-size: 0.85rem;
+}
+
+.meta-line span {
+  white-space: nowrap;
+}
+
+.trash-link {
+  margin: 0;
+}
+
+/* The question before deleting: focus on Cancel, so Enter or Esc never delete. */
+dialog.confirm {
+  max-width: min(26rem, 90vw);
+  padding: 1rem 1.2rem;
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 4px;
-  text-decoration: none;
+  border-radius: 6px;
 }
 
-/* Download and Delete side by side under a gallery image */
-.tile-actions {
+dialog.confirm::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.confirm-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-buttons {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-  margin-top: 0.4rem;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1rem;
 }
 
-.tile-actions a.download {
-  margin-top: 0;
-}
-
-.tile-actions button {
-  padding: 0.25rem 0.6rem;
-  font-size: 0.85rem;
+.confirm-yes {
+  color: #111;
+  background: var(--danger);
+  border-color: var(--danger);
 }
 
 /* Generate, job status, inbox, costs */
@@ -404,6 +474,7 @@ tr.total th {
   position: absolute;
   top: 0.8rem;
   left: 0.8rem;
+  z-index: 1; /* above the image, which is positioned for its icons */
 }
 
 .tile.managed:has(> input:checked) {

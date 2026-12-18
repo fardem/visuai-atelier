@@ -1,5 +1,6 @@
 import io
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -406,16 +407,32 @@ def delete(web, names, path="References", **kwargs):
 def test_gallery_shows_delete_controls(web):
     image(web.project / "References" / ODD)
     page = web.client.get("/projects/Film/gallery?path=References").text
-    form = re.search(r'<form class="inline delete"[^>]*>(.*?)</form>', page, re.S)
-    assert form, "no delete form under the image"
-    assert 'action="/projects/Film/gallery/delete"' in form.group(0)
-    assert 'data-confirm="Move F1 face #2 &amp; 100%.png to the trash?"' in form.group(0)
+    tools = re.search(r'<div class="tile-tools">(.*?)</div>', page, re.S)
+    assert tools, "no icons over the image"
+    form = re.search(r'<form class="delete"[^>]*>(.*?)</form>', tools.group(1), re.S)
+    assert form, "no delete form over the image"
+    assert ('<form class="delete" method="post" action="/projects/Film/gallery/delete" '
+            'data-confirm="Move F1 face #2 &amp; 100%.png to the trash?" data-confirm-yes="Delete">') in form.group(0)
     assert '<input type="hidden" name="path" value="References">' in form.group(1)
     assert '<input type="hidden" name="names" value="F1 face #2 &amp; 100%.png">' in form.group(1)
-    assert '<button type="submit" class="danger">Delete</button>' in form.group(1)
+    assert ('<button type="submit" class="icon danger" title="Delete" '
+            'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
     assert re.search(r'<button type="submit" class="danger" formaction="/projects/Film/gallery/delete"\s+'
-                     r'data-confirm-selected="Move \{count\} images to the trash\?">Delete selected</button>', bar)
+                     r'data-confirm-selected="Move \{count\} images to the trash\?" data-confirm-yes="Delete">'
+                     r'Delete selected</button>', bar)
+
+
+def test_pages_ask_in_a_dialog_with_the_focus_on_cancel(web):
+    page = web.client.get("/projects/Film/gallery").text
+    dialog = re.search(r'<dialog id="confirm-dialog"[^>]*>(.*?)</dialog>', page, re.S)
+    assert dialog, "no question dialog"
+    assert '<button type="button" class="confirm-no" autofocus>Cancel</button>' in dialog.group(1)
+    assert '<button type="button" class="confirm-yes">Delete</button>' in dialog.group(1)
+    assert '<script src="/static/confirm.js" defer></script>' in page
+    script = (Path(__file__).parents[1] / "src/visuai_atelier/web/static/confirm.js").read_text()
+    assert "showModal" in script and "data-confirm" in script
+    assert "window.confirm" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/files.js").read_text()
 
 
 def test_inbox_has_no_delete_controls(web):
@@ -506,6 +523,13 @@ def test_delete_texts_translated(web, lang, button, confirm, done):
     image(web.project / "References" / "b.png")
     web.client.post("/language", data={"lang": lang})
     page = web.client.get("/projects/Film/gallery?path=References").text
-    assert f">{button}</button>" in page and f'data-confirm="{confirm}"' in page
+    assert f'title="{button}"' in page and f'data-confirm="{confirm}"' in page
+    assert f'<button type="button" class="confirm-yes">{button}</button>' in page
     assert done in delete(web, ["a.png"]).text
 
+
+
+@pytest.mark.parametrize("lang,cancel", [("de", "Abbrechen"), ("tr", "Vazgeç"), ("en", "Cancel")])
+def test_question_dialog_translated(web, lang, cancel):
+    web.client.post("/language", data={"lang": lang})
+    assert f'<button type="button" class="confirm-no" autofocus>{cancel}</button>' in web.client.get("/").text

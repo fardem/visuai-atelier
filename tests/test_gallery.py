@@ -248,4 +248,6 @@ def test_file_route_download_still_rejects_traversal(client, settings, project):
 def test_gallery_offers_download(client, project):
     make_image(project / "Images" / "F1_v1.png")
     html = client.get("/projects/Film/gallery", params={"path": "Images"}).text
-    assert '<a class="download" href="/files/Film/Images/F1_v1.png?download=1" download>Download</a>' in html
+    tools = html[html.index('<div class="tile-image">'):html.index("</figure>")]
+    assert ('<a class="icon" href="/files/Film/Images/F1_v1.png?download=1" download title="Download" '
+            'aria-label="Download: F1_v1.png"><svg') in tools

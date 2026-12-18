@@ -32,7 +32,7 @@
       </div>
     </div>
     <figcaption class="name">{{ item.name }}</figcaption>
-    <p class="muted meta-line">{{ t('trash.from', folder=item.folder or t('files.top_level')) }} · {{ t('trash.deleted', date=item.deleted_at.date().isoformat()) }} · {% if item.days_left == 1 %}{{ t('trash.day_left') }}{% else %}{{ t('trash.days_left', count=item.days_left) }}{% endif %}</p>
+    <p class="muted meta-line"><span>{{ t('trash.from', folder=item.folder or t('files.top_level')) }}</span> · <span>{{ t('trash.deleted', date=item.deleted_at.date().isoformat()) }}</span> · <span>{% if item.days_left == 1 %}{{ t('trash.day_left') }}{% else %}{{ t('trash.days_left', count=item.days_left) }}{% endif %}</span></p>
   </figure>
   {% endfor %}
 </div>
