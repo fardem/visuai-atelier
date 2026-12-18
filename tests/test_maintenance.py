@@ -145,3 +145,15 @@ def test_purge_trash_removes_listed_images_after_trash_days(settings, clock):
     assert [item.name for item in list_trash(settings, db, "Film", clock())] == ["new.png"]
     assert not list(project.rglob("old.png"))
 
+
+
+def test_housekeeping_purges_expired_sessions(settings, clock):
+    from visuai_atelier.users import UserStore
+
+    db = make_db(settings)
+    store = UserStore(db, clock)
+    user = store.create_user("faruk", "correct-horse-42")
+    store.create_session(user.id, None, None)
+    clock.advance(days=31)
+    store.create_session(user.id, None, None)
+    assert housekeeping(settings, db, clock)["sessions"] == 1

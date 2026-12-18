@@ -11,6 +11,7 @@ from .db import Database
 from .fileops import purge_trash_rows
 from .gallery import prune_thumbnails
 from .projects import list_projects
+from .users import UserStore
 
 logger = logging.getLogger("visuai_atelier")
 DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -70,6 +71,7 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
         "trash": purge_trash(settings, db, now),
+        "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }
     if any(result.values()):
         logger.info("housekeeping removed %s", result)

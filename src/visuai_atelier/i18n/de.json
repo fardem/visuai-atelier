@@ -192,5 +192,8 @@
   "generate.model_info": "bis {references} Referenzen · bis {count} Bilder · Prompt bis {prompt} Zeichen",
   "generate.over_references": "Dieses Modell nimmt höchstens {max} Referenzen. Nimm {extra} heraus.",
   "generate.over_prompt": "Der Prompt hat {length} Zeichen; dieses Modell nimmt höchstens {max}.",
-  "settings.reapi.error.url": "Die Adresse muss mit https:// beginnen und darf nicht ins eigene Netz zeigen."
+  "settings.reapi.error.url": "Die Adresse muss mit https:// beginnen und darf nicht ins eigene Netz zeigen.",
+  "account.error.username": "Der Benutzername muss 1 bis 64 Zeichen lang sein, ohne Leer- oder Steuerzeichen.",
+  "account.error.username_taken": "Dieser Benutzername ist schon vergeben.",
+  "account.error.password_short": "Das Passwort braucht mindestens {min} Zeichen."
 }

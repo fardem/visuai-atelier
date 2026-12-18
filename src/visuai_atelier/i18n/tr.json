@@ -192,5 +192,8 @@
   "generate.model_info": "en fazla {references} referans · en fazla {count} görsel · prompt en fazla {prompt} karakter",
   "generate.over_references": "Bu model en fazla {max} referans alır. {extra} tanesini çıkarın.",
   "generate.over_prompt": "Prompt {length} karakter; bu model en fazla {max} karakter alır.",
-  "settings.reapi.error.url": "Adres https:// ile başlamalı ve kendi ağınızı göstermemeli."
+  "settings.reapi.error.url": "Adres https:// ile başlamalı ve kendi ağınızı göstermemeli.",
+  "account.error.username": "Kullanıcı adı 1 ile 64 karakter arasında olmalı; boşluk veya denetim karakteri içermemeli.",
+  "account.error.username_taken": "Bu kullanıcı adı zaten alınmış.",
+  "account.error.password_short": "Parola en az {min} karakter olmalı."
 }
