@@ -6,7 +6,7 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.12.0] - 2026-12-18
 
-Nine models from Alibaba and Kuaishou. No changes to `.env` or `docker-compose.yml` are needed.
+Nine models from Alibaba and Kuaishou. No changes to `.env` or `docker-compose.yml` are needed. The steps from 0.8.0 to this version are in `README.md`, [Upgrading from 0.8](README.md#upgrading-from-08).
 
 ### Added
 

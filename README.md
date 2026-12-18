@@ -392,6 +392,51 @@ docker compose up -d --build
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
+### Upgrading from 0.8
+
+At the first start the database is migrated from version 3 to 5. Migrations only go forward: going back to 0.8.0 needs the copy from step 1.
+
+1. Stop the app and copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`):
+
+   ```bash
+   docker compose stop
+   ```
+
+   ```bash
+   sudo cp -a data data-0.8.0
+   ```
+
+2. Update and start:
+
+   ```bash
+   git pull
+   ```
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Create the first user with the setup code from the log: see [First user and forgotten password](#first-user-and-forgotten-password). Authelia stays in front; the app's own sign-in follows. The Authelia rule for `/webtemp/` stays as it is.
+4. At this start the app takes `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` over from `.env` ([reAPI key](#reapi-key)). Open Settings → reAPI and click Test connection; it shows the credit balance. Delete the three lines from `.env`, then restart:
+
+   ```bash
+   docker compose up -d
+   ```
+
+   The reAPI card then lists no values from `.env`.
+
+5. Check the version, then run the [First test](#first-test):
+
+   ```bash
+   curl -fsS http://127.0.0.1:3060/healthz
+   ```
+
+   The answer contains `"version":"0.12.0"`.
+
+6. Close the installed app (Edge, Chrome) once and open it again. Browser tabs load the new files without a forced reload.
+
+`.env` and `docker-compose.yml` need no other change. The comment "The app has no login of its own" in an old `docker-compose.yml` is outdated and has no effect. The Alibaba and Kuaishou models need no setting; they appear in the model chip.
+
 ## First test
 
 1. Open the Atelier, create a project and put an image into its `References` folder.
