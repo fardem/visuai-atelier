@@ -7,7 +7,8 @@ from pathlib import Path
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 SHRINK_STEP = 0.85
-EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+# Pillow reads a JPEG with a second embedded picture (phones: gain map, depth) as MPO; its first picture is the JPEG.
+EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "MPO": "jpg", "WEBP": "webp"}
 MIN_EDGE = 16
 
 

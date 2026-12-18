@@ -30,7 +30,7 @@ class ImageDetails:
     folder: str
     width: int
     height: int
-    file_format: str  # as Pillow reads it from the content: PNG, JPEG, WEBP
+    file_format: str  # from the content: PNG, JPEG (also for Pillow's MPO), WEBP
     size_bytes: int
     mtime: float
     meta: dict[str, Any] | None
@@ -95,7 +95,7 @@ def image_details(settings: Settings, db: Database, project_name: str, rel: str,
     try:
         with Image.open(file) as image:
             width, height = image.size
-            file_format = image.format or ""
+            file_format = "JPEG" if image.format == "MPO" else image.format or ""
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise NotFound(rel) from None
     if in_trash:

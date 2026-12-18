@@ -520,6 +520,31 @@ def test_upload_extension_follows_content(web):
     assert (web.project / "References" / "photo.jpg").is_file()
 
 
+def phone_jpeg_bytes() -> bytes:
+    """A JPEG with a second embedded picture (gain map, depth), read by Pillow as MPO."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 24), "green").save(buffer, format="MPO", save_all=True,
+                                             append_images=[Image.new("RGB", (8, 6), "blue")])
+    return buffer.getvalue()
+
+
+def test_upload_takes_a_phone_jpeg(web):
+    files = [("files", ("IMG_0001.JPG", phone_jpeg_bytes(), "image/jpeg"))]
+    response = web.client.post("/projects/Film/references", files=files, headers=JSON)
+    assert response.status_code == 201
+    assert response.json() == {"paths": ["References/IMG_0001.jpg"]}
+    details = web.client.get("/projects/Film/details", params={"path": "References/IMG_0001.jpg"}).text
+    assert "<dd>32 × 24 · JPEG · " in details
+
+
+def test_job_with_a_phone_jpeg_reference_is_sent(web):
+    (web.project / "References" / "IMG_0002.jpg").write_bytes(phone_jpeg_bytes())
+    job = wait_final(web.app, generate(web, references=["References/IMG_0002.jpg"]))
+    assert job["status"] == "completed", job["error_message"]
+    [url] = web.reapi.submits[0]["image_urls"]
+    assert url.endswith("/ref-01.jpg")
+
+
 def test_upload_rejects_non_image(web):
     files = [("files", ("evil.png", b"<script>alert(1)</script>", "image/png"))]
     response = web.client.post("/projects/Film/references", files=files)

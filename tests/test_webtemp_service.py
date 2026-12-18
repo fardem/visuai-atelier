@@ -78,6 +78,28 @@ def test_extension_follows_content(handover, settings):
     assert handover.publish([disguised]).urls[0].endswith("/ref-01.jpg")
 
 
+def phone_jpeg(path: Path, size=(32, 24)) -> Path:
+    """A JPEG with a second embedded picture (as phones write it); Pillow reads its format as MPO."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, "green").save(path, format="MPO", save_all=True,
+                                          append_images=[Image.new("RGB", (8, 6), "blue")])
+    return path
+
+
+def test_phone_jpeg_is_handed_over_as_jpeg(handover, settings):
+    photo = phone_jpeg(settings.base_dir / "Film" / "References" / "IMG_0001.jpg")
+    publication = handover.publish([photo])
+    assert publication.urls[0].endswith("/ref-01.jpg")
+    assert (settings.webtemp_dir / publication.handle / "ref-01.jpg").read_bytes() == photo.read_bytes()
+
+
+def test_phone_jpeg_is_converted_where_the_model_takes_no_jpeg(handover, settings):
+    photo = phone_jpeg(settings.base_dir / "Film" / "References" / "IMG_0002.jpg")
+    publication = handover.publish([photo], formats=("png",))
+    with Image.open(settings.webtemp_dir / publication.handle / "ref-01.png") as sent:
+        assert (sent.format, sent.size) == ("PNG", (32, 24))
+
+
 def test_expiry_uses_ttl(handover, clock, png):
     publication = handover.publish([png])
     assert (publication.expires_at - clock.now).total_seconds() == 60 * 60
