@@ -1,0 +1,266 @@
+// Lightbox of every page. A plain click on an element with data-lightbox (group), data-src (image) and
+// data-details (details fragment) opens it; with data-delete (POST URL) it offers to delete the image.
+// Events: lightbox:next (show the next image or close), lightbox:deleted (detail: src, path).
+(function () {
+  "use strict";
+
+  var dialog = document.getElementById("lightbox");
+  if (!dialog || typeof dialog.showModal !== "function") {
+    return; // the triggers stay links to the image
+  }
+  var image = dialog.querySelector(".lightbox-image");
+  var counter = dialog.querySelector(".lightbox-count");
+  var download = dialog.querySelector(".lightbox-download");
+  var remove = dialog.querySelector(".lightbox-delete");
+  var closeButton = dialog.querySelector(".lightbox-close");
+  var previous = dialog.querySelector('.lightbox-step[data-step="-1"]');
+  var next = dialog.querySelector('.lightbox-step[data-step="1"]');
+  var details = document.getElementById("lightbox-details");
+  var toasts = document.getElementById("toasts");
+  var toastsHome = toasts ? toasts.parentNode : null;
+  var toastsPlace = toasts ? toasts.nextSibling : null;
+
+  var group = null;
+  var current = null; // the group member shown: the trigger, then the member stepped to
+  var src = "";
+  var index = 0;
+  var detailsUrl = "";
+  var pressedBackground = false;
+  var deleting = false;
+
+  /* ---- Group ---- */
+
+  // Looked up on every step: htmx may have replaced the tiles since the last one. Tiles hidden by a
+  // filter (library search, folder) are skipped.
+  function members() {
+    return Array.prototype.filter.call(document.querySelectorAll("[data-lightbox]"), function (element) {
+      return element.getAttribute("data-lightbox") === group && !element.closest("[hidden]");
+    });
+  }
+
+  function position(list) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].getAttribute("data-src") === src) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  function fileName(url) {
+    return decodeURIComponent(url.split("/").pop());
+  }
+
+  // A focused control that disappears hands the focus to Close, so the keys still reach the lightbox.
+  function setHidden(control, hidden) {
+    if (hidden && document.activeElement === control) {
+      closeButton.focus();
+    }
+    control.hidden = hidden;
+  }
+
+  function showPlace(at, total) {
+    counter.textContent = at + 1 + " / " + total;
+    setHidden(previous, total < 2);
+    setHidden(next, total < 2);
+    previous.setAttribute("aria-disabled", String(at <= 0));
+    next.setAttribute("aria-disabled", String(at >= total - 1));
+  }
+
+  // Requests from #lightbox-details run one after another (htmx queues them); the htmx:beforeSwap
+  // handler below drops an answer for an image no longer shown.
+  function loadDetails(url) {
+    detailsUrl = url || "";
+    details.textContent = "";
+    if (url && window.htmx) {
+      // htmx reports a failed request itself (htmx:sendError)
+      window.htmx.ajax("GET", url, { source: details, target: details, swap: "innerHTML" }).catch(function () {});
+    }
+  }
+
+  function show(member, at, total) {
+    current = member;
+    src = member.getAttribute("data-src");
+    index = at;
+    image.classList.add("is-loading"); // until the new image has loaded, the old one would still show
+    image.src = src;
+    image.alt = fileName(src);
+    download.href = src + "?download=1";
+    setHidden(remove, !member.hasAttribute("data-delete"));
+    showPlace(at, total);
+    loadDetails(member.getAttribute("data-details"));
+  }
+
+  // An image that left the group (deleted, moved) gives its place to the one after it.
+  function step(offset) {
+    var list = members();
+    var at = position(list);
+    var target = at !== -1 ? at + offset : offset > 0 ? index : index - 1;
+    if (target < 0 || target >= list.length) {
+      return false;
+    }
+    show(list[target], target, list.length);
+    return true;
+  }
+
+  function open(trigger) {
+    group = trigger.getAttribute("data-lightbox");
+    var list = members();
+    show(trigger, list.indexOf(trigger), list.length);
+    if (toasts) {
+      dialog.appendChild(toasts); // the top layer covers everything else: messages show and work only in here
+    }
+    dialog.showModal();
+  }
+
+  /* ---- Delete ---- */
+
+  function toast(text, error) {
+    if (window.atelierToast) {
+      window.atelierToast(text, error ? { error: true } : {});
+    }
+  }
+
+  function deleteShown() {
+    var member = current;
+    var url = member ? member.getAttribute("data-delete") : null;
+    if (!url || deleting) {
+      return;
+    }
+    var shown = src;
+    var path = new URL(member.getAttribute("data-details"), window.location.href).searchParams.get("path") || "";
+    var failed = dialog.getAttribute("data-delete-failed");
+    var body = new FormData();
+    body.append("path", path);
+    deleting = true;
+    fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (response) {
+        if (response.ok) {
+          return null;
+        }
+        return response.json().then(function (answer) {
+          return (answer && answer.error) || failed;
+        }, function () {
+          return failed;
+        });
+      }, function () {
+        return failed;
+      })
+      .then(function (error) {
+        deleting = false;
+        if (error) {
+          toast(error, true);
+          return;
+        }
+        toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)));
+        (member.closest(".tile") || member).remove();
+        document.dispatchEvent(new CustomEvent("lightbox:deleted", { detail: { src: shown, path: path } }));
+        if (dialog.open && src === shown && !step(1) && !step(-1)) {
+          dialog.close();
+        }
+      });
+  }
+
+  /* ---- Events ---- */
+
+  document.addEventListener("click", function (event) {
+    var trigger = event.target.closest ? event.target.closest("[data-lightbox][data-src]") : null;
+    if (!trigger || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    open(trigger);
+  });
+
+  // The empty stage around the image counts as background; a press that started on the image or the
+  // details and ends outside does not close.
+  function isBackground(target) {
+    return target === dialog || target.classList.contains("lightbox-stage");
+  }
+
+  dialog.addEventListener("pointerdown", function (event) {
+    pressedBackground = isBackground(event.target);
+  });
+
+  dialog.addEventListener("click", function (event) {
+    var control = event.target.closest(".lightbox-step, .lightbox-close, .lightbox-delete");
+    if (control && control.classList.contains("lightbox-step")) {
+      step(Number(control.getAttribute("data-step")));
+    } else if (control === closeButton) {
+      dialog.close();
+    } else if (control === remove) {
+      deleteShown();
+    } else if (pressedBackground && isBackground(event.target)) {
+      dialog.close();
+    }
+  });
+
+  // Capture phase: while the lightbox is open, these keys reach nothing on the page behind it.
+  document.addEventListener("keydown", function (event) {
+    if (!dialog.open) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.stopPropagation(); // the dialog closes itself
+    } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.altKey && !event.ctrlKey &&
+               !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    }
+  }, true);
+
+  image.addEventListener("load", function () {
+    image.classList.remove("is-loading");
+  });
+
+  image.addEventListener("error", function () {
+    image.classList.remove("is-loading");
+  });
+
+  details.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.requestConfig.path !== detailsUrl) {
+      event.detail.shouldSwap = false;
+    }
+  });
+
+  // htmx may replace the tiles while the lightbox is open (job page polling, library reload):
+  // counter and arrows follow the new ones.
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (!dialog.open || details.contains(event.target)) {
+      return;
+    }
+    var list = members();
+    var at = position(list);
+    if (at !== -1) {
+      index = at;
+      showPlace(at, list.length);
+    }
+  });
+
+  document.addEventListener("lightbox:next", function () {
+    if (dialog.open && !step(1)) {
+      dialog.close();
+    }
+  });
+
+  // Focus goes back to the image shown last: its element, or the one that replaced it.
+  dialog.addEventListener("close", function () {
+    var list = members();
+    var at = position(list);
+    var back = current && current.isConnected ? current : at !== -1 ? list[at] : null;
+    if (toasts) {
+      toastsHome.insertBefore(toasts, toastsPlace);
+    }
+    group = null;
+    current = null;
+    src = "";
+    detailsUrl = "";
+    image.removeAttribute("src");
+    details.textContent = "";
+    if (back) {
+      back.focus();
+    }
+  });
+})();

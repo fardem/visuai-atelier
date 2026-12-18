@@ -969,6 +969,19 @@
     }
   });
 
+  // An image deleted in the lightbox leaves the reference row, and the library is loaded again.
+  document.addEventListener("lightbox:deleted", function (event) {
+    if (!form()) {
+      return;
+    }
+    var tile = tileFor(event.detail.path);
+    if (tile) {
+      tile.remove();
+      refresh(true);
+    }
+    reloadLibrary();
+  });
+
   /* ---- Chip rows swapped by htmx: open panel and focus stay ---- */
 
   function chipState() {

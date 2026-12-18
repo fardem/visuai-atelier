@@ -16,7 +16,7 @@
   <script src="{{ static('ui.js') }}" defer></script>
 </head>
 <body>
-  {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus %}
+  {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
   <header class="topbar">
@@ -110,6 +110,21 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
+  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}">
+    <div class="lightbox-bar">
+      <span class="lightbox-count mono" aria-live="polite"></span>
+      <a class="icon lightbox-download" download title="{{ t('lightbox.download') }}" aria-label="{{ t('lightbox.download') }}">{{ icon_download() }}</a>
+      <button type="button" class="icon danger lightbox-delete" title="{{ t('lightbox.delete') }}" aria-label="{{ t('lightbox.delete') }}" hidden>{{ icon_trash() }}</button>
+      <button type="button" class="icon lightbox-close" title="{{ t('lightbox.close') }}" aria-label="{{ t('lightbox.close') }}" autofocus>{{ icon_close() }}</button>
+    </div>
+    <div class="lightbox-stage">
+      <img class="lightbox-image" alt="">
+      <button type="button" class="icon lightbox-step is-previous" data-step="-1" title="{{ t('lightbox.previous') }}" aria-label="{{ t('lightbox.previous') }}">{{ icon_previous() }}</button>
+      <button type="button" class="icon lightbox-step is-next" data-step="1" title="{{ t('lightbox.next') }}" aria-label="{{ t('lightbox.next') }}">{{ icon_next() }}</button>
+    </div>
+    <div id="lightbox-details" class="lightbox-details"></div>
+  </dialog>
   <script src="{{ static('confirm.js') }}" defer></script>
+  <script src="{{ static('lightbox.js') }}" defer></script>
 </body>
 </html>

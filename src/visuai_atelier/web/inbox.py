@@ -4,12 +4,12 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..inbox import discard_result, get_result, save_result, suggest_name, validate_asset_id
 from ..projects import RESERVED_PREFIXES, NotFound, resolve_inside
-from .deps import render
+from .deps import json_error, render, wants_json
 from .pages import not_found, project_or_404
 
 logger = logging.getLogger("visuai_atelier.inbox")
@@ -130,12 +130,16 @@ def save(
 
 
 @router.post("/results/{result_id}/discard", response_model=None)
-def discard(request: Request, result_id: str) -> HTMLResponse | RedirectResponse:
+def discard(request: Request, result_id: str) -> Response:
     result = _result_or_404(request, result_id)
     try:
         discard_result(request.app.state.settings, request.app.state.db, result_id)
     except LookupError:
         raise not_found() from None
     except ValueError:
+        if wants_json(request):
+            return json_error(request, 400, "inbox.error.invalid")
         return inbox_page(request, result["project"], 400, error="inbox.error.invalid", failed_id=result_id)
+    if wants_json(request):
+        return Response(status_code=204)
     return RedirectResponse(f"/projects/{quote(result['project'])}/inbox", status_code=303)

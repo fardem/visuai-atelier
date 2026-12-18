@@ -83,6 +83,7 @@
   "job.unknown_hint": "Die Antwort von reAPI ging verloren. Der Auftrag wurde nicht erneut gesendet. Vor einem neuen Versuch die Aufgabenliste bei reAPI prüfen.",
   "job.to_inbox": "Im Eingang benennen und speichern",
   "job.again": "Neuer Auftrag",
+  "job.repeat": "Nochmal mit diesen Einstellungen",
   "status.queued": "Wartet",
   "status.publishing": "Referenzen werden bereitgestellt",
   "status.submitting": "Wird gesendet",
@@ -280,5 +281,13 @@
   "library.enlarge": "Groß anzeigen",
   "library.upload_send": "Gewählte Dateien hochladen",
   "library.empty": "Noch keine Bilder. Hochladen oder Dateien hierher ziehen.",
-  "library.no_match": "Kein Bild passt."
+  "library.no_match": "Kein Bild passt.",
+  "lightbox.title": "Großansicht",
+  "lightbox.previous": "Vorheriges Bild",
+  "lightbox.next": "Nächstes Bild",
+  "lightbox.close": "Schließen",
+  "lightbox.download": "Herunterladen",
+  "lightbox.delete": "Löschen",
+  "lightbox.deleted": "Gelöscht: {name}.",
+  "lightbox.delete_failed": "Das Bild konnte nicht gelöscht werden."
 }

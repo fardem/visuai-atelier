@@ -583,6 +583,37 @@ def test_job_page_unknown_404(web):
     assert web.client.get("/jobs/nope/status").status_code == 404
 
 
+def test_job_page_offers_again_with_these_settings(web):
+    web.reapi.submit_error = ReapiError(400, 20003, "Invalid parameter value: size", "req_77")
+    failed = generate(web)
+    assert wait_final(web.app, failed)["status"] == "failed"
+    queued = web.app.state.jobs.create_job(
+        JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", "p", [], "16:9", "Full HD"), "queued-only"
+    )
+    for job_id in (failed, queued):
+        page = web.client.get(f"/jobs/{job_id}").text
+        assert f'href="/projects/Film/generate?from={job_id}">Repeat with these settings</a>' in page
+
+
+def lightbox_link(page: str, job_id: str) -> str:
+    return re.search(rf'<a [^>]*data-lightbox="job-{job_id}"[^>]*>', page).group(0)
+
+
+def test_job_results_open_the_lightbox(web):
+    job_id = generate(web)
+    [result] = wait_final(web.app, job_id)["results"]
+    inbox = result["inbox_path"]
+    for page in (web.client.get(f"/jobs/{job_id}").text, web.client.get(f"/jobs/{job_id}/status").text):
+        link = lightbox_link(page, job_id)
+        assert f'href="/files/Film/{inbox}"' in link and f'data-src="/files/Film/{inbox}"' in link
+        assert f'data-details="/projects/Film/details?path={inbox}"' in link
+        assert f'data-delete="/results/{result["id"]}/discard"' in link
+    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    link = lightbox_link(web.client.get(f"/jobs/{job_id}").text, job_id)
+    assert 'data-src="/files/Film/Images/F1_v1.png"' in link
+    assert 'data-delete="/projects/Film/images/delete"' in link
+
+
 # --- inbox --------------------------------------------------------------------------------
 
 

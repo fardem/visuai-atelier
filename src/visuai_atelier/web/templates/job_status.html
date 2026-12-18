@@ -10,8 +10,11 @@
   {% if job.references %}<tr><th>{{ t('generate.references') }}</th><td>{{ job.references | join(', ') }}</td></tr>{% endif %}
 </table>
 {% include "_job_status.html" %}
-<p>
-  <a href="/projects/{{ job.project | urlencode }}/inbox">{{ t('nav.inbox') }}</a> ·
-  <a href="/projects/{{ job.project | urlencode }}/generate">{{ t('job.again') }}</a>
+<p class="job-actions">
+  <a class="btn" href="/projects/{{ job.project | urlencode }}/generate?from={{ job.id | urlencode }}">{{ t('job.repeat') }}</a>
+  <span>
+    <a href="/projects/{{ job.project | urlencode }}/inbox">{{ t('nav.inbox') }}</a> ·
+    <a href="/projects/{{ job.project | urlencode }}/generate">{{ t('job.again') }}</a>
+  </span>
 </p>
 {% endblock %}

@@ -20,7 +20,7 @@ from ..fileops import (
     target_folders,
 )
 from ..projects import NotFound
-from .deps import render
+from .deps import json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -211,6 +211,34 @@ async def delete(request: Request, name: str) -> Response:
     if more:
         notice["more"] = more
     return back_to_gallery(name, rel, **notice)
+
+
+@router.post("/projects/{name}/images/delete", response_model=None)
+async def delete_image(request: Request, name: str, path: str = Form("")) -> Response:
+    """One image into the project's trash, from the lightbox."""
+    project_or_404(request, name)
+    folder, _, file_name = path.strip("/").rpartition("/")
+    state = request.app.state
+    try:
+        report = await run_in_threadpool(delete_images, state.settings, state.db, name, folder, [file_name],
+                                         state.clock())
+    except NotFound:
+        raise not_found() from None
+    except UserError as exc:
+        return _refusal(request, name, folder, _status(exc), exc)
+    except OSError as exc:
+        return _refusal(request, name, folder, 500, file_system_error(exc))
+    if not report.deleted:
+        raise not_found()
+    if wants_json(request):
+        return Response(status_code=204)
+    return back_to_gallery(name, folder, done="delete", count=len(report.deleted))
+
+
+def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
+    if wants_json(request):
+        return json_error(request, status, error.key, **error.params)
+    return gallery_response(request, name, folder, status, error)
 
 
 @router.post("/projects/{name}/gallery/rename", response_model=None)

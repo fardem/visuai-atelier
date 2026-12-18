@@ -83,6 +83,7 @@
   "job.unknown_hint": "reAPI yanıtı kayboldu. İş tekrar gönderilmedi. Yeniden denemeden önce reAPI görev listesini kontrol edin.",
   "job.to_inbox": "Gelen kutusunda adlandır ve kaydet",
   "job.again": "Yeni iş",
+  "job.repeat": "Bu ayarlarla tekrarla",
   "status.queued": "Sırada",
   "status.publishing": "Referanslar yayınlanıyor",
   "status.submitting": "Gönderiliyor",
@@ -280,5 +281,13 @@
   "library.enlarge": "Büyük göster",
   "library.upload_send": "Seçilen dosyaları yükle",
   "library.empty": "Henüz görsel yok. Yükleyin veya dosyaları buraya sürükleyin.",
-  "library.no_match": "Eşleşen görsel yok."
+  "library.no_match": "Eşleşen görsel yok.",
+  "lightbox.title": "Büyük görünüm",
+  "lightbox.previous": "Önceki görsel",
+  "lightbox.next": "Sonraki görsel",
+  "lightbox.close": "Kapat",
+  "lightbox.download": "İndir",
+  "lightbox.delete": "Sil",
+  "lightbox.deleted": "Silindi: {name}.",
+  "lightbox.delete_failed": "Görsel silinemedi."
 }

@@ -22,14 +22,15 @@
   {% if job.results %}
   <div class="grid">
     {% for result in job.results %}{% set path = result.inbox_path or result.saved_path %}
-    {% if path %}
+    {% if path %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
+    {% set delete_url = '/results/' ~ result.id ~ '/discard' if result.inbox_path else '/projects/' ~ (job.project | urlencode) ~ '/images/delete' %}
     <figure class="tile">
       <div class="tile-image">
-        <a href="/files/{{ job.project | urlencode }}/{{ path | urlencode }}" target="_blank" rel="noopener">
+        <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="job-{{ job.id }}" data-src="{{ file_url }}" data-details="/projects/{{ job.project | urlencode }}/details?path={{ path | urlencode }}" data-delete="{{ delete_url }}">
           <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">
         </a>
         <div class="tile-tools">
-          <a class="icon" href="/files/{{ job.project | urlencode }}/{{ path | urlencode }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ path }}">{{ icon_download() }}</a>
+          <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ path }}">{{ icon_download() }}</a>
         </div>
       </div>
       <figcaption class="name">{{ path }}</figcaption>

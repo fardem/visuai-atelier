@@ -1,11 +1,11 @@
 {% from "_icons.html" import icon_upload, icon_expand, icon_search %}
-{% macro library_tile(image, group) %}{% set number = selected_references.index(image.rel_path) + 1 if image.rel_path in selected_references else '' %}
+{% macro library_tile(image, group) %}{% set number = selected_references.index(image.rel_path) + 1 if image.rel_path in selected_references else '' %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
 <label class="tile pick" data-path="{{ image.rel_path }}" data-folder="{{ image.folder }}" data-name="{{ image.name }}" title="{{ image.rel_path }}">
   <input type="checkbox" class="ref-pick" value="{{ image.rel_path }}"{% if number %} checked{% endif %}>
   <span class="ref-badge">{{ number }}</span>
   <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="">
   <span class="tile-caption"><span class="tile-name">{{ image.name }}</span><span class="tile-folder">{{ image.folder }}</span></span>
-  <span class="tile-tools"><a class="icon" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" target="_blank" rel="noopener" data-lightbox="{{ group }}" title="{{ t('library.enlarge') }}" aria-label="{{ t('library.enlarge') }}">{{ icon_expand() }}</a></span>
+  <span class="tile-tools"><a class="icon" href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="{{ group }}" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ image.rel_path | urlencode }}"{% if image.folder.split('/')[0] != inbox_folder %} data-delete="/projects/{{ project | urlencode }}/images/delete"{% endif %} title="{{ t('library.enlarge') }}" aria-label="{{ t('library.enlarge') }}">{{ icon_expand() }}</a></span>
 </label>
 {% endmacro %}
 <aside class="library card" aria-label="{{ t('library.title') }}">

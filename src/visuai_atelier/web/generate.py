@@ -20,7 +20,7 @@ from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
-from .deps import TEMPLATES, current_language, render
+from .deps import TEMPLATES, json_error, render, wants_json
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -162,6 +162,7 @@ def generate_page(
         library_recent=recent_library(request.app.state.settings, project),
         library_folders=library_folders(library_refs),
         references_folder=request.app.state.settings.folder_references,
+        inbox_folder=request.app.state.settings.folder_inbox,
         max_references=fields["choice"].capabilities.max_references,
         can_generate=request.app.state.jobs.client is not None,
         **fields,
@@ -312,9 +313,8 @@ async def submit_generation(request: Request, name: str) -> Response:
 
 
 def _upload_refusal(request: Request, name: str, status: int, error: UserError) -> Response:
-    if "application/json" in request.headers.get("accept", ""):
-        text = request.app.state.translator.t(current_language(request), error.key, **error.params)
-        return JSONResponse({"error": text}, status_code=status)
+    if wants_json(request):
+        return json_error(request, status, error.key, **error.params)
     return render(request, "upload_error.html", status_code=status, project=name, error=error)
 
 
@@ -337,7 +337,7 @@ async def upload_references(request: Request, name: str) -> Response:
         placed = await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, "reference"),
                                          extension)
         paths.append(placed.relative_to(project).as_posix())
-    if "application/json" in request.headers.get("accept", ""):
+    if wants_json(request):
         return JSONResponse({"paths": paths}, status_code=201)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 

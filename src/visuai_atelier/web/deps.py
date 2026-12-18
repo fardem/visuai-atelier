@@ -1,4 +1,4 @@
-"""Shared helpers for web routes: current language and page rendering."""
+"""Shared helpers for web routes: current language, page rendering and JSON answers to scripts."""
 
 from functools import partial
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
 from .. import __version__
@@ -104,6 +104,15 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "user": getattr(request.state, "user", None),
     }
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
+
+
+def wants_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("accept", "")
+
+
+def json_error(request: Request, status_code: int, key: str, **params: Any) -> JSONResponse:
+    text = request.app.state.translator.t(current_language(request), key, **params)
+    return JSONResponse({"error": text}, status_code=status_code)
 
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

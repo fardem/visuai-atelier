@@ -83,6 +83,7 @@
   "job.unknown_hint": "The answer from reAPI was lost. The job was not sent again. Check reAPI's task list before you try again.",
   "job.to_inbox": "Name and save in the inbox",
   "job.again": "New job",
+  "job.repeat": "Repeat with these settings",
   "status.queued": "Queued",
   "status.publishing": "Publishing references",
   "status.submitting": "Sending",
@@ -280,5 +281,13 @@
   "library.enlarge": "Show large",
   "library.upload_send": "Upload chosen files",
   "library.empty": "No images yet. Upload some or drag files here.",
-  "library.no_match": "No image matches."
+  "library.no_match": "No image matches.",
+  "lightbox.title": "Large view",
+  "lightbox.previous": "Previous image",
+  "lightbox.next": "Next image",
+  "lightbox.close": "Close",
+  "lightbox.download": "Download",
+  "lightbox.delete": "Delete",
+  "lightbox.deleted": "Deleted: {name}.",
+  "lightbox.delete_failed": "The image could not be deleted."
 }
