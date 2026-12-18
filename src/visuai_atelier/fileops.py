@@ -154,6 +154,7 @@ class TrashItem:
 class DeleteReport:
     deleted: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
+    trash_ids: list[int] = field(default_factory=list)  # rows of the trash list, one per deleted image
 
 
 @dataclass
@@ -523,19 +524,20 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
 
 
 def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
-                  meta_trash: str | None, result_id: str | None, now: datetime) -> None:
+                  meta_trash: str | None, result_id: str | None, now: datetime) -> int:
     with db.connect() as conn:
-        conn.execute(
+        cursor = conn.execute(
             """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (project_name, original_path, trash_path, meta_original, meta_trash, result_id, now.isoformat()),
         )
+        return cursor.lastrowid
 
 
 def _trash_follow(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
-                  day: Path, trashed: Path, old_rel: str, now: datetime) -> None:
+                  day: Path, trashed: Path, old_rel: str, now: datetime) -> int:
     """The meta file goes into the day's trash, named after the trashed image; the result row is marked deleted;
-    the trash list gets a row.
+    the trash list gets a row, whose id is returned.
 
     The meta file keeps its content, so its saved_path still says where the image belongs.
     On any failure every step done so far is undone before the error goes on.
@@ -556,8 +558,8 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
             _update_result(db, companion.result_id, status="deleted", saved_path=None, meta_path=meta_rel)
             undo.append(lambda: _update_result(db, companion.result_id, status="saved", saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
-        _record_trash(db, project_name, old_rel, trashed.relative_to(project).as_posix(), meta_original, meta_trash,
-                      companion.result_id, now)
+        return _record_trash(db, project_name, old_rel, trashed.relative_to(project).as_posix(), meta_original,
+                             meta_trash, companion.result_id, now)
     except BaseException:
         _undo(undo)
         raise
@@ -591,11 +593,12 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
             report.missing.append(name)
             continue
         try:
-            _trash_follow(settings, db, project_name, project, companion, day, trashed, old_rel, now)
+            trash_id = _trash_follow(settings, db, project_name, project, companion, day, trashed, old_rel, now)
         except BaseException:
             _put_back(trashed, source / name)
             raise
         report.deleted.append(name)
+        report.trash_ids.append(trash_id)
     return report
 
 
@@ -706,6 +709,19 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     if meta_rel is not None and meta_trash is not None:
         meta_trash.unlink(missing_ok=True)  # last: until here it still described the image
     return new_rel
+
+
+def restore_several(settings: Settings, db: Database, project_name: str, trash_ids: list[int]) -> list[str]:
+    """restore_trashed for each id; returns the paths. NotFound before anything moves if one id names no image in
+    this project's trash.
+    """
+    project = project_dir(settings, project_name).resolve()
+    for trash_id in trash_ids:
+        found = _trash_row(db, project_name, trash_id)
+        source = _in_trash(settings, project, found["trash_path"]) if found is not None else None
+        if source is None or not source.is_file():
+            raise NotFound(str(trash_id))
+    return [restore_trashed(settings, db, project_name, trash_id) for trash_id in dict.fromkeys(trash_ids)]
 
 
 def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:

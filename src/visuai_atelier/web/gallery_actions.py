@@ -4,7 +4,7 @@ import logging
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Form, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
@@ -35,6 +35,7 @@ STATUS_BY_KEY = {
 }
 UPLOAD_FALLBACK_STEM = "image"
 REPORT_NAMES = 20  # names per list in the notice after moving; the rest is a count
+UNDO_IDS = 200  # more trash ids would make the redirect too long for a reverse proxy (nginx: 8 KB request line)
 
 
 def _status(error: UserError) -> int:
@@ -105,6 +106,7 @@ def delete_selection(settings, db, project: str, rel: str, names: list[str], now
         report = delete_images(settings, db, project, folder, files, now)
         total.deleted.extend(_shown(rel, folder, n) for n in report.deleted)
         total.missing.extend(_shown(rel, folder, n) for n in report.missing)
+        total.trash_ids.extend(report.trash_ids)
     return total
 
 
@@ -217,12 +219,14 @@ async def delete(request: Request, name: str) -> Response:
     more = max(0, len(report.missing) - REPORT_NAMES)
     if more:
         notice["more"] = more
+    if len(report.trash_ids) <= UNDO_IDS:
+        notice["undo"] = report.trash_ids
     return back_to_gallery(name, rel, **notice)
 
 
 @router.post("/projects/{name}/images/delete", response_model=None)
 async def delete_image(request: Request, name: str, path: str = Form("")) -> Response:
-    """One image into the project's trash, from the lightbox."""
+    """One image into the project's trash, from the lightbox; the answer names its trash id for Undo."""
     project_or_404(request, name)
     folder, _, file_name = path.strip("/").rpartition("/")
     state = request.app.state
@@ -240,8 +244,8 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
     if not report.deleted:
         raise not_found()
     if wants_json(request):
-        return Response(status_code=204)
-    return back_to_gallery(name, folder, done="delete", count=len(report.deleted))
+        return JSONResponse({"undo": report.trash_ids})
+    return back_to_gallery(name, folder, done="delete", count=len(report.deleted), undo=report.trash_ids)
 
 
 def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:

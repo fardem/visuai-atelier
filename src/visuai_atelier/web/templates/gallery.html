@@ -1,126 +1,213 @@
 {% extends "base.html" %}
 {% block title %}{{ project }} – {{ t('app.name') }}{% endblock %}
 {% block content %}
-{% from "_icons.html" import icon_download, icon_trash %}
-<h1>
-  <a href="/projects/{{ project | urlencode }}/gallery">{{ project }}</a>
-  {% for label, rel in crumbs %} / <a href="/projects/{{ project | urlencode }}/gallery?path={{ rel | urlencode }}">{{ label }}</a>{% endfor %}
-</h1>
+{% from "_icons.html" import icon_download, icon_trash, icon_rename, icon_upload, icon_plus, icon_search, icon_inbox, icon_close %}
+{% set project_url = '/projects/' ~ (project | urlencode) %}
+{% set gallery_url = project_url ~ '/gallery' %}
+{% set here = gallery_url ~ '?path=' ~ (view.rel | urlencode) %}
+<div class="gallery">
+  <nav class="folder-tree" aria-label="{{ t('gallery.folders') }}">
+    <ul>
+      {% for node in tree %}
+      {% set has_children = node.depth and loop.nextitem is defined and loop.nextitem.depth > node.depth %}
+      <li class="tree-item" data-rel="{{ node.rel }}" data-depth="{{ node.depth }}" style="--depth: {{ node.depth }}"{% if node.depth and node.rel.rpartition('/')[0] not in open_folders %} hidden{% endif %}>
+        {% if has_children %}<button type="button" class="tree-toggle" aria-expanded="{{ 'true' if node.rel in open_folders else 'false' }}" aria-label="{{ t('gallery.subfolders') }}: {{ node.name }}"></button>{% endif %}
+        <a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" data-drop-target="{{ node.rel }}"{% if node.rel == view.rel %} aria-current="page"{% endif %}><span class="tree-name">{{ node.name or project }}</span><span class="tree-count">{{ node.image_count }}</span></a>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="tree-foot">
+      <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count">{{ project_inbox_count }}</span></a>
+      <a href="{{ project_url }}/trash">{{ icon_trash() }}<span class="tree-name">{{ t('trash.title') }}</span><span class="tree-count">{{ trash_count }}</span></a>
+    </div>
+  </nav>
 
-{% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
-{% if notice %}
-<p class="notice" role="status">
-  {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
-  {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
-  {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
-  {% elif notice.done == 'delete' %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}
-  {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
-  {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-  {% elif notice.done == 'move' %}{{ t('files.done.move', count=notice.count) }}
-  {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
-  {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
-  {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-  {% if notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
-  {% endif %}
-</p>
-{% endif %}
-
-{% if can_manage %}
-<section class="file-actions">
-  <form class="inline" method="post" action="/projects/{{ project | urlencode }}/gallery/folder">
-    <input type="hidden" name="path" value="{{ view.rel }}">
-    <label>{{ t('files.new_folder') }} <input name="folder_name" required maxlength="64"></label>
-    <button type="submit" class="btn">{{ t('files.create_folder') }}</button>
-  </form>
-  <form id="upload-form" class="inline" method="post" enctype="multipart/form-data"
-        action="/projects/{{ project | urlencode }}/gallery/upload?path={{ view.rel | urlencode }}">
-    <input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp">
-    <button type="submit" class="btn">{{ t('files.upload') }}</button>
-  </form>
-  <p id="drop-zone" class="drop-zone muted">{{ t('files.drop_hint') }}</p>
-  <p class="trash-link"><a href="/projects/{{ project | urlencode }}/trash">{{ t('trash.link', count=trash_count) }}</a></p>
-</section>
-{% elif in_inbox %}
-<p class="muted">{{ t('files.inbox_hint') }} <a href="/projects/{{ project | urlencode }}/inbox">{{ t('nav.inbox') }}</a></p>
-{% endif %}
-
-{% if view.subfolders %}
-<nav class="folders">
-  {% for folder in view.subfolders %}
-  <a class="tile folder" href="/projects/{{ project | urlencode }}/gallery?path={{ (view.rel ~ '/' ~ folder if view.rel else folder) | urlencode }}">{{ folder }}</a>
-  {% endfor %}
-</nav>
-{% endif %}
-
-{% if view.sections %}
-<form class="sort-bar" method="get" action="/projects/{{ project | urlencode }}/gallery">
-  <input type="hidden" name="path" value="{{ view.rel }}">
-  <label>{{ t('gallery.sort') }}
-    <select name="sort" onchange="this.form.submit()">
-      {% for s in sorts %}{% set sort_key = 'gallery.sort_' ~ s %}<option value="{{ s }}"{% if s == sort %} selected{% endif %}>{{ t(sort_key) }}</option>{% endfor %}
-    </select>
-  </label>
-  <noscript><button type="submit" class="btn">OK</button></noscript>
-</form>
-{% for section in view.sections %}
-<details class="folder-section" open>
-  <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted">({{ section.images | length }})</span></summary>
-  {% if can_manage %}<label class="select-all" hidden><input type="checkbox" class="select-section"> {{ t('files.select_all') }}</label>{% endif %}
-  <div class="grid">
-    {% for image in section.images %}
-    <figure class="tile{% if can_manage %} managed{% endif %}">
-      {% if can_manage %}<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ image.name) if section.sub else image.name }}" form="move-form">{% endif %}
-      <div class="tile-image">
-        <a href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" target="_blank" rel="noopener">
-          <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}">
-        </a>
-        <div class="tile-tools">
-          <a class="icon" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ image.name }}">{{ icon_download() }}</a>
-          {% if can_manage %}
-          <form class="delete" method="post" action="/projects/{{ project | urlencode }}/gallery/delete" data-confirm="{{ t('files.delete_confirm', name=image.name) }}" data-confirm-yes="{{ t('files.delete') }}">
-            <input type="hidden" name="path" value="{{ section.rel }}">
-            <input type="hidden" name="names" value="{{ image.name }}">
-            <button type="submit" class="icon danger" title="{{ t('files.delete') }}" aria-label="{{ t('files.delete') }}: {{ image.name }}">{{ icon_trash() }}</button>
-          </form>
-          {% endif %}
+  <div class="gallery-main">
+    <div class="gallery-head">
+      <h1 class="crumbs">
+        <a href="{{ gallery_url }}">{{ project }}</a>
+        {% for label, rel in crumbs %} / <a href="{{ gallery_url }}?path={{ rel | urlencode }}">{{ label }}</a>{% endfor %}
+      </h1>
+      <div class="chip tree-chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="tree-panel">
+          <span class="chip-label">{{ t('gallery.folders') }}</span>
+          <span class="chip-value">{{ crumbs[-1][0] if crumbs else project }}</span>
+        </button>
+        <div class="chip-panel tree-panel" id="tree-panel" hidden>
+          {% for node in tree %}<a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" style="--depth: {{ node.depth }}"{% if node.rel == view.rel %} aria-current="true"{% endif %}>{{ node.name or project }}<small>{{ node.image_count }}</small></a>
+          {% endfor %}
+          <hr>
+          <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small>{{ project_inbox_count }}</small></a>
+          <a href="{{ project_url }}/trash">{{ t('trash.title') }}<small>{{ trash_count }}</small></a>
         </div>
       </div>
-      <figcaption class="name">{{ image.name }}</figcaption>
-      {% if can_manage %}
-      <details class="rename">
-        <summary>{{ t('files.rename') }}</summary>
-        <form class="inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename">
-          <input type="hidden" name="path" value="{{ section.rel }}">
-          <input type="hidden" name="name" value="{{ image.name }}">
-          <input name="new_name" value="{{ image.name.rsplit('.', 1)[0] }}" required maxlength="64" aria-label="{{ t('files.rename') }}">
-          <button type="submit" class="btn">{{ t('files.rename_button') }}</button>
-        </form>
-      </details>
+    </div>
+
+    {% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
+    {% if notice %}
+    <div class="notice" role="status">
+      <p>
+        {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
+        {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
+        {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
+        {% elif notice.done == 'restore' %}{{ t('files.done.restore', count=notice.count) }}
+        {% elif notice.done == 'delete' %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}
+        {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
+        {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
+        {% elif notice.done == 'move' %}{{ t('files.done.move', count=notice.count) }}
+        {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
+        {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
+        {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
+        {% if notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
+        {% endif %}
+      </p>
+      {% if notice.done == 'delete' and notice.undo %}
+      <form class="undo" method="post" action="{{ project_url }}/trash/restore">
+        {% for id in notice.undo %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
+        <input type="hidden" name="next" value="{{ here }}">
+        <button type="submit" class="btn">{{ t('undo') }}</button>
+      </form>
       {% endif %}
-    </figure>
+    </div>
+    {% endif %}
+
+    {% if subfolders %}
+    <nav class="subfolders" aria-label="{{ t('gallery.subfolders') }}">
+      {% for folder in subfolders %}<a class="chip" href="{{ gallery_url }}?path={{ (view.rel ~ '/' ~ folder if view.rel else folder) | urlencode }}">{{ folder }}</a>{% endfor %}
+    </nav>
+    {% endif %}
+
+    {% if view.sections or can_manage %}
+    <div class="gallery-tools">
+      {% if view.sections %}
+      <label class="gallery-search">{{ icon_search() }}<input type="search" placeholder="{{ t('gallery.search') }}" aria-label="{{ t('gallery.search') }}" autocomplete="off"></label>
+      <div class="chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="sort-panel">
+          <span class="chip-label">{{ t('gallery.sort') }}</span>
+          {% set sort_key = 'gallery.sort_' ~ sort %}<span class="chip-value">{{ t(sort_key) }}</span>
+        </button>
+        <div class="chip-panel" id="sort-panel" hidden>
+          {% for s in sorts %}{% set sort_key = 'gallery.sort_' ~ s %}<a href="{{ here }}&amp;sort={{ s }}"{% if s == sort %} aria-current="true"{% endif %}>{{ t(sort_key) }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="density-panel">
+          <span class="chip-label">{{ t('gallery.view') }}</span>
+          {% set density_key = 'gallery.density_' ~ density %}<span class="chip-value">{{ t(density_key) }}</span>
+        </button>
+        <div class="chip-panel is-end" id="density-panel" hidden>
+          {% for d in densities %}{% set density_key = 'gallery.density_' ~ d %}<a href="{{ here }}&amp;density={{ d }}"{% if d == density %} aria-current="true"{% endif %}>{{ t(density_key) }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if can_manage %}
+      <div class="gallery-actions">
+        <form id="upload-form" method="post" enctype="multipart/form-data" action="{{ gallery_url }}/upload?path={{ view.rel | urlencode }}">
+          <label class="btn">{{ icon_upload() }}{{ t('files.upload') }}<input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp" class="visually-hidden"></label>
+          <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
+        </form>
+        <button type="button" class="btn" data-dialog="folder-dialog">{{ icon_plus() }}{{ t('files.new_folder') }}</button>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if in_inbox %}
+    <p class="muted">{{ t('files.inbox_hint') }} <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}</a></p>
+    {% endif %}
+
+    {% for section in view.sections %}
+    <details class="folder-section" open>
+      <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted">({{ section.images | length }})</span></summary>
+      {% if can_manage %}<label class="select-all" hidden><input type="checkbox" class="select-section"> {{ t('files.select_all') }}</label>{% endif %}
+      <div class="grid gallery-grid is-{{ density }}">
+        {% for image in section.images %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
+        <figure class="tile{% if can_manage %} managed{% endif %}"{% if can_manage %} draggable="true"{% endif %} data-name="{{ image.name }}" data-folder="{{ section.rel }}" data-path="{{ image.rel_path }}">
+          {% if can_manage %}<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ image.name) if section.sub else image.name }}" form="move-form" aria-label="{{ t('files.select') }}: {{ image.name }}">{% endif %}
+          <div class="tile-image">
+            <a href="{{ file_url }}" target="_blank" rel="noopener" draggable="false" data-lightbox="gallery" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ image.rel_path | urlencode }}"{% if can_manage %} data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore"{% endif %}>
+              <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">
+            </a>
+            <div class="tile-tools">
+              {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
+              <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ image.name }}">{{ icon_download() }}</a>
+              {% if can_manage %}
+              <form class="delete" method="post" action="{{ gallery_url }}/delete" data-confirm="{{ t('files.delete_confirm', name=image.name) }}" data-confirm-yes="{{ t('files.delete') }}">
+                <input type="hidden" name="path" value="{{ section.rel }}">
+                <input type="hidden" name="names" value="{{ image.name }}">
+                <button type="submit" class="icon danger" title="{{ t('files.delete') }}" aria-label="{{ t('files.delete') }}: {{ image.name }}">{{ icon_trash() }}</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          <figcaption class="name">{{ image.name }}</figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+    </details>
+    {% else %}
+    <p class="muted">{{ t('gallery.empty') }}</p>
     {% endfor %}
+    {% if view.sections %}<p class="gallery-none muted" hidden>{{ t('gallery.no_match') }}</p>{% endif %}
   </div>
-</details>
-{% endfor %}
+</div>
+
 {% if can_manage %}
-<form id="move-form" class="move-bar" method="post" action="/projects/{{ project | urlencode }}/gallery/move">
+<p id="drop-zone" class="drop-zone">{{ t('files.drop_hint') }}</p>
+{% if view.sections %}
+<form id="move-form" class="selection-bar" method="post" action="{{ gallery_url }}/move" data-project="{{ project }}" data-generate="{{ project_url }}/generate" data-count="{{ t('files.selected', count='{count}') }}" data-same-folder="{{ t('error.same_folder') }}" hidden>
   <input type="hidden" name="path" value="{{ view.rel }}">
-  <label>{{ t('files.move_to') }}
-    <select name="target_project" hx-get="/gallery/targets" hx-target="#target-path">
-      {% for p in projects %}<option value="{{ p }}"{% if p == project %} selected{% endif %}>{{ p }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <select id="target-path" name="target_path" aria-label="{{ t('files.move_to') }}">
-    {% with folders=targets %}{% include "_target_options.html" %}{% endwith %}
-  </select>
-  <button type="submit" class="btn">{{ t('files.move') }}</button>
-  <button type="submit" class="danger" formaction="/projects/{{ project | urlencode }}/gallery/delete"
-          data-confirm-selected="{{ t('files.delete_confirm_selected', count='{count}') }}" data-confirm-yes="{{ t('files.delete') }}">{{ t('files.delete_selected') }}</button>
+  <span class="selection-count" aria-live="polite"></span>
+  <div class="chip move-chip" data-chip>
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="move-panel"><span class="chip-value">{{ t('files.move_to') }}</span></button>
+    <div class="chip-panel is-up move-panel" id="move-panel" hidden>
+      <label>{{ t('header.project') }}
+        <select name="target_project" hx-get="/gallery/targets" hx-target="#target-path">
+          {% for p in projects %}<option value="{{ p }}"{% if p == project %} selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ t('details.folder') }}
+        <select id="target-path" name="target_path">
+          {% with folders=targets %}{% include "_target_options.html" %}{% endwith %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary">{{ t('files.move') }}</button>
+    </div>
+  </div>
+  <button type="button" class="btn" data-as-reference>{{ t('details.use_reference') }}</button>
+  <button type="submit" class="btn btn-danger" formaction="{{ gallery_url }}/delete"
+          data-confirm-selected="{{ t('files.delete_confirm_selected', count='{count}') }}" data-confirm-yes="{{ t('files.delete') }}">{{ t('files.delete') }}</button>
+  <button type="button" class="icon-btn" data-clear title="{{ t('files.clear_selection') }}" aria-label="{{ t('files.clear_selection') }}">{{ icon_close() }}</button>
 </form>
 {% endif %}
-{% else %}
-<p class="muted">{{ t('gallery.empty') }}</p>
+<dialog id="folder-dialog" class="form-dialog" aria-labelledby="folder-dialog-title">
+  <form method="post" action="{{ gallery_url }}/folder">
+    <h2 id="folder-dialog-title">{{ t('files.new_folder') }}</h2>
+    <input type="hidden" name="path" value="{{ view.rel }}">
+    <label class="form-label" for="folder-name">{{ t('files.folder_name') }}</label>
+    <input id="folder-name" name="folder_name" required maxlength="64" autocomplete="off" spellcheck="false">
+    <div class="dialog-buttons">
+      <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('files.create_folder') }}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="rename-dialog" class="form-dialog" aria-labelledby="rename-dialog-title">
+  <form method="post" action="{{ gallery_url }}/rename">
+    <h2 id="rename-dialog-title">{{ t('files.rename') }}</h2>
+    <input type="hidden" name="path" value="">
+    <input type="hidden" name="name" value="">
+    <label class="form-label" for="rename-name">{{ t('files.new_name') }}</label>
+    <input id="rename-name" name="new_name" required maxlength="64" autocomplete="off" spellcheck="false">
+    <div class="dialog-buttons">
+      <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
+    </div>
+  </form>
+</dialog>
 {% endif %}
-{% if can_manage %}<script src="{{ static('files.js') }}" defer></script>{% endif %}
+<script src="{{ static('files.js') }}" defer></script>
 {% endblock %}

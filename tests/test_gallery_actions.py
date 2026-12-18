@@ -208,12 +208,13 @@ def test_gallery_shows_move_and_rename_controls(web):
     image(web.project / "References" / "a.png")
     (web.project / "References" / "Faces").mkdir()
     page = web.client.get("/projects/Film/gallery?path=References").text
-    assert '<input type="checkbox" name="names" value="a.png" form="move-form">' in page
+    assert '<input type="checkbox" name="names" value="a.png" form="move-form" aria-label="Select: a.png">' in page
     assert 'id="move-form"' in page and 'action="/projects/Film/gallery/move"' in page
     assert '<option value="Other">Other</option>' in page and '<option value="Film" selected>Film</option>' in page
     assert 'hx-get="/gallery/targets"' in page and 'hx-target="#target-path"' in page
     assert '<option value="References/Faces">References/Faces</option>' in page
-    assert 'action="/projects/Film/gallery/rename"' in page and 'name="new_name" value="a"' in page
+    assert 'action="/projects/Film/gallery/rename"' in page and 'name="new_name"' in page
+    assert 'data-rename="a.png" data-folder="References"' in page
     assert 'class="select-section"' in page
 
 
@@ -418,9 +419,9 @@ def test_gallery_shows_delete_controls(web):
     assert ('<button type="submit" class="icon danger" title="Delete" '
             'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
-    assert re.search(r'<button type="submit" class="danger" formaction="/projects/Film/gallery/delete"\s+'
+    assert re.search(r'<button type="submit" class="btn btn-danger" formaction="/projects/Film/gallery/delete"\s+'
                      r'data-confirm-selected="Move \{count\} images to the trash\?" data-confirm-yes="Delete">'
-                     r'Delete selected</button>', bar)
+                     r'Delete</button>', bar)
 
 
 def test_pages_ask_in_a_dialog_with_the_focus_on_cancel(web):
@@ -453,6 +454,31 @@ def test_delete_redirects_and_reports(web):
     page = web.client.get(location).text
     assert "Moved to the trash: 1. They stay in the hidden folder _trash of the project for 30 days." in page
     assert 'value="a.png"' not in page
+
+
+def test_delete_reports_trash_ids(web):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "b.png")
+    response = delete(web, ["a.png", "b.png"], follow_redirects=False)
+    location = response.headers["location"]
+    assert "&undo=1&undo=2" in location
+    page = web.client.get(location).text
+    undo = re.search(r'<form [^>]*action="/projects/Film/trash/restore"[^>]*>(.*?)</form>', page, re.S)
+    assert undo, "no undo form in the notice"
+    assert re.findall(r'<input type="hidden" name="ids" value="(\d+)">', undo.group(1)) == ["1", "2"]
+    assert '<input type="hidden" name="next" value="/projects/Film/gallery?path=References">' in undo.group(1)
+    assert ">Undo</button>" in undo.group(1)
+
+
+def test_delete_offers_no_undo_for_very_many_images(web):
+    from visuai_atelier.web.gallery_actions import UNDO_IDS
+
+    names = [f"n{i:03d}.png" for i in range(UNDO_IDS + 1)]
+    for name in names:
+        image(web.project / "References" / name)
+    location = delete(web, names, follow_redirects=False).headers["location"]
+    assert "undo=" not in location
+    assert "/trash/restore" not in web.client.get(location).text
 
 
 def test_delete_from_the_move_bar_ignores_the_target_fields(web):

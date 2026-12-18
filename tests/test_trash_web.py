@@ -107,11 +107,16 @@ def test_trash_routes_refuse_foreign_origin(web):
     assert (web.project / DAY / "References" / "a.png").is_file()
 
 
+def trash_link(page):
+    return re.search(r'<a href="/projects/Film/trash">.*?</a>', page, re.S).group(0)
+
+
 def test_gallery_links_to_the_trash_with_its_count(web):
-    page = web.client.get("/projects/Film/gallery").text
-    assert 'href="/projects/Film/trash"' in page and "Trash (0)" in page
+    link = trash_link(web.client.get("/projects/Film/gallery").text)
+    assert '<span class="tree-name">Trash</span><span class="tree-count">0</span>' in link
     delete(web, ["a.png", "b.png"])
-    assert "Trash (2)" in web.client.get("/projects/Film/gallery?path=References").text
+    link = trash_link(web.client.get("/projects/Film/gallery?path=References").text)
+    assert '<span class="tree-count">2</span>' in link
 
 
 def test_one_day_left_is_singular(web, clock):
@@ -132,3 +137,64 @@ def test_trash_texts_translated(web, lang, texts):
     page = web.client.get("/projects/Film/trash").text
     for text in texts:
         assert text in page, text
+
+
+# --- restore several (Undo after deleting) ---------------------------------------------------
+
+
+def test_restore_several(web):
+    delete(web, ["a.png", "b.png"])
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["1", "2"]}, follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/projects/Film/gallery?path=References&") and "done=restore" in location
+    assert listing(web.project / "References") == ["a.png", "b.png"]
+    assert "Restored: 2." in web.client.get(location).text
+    assert web.client.get("/projects/Film/trash").text.count('<figure class="tile">') == 0
+
+
+def test_restore_several_goes_to_next_with_the_message(web):
+    delete(web, ["a.png"])
+    response = web.client.post("/projects/Film/trash/restore",
+                               data={"ids": "1", "next": "/projects/Film/gallery?path=Images"},
+                               follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/gallery?path=Images&done=restore&count=1"
+    delete(web, ["b.png"])
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": "2", "next": "//evil.example/x"},
+                               follow_redirects=False)
+    assert response.headers["location"].startswith("/?")
+
+
+def test_restore_several_with_an_unknown_id_restores_nothing(web):
+    delete(web, ["a.png", "b.png"])
+    for ids in (["1", "9"], ["1", "x"], []):
+        assert web.client.post("/projects/Film/trash/restore", data={"ids": ids}).status_code == 404
+    assert listing(web.project / DAY / "References") == ["a.png", "b.png"]
+    assert web.client.post("/projects/Other/trash/restore", data={"ids": ["1"]}).status_code == 404
+    assert listing(web.project / DAY / "References") == ["a.png", "b.png"]
+
+
+def test_restore_several_answers_json(web):
+    delete(web, ["a.png", "b.png"])
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["2", "1"]},
+                               headers={"Accept": "application/json"})
+    assert response.status_code == 200 and response.json() == {"restored": 2}
+    again = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]}, headers={"Accept": "application/json"})
+    assert again.status_code == 404
+    assert again.json() == {"error": "This image is no longer in the trash."}
+
+
+def test_restore_several_forgets_the_project_card(web):
+    delete(web, ["a.png"])
+    state = web.app.state
+    assert state.overview.summary(state.settings, state.db, "Film").image_count == 0
+    web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]})
+    assert state.overview.summary(state.settings, state.db, "Film").image_count == 1
+
+
+def test_restore_several_refuses_foreign_origin(web):
+    delete(web, ["a.png"])
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]},
+                               headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+    assert (web.project / DAY / "References" / "a.png").is_file()

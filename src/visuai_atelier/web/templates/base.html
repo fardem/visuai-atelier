@@ -111,7 +111,7 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
-  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}">
+  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}">
     <div class="lightbox-bar">
       <span class="lightbox-count mono" aria-live="polite"></span>
       <a class="icon lightbox-download" download title="{{ t('lightbox.download') }}" aria-label="{{ t('lightbox.download') }}">{{ icon_download() }}</a>

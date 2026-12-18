@@ -11,8 +11,9 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, managed_folder, target_folders
-from ..gallery import SORTS, is_image_name, list_tree, thumbnail
+from ..gallery import SORTS, folder_tree, is_image_name, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
+from ..inbox import count_inbox
 from ..library import image_details
 from ..projects import (
     InvalidName,
@@ -167,7 +168,8 @@ def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLRespon
     return RedirectResponse(safe_back_url(request), status_code=303)
 
 
-NOTICES = frozenset({"folder", "upload", "move", "rename", "delete"})
+NOTICES = frozenset({"folder", "upload", "move", "rename", "delete", "restore"})
+DENSITIES = ("large", "small")  # first = default
 
 
 def _int(value: str | None) -> int:
@@ -189,6 +191,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
         "more": _int(query.get("more")),
         "to_project": query.get("to_project", ""),
         "to_path": query.get("to_path", ""),
+        "undo": [value for value in query.getlist("undo") if value.isdecimal()],
     }
 
 
@@ -199,17 +202,18 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     project = project_or_404(request, name)
     sort = db.get_setting("ui.gallery_sort")
     sort = sort if sort in SORTS else SORTS[0]
+    density = db.get_setting("ui.gallery_density")
+    density = density if density in DENSITIES else DENSITIES[0]
     rel = path.strip("/")
-    skip = frozenset() if rel.split("/")[0] == settings.folder_inbox else frozenset({settings.folder_inbox})
+    inbox = frozenset({settings.folder_inbox})
+    skip = frozenset() if rel.split("/")[0] == settings.folder_inbox else inbox
     try:
         view = list_tree(project, rel, sort, skip=skip)
     except NotFound:
         raise not_found() from None
-    crumbs: list[tuple[str, str]] = []
-    parts: list[str] = []
-    for segment in view.rel.split("/") if view.rel else []:
-        parts.append(segment)
-        crumbs.append((segment, "/".join(parts)))
+    segments = view.rel.split("/") if view.rel else []
+    crumbs = [(segment, "/".join(segments[:index + 1])) for index, segment in enumerate(segments)]
+    subfolders = [sub for sub in view.subfolders if view.rel or sub.casefold() != settings.folder_inbox.casefold()]
     can_manage, in_inbox = True, False
     try:
         managed_folder(settings, project, view.rel)
@@ -224,14 +228,20 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         project=name,
         view=view,
         crumbs=crumbs,
+        subfolders=subfolders,
+        tree=folder_tree(project, inbox),
+        open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
         targets=target_folders(settings, project) if can_manage and view.sections else [],
         sort=sort,
         sorts=SORTS,
+        density=density,
+        densities=DENSITIES,
         in_inbox=in_inbox,
         inbox_folder=settings.folder_inbox,
+        project_inbox_count=count_inbox(db, name),
         trash_folder=settings.folder_trash,
-        trash_count=count_trash(request.app.state.db, name),
+        trash_count=count_trash(db, name),
         trash_days=settings.trash_days,
         notice=_notice(request) if error is None else None,
         error=error,
@@ -239,9 +249,11 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 
 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
-def gallery_page(request: Request, name: str, path: str = "", sort: str = "") -> HTMLResponse:
+def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "") -> HTMLResponse:
     if sort in SORTS:  # the choice is kept like other settings
         request.app.state.db.set_setting("ui.gallery_sort", sort)
+    if density in DENSITIES:
+        request.app.state.db.set_setting("ui.gallery_density", density)
     return gallery_response(request, name, path)
 
 

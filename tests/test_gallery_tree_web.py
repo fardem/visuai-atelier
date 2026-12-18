@@ -12,7 +12,7 @@ def section_titles(page):
 
 
 def checkbox_values(page):
-    return re.findall(r'<input type="checkbox" name="names" value="([^"]*)" form="move-form">', page)
+    return re.findall(r'<input type="checkbox" name="names" value="([^"]*)" form="move-form"', page)
 
 
 def test_top_level_shows_all_folders_as_sections(web):
@@ -49,8 +49,8 @@ def test_tile_forms_use_the_folder_of_their_section(web):
     form = re.search(r'<form class="delete".*?</form>', page, re.S).group(0)
     assert '<input type="hidden" name="path" value="References/Characters">' in form
     assert '<input type="hidden" name="names" value="c.png">' in form
-    rename = re.search(r'action="/projects/Film/gallery/rename">(.*?)</form>', page, re.S).group(1)
-    assert '<input type="hidden" name="path" value="References/Characters">' in rename
+    assert '<button type="button" class="icon" data-rename="c.png" data-folder="References/Characters"' in page
+    assert re.search(r'<figure class="tile managed"[^>]* data-folder="References/Characters"', page)
 
 
 def test_each_section_has_select_all(web):
@@ -60,18 +60,21 @@ def test_each_section_has_select_all(web):
     assert page.count('class="select-section"') == 2
 
 
-def test_sort_select_offers_four_orders_and_remembers_the_choice(web):
+def sort_panel(page):
+    return re.search(r'<div class="chip-panel" id="sort-panel".*?</div>', page, re.S).group(0)
+
+
+def test_sort_chip_offers_four_orders_and_remembers_the_choice(web):
     for name in ["F10.png", "F2.png", "F1.png"]:
         image(web.project / "Images" / name)
     page = web.client.get("/projects/Film/gallery?path=Images").text
-    assert re.findall(r'<option value="(\w+)"[^>]*>', re.search(r'<select name="sort".*?</select>', page, re.S)
-                      .group(0)) == ["newest", "oldest", "name", "name_desc"]
+    assert re.findall(r'&amp;sort=(\w+)"', sort_panel(page)) == ["newest", "oldest", "name", "name_desc"]
     web.client.get("/projects/Film/gallery?path=Images&sort=name")
     page = web.client.get("/projects/Film/gallery?path=Images").text
     assert checkbox_values(page) == ["F1.png", "F2.png", "F10.png"]
-    assert '<option value="name" selected>' in page
+    assert '<a href="/projects/Film/gallery?path=Images&amp;sort=name" aria-current="true">' in sort_panel(page)
     web.client.get("/projects/Film/gallery?path=Images&sort=nonsense")
-    assert '<option value="name" selected>' in web.client.get("/projects/Film/gallery?path=Images").text
+    assert 'sort=name" aria-current="true">' in web.client.get("/projects/Film/gallery?path=Images").text
 
 
 def test_sort_names_translated(web):
@@ -125,3 +128,104 @@ def test_crafted_paths_in_a_selection_do_nothing(web, name, status):
     assert response.status_code == status
     assert listing(web.project / "Inbox") == ["x.png"] and listing(web.project / "_meta") == ["x.png"]
     assert listing(web.other / "Images") == ["x.png"]
+
+
+# --- folder tree, search, density and the selection bar ---------------------------------------
+
+
+def block(page, pattern):
+    found = re.search(pattern, page, re.S)
+    assert found, pattern
+    return found.group(0)
+
+
+def test_density_is_kept(web):
+    image(web.project / "Images" / "i.png")
+    page = web.client.get("/projects/Film/gallery?path=Images").text
+    assert 'class="grid gallery-grid is-large"' in page
+    web.client.get("/projects/Film/gallery?path=Images&density=small")
+    assert web.client.app.state.db.get_setting("ui.gallery_density") == "small"
+    page = web.client.get("/projects/Film/gallery?path=Images").text
+    assert 'class="grid gallery-grid is-small"' in page
+    chip = block(page, r'<div class="chip-panel is-end" id="density-panel".*?</div>')
+    assert re.findall(r'<a href="([^"]+)"', chip) == ["/projects/Film/gallery?path=Images&amp;density=large",
+                                                      "/projects/Film/gallery?path=Images&amp;density=small"]
+    assert '<a href="/projects/Film/gallery?path=Images&amp;density=small" aria-current="true">Small</a>' in chip
+    web.client.get("/projects/Film/gallery?path=Images&density=huge")
+    assert 'class="grid gallery-grid is-small"' in web.client.get("/projects/Film/gallery?path=Images").text
+
+
+def test_gallery_page_has_tree_search_and_hidden_bar(web):
+    image(web.project / "top.png")
+    image(web.project / "Images" / "Scenes" / "s1.png")
+    image(web.project / "Images" / "Scenes" / "s2.png")
+    image(web.project / "Inbox" / "new.png")
+    image(web.project / "_meta" / "x.png")
+    page = web.client.get("/projects/Film/gallery?path=Images").text
+    tree = block(page, r'<nav class="folder-tree".*?</nav>')
+    assert re.findall(r'data-drop-target="([^"]*)"', tree) == ["", "Images", "Images/Scenes", "References"]
+    assert re.findall(r'<span class="tree-count">(\d+)</span>', tree)[:4] == ["1", "0", "2", "0"]
+    assert re.search(r'<a href="/projects/Film/gallery\?path=Images" data-drop-target="Images" aria-current="page">',
+                     tree)
+    assert "Inbox" not in re.findall(r'data-drop-target="([^"]*)"', tree) and "_meta" not in tree
+    foot = block(tree, r'<div class="tree-foot">.*?</div>')
+    assert 'href="/projects/Film/inbox"' in foot and 'href="/projects/Film/trash"' in foot
+    assert "data-drop-target" not in foot
+    assert re.search(r'<input type="search"[^>]*>', page)
+    assert re.search(r'<form id="move-form"[^>]* hidden[ >]', page)
+
+
+def test_tree_opens_the_folders_on_the_way_to_the_shown_one(web):
+    (web.project / "Images" / "Scenes" / "Intro").mkdir(parents=True)
+    (web.project / "References" / "Characters").mkdir(parents=True)
+    page = web.client.get("/projects/Film/gallery?path=Images").text
+    tree = block(page, r'<nav class="folder-tree".*?</nav>')
+    shown = re.findall(r'<li class="tree-item"[^>]*data-rel="([^"]*)"(?![^>]* hidden)[^>]*>', tree)
+    assert shown == ["", "Images", "Images/Scenes", "References"]
+    assert re.search(r'data-rel="References/Characters"[^>]* hidden', tree)
+
+
+def test_tiles_open_the_lightbox(web):
+    image(web.project / "References" / "r.png")
+    image(web.project / "Inbox" / "new.png")
+    page = web.client.get("/projects/Film/gallery").text
+    [link] = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', page)
+    assert 'data-lightbox="gallery"' in link
+    assert 'data-src="/files/Film/References/r.png"' in link
+    assert 'data-details="/projects/Film/details?path=References/r.png"' in link
+    assert 'data-delete="/projects/Film/images/delete"' in link
+    assert 'data-restore="/projects/Film/trash/restore"' in link
+    inbox = web.client.get("/projects/Film/gallery?path=Inbox").text
+    [link] = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', inbox)
+    assert 'data-src="/files/Film/Inbox/new.png"' in link and "data-delete" not in link
+
+
+def test_selection_bar_offers_use_as_reference(web):
+    image(web.project / "References" / "r.png")
+    page = web.client.get("/projects/Film/gallery").text
+    bar = block(page, r'<form id="move-form".*?</form>')
+    assert 'data-generate="/projects/Film/generate"' in bar
+    assert re.search(r'<button type="button" class="btn" data-as-reference>Use as reference</button>', bar)
+    assert 'data-count="{count} selected"' in bar
+    assert re.search(r'<button type="button" class="icon-btn" data-clear[^>]*aria-label="Clear selection"', bar)
+    assert re.search(r'<figure class="tile managed"[^>]* data-path="References/r.png"', page)
+
+
+def test_subfolder_chips_replace_folder_tiles(web):
+    (web.project / "References" / "F10").mkdir()
+    (web.project / "References" / "f2").mkdir()
+    (web.project / "References" / "_hidden").mkdir()
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    assert "tile folder" not in page
+    chips = block(page, r'<nav class="subfolders".*?</nav>')
+    assert re.findall(r'<a class="chip" href="([^"]+)">([^<]+)</a>', chips) == [
+        ("/projects/Film/gallery?path=References/f2", "f2"), ("/projects/Film/gallery?path=References/F10", "F10")]
+    top = web.client.get("/projects/Film/gallery").text
+    chips = block(top, r'<nav class="subfolders".*?</nav>')
+    assert re.findall(r'<a class="chip" href="[^"]+">([^<]+)</a>', chips) == ["Images", "References"]
+
+
+def test_restore_notice_after_undo(web):
+    image(web.project / "References" / "r.png")
+    page = web.client.get("/projects/Film/gallery?path=References&done=restore&count=3").text
+    assert "Restored: 3." in page

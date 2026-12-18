@@ -128,6 +128,24 @@ MIGRATIONS: list[str] = [
     CREATE INDEX sessions_user ON sessions (user_id);
     CREATE INDEX sessions_expires ON sessions (expires_at);
     """,
+    # 5: trash ids are never used twice, so an old "Undo" cannot restore an image deleted later
+    """
+    CREATE TABLE trash_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project TEXT NOT NULL,
+        original_path TEXT NOT NULL,
+        trash_path TEXT NOT NULL,
+        meta_original TEXT,
+        meta_trash TEXT,
+        result_id TEXT,
+        deleted_at TEXT NOT NULL
+    );
+    INSERT INTO trash_new SELECT id, project, original_path, trash_path, meta_original, meta_trash, result_id,
+        deleted_at FROM trash;
+    DROP TABLE trash;
+    ALTER TABLE trash_new RENAME TO trash;
+    CREATE INDEX trash_project ON trash (project, deleted_at);
+    """,
 ]
 
 

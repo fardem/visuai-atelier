@@ -330,3 +330,47 @@ def test_natural_key_orders_numbers_by_value():
 def test_tree_rejects_escape(project):
     with pytest.raises(NotFound):
         list_tree(project, "../..", "name")
+
+
+# --- folder tree -----------------------------------------------------------------------------
+
+from visuai_atelier.gallery import TreeNode, folder_tree  # noqa: E402
+
+
+def test_folder_tree_order_and_counts(tmp_path):
+    project = tmp_path / "Film"
+    make_image(project / "top.png")
+    make_image(project / "Images" / "a.png")
+    make_image(project / "Images" / "Scenes" / "F10" / "x.png")
+    make_image(project / "Images" / "Scenes" / "F10" / "y.png")
+    make_image(project / "Images" / "Scenes" / "f2" / "z.png")
+    make_image(project / "Images" / "_hidden.png")
+    (project / "Images" / "notes.txt").write_text("x")
+    (project / "References").mkdir()
+    assert folder_tree(project, frozenset()) == [
+        TreeNode(rel="", name="", depth=0, image_count=1),
+        TreeNode(rel="Images", name="Images", depth=1, image_count=1),
+        TreeNode(rel="Images/Scenes", name="Scenes", depth=2, image_count=0),
+        TreeNode(rel="Images/Scenes/f2", name="f2", depth=3, image_count=1),
+        TreeNode(rel="Images/Scenes/F10", name="F10", depth=3, image_count=2),
+        TreeNode(rel="References", name="References", depth=1, image_count=0),
+    ]
+
+
+def test_folder_tree_hides_hidden_and_inbox(tmp_path):
+    project = tmp_path / "Film"
+    outside = tmp_path / "outside"
+    make_image(outside / "secret.png")
+    for hidden in ("_meta", ".cache", "@eaDir", "#recycle", "Images/_trash", "Inbox", "Inbox/Later"):
+        (project / hidden).mkdir(parents=True)
+    (project / "inbox").mkdir()  # on SMB the same folder as Inbox
+    (project / "Images" / "link").symlink_to(outside, target_is_directory=True)
+    assert [node.rel for node in folder_tree(project, frozenset({"Inbox"}))] == ["", "Images"]
+
+
+def test_folder_tree_stops_at_six_levels(tmp_path):
+    project = tmp_path / "Film"
+    (project / "1" / "2" / "3" / "4" / "5" / "6" / "7").mkdir(parents=True)
+    nodes = folder_tree(project, frozenset())
+    assert [node.depth for node in nodes] == [0, 1, 2, 3, 4, 5, 6]
+    assert nodes[-1].rel == "1/2/3/4/5/6"

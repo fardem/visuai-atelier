@@ -1,47 +1,306 @@
-// Gallery: "select all" per folder section for moving and deleting, and images dropped anywhere on the page are
-// uploaded into the open folder. Without JavaScript the file picker still works. The question
-// before deleting is in confirm.js.
+// Gallery: folder tree, search, selection bar (#move-form), tiles dragged onto a folder of the tree,
+// images dropped from the file manager (uploaded into the shown folder), and the dialogs New folder and
+// Rename. Without JavaScript the file picker still works. The question before deleting is in confirm.js.
 (function () {
   "use strict";
-  // "Select all" per folder section: ticks the images of that section only.
-  Array.prototype.forEach.call(document.querySelectorAll("input.select-section"), function (all) {
+
+  var gallery = document.querySelector(".gallery");
+  var bar = document.getElementById("move-form"); // missing in the Inbox and in a folder without images
+  if (!gallery) {
+    return;
+  }
+
+  function each(list, action) {
+    Array.prototype.forEach.call(list, action);
+  }
+
+  function toast(text) {
+    if (window.atelierToast) {
+      window.atelierToast(text, { error: true });
+    }
+  }
+
+  /* ---- Folder tree ---- */
+
+  // A row is shown when no folder above it is closed.
+  function showTree() {
+    var closedAt = Infinity; // depth of the closed folder whose rows are being passed
+    each(gallery.querySelectorAll(".tree-item"), function (row) {
+      var depth = Number(row.getAttribute("data-depth"));
+      if (depth <= closedAt) {
+        closedAt = Infinity;
+      }
+      row.hidden = depth > closedAt;
+      var toggle = row.querySelector(".tree-toggle");
+      if (!row.hidden && toggle && toggle.getAttribute("aria-expanded") !== "true") {
+        closedAt = depth;
+      }
+    });
+  }
+
+  gallery.addEventListener("click", function (event) {
+    var toggle = event.target.closest(".tree-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+      showTree();
+    }
+  });
+
+  /* ---- Search ---- */
+
+  var search = gallery.querySelector(".gallery-search input");
+  var none = gallery.querySelector(".gallery-none");
+
+  // Hidden tiles carry the hidden attribute, so the lightbox steps over them.
+  function filter() {
+    var query = search.value.trim().toLowerCase();
+    var found = false;
+    each(gallery.querySelectorAll(".folder-section"), function (section) {
+      var shown = 0;
+      each(section.querySelectorAll(".tile"), function (tile) {
+        tile.hidden = query !== "" && tile.getAttribute("data-name").toLowerCase().indexOf(query) === -1;
+        shown += tile.hidden ? 0 : 1;
+      });
+      section.hidden = shown === 0;
+      found = found || shown > 0;
+    });
+    none.hidden = found;
+  }
+
+  if (search) {
+    search.addEventListener("input", function () {
+      filter();
+      showSelection();
+    });
+    if (search.value) {
+      filter(); // the browser kept the text on Back
+    }
+  }
+
+  /* ---- Selection ---- */
+
+  function boxes(within) {
+    var found = (within || document).querySelectorAll('input[name="names"][form="move-form"]');
+    return Array.prototype.slice.call(found);
+  }
+
+  function ticked() {
+    return boxes().filter(function (box) {
+      return box.checked;
+    });
+  }
+
+  // The boxes of a folder section that the search leaves visible.
+  function shownBoxes(section) {
+    return boxes(section).filter(function (box) {
+      return !box.closest("[hidden]");
+    });
+  }
+
+  function showSelection() {
+    if (!bar) {
+      return;
+    }
+    var count = ticked().length;
+    bar.hidden = count === 0;
+    gallery.classList.toggle("is-selecting", count > 0);
+    bar.querySelector(".selection-count").textContent = bar.getAttribute("data-count").replace("{count}", count);
+    each(gallery.querySelectorAll("input.select-section"), function (all) {
+      var own = shownBoxes(all.closest(".folder-section"));
+      all.checked = own.length > 0 && own.every(function (box) {
+        return box.checked;
+      });
+    });
+  }
+
+  // "Select all" per folder section: ticks the images of that section that the search shows.
+  each(gallery.querySelectorAll("input.select-section"), function (all) {
     all.parentNode.hidden = false;
-    var section = all.closest(".folder-section");
     all.addEventListener("change", function () {
-      var boxes = section.querySelectorAll('input[name="names"][form="move-form"]');
-      Array.prototype.forEach.call(boxes, function (box) {
+      each(shownBoxes(all.closest(".folder-section")), function (box) {
         box.checked = all.checked;
       });
+      showSelection();
     });
   });
 
-  var form = document.getElementById("upload-form");
-  var zone = document.getElementById("drop-zone");
-  if (!form || !zone) {
-    return;
+  gallery.addEventListener("change", function (event) {
+    if (event.target.matches('input[name="names"]')) {
+      showSelection();
+    }
+  });
+
+  // While something is selected, a click on a tile selects it instead of opening the lightbox
+  // (this listener runs before the one of lightbox.js on the document).
+  gallery.addEventListener("click", function (event) {
+    var tile = event.target.closest(".tile.managed");
+    if (!bar || bar.hidden || !tile || event.target.closest(".tile-tools, input")) {
+      return;
+    }
+    event.preventDefault();
+    var box = tile.querySelector('input[name="names"]');
+    box.checked = !box.checked;
+    showSelection();
+  });
+
+  if (bar) {
+    bar.querySelector("[data-clear]").addEventListener("click", function () {
+      each(ticked(), function (box) {
+        box.checked = false;
+      });
+      showSelection();
+    });
+    bar.querySelector("[data-as-reference]").addEventListener("click", function () {
+      var query = ticked().map(function (box) {
+        return "ref=" + encodeURIComponent(box.closest(".tile").getAttribute("data-path"));
+      });
+      window.location.assign(bar.getAttribute("data-generate") + "?" + query.join("&"));
+    });
+    document.addEventListener("lightbox:deleted", showSelection);
+    showSelection(); // the browser may have kept ticks on Back
   }
-  var input = form.querySelector('input[type="file"]');
+
+  // The gallery shows a restored image only after loading the page again.
+  document.addEventListener("lightbox:restored", function (event) {
+    var query = new URLSearchParams({
+      path: new URLSearchParams(window.location.search).get("path") || "",
+      done: "restore",
+      count: String(event.detail.count || 1),
+    });
+    window.location.assign(window.location.pathname + "?" + query.toString());
+  });
+
+  /* ---- Tiles dragged onto a folder of the tree ---- */
+
+  var dragged = null; // the tile being dragged; its drag carries no files
+  var over = null;
+
+  function mark(target) {
+    if (over && over !== target) {
+      over.classList.remove("is-drop-over");
+    }
+    over = target && target.hasAttribute("data-drop-target") ? target : null;
+    if (over) {
+      over.classList.add("is-drop-over");
+    }
+  }
+
+  function dropTarget(event) {
+    return event.target.closest ? event.target.closest("[data-drop-target], [data-drop-refused]") : null;
+  }
+
+  // The dragged tile and every ticked one; nothing moves into the folder they are all in already,
+  // nor into the Inbox. The messages are those of the move form.
+  function moveTo(tile, target) {
+    if (target.hasAttribute("data-drop-refused")) {
+      toast(target.getAttribute("data-drop-refused"));
+      return;
+    }
+    var folder = target.getAttribute("data-drop-target");
+    var tiles = ticked().map(function (box) {
+      return box.closest(".tile");
+    });
+    if (tiles.indexOf(tile) === -1) {
+      tiles.push(tile);
+    }
+    if (tiles.every(function (other) {
+      return other.getAttribute("data-folder") === folder;
+    })) {
+      toast(bar.getAttribute("data-same-folder"));
+      return;
+    }
+    tile.querySelector('input[name="names"]').checked = true;
+    bar.elements.target_project.value = bar.getAttribute("data-project");
+    var path = bar.elements.target_path;
+    var option = Array.prototype.filter.call(path.options, function (other) {
+      return other.value === folder;
+    })[0];
+    if (!option) { // the list holds the folders of another project
+      option = new Option(folder, folder);
+      path.add(option);
+    }
+    path.value = folder;
+    if (bar.requestSubmit) {
+      bar.requestSubmit();
+    } else {
+      bar.submit();
+    }
+  }
+
+  document.addEventListener("dragstart", function (event) {
+    var tile = event.target.closest ? event.target.closest(".tile.managed") : null;
+    if (!bar || !tile) {
+      return;
+    }
+    dragged = tile;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", tile.getAttribute("data-name"));
+  });
+
+  document.addEventListener("dragend", function () {
+    dragged = null;
+    mark(null);
+  });
+
+  /* ---- Images dropped from the file manager: upload into the shown folder ---- */
+
+  var upload = document.getElementById("upload-form");
+  var zone = document.getElementById("drop-zone");
+  var input = upload ? upload.querySelector('input[type="file"]') : null;
+
+  function sendUpload() {
+    if (upload.requestSubmit) {
+      upload.requestSubmit();
+    } else {
+      upload.submit();
+    }
+  }
 
   function carriesFiles(event) {
     var types = event.dataTransfer && event.dataTransfer.types;
-    return !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
+    return !dragged && !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
+  }
+
+  if (input) {
+    input.addEventListener("change", function () {
+      if (input.files.length) {
+        sendUpload();
+      }
+    });
   }
 
   ["dragenter", "dragover"].forEach(function (name) {
     document.addEventListener(name, function (event) {
-      if (carriesFiles(event)) {
+      if (dragged) {
+        var target = dropTarget(event);
+        mark(target);
+        if (target) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }
+      } else if (zone && carriesFiles(event)) {
         event.preventDefault();
         zone.classList.add("active");
       }
     });
   });
+
   document.addEventListener("dragleave", function (event) {
-    if (!event.relatedTarget) {
+    if (zone && !event.relatedTarget) {
       zone.classList.remove("active");
     }
   });
+
   document.addEventListener("drop", function (event) {
-    if (!carriesFiles(event)) {
+    if (dragged) {
+      event.preventDefault(); // also keeps the name out of a text field
+      var target = dropTarget(event);
+      if (target) {
+        moveTo(dragged, target);
+      }
+      return;
+    }
+    if (!zone || !carriesFiles(event)) {
       return;
     }
     event.preventDefault();
@@ -50,10 +309,35 @@
       return;
     }
     input.files = event.dataTransfer.files;
-    if (form.requestSubmit) {
-      form.requestSubmit();
-    } else {
-      form.submit();
+    sendUpload();
+  });
+
+  /* ---- Dialogs: New folder, Rename ---- */
+
+  gallery.addEventListener("click", function (event) {
+    var opener = event.target.closest("[data-dialog], [data-rename]");
+    var dialog = opener && document.getElementById(opener.hasAttribute("data-rename") ? "rename-dialog" :
+      opener.getAttribute("data-dialog"));
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return;
     }
+    if (opener.hasAttribute("data-rename")) {
+      var name = opener.getAttribute("data-rename");
+      dialog.querySelector('input[name="path"]').value = opener.getAttribute("data-folder");
+      dialog.querySelector('input[name="name"]').value = name;
+      dialog.querySelector('input[name="new_name"]').value = name.replace(/\.[^.]+$/, "");
+    }
+    dialog.showModal();
+    var field = dialog.querySelector('input:not([type="hidden"])');
+    field.focus();
+    field.select();
+  });
+
+  each(document.querySelectorAll("dialog.form-dialog"), function (dialog) {
+    dialog.addEventListener("click", function (event) {
+      if (event.target.closest("[data-close]")) {
+        dialog.close();
+      }
+    });
   });
 })();

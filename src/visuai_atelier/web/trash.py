@@ -1,16 +1,17 @@
 """The trash of a project: deleted gallery images, restore or delete for good. Changes are POSTs."""
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
-from ..fileops import discard_trashed, list_trash, restore_trashed
+from ..fileops import discard_trashed, list_trash, restore_several, restore_trashed
 from ..projects import NotFound
-from .deps import render
-from .gallery_actions import file_system_error
+from .auth import safe_next
+from .deps import json_error, render, wants_json
+from .gallery_actions import back_to_gallery, file_system_error
 from .pages import not_found, project_or_404
 
 router = APIRouter()
@@ -39,6 +40,48 @@ def back_to_trash(name: str, **notice: str) -> RedirectResponse:
 @router.get("/projects/{name}/trash", response_class=HTMLResponse)
 def trash_page(request: Request, name: str) -> HTMLResponse:
     return trash_response(request, name)
+
+
+def _with_notice(url: str, **notice: object) -> str:
+    parts = urlsplit(url)
+    query = "&".join(part for part in (parts.query, urlencode(notice, quote_via=quote)) if part)
+    return urlunsplit(("", "", parts.path, query, parts.fragment))
+
+
+@router.post("/projects/{name}/trash/restore", response_model=None)
+async def restore_ids(request: Request, name: str) -> Response:
+    """Several images back at once (Undo after deleting); to `next` or to the folder of the first, with a notice."""
+    project_or_404(request, name)
+    form = await request.form()
+    ids = [str(value) for value in form.getlist("ids")]
+    next_url = form.get("next")
+    state = request.app.state
+    try:
+        if not ids or not all(value.isdecimal() for value in ids):
+            raise NotFound(",".join(ids))
+        restored = await run_in_threadpool(restore_several, state.settings, state.db, name, [int(v) for v in ids])
+    except NotFound:
+        if wants_json(request):
+            return json_error(request, 404, "error.trash_gone")
+        raise not_found() from None
+    except UserError as exc:  # gone from the trash between the check and the move
+        if wants_json(request):
+            return json_error(request, 409, exc.key)
+        return trash_response(request, name, 409, exc)
+    except OSError as exc:
+        error = file_system_error(exc)
+        if wants_json(request):
+            return json_error(request, 500, error.key)
+        return trash_response(request, name, 500, error)
+    finally:
+        state.overview.forget(name)
+    if wants_json(request):
+        return JSONResponse({"restored": len(restored)})
+    if next_url:
+        return RedirectResponse(_with_notice(safe_next(str(next_url)), done="restore", count=len(restored)),
+                                status_code=303)
+    folder = restored[0].rpartition("/")[0]
+    return back_to_gallery(name, folder, done="restore", count=len(restored))
 
 
 @router.post("/projects/{name}/trash/{trash_id}/restore", response_model=None)

@@ -26,7 +26,7 @@
     {% set delete_url = '/results/' ~ result.id ~ '/discard' if result.inbox_path else '/projects/' ~ (job.project | urlencode) ~ '/images/delete' %}
     <figure class="tile">
       <div class="tile-image">
-        <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="job-{{ job.id }}" data-src="{{ file_url }}" data-details="/projects/{{ job.project | urlencode }}/details?path={{ path | urlencode }}" data-delete="{{ delete_url }}">
+        <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="job-{{ job.id }}" data-src="{{ file_url }}" data-details="/projects/{{ job.project | urlencode }}/details?path={{ path | urlencode }}" data-delete="{{ delete_url }}"{% if not result.inbox_path %} data-restore="/projects/{{ job.project | urlencode }}/trash/restore"{% endif %}>
           <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">
         </a>
         <div class="tile-tools">

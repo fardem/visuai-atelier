@@ -81,10 +81,10 @@ def test_library_inbox_images_cannot_be_deleted_from_the_lightbox(web):
 def test_delete_route_moves_one_image_into_the_trash(web):
     response = web.client.post("/projects/Film/images/delete", data={"path": "References/sheet.png"},
                                headers={"Accept": "application/json"})
-    assert response.status_code == 204
     assert not (web.project / "References" / "sheet.png").exists()
     [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
     assert (item.folder, item.name) == ("References", "sheet.png")
+    assert response.status_code == 200 and response.json() == {"undo": [item.id]}
 
 
 def test_delete_route_without_json_redirects_to_the_folder(web):
@@ -92,6 +92,7 @@ def test_delete_route_without_json_redirects_to_the_folder(web):
                                follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"].startswith("/projects/Film/gallery?path=References&done=delete")
+    assert response.headers["location"].endswith("&undo=1")
     assert list_trash(web.settings, web.app.state.db, "Film", web.clock())
 
 

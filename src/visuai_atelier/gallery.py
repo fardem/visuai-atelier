@@ -64,7 +64,7 @@ def list_folder(project_dir: Path, rel: str) -> FolderView:
                     mtime=stat.st_mtime,
                 )
             )
-    subfolders.sort(key=str.casefold)
+    subfolders.sort(key=natural_key)
     images.sort(key=lambda image: image.mtime, reverse=True)
     rel_posix = folder.relative_to(root).as_posix()
     return FolderView(rel="" if rel_posix == "." else rel_posix, subfolders=subfolders, images=images)
@@ -130,6 +130,48 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
             sections.append(Section(rel=current, sub=sub, images=_sorted_images(images, sort)))
     sections.sort(key=lambda section: (section.rel != top.rel, section.rel.casefold()))
     return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
+
+
+TREE_DEPTH = 6  # folder levels below the project that the folder tree shows
+
+
+@dataclass(frozen=True)
+class TreeNode:
+    rel: str  # folder relative to the project ("" = the project folder)
+    name: str
+    depth: int  # 0 for the project folder, 1 for a top folder
+    image_count: int  # images directly in the folder
+
+
+def folder_tree(project_dir: Path, skip: frozenset[str]) -> list[TreeNode]:
+    """The project folder, then each visible folder below it in tree order (natural order per level).
+
+    Left out with all below them: hidden folders, symbolic links and `skip` (the inbox; without case, as on SMB)."""
+    root = project_dir.resolve()
+    skipped = {rel.casefold() for rel in skip}
+    nodes: list[TreeNode] = []
+
+    def visit(folder: Path, rel: str, depth: int) -> None:
+        subfolders: list[os.DirEntry[str]] = []
+        image_count = 0
+        with os.scandir(folder) as listing:
+            for entry in listing:
+                if entry.name.startswith(RESERVED_PREFIXES):
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    subfolders.append(entry)
+                elif entry.is_file(follow_symlinks=False) and is_image_name(entry.name):
+                    image_count += 1
+        nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
+        if depth == TREE_DEPTH:
+            return
+        for entry in sorted(subfolders, key=lambda entry: natural_key(entry.name)):
+            child = f"{rel}/{entry.name}" if rel else entry.name
+            if child.casefold() not in skipped:
+                visit(Path(entry.path), child, depth + 1)
+
+    visit(root, "", 0)
+    return nodes
 
 
 def _cached(target: Path) -> bool:

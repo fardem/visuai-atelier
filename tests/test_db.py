@@ -47,3 +47,28 @@ def test_app_startup_migrates(client, settings):
     db = client.app.state.db
     assert db.path == settings.data_dir / "atelier.db"
     assert "webtemp_tokens" in table_names(db)
+
+
+def test_trash_ids_are_never_used_twice(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    row = ("Film", "Images/a.png", "_trash/2026-12-17/Images/a.png", "2026-12-17T12:00:00+00:00")
+    insert = "INSERT INTO trash (project, original_path, trash_path, deleted_at) VALUES (?, ?, ?, ?)"
+    with db.connect() as conn:
+        first = conn.execute(insert, row).lastrowid
+        conn.execute("DELETE FROM trash WHERE id = ?", (first,))
+        assert conn.execute(insert, row).lastrowid == first + 1
+
+
+def test_trash_rows_survive_the_switch_to_unique_ids(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    with db.connect() as conn:
+        conn.executescript("".join(MIGRATIONS[:4]))
+        conn.execute("""INSERT INTO trash (id, project, original_path, trash_path, deleted_at)
+                        VALUES (7, 'Film', 'Images/a.png', '_trash/x/Images/a.png', '2026-12-17T12:00:00+00:00')""")
+        conn.execute("PRAGMA user_version = 4")
+    db.migrate()
+    with db.connect() as conn:
+        assert [tuple(row) for row in conn.execute("SELECT id, original_path FROM trash")] == [(7, "Images/a.png")]
+        assert conn.execute("INSERT INTO trash (project, original_path, trash_path, deleted_at) "
+                            "VALUES ('Film', 'b.png', '_trash/x/b.png', 'now')").lastrowid == 8

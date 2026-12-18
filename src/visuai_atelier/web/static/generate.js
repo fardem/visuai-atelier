@@ -982,6 +982,12 @@
     reloadLibrary();
   });
 
+  document.addEventListener("lightbox:restored", function () {
+    if (form()) {
+      reloadLibrary();
+    }
+  });
+
   /* ---- Chip rows swapped by htmx: open panel and focus stay ---- */
 
   function chipState() {

@@ -1,6 +1,6 @@
-// Lightbox of every page. A plain click on an element with data-lightbox (group), data-src (image) and
-// data-details (details fragment) opens it; with data-delete (POST URL) it offers to delete the image.
-// Events: lightbox:next (show the next image or close), lightbox:deleted (detail: src, path).
+// Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
+// data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
+// Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count).
 (function () {
   "use strict";
 
@@ -122,12 +122,45 @@
     dialog.showModal();
   }
 
-  /* ---- Delete ---- */
+  /* ---- Delete and undo ---- */
 
-  function toast(text, error) {
+  function toast(text, error, action) {
     if (window.atelierToast) {
-      window.atelierToast(text, error ? { error: true } : {});
+      window.atelierToast(text, { error: !!error, action: action });
     }
+  }
+
+  // The JSON answer of a POST, {} for 204; a refusal or a failed request gives {error}.
+  function post(url, body, failed) {
+    return fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (response) {
+        if (response.status === 204) {
+          return {};
+        }
+        return response.json().then(function (answer) {
+          return response.ok ? answer || {} : { error: (answer && answer.error) || failed };
+        }, function () {
+          return response.ok ? {} : { error: failed };
+        });
+      }, function () {
+        return { error: failed };
+      });
+  }
+
+  function restore(url, ids, shown, path) {
+    var body = new FormData();
+    ids.forEach(function (id) {
+      body.append("ids", id);
+    });
+    post(url, body, dialog.getAttribute("data-restore-failed")).then(function (answer) {
+      if (answer.error) {
+        toast(answer.error, true);
+        return;
+      }
+      toast(dialog.getAttribute("data-restored").replace("{name}", fileName(shown)));
+      document.dispatchEvent(new CustomEvent("lightbox:restored",
+        { detail: { src: shown, path: path, count: answer.restored } }));
+    });
   }
 
   function deleteShown() {
@@ -139,30 +172,22 @@
     var shown = src;
     var shownGroup = group;
     var path = new URL(member.getAttribute("data-details"), window.location.href).searchParams.get("path") || "";
-    var failed = dialog.getAttribute("data-delete-failed");
+    var restoreUrl = member.getAttribute("data-restore");
     var body = new FormData();
     body.append("path", path);
     deleting = true;
-    fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
-      .then(function (response) {
-        if (response.ok) {
-          return null;
-        }
-        return response.json().then(function (answer) {
-          return (answer && answer.error) || failed;
-        }, function () {
-          return failed;
-        });
-      }, function () {
-        return failed;
-      })
-      .then(function (error) {
+    post(url, body, dialog.getAttribute("data-delete-failed"))
+      .then(function (answer) {
         deleting = false;
-        if (error) {
-          toast(error, true);
+        if (answer.error) {
+          toast(answer.error, true);
           return;
         }
-        toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)));
+        var ids = Array.isArray(answer.undo) ? answer.undo : [];
+        toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)), false,
+          restoreUrl && ids.length ? { label: dialog.getAttribute("data-undo"), onClick: function () {
+            restore(restoreUrl, ids, shown, path);
+          } } : null);
         var gone = member.isConnected ? member : memberFor(shownGroup, shown);
         if (gone) {
           (gone.closest(".tile") || gone).remove();

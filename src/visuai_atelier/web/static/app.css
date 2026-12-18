@@ -2519,7 +2519,7 @@ body.ref-dragging * {
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
-.library-search {
+:is(.library-search, .gallery-search) {
   display: flex;
   flex: 1 1 8rem;
   align-items: center;
@@ -2533,18 +2533,18 @@ body.ref-dragging * {
   transition: var(--transition);
 }
 
-.library-search:focus-within {
+:is(.library-search, .gallery-search):focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
-.library-search svg {
+:is(.library-search, .gallery-search) svg {
   flex: none;
   width: 14px;
   height: 14px;
 }
 
-.library-search input {
+:is(.library-search, .gallery-search) input {
   flex: 1;
   min-width: 0;
   min-height: 30px;
@@ -2554,7 +2554,7 @@ body.ref-dragging * {
   border: 0;
 }
 
-.library-search input:focus {
+:is(.library-search, .gallery-search) input:focus {
   border: 0;
   box-shadow: none;
 }
@@ -2776,98 +2776,216 @@ form.discard {
   margin: 0;
 }
 
-/* Gallery file management */
+/* ---- Gallery: folder tree from 1024 px (a chip below), tools in one row, selection bar ---- */
 
-.file-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.5rem;
-  margin-bottom: 1rem;
-  padding: 0.9rem 1rem;
+.gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.folder-tree {
+  display: none;
+  padding: 0.5rem;
+  font-size: 13.5px;
   background: var(--bg-panel);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
 }
 
-.file-actions form.inline {
+.folder-tree ul {
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.file-actions label {
+.tree-item {
+  display: flex;
+  align-items: center;
+  padding-left: max(0px, calc((var(--depth) - 1) * 0.85rem));
+}
+
+.tree-item > a,
+.tree-foot > a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+}
+
+/* rows without a toggle keep its place, so the names line up */
+.tree-item > a:first-child {
+  margin-left: 22px;
+}
+
+.tree-item[data-depth="0"] > a {
+  margin-left: 0;
+  font-weight: 600;
+}
+
+.tree-item > a:hover,
+.tree-foot > a:hover {
+  color: var(--text-primary);
+  text-decoration: none;
+  background: var(--bg-hover);
+}
+
+.tree-item > a[aria-current="page"] {
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tree-item > a.is-drop-over {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-count {
+  flex: none;
+  font: 500 11.5px/1.3 var(--font-mono);
   color: var(--text-muted);
 }
 
-.drop-zone {
-  flex-basis: 100%;
-  margin: 0;
-  padding: 0.7rem 0.9rem;
-  font-size: 13.5px;
-  text-align: center;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-md);
+.tree-toggle {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.tree-toggle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
   transition: var(--transition);
 }
 
-.drop-zone.active {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent);
+.tree-toggle[aria-expanded="true"]::before {
+  transform: translateY(-2px) rotate(45deg);
 }
 
-.trash-link {
-  margin: 0;
+.tree-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
-.folders {
+.tree-foot {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.tree-foot svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tree-panel a {
+  padding-left: calc(0.6rem + var(--depth, 0) * 0.85rem);
+}
+
+.gallery-head {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.gallery-head h1 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.subfolders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+
+.subfolders .chip {
+  color: var(--text-secondary);
+  transition: var(--transition);
+}
+
+.subfolders .chip:hover {
+  color: var(--text-primary);
+  text-decoration: none;
+  background: var(--bg-hover);
+}
+
+.gallery-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
   margin-bottom: 1rem;
 }
 
-.tile.folder {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.45rem 0.85rem;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
+.gallery-search {
+  flex: 0 1 16rem;
 }
 
-.tile.folder:hover {
-  color: var(--text-primary);
-  text-decoration: none;
+.gallery-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
 }
 
-.tile.managed > input[type="checkbox"] {
-  position: absolute;
-  top: 0.5rem;
-  left: 0.5rem;
-  z-index: 2; /* above the image, which is positioned for its icons */
+.gallery-actions form {
+  margin: 0;
 }
 
-.select-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 0.6rem;
+.gallery-actions .btn,
+.selection-bar .btn {
+  min-height: 32px;
+  padding: 0 0.75rem;
   font-size: 13px;
-  color: var(--text-muted);
-  cursor: pointer;
 }
 
-.sort-bar {
-  margin: 0.5rem 0 1rem;
+.gallery-actions .btn:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
-.sort-bar label {
-  display: inline-flex;
+.notice:has(> form.undo) {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-  font-size: 13px;
-  color: var(--text-muted);
+  gap: 0.5rem 1rem;
+}
+
+.notice > p {
+  margin: 0;
+}
+
+.notice > form.undo {
+  margin: 0 0 0 auto;
 }
 
 .folder-section {
@@ -2884,60 +3002,183 @@ form.discard {
   font: 400 12px var(--font-mono);
 }
 
-.tile > details.rename {
-  margin: 0;
-  padding: 0 0.6rem 0.55rem;
-  font-size: 12.5px;
-}
-
-details.rename summary {
-  width: max-content;
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  font-size: 13px;
   color: var(--text-muted);
   cursor: pointer;
-  transition: var(--transition);
 }
 
-details.rename summary:hover {
+.gallery-grid.is-small {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 0.5rem;
+}
+
+.gallery-grid.is-small .tile > figcaption {
+  padding: 0.3rem 0.45rem 0.35rem;
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-grid.is-small .tile-tools .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.gallery-grid.is-small .tile-tools .icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tile.managed > input[type="checkbox"] {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 2; /* above the image, which is positioned for its icons */
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.tile.managed:hover > input[type="checkbox"],
+.tile.managed > input[type="checkbox"]:checked,
+.tile.managed > input[type="checkbox"]:focus-visible,
+.gallery.is-selecting .tile.managed > input[type="checkbox"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tile.managed > input[type="checkbox"] {
+    opacity: 1;
+  }
+}
+
+.gallery.is-selecting .tile.managed {
+  cursor: pointer;
+}
+
+/* files dragged in from the file manager: a frame over the window */
+.drop-zone {
+  position: fixed;
+  inset: 1rem;
+  z-index: 55;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 2rem;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
   color: var(--accent);
+  background: rgba(10, 11, 14, 0.82);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  pointer-events: none;
 }
 
-details.rename form {
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.4rem 0 0;
+.drop-zone.active {
+  display: flex;
+  animation: fade-in var(--dur) var(--ease);
 }
 
-details.rename input[name="new_name"] {
-  flex: 1;
-  min-width: 0;
-  min-height: 32px;
-  font-size: 13px;
-}
-
-details.rename button {
-  min-height: 32px;
-  padding: 0.3rem 0.7rem;
-  font-size: 13px;
-}
-
-.move-bar {
+.selection-bar {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  left: 1rem;
+  z-index: 50;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem;
-  margin-top: 1rem;
-  padding: 0.75rem 1rem;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-hairline);
+  justify-content: center;
+  gap: 0.5rem;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: rise-in var(--dur) var(--ease);
 }
 
-.move-bar label {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
+.selection-count {
+  margin-right: 0.25rem;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.move-panel {
+  min-width: 16rem;
+  padding: 0.6rem;
+}
+
+.move-panel label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.25rem 0.2rem;
+  font-size: 12.5px;
   color: var(--text-muted);
+  cursor: default;
+}
+
+.move-panel label:hover {
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.move-panel select {
+  width: 100%;
+}
+
+.move-panel .btn-primary {
+  justify-content: center;
+  margin-top: 0.4rem;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.move-panel .btn-primary:hover {
+  color: var(--accent-ink);
+  background: var(--accent-hover);
+}
+
+/* the last row of tiles and the messages stay above the bar */
+body:has(.selection-bar:not([hidden])) .content {
+  padding-bottom: 6rem;
+}
+
+body:has(.selection-bar:not([hidden])) .toasts {
+  bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .gallery {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .folder-tree {
+    position: sticky;
+    top: 1rem;
+    display: block;
+    align-self: start;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+
+  .tree-chip {
+    display: none;
+  }
 }
 
 /* Trash */
@@ -3404,6 +3645,49 @@ details.rename button {
 
   .library .tile-caption {
     display: none;
+  }
+
+  /* Gallery: two tiles per row (three when small); the selection bar sits above the tab bar */
+  .gallery-grid.is-large {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .gallery-grid.is-small {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+
+  .gallery-search {
+    flex: 1 1 100%;
+  }
+
+  /* the folder and "Move to" panels open at the full width of their row */
+  .tree-chip,
+  .move-chip {
+    position: static;
+  }
+
+  .tree-panel,
+  .move-panel {
+    right: 0;
+    left: 0;
+    min-width: 0;
+  }
+
+  .selection-bar {
+    right: 0.5rem;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    left: 0.5rem;
+    width: auto;
+  }
+
+  body:has(.selection-bar:not([hidden])) .content {
+    padding-bottom: 8rem;
+  }
+
+  body:has(.selection-bar:not([hidden])) .toasts {
+    bottom: calc(180px + env(safe-area-inset-bottom, 0px));
   }
 }
 
