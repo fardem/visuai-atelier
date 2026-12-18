@@ -41,6 +41,21 @@ def test_palette_is_yellow_not_orange():
     assert "#fbbf24" in css and "#f59e0b" not in css and "orange" not in css
 
 
+def css_outside_the_token_block() -> str:
+    """app.css without comments and without the token block (the first rule on :root)."""
+    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text("utf-8"), flags=re.S)
+    start = css.index(":root")
+    return css[:start] + css[css.index("}", start) + 1:]
+
+
+def test_colours_and_radii_come_from_the_token_block():
+    rest = css_outside_the_token_block()
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(", rest) == []  # also the black of shadows
+    for value in re.findall(r"border-radius:\s*([^;]+);", rest):
+        plain = re.sub(r"calc\(var\(--radius-[a-z0-9]+\) - 1px\)|var\(--radius-[a-z0-9]+\)", "", value).split()
+        assert set(plain) <= {"0", "999px", "50%", "inherit"}, value
+
+
 def test_hidden_always_hides():
     assert re.search(r"\[hidden\]\s*\{[^}]*display:\s*none\s*!important", APP_CSS.read_text("utf-8"))
 
@@ -58,3 +73,10 @@ def test_pages_link_the_favicons(client):
 def test_favicon_ico_is_public(anon):
     r = anon.get("/favicon.ico")
     assert r.status_code == 200 and r.content[:4] == b"\x00\x00\x01\x00"
+
+
+def test_every_tile_lifts_on_hover_except_while_its_keep_panel_is_open():
+    css = APP_CSS.read_text("utf-8")
+    assert re.search(r"\.tile:hover \{[^}]*transform: translateY\(-2px\)", css)
+    assert re.findall(r"(\.tile:has\([^{]*\)):hover \{\s*transform: none;", css) == [".tile:has(details[open])"]
+    assert re.search(r"prefers-reduced-motion: reduce\) \{.*\.tile:hover,.*transform: none", css, re.S)

@@ -4,10 +4,9 @@
    Sections: 1 fonts · 2 tokens · 3 base · 4 form fields and tables · 5 building blocks ·
    6 page frame · 7 page classes · 8 narrow screens and phones · 9 reduced motion.
 
-   Colours, radii and motion come from the tokens in section 2. Written out are only see-through
-   variants of palette colours as rgba() (::backdrop may not see the tokens), the black of shadows,
-   and 999px / 50% for pills and circles. Building blocks are single classes; bare elements are
-   styled through :where(), so any class wins over them. */
+   Colours, radii, fonts and durations are variables in the token block (section 2); outside it there are
+   no colour values and no written radii except 999px / 50% for pills and circles. Building blocks are
+   single classes; bare elements are styled through :where(), so any class wins over them. */
 
 
 /* ---------------------------------------------------------------------------------------------
@@ -164,7 +163,9 @@
    2 · Tokens
    --------------------------------------------------------------------------------------------- */
 
-:root {
+/* ::backdrop inherits nothing in older browsers (Safari before 17.4), so it gets the tokens too. */
+:root,
+::backdrop {
   color-scheme: dark;
 
   --bg-canvas: #0a0b0e;
@@ -188,9 +189,20 @@
 
   --status-ok: #10b981;
   --status-ok-soft: rgba(16,185,129,.14);
+  --status-ok-line: rgba(16,185,129,.45);
   --status-danger: #ef4444;
   --status-danger-soft: rgba(239,68,68,.14);
+  --status-danger-line: rgba(239,68,68,.45);
 
+  /* see-through surfaces: over images (veil), the top bar and sign-in card, the job card rows, behind dialogs */
+  --veil: rgba(10,11,14,.8);
+  --veil-panel: rgba(17,19,24,.92);
+  --veil-elevated: rgba(23,26,33,.6);
+  --backdrop: rgba(5,6,8,.72);
+  --backdrop-strong: rgba(5,6,8,.92);
+
+  --radius-2xs: 2px;
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -208,6 +220,7 @@
     opacity var(--dur) var(--ease);
   --shadow-pop: 0 18px 40px rgba(0, 0, 0, 0.55);
   --shadow-lift: 0 10px 24px rgba(0, 0, 0, 0.45);
+  --shadow-badge: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
 
@@ -553,7 +566,7 @@ hr {
 button.danger:not(.icon) {
   color: var(--status-danger);
   background: var(--status-danger-soft);
-  border-color: rgba(239, 68, 68, 0.4);
+  border-color: var(--status-danger-line);
 }
 
 .btn-danger:hover,
@@ -620,7 +633,7 @@ button.danger:not(.icon):hover {
   min-height: 0;
   padding: 0;
   color: var(--text-primary);
-  background: rgba(10, 11, 14, 0.78);
+  background: var(--veil);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -899,8 +912,8 @@ button.danger:not(.icon):hover {
   transform: translateY(-2px);
 }
 
-/* a tile with a form (rename, delete) or a text field stays in place, so nothing moves under the pointer */
-.tile:has(form, input[type="text"]):hover {
+/* an open Keep panel holds its tile in place, so its fields do not move while the user types */
+.tile:has(details[open]):hover {
   transform: none;
 }
 
@@ -1032,7 +1045,7 @@ button.danger:not(.icon):hover {
 }
 
 .toast.is-error {
-  border-color: rgba(239, 68, 68, 0.55);
+  border-color: var(--status-danger-line);
 }
 
 .toast.is-leaving {
@@ -1112,7 +1125,7 @@ button.danger:not(.icon):hover {
 .notice.is-ok {
   color: var(--status-ok);
   background: var(--status-ok-soft);
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: var(--status-ok-line);
 }
 
 /* An error: red text inline, a red panel as a paragraph. */
@@ -1124,7 +1137,7 @@ button.danger:not(.icon):hover {
   padding: 0.55rem 0.8rem;
   color: var(--text-primary);
   background: var(--status-danger-soft);
-  border: 1px solid rgba(239, 68, 68, 0.45);
+  border: 1px solid var(--status-danger-line);
   border-radius: var(--radius-md);
 }
 
@@ -1139,7 +1152,7 @@ dialog.form-dialog {
   background: var(--bg-panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-pop);
 }
 
 dialog.form-dialog {
@@ -1151,7 +1164,7 @@ dialog.form-dialog {
 }
 
 :is(dialog.confirm, dialog.form-dialog)::backdrop {
-  background: rgba(5, 6, 8, 0.72);
+  background: var(--backdrop);
 }
 
 .form-dialog form {
@@ -1224,7 +1237,7 @@ dialog.lightbox[open] {
 }
 
 dialog.lightbox::backdrop {
-  background: rgba(5, 6, 8, 0.92);
+  background: var(--backdrop-strong);
 }
 
 :root:has(dialog.lightbox[open]) {
@@ -1358,7 +1371,7 @@ dialog.lightbox::backdrop {
   align-items: center;
   gap: 0.6rem 1rem;
   padding: 0.6rem max(1.25rem, env(safe-area-inset-right, 0px)) 0.6rem max(1.25rem, env(safe-area-inset-left, 0px));
-  background: rgba(17, 19, 24, 0.92);
+  background: var(--veil-panel);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -1628,8 +1641,8 @@ body.auth {
   height: auto;
   aspect-ratio: 64 / 72;
   opacity: 0.16;
-  -webkit-mask-image: linear-gradient(transparent 12%, #000 40%);
-  mask-image: linear-gradient(transparent 12%, #000 40%);
+  -webkit-mask-image: linear-gradient(transparent 12%, var(--bg-canvas) 40%); /* a mask uses only the alpha */
+  mask-image: linear-gradient(transparent 12%, var(--bg-canvas) 40%);
   transform: translate(-50%, -54%);
   pointer-events: none;
   user-select: none;
@@ -1657,10 +1670,10 @@ body.auth {
 .auth-card {
   width: 100%;
   padding: 1.6rem 1.5rem 1.5rem;
-  background: rgba(17, 19, 24, 0.94);
+  background: var(--veil-panel);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-pop);
 }
 
 .auth-card h1 {
@@ -1916,7 +1929,7 @@ label.check {
   align-items: center;
   gap: 0.4rem;
   padding: 0.55rem 0.7rem;
-  background: rgba(23, 26, 33, 0.6);
+  background: var(--veil-elevated);
 }
 
 #model-row {
@@ -2241,7 +2254,7 @@ body.ref-dragging * {
   background: var(--accent);
   border: 0;
   border-radius: var(--radius-sm);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-badge);
 }
 
 .ref-number {
@@ -2405,7 +2418,7 @@ body.ref-dragging * {
   width: calc(var(--box) * var(--w) / max(var(--w), var(--h)));
   height: calc(var(--box) * var(--h) / max(var(--w), var(--h)));
   border: 1.5px solid currentColor;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
 }
 
 .chip-button .aspect-shape {
@@ -2459,7 +2472,7 @@ body.ref-dragging * {
   font: 700 9.5px/1.5 var(--font-mono);
   color: var(--bg-canvas);
   background: var(--text-muted);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .send {
@@ -2703,12 +2716,12 @@ body.ref-dragging * {
 
 .status-chip.status-completed {
   background: var(--status-ok-soft);
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: var(--status-ok-line);
 }
 
 .status-chip:is(.status-failed, .status-unknown) {
   background: var(--status-danger-soft);
-  border-color: rgba(239, 68, 68, 0.45);
+  border-color: var(--status-danger-line);
 }
 
 /* Job list: each row links to its job; the same column widths in every row line them up. */
@@ -3418,7 +3431,7 @@ tr.total > th {
   font-weight: 600;
   text-align: center;
   color: var(--accent);
-  background: rgba(10, 11, 14, 0.82);
+  background: var(--veil);
   border: 2px dashed var(--accent);
   border-radius: var(--radius-lg);
   pointer-events: none;
