@@ -215,7 +215,7 @@ def test_gallery_shows_move_and_rename_controls(web):
     assert 'hx-get="/gallery/targets"' in page and 'hx-target="#target-path"' in page
     assert '<option value="References/Faces">References/Faces</option>' in page
     assert 'action="/projects/Film/gallery/rename"' in page and 'name="new_name" value="a"' in page
-    assert 'id="select-all"' in page
+    assert 'class="select-section"' in page
 
 
 def test_inbox_has_no_move_or_rename_controls(web):

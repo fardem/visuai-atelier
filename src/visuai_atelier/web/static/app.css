@@ -731,3 +731,22 @@ body.ref-dragging * {
   }
 }
 
+
+/* Gallery grouped by folder (0.8.0) */
+.sort-bar {
+  margin: 0.5rem 0 1rem;
+}
+
+.folder-section {
+  margin-bottom: 1.25rem;
+}
+
+.folder-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.folder-section > .select-all {
+  margin-bottom: 0.5rem;
+}

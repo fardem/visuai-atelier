@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import threading
 import time
 import uuid
@@ -66,6 +67,68 @@ def list_folder(project_dir: Path, rel: str) -> FolderView:
     images.sort(key=lambda image: image.mtime, reverse=True)
     rel_posix = folder.relative_to(root).as_posix()
     return FolderView(rel="" if rel_posix == "." else rel_posix, subfolders=subfolders, images=images)
+
+
+SORTS = ("newest", "oldest", "name", "name_desc")  # first = default
+
+
+@dataclass(frozen=True)
+class Section:
+    rel: str  # folder relative to the project
+    sub: str  # folder relative to the viewed folder ("" = the viewed folder itself)
+    images: list[ImageEntry]
+
+
+@dataclass(frozen=True)
+class TreeView:
+    rel: str
+    subfolders: list[str]  # direct subfolders, to open them
+    sections: list[Section]  # the viewed folder first, then the others by path
+
+
+def natural_key(name: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort key without case, numbers by value: F2 before F10."""
+    return tuple((1, int(part)) if part.isdigit() else (0, part) for part in re.split(r"(\d+)", name.casefold()))
+
+
+def _sorted_images(images: list[ImageEntry], sort: str) -> list[ImageEntry]:
+    if sort == "oldest":
+        return sorted(images, key=lambda image: (image.mtime, natural_key(image.name)))
+    if sort in ("name", "name_desc"):
+        return sorted(images, key=lambda image: natural_key(image.name), reverse=sort == "name_desc")
+    return sorted(images, key=lambda image: (-image.mtime, natural_key(image.name)))
+
+
+def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset()) -> TreeView:
+    """All images below a folder, one section per folder that holds images.
+
+    Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox) are left out;
+    symbolic links to folders are not followed.
+    """
+    top = list_folder(project_dir, rel)
+    root = project_dir.resolve()
+    sections: list[Section] = []
+    pending = [top.rel]
+    while pending:
+        current = pending.pop()
+        folder = root / current if current else root
+        images: list[ImageEntry] = []
+        for entry in folder.iterdir():
+            if entry.name.startswith(RESERVED_PREFIXES) or entry.is_symlink():
+                continue
+            entry_rel = entry.relative_to(root).as_posix()
+            if entry.is_dir():
+                if entry_rel not in skip:
+                    pending.append(entry_rel)
+            elif entry.is_file() and is_image_name(entry.name):
+                stat = entry.stat()
+                images.append(ImageEntry(name=entry.name, rel_path=entry_rel, size_bytes=stat.st_size,
+                                         mtime=stat.st_mtime))
+        if images:
+            sub = current[len(top.rel) + 1:] if top.rel else current
+            sections.append(Section(rel=current, sub=sub, images=_sorted_images(images, sort)))
+    sections.sort(key=lambda section: (section.rel != top.rel, section.rel.casefold()))
+    return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
 
 
 def _cached(target: Path) -> bool:

@@ -1,18 +1,19 @@
-// Gallery: "select all" for moving and deleting, and images dropped anywhere on the page are
+// Gallery: "select all" per folder section for moving and deleting, and images dropped anywhere on the page are
 // uploaded into the open folder. Without JavaScript the file picker still works. The question
 // before deleting is in confirm.js.
 (function () {
   "use strict";
-  var all = document.getElementById("select-all");
-  if (all) {
+  // "Select all" per folder section: ticks the images of that section only.
+  Array.prototype.forEach.call(document.querySelectorAll("input.select-section"), function (all) {
     all.parentNode.hidden = false;
+    var section = all.closest(".folder-section");
     all.addEventListener("change", function () {
-      var boxes = document.querySelectorAll('input[name="names"][form="move-form"]');
+      var boxes = section.querySelectorAll('input[name="names"][form="move-form"]');
       Array.prototype.forEach.call(boxes, function (box) {
         box.checked = all.checked;
       });
     });
-  }
+  });
 
   var form = document.getElementById("upload-form");
   var zone = document.getElementById("drop-zone");

@@ -9,6 +9,8 @@ from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
 from ..fileops import (
+    DeleteReport,
+    MoveReport,
     create_folder,
     delete_images,
     managed_folder,
@@ -43,6 +45,67 @@ def file_system_error(exc: OSError) -> UserError:
     """The NAS refused a change (e.g. no write permission on a folder made over SMB)."""
     logger.warning("file operation failed: %s", exc)
     return UserError(str(exc), "error.file_system")
+
+
+def split_selection(rel: str, names: list[str]) -> tuple[dict[str, list[str]], list[str]]:
+    """Group ticked images by folder: each name is a path relative to the viewed folder (`rel`).
+
+    Returns {project-relative folder: [file names]} in the order ticked, and the names that are no clean path
+    (empty parts, "." or ".."); those are reported as not found. Each folder is checked by the file operation.
+    """
+    groups: dict[str, list[str]] = {}
+    bad: list[str] = []
+    for item in names:
+        sub, _, file_name = item.rpartition("/")
+        parts = sub.split("/") if sub else []
+        if not file_name or any(part in ("", ".", "..") for part in parts):
+            bad.append(item)
+            continue
+        groups.setdefault("/".join(part for part in (rel, sub) if part), []).append(file_name)
+    return groups, bad
+
+
+def _shown(rel: str, folder: str, name: str) -> str:
+    """A name as ticked: relative to the viewed folder."""
+    sub = folder[len(rel) + 1:] if rel else folder
+    return f"{sub}/{name}" if sub and folder != rel else name
+
+
+def move_selection(settings, db, project: str, rel: str, names: list[str], target_project: str,
+                   target_rel: str) -> MoveReport:
+    """move_images for a selection across folders; images already in the target folder count as skipped."""
+    groups, bad = split_selection(rel, names)
+    if len(groups) <= 1 and not bad:
+        folder, files = next(iter(groups.items()), (rel, []))
+        report = move_images(settings, db, project, folder, files, target_project, target_rel)
+        return MoveReport(moved=[_shown(rel, folder, n) for n in report.moved],
+                          skipped=[_shown(rel, folder, n) for n in report.skipped],
+                          missing=[_shown(rel, folder, n) for n in report.missing])
+    total = MoveReport(missing=list(bad))
+    for folder, files in groups.items():
+        if target_project == project and folder == target_rel.strip("/"):
+            total.skipped.extend(_shown(rel, folder, n) for n in files)
+            continue
+        report = move_images(settings, db, project, folder, files, target_project, target_rel)
+        total.moved.extend(_shown(rel, folder, n) for n in report.moved)
+        total.skipped.extend(_shown(rel, folder, n) for n in report.skipped)
+        total.missing.extend(_shown(rel, folder, n) for n in report.missing)
+    return total
+
+
+def delete_selection(settings, db, project: str, rel: str, names: list[str], now) -> DeleteReport:
+    """delete_images for a selection across folders."""
+    groups, bad = split_selection(rel, names)
+    if not groups:
+        if not bad:
+            return delete_images(settings, db, project, rel, [], now)  # "nothing selected"
+        return DeleteReport(missing=list(bad))
+    total = DeleteReport(missing=list(bad))
+    for folder, files in groups.items():
+        report = delete_images(settings, db, project, folder, files, now)
+        total.deleted.extend(_shown(rel, folder, n) for n in report.deleted)
+        total.missing.extend(_shown(rel, folder, n) for n in report.missing)
+    return total
 
 
 def back_to_gallery(name: str, path: str, **notice: object) -> RedirectResponse:
@@ -109,7 +172,7 @@ async def move(request: Request, name: str) -> Response:
     target_rel = str(form.get("target_path", "")).strip("/")
     state = request.app.state
     try:
-        report = await run_in_threadpool(move_images, state.settings, state.db, name, rel, names, target_project,
+        report = await run_in_threadpool(move_selection, state.settings, state.db, name, rel, names, target_project,
                                          target_rel)
     except NotFound:
         raise not_found() from None
@@ -135,7 +198,7 @@ async def delete(request: Request, name: str) -> Response:
     names = [str(item) for item in form.getlist("names")]
     state = request.app.state
     try:
-        report = await run_in_threadpool(delete_images, state.settings, state.db, name, rel, names, state.clock())
+        report = await run_in_threadpool(delete_selection, state.settings, state.db, name, rel, names, state.clock())
     except NotFound:
         raise not_found() from None
     except UserError as exc:

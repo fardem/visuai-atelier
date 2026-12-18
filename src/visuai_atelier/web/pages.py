@@ -10,7 +10,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, managed_folder, target_folders
-from ..gallery import is_image_name, list_folder, thumbnail
+from ..gallery import SORTS, is_image_name, list_folder, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import (
     InvalidName,
@@ -167,9 +167,14 @@ def _notice(request: Request) -> dict[str, Any] | None:
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
                      error: UserError | None = None) -> HTMLResponse:
     settings = request.app.state.settings
+    db = request.app.state.db
     project = project_or_404(request, name)
+    sort = db.get_setting("ui.gallery_sort")
+    sort = sort if sort in SORTS else SORTS[0]
+    rel = path.strip("/")
+    skip = frozenset() if rel.split("/")[0] == settings.folder_inbox else frozenset({settings.folder_inbox})
     try:
-        view = list_folder(project, path.strip("/"))
+        view = list_tree(project, rel, sort, skip=skip)
     except NotFound:
         raise not_found() from None
     crumbs: list[tuple[str, str]] = []
@@ -192,7 +197,9 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view=view,
         crumbs=crumbs,
         can_manage=can_manage,
-        targets=target_folders(settings, project) if can_manage and view.images else [],
+        targets=target_folders(settings, project) if can_manage and view.sections else [],
+        sort=sort,
+        sorts=SORTS,
         in_inbox=in_inbox,
         inbox_folder=settings.folder_inbox,
         trash_folder=settings.folder_trash,
@@ -204,7 +211,9 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 
 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
-def gallery_page(request: Request, name: str, path: str = "") -> HTMLResponse:
+def gallery_page(request: Request, name: str, path: str = "", sort: str = "") -> HTMLResponse:
+    if sort in SORTS:  # the choice is kept like other settings
+        request.app.state.db.set_setting("ui.gallery_sort", sort)
     return gallery_response(request, name, path)
 
 

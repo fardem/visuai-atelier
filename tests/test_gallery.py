@@ -251,3 +251,82 @@ def test_gallery_offers_download(client, project):
     tools = html[html.index('<div class="tile-image">'):html.index("</figure>")]
     assert ('<a class="icon" href="/files/Film/Images/F1_v1.png?download=1" download title="Download" '
             'aria-label="Download: F1_v1.png"><svg') in tools
+
+
+# --- gallery grouped by folder (0.8.0) ---------------------------------------------------
+
+from visuai_atelier.gallery import SORTS, list_tree, natural_key  # noqa: E402
+
+
+def tree_names(tree):
+    return [(section.rel, [image.name for image in section.images]) for section in tree.sections]
+
+
+def test_tree_groups_images_by_folder_current_first(project):
+    make_image(project / "Images" / "i.png")
+    make_image(project / "References" / "r.png")
+    make_image(project / "References" / "Characters" / "c.png")
+    make_image(project / "top.png")
+    tree = list_tree(project, "", "name", skip=frozenset({"Inbox"}))
+    assert tree_names(tree) == [("", ["top.png"]), ("Images", ["i.png"]), ("References", ["r.png"]),
+                                ("References/Characters", ["c.png"])]
+    assert tree.subfolders == ["Images", "Inbox", "References"]
+
+
+def test_tree_skips_hidden_folders_inbox_and_empty_ones(project):
+    make_image(project / "Inbox" / "new.png")
+    make_image(project / "_original" / "raw.png")
+    make_image(project / "_trash" / "2026-12-18" / "Images" / "gone.png")
+    make_image(project / "Images" / ".cache" / "x.png")
+    (project / "Images" / "Empty").mkdir()
+    make_image(project / "Images" / "keep.png")
+    assert tree_names(list_tree(project, "", "name", skip=frozenset({"Inbox"}))) == [("Images", ["keep.png"])]
+
+
+def test_tree_of_a_subfolder_shows_paths_below_it(project):
+    make_image(project / "References" / "r.png")
+    make_image(project / "References" / "Characters" / "c.png")
+    tree = list_tree(project, "References", "name")
+    assert tree.rel == "References"
+    assert [(section.rel, section.sub) for section in tree.sections] == [("References", ""),
+                                                                       ("References/Characters", "Characters")]
+
+
+def test_tree_does_not_follow_symlinked_folders(project, tmp_path):
+    outside = tmp_path / "outside"
+    make_image(outside / "secret.png")
+    (project / "Images" / "link").symlink_to(outside, target_is_directory=True)
+    make_image(project / "Images" / "a.png")
+    assert tree_names(list_tree(project, "Images", "name")) == [("Images", ["a.png"])]
+
+
+@pytest.mark.parametrize("sort,expected", [
+    ("newest", ["F10.png", "f2.png", "F1.png"]),
+    ("oldest", ["F1.png", "f2.png", "F10.png"]),
+    ("name", ["F1.png", "f2.png", "F10.png"]),
+    ("name_desc", ["F10.png", "f2.png", "F1.png"]),
+])
+def test_tree_sorts_inside_each_folder(project, sort, expected):
+    for index, name in enumerate(["F1.png", "f2.png", "F10.png"]):
+        set_mtime(make_image(project / "Images" / name), 1_000_000 + index * 100)
+    assert tree_names(list_tree(project, "Images", sort)) == [("Images", expected)]
+
+
+def test_sorts_offered():
+    assert SORTS == ("newest", "oldest", "name", "name_desc")
+
+
+def test_unknown_sort_means_newest(project):
+    for index, name in enumerate(["a.png", "b.png"]):
+        set_mtime(make_image(project / "Images" / name), 1_000_000 + index * 100)
+    assert tree_names(list_tree(project, "Images", "chaos")) == [("Images", ["b.png", "a.png"])]
+
+
+def test_natural_key_orders_numbers_by_value():
+    assert sorted(["F10_v1.png", "f2_v1.png", "F1_v10.png", "F1_v2.png"], key=natural_key) == [
+        "F1_v2.png", "F1_v10.png", "f2_v1.png", "F10_v1.png"]
+
+
+def test_tree_rejects_escape(project):
+    with pytest.raises(NotFound):
+        list_tree(project, "../..", "name")
