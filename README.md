@@ -353,7 +353,7 @@ It prints the credit balance and the price of one Full HD image. Neither costs a
 
 ## Projects
 
-**Projects** shows one card per project: a mosaic of its four newest images, "{n} images · {m} in the inbox", the last activity and a badge on the current project. A click on a card selects the project and opens its **Generate** page. The numbers are cached for 60 seconds. Choosing another project in the top bar keeps the kind of page that is open.
+**Projects** shows one card per project: a mosaic of its four newest images, "{n} images · {m} in inbox", the last activity and a badge on the current project. A click on a card selects the project and opens its **Generate** page. The numbers are cached for 60 seconds. Choosing another project in the top bar keeps the kind of page that is open.
 
 **New project** has the option **Create folder template** (checked by default) and lists the folders it creates. The template is a card on the **Settings** page: one path per line, checked like folder names and starting with the references or the images folder (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). It is stored in the database (`ui.folder_template`).
 
@@ -380,7 +380,7 @@ In the top level of a project and in every visible folder except `Inbox`:
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
 - **Selection bar**: tick images (also in several sections; **Select all** works per section). The bar offers **Move to**, **Use as reference** and **Delete**.
 - **Move to**: choose a project and a folder, then **Move**. Images already in the target folder are skipped. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
-- **Rename** under an image: enter the new name; the extension stays (typing it again does no harm).
+- **Rename** (pencil icon in the tile tools): enter the new name; the extension stays (typing it again does no harm).
 - **Drag onto a folder**: dragging images onto a folder in the tree moves them there. A drop on the same folder or on **Inbox** is refused with a notice.
 - **Delete**: the trash icon over an image, or **Delete** in the selection bar for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash, and the notice offers **Undo**.
 - **Trash** (link in the tree, with the number of images): each deleted image shows the folder it came from, the day it was deleted and the days left. **Restore** puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.

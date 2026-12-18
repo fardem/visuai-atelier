@@ -10,7 +10,7 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 
 ### Added
 
-- **Projects** are cards with a mosaic of the four newest images, "{n} images · {m} in the inbox", the last activity and a badge on the current project. A click opens **Generate** of that project. The numbers are cached for 60 seconds.
+- **Projects** are cards with a mosaic of the four newest images, "{n} images · {m} in inbox", the last activity and a badge on the current project. A click opens **Generate** of that project. The numbers are cached for 60 seconds.
 - **New project** has the option **Create folder template** (checked by default) with the list of folders.
 - Settings card **Folder template**: one path per line, checked like folder creation, starting with the References or Images folder (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). Stored in the database (`ui.folder_template`).
 - **Gallery**: folder tree with image counts and links to **Inbox** and **Trash**, breadcrumbs, subfolder chips, search by name, **Sort** and **View** (large/small, stored as `ui.gallery_density`), **Upload**, **New folder**.
