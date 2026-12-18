@@ -15,6 +15,7 @@ from visuai_atelier.fileops import (
     discard_trashed,
     list_trash,
     free_name,
+    is_inbox,
     managed_folder,
     move_images,
     place_without_overwrite,
@@ -118,6 +119,14 @@ def test_managed_folder_refuses_link_into_hidden_folder(settings, project):
     (project / "Images" / "meta-link").symlink_to(project / "_meta")
     with pytest.raises(NotFound):
         managed_folder(settings, project, "Images/meta-link")
+
+
+@pytest.mark.parametrize("rel, expected", [
+    ("Inbox", True), ("inbox", True), ("INBOX/sub/a.png", True), ("Inbox/a.png", True),
+    ("", False), ("Images", False), ("InboxOld", False), ("Images/Inbox", False),
+])
+def test_is_inbox_ignores_letter_case(settings, rel, expected):
+    assert is_inbox(settings, rel) is expected
 
 
 @pytest.mark.parametrize("rel", ["Inbox", "inbox", "Inbox/sub"])

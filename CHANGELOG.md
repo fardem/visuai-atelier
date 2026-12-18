@@ -30,7 +30,7 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - Choosing another project in the top bar keeps the kind of page. `POST /projects/{name}/select` accepts `next`.
 - `POST /results/{id}/discard` moves the image into the trash; its JSON answer carries `undo`.
 - `POST /projects/{name}/images/delete` answers with JSON `{"undo": [...]}`.
-- **Use as reference** is not offered for Inbox and trash images.
+- **Use as reference** is not offered for trash images.
 
 ## [0.10.0] - 2026-12-18
 

@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import Settings
 from ..errors import UserError
-from ..fileops import discard_trashed, list_trash, restore_several, restore_trashed
+from ..fileops import discard_trashed, is_inbox, list_trash, restore_several, restore_trashed
 from ..projects import NotFound
 from .auth import safe_next
 from .deps import json_error, render, wants_json
@@ -23,7 +23,7 @@ NOTICES = frozenset({"restore", "discard"})
 def place_url(settings: Settings, name: str, folder: str) -> str:
     """The page of the folder an image came from: the inbox page for the Inbox, else the gallery folder."""
     project_url = f"/projects/{quote(name, safe='')}"
-    if folder.casefold() == settings.folder_inbox.casefold():
+    if is_inbox(settings, folder):
         return f"{project_url}/inbox"
     return f"{project_url}/gallery?path={quote(folder)}"
 

@@ -61,8 +61,9 @@ def _hidden(part: str) -> bool:
     return part.startswith(RESERVED_PREFIXES)
 
 
-def _is_inbox(settings: Settings, parts: tuple[str, ...]) -> bool:
-    return bool(parts) and parts[0].casefold() == settings.folder_inbox.casefold()
+def is_inbox(settings: Settings, rel: str) -> bool:
+    """Whether the project-relative path is the Inbox or lies in it; any letter case, as on SMB."""
+    return rel.split("/", 1)[0].casefold() == settings.folder_inbox.casefold()
 
 
 def managed_folder(settings: Settings, project: Path, rel: str) -> Path:
@@ -76,14 +77,14 @@ def managed_folder(settings: Settings, project: Path, rel: str) -> Path:
     if any(not part or _hidden(part) for part in parts):
         raise NotFound(rel)
     readonly = UserError("the Inbox is changed on the Inbox page", "error.folder_readonly")
-    if _is_inbox(settings, parts):  # any spelling: on SMB `inbox` is the Inbox
+    if is_inbox(settings, rel):
         raise readonly
     root = project.resolve()
     folder = resolve_inside(root, rel)
     resolved_parts = folder.relative_to(root).parts
     if any(_hidden(part) for part in resolved_parts) or not folder.is_dir():
         raise NotFound(rel)
-    if _is_inbox(settings, resolved_parts):  # reached through a link
+    if is_inbox(settings, "/".join(resolved_parts)):  # reached through a link
         raise readonly
     return folder
 
@@ -120,7 +121,7 @@ def target_folders(settings: Settings, project: Path) -> list[str]:
             if len(found) >= MAX_TARGET_FOLDERS:
                 return
             child = f"{rel}/{entry.name}" if rel else entry.name
-            if _hidden(entry.name) or (not rel and _is_inbox(settings, (entry.name,))):
+            if _hidden(entry.name) or (not rel and is_inbox(settings, entry.name)):
                 continue
             found.append(child)
             walk(entry.path, child)
@@ -740,11 +741,11 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         raise UserError("the image is no longer in the trash", "error.trash_gone")
     original = PurePosixPath(found["original_path"])
     folder_rel = "" if original.parent.as_posix() == "." else original.parent.as_posix()
-    if found["result_id"] is not None and "/" not in folder_rel and _is_inbox(settings, (folder_rel,)):
+    if found["result_id"] is not None and "/" not in folder_rel and is_inbox(settings, folder_rel):
         return _restore_into_inbox(settings, db, project, found, source)
     if folder_rel:
         parts = tuple(folder_rel.split("/"))
-        if any(not part or _hidden(part) for part in parts) or _is_inbox(settings, parts):
+        if any(not part or _hidden(part) for part in parts) or is_inbox(settings, folder_rel):
             raise NotFound(folder_rel)  # checked before a missing folder is made again
         folder = resolve_inside(project, folder_rel)
         if not folder.exists():

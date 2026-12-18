@@ -296,7 +296,7 @@ The library lists the images of `References/` and `Images/` under **References**
 Every image tile opens the lightbox: the ⤢ icon on a library image, a click on a tile in the gallery, the inbox, the trash and on the job page. ←/→ step through the images, Esc closes it. The details panel shows name, folder, **File** (`W × H · FORMAT · size`), date and, for a generated image, prompt, model, channel, options, format, credits and references. The actions depend on the page:
 
 - **Gallery, library, job page:** **Use as reference** adds the image to the reference row; **Repeat with these settings** and **Open job** appear for a generated image. At the top right, ↓ downloads the image and the trash icon moves it into the project's trash, with **Undo**.
-- **Inbox:** **Keep** and **Discard** sit in the details panel; after either, the next image opens. **Use as reference** is not offered. Inbox images listed under **Recent** cannot be deleted there.
+- **Inbox:** **Keep** and **Discard** sit in the details panel; after either, the next image opens. **Use as reference** opens **Generate** with the image in the reference row. Inbox images listed under **Recent** cannot be deleted there.
 - **Trash:** read-only details and the download; no **Use as reference**, no **Repeat with these settings**.
 
 ### Order of the references

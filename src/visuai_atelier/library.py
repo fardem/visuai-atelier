@@ -8,7 +8,7 @@ from PIL import Image, UnidentifiedImageError
 
 from .config import Settings
 from .db import Database
-from .fileops import image_record, trash_record
+from .fileops import image_record, is_inbox, trash_record
 from .gallery import SUBFOLDER_DEPTH, is_image_name, list_folder
 from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
 
@@ -21,6 +21,7 @@ class LibraryImage:
     name: str
     folder: str
     mtime: float
+    in_inbox: bool = False
 
 
 @dataclass(frozen=True)
@@ -39,16 +40,18 @@ class ImageDetails:
     result_status: str | None
 
 
-def _scan(project: Path, top: str) -> list[LibraryImage]:
+def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
     """Images below a top folder, subfolders down to SUBFOLDER_DEPTH, newest first."""
     found: list[LibraryImage] = []
+    in_inbox = is_inbox(settings, top)
 
     def collect(rel: str, depth: int) -> None:
         try:
             view = list_folder(project, rel)
         except NotFound:
             return
-        found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime) for entry in view.images)
+        found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime, in_inbox)
+                     for entry in view.images)
         if depth < SUBFOLDER_DEPTH:
             for sub in view.subfolders:
                 collect(f"{view.rel}/{sub}", depth + 1)
@@ -59,13 +62,13 @@ def _scan(project: Path, top: str) -> list[LibraryImage]:
 
 def reference_library(settings: Settings, project: Path) -> list[LibraryImage]:
     """Images of the references and images folders, references first, newest first within each."""
-    return _scan(project, settings.folder_references) + _scan(project, settings.folder_images)
+    return _scan(settings, project, settings.folder_references) + _scan(settings, project, settings.folder_images)
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT) -> list[LibraryImage]:
     """The newest images of the references, images and inbox folders."""
     images = [image for top in (settings.folder_references, settings.folder_images, settings.folder_inbox)
-              for image in _scan(project, top)]
+              for image in _scan(settings, project, top)]
     return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
 
 

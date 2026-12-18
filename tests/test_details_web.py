@@ -20,7 +20,7 @@ def test_details_of_a_result_show_prompt_and_actions(web):
     assert "F1 at the harbour" in response.text
     assert "gpt-image-2.6" in response.text
     assert f"/projects/Film/generate?from={job_id}" in response.text
-    assert "data-use-reference" not in response.text  # not for images in the Inbox
+    assert f'data-use-reference="Inbox/{inbox.name}"' in response.text
     assert "<html" not in response.text
 
 
@@ -200,12 +200,12 @@ def test_details_actions_depend_on_the_place(places):
         (places.saved, None, {"reference", "repeat"}),
         (places.saved, "gallery", {"reference", "repeat"}),
         ("References/sheet.png", "gallery", {"reference"}),
-        (places.inbox, None, {"repeat"}),
-        (places.inbox, "gallery", {"repeat"}),
+        (places.inbox, None, {"reference", "repeat"}),
+        (places.inbox, "gallery", {"reference", "repeat"}),
         (places.saved, "job", {"reference", "repeat"}),
-        (places.inbox, "job", {"repeat"}),
+        (places.inbox, "job", {"reference", "repeat"}),
         ("References/sheet.png", "job", {"reference"}),
-        (places.inbox, "inbox", {"keep", "discard", "repeat"}),
+        (places.inbox, "inbox", {"keep", "discard", "reference", "repeat"}),
         (places.trashed, "trash", set()),
     ]
     for path, place, expected in cases:

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
-from ..fileops import count_trash, managed_folder, target_folders
+from ..fileops import count_trash, is_inbox, managed_folder, target_folders
 from ..gallery import SORTS, folder_tree, is_image_name, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, save_form
@@ -206,14 +206,14 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     density = density if density in DENSITIES else DENSITIES[0]
     rel = path.strip("/")
     inbox = frozenset({settings.folder_inbox})
-    skip = frozenset() if rel.split("/")[0] == settings.folder_inbox else inbox
+    skip = frozenset() if is_inbox(settings, rel) else inbox
     try:
         view = list_tree(project, rel, sort, skip=skip)
     except NotFound:
         raise not_found() from None
     segments = view.rel.split("/") if view.rel else []
     crumbs = [(segment, "/".join(segments[:index + 1])) for index, segment in enumerate(segments)]
-    subfolders = [sub for sub in view.subfolders if view.rel or sub.casefold() != settings.folder_inbox.casefold()]
+    subfolders = [sub for sub in view.subfolders if view.rel or not is_inbox(settings, sub)]
     can_manage, in_inbox = True, False
     try:
         managed_folder(settings, project, view.rel)
@@ -238,7 +238,6 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         density=density,
         densities=DENSITIES,
         in_inbox=in_inbox,
-        inbox_folder=settings.folder_inbox,
         project_inbox_count=count_inbox(db, name),
         trash_folder=settings.folder_trash,
         trash_count=count_trash(db, name),
@@ -285,9 +284,8 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
         info = image_details(state.settings, state.db, name, path, in_trash=in_trash)
     except NotFound:
         raise not_found() from None
-    in_inbox = path.split("/")[0].casefold() == state.settings.folder_inbox.casefold()
     keep = save_form(state.settings, state.db, project) if origin == "inbox" and info.result_status == "inbox" else None
     return render(request, "_details.html", project=name, info=info, keep=keep,
-                  use_reference=origin not in ("inbox", "trash") and not in_inbox,
+                  use_reference=not in_trash,
                   repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

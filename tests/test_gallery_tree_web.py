@@ -27,6 +27,16 @@ def test_top_level_shows_all_folders_as_sections(web):
     assert "new.png" not in page and "raw.png" not in page
 
 
+def test_inbox_in_another_letter_case_stays_out_of_the_top_level(web):
+    image(web.project / "References" / "r.png")
+    image(web.project / "inbox" / "new.png")  # on SMB the same folder as Inbox
+    page = web.client.get("/projects/Film/gallery").text
+    assert section_titles(page) == ["References"]
+    assert "new.png" not in page
+    inbox = web.client.get("/projects/Film/gallery?path=inbox").text
+    assert "new.png" in inbox and checkbox_values(inbox) == [] and 'data-delete="' not in inbox
+
+
 def test_subfolder_view_names_sections_relative_to_it(web):
     image(web.project / "References" / "r.png")
     image(web.project / "References" / "Characters" / "c.png")

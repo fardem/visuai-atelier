@@ -166,7 +166,6 @@ def generate_page(
         library_recent=recent_library(request.app.state.settings, project),
         library_folders=library_folders(library_refs),
         references_folder=request.app.state.settings.folder_references,
-        inbox_folder=request.app.state.settings.folder_inbox,
         max_references=fields["choice"].capabilities.max_references,
         can_generate=request.app.state.jobs.client is not None,
         **fields,

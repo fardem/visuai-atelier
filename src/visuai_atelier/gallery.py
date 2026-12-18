@@ -103,11 +103,12 @@ def _sorted_images(images: list[ImageEntry], sort: str) -> list[ImageEntry]:
 def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset()) -> TreeView:
     """All images below a folder, one section per folder that holds images.
 
-    Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox) are left out;
-    symbolic links to folders are not followed.
+    Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox; without case, as
+    on SMB) are left out; symbolic links to folders are not followed.
     """
     top = list_folder(project_dir, rel)
     root = project_dir.resolve()
+    skipped = {folder.casefold() for folder in skip}
     sections: list[Section] = []
     pending = [top.rel]
     while pending:
@@ -119,7 +120,7 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
                 continue
             entry_rel = entry.relative_to(root).as_posix()
             if entry.is_dir():
-                if entry_rel not in skip:
+                if entry_rel.casefold() not in skipped:
                     pending.append(entry_rel)
             elif entry.is_file() and is_image_name(entry.name):
                 stat = entry.stat()

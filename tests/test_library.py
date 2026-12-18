@@ -53,6 +53,14 @@ def test_recent_library_includes_inbox_newest_first(settings):
     assert [i.rel_path for i in recent_library(settings, project)] == ["Inbox/r.png", "Images/b.png", "References/a.png"]
 
 
+def test_recent_library_marks_inbox_images(settings):
+    project = create_project(settings, "Film")
+    add(project, "Images/b.png", 200)
+    add(project, "Inbox/r.png", 300)
+    assert [(i.rel_path, i.in_inbox) for i in recent_library(settings, project)] == [
+        ("Inbox/r.png", True), ("Images/b.png", False)]
+
+
 def test_recent_library_limit(settings):
     project = create_project(settings, "Film")
     for index in range(70):
