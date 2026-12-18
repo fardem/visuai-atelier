@@ -114,10 +114,11 @@ def test_delete_route_refuses_the_inbox_with_a_text(web):
     assert (web.project / inbox).exists()
 
 
-def test_discard_with_json_answers_204(web):
+def test_discard_with_json_answers_the_trash_id(web):
     result = wait_final(web.app, generate(web))["results"][0]
     response = web.client.post(f"/results/{result['id']}/discard", headers={"Accept": "application/json"})
-    assert response.status_code == 204
+    [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    assert response.status_code == 200 and response.json() == {"undo": [item.id]}
     assert not (web.project / result["inbox_path"]).exists()
     again = web.client.post(f"/results/{result['id']}/discard", headers={"Accept": "application/json"})
     assert again.status_code == 400 and again.json()["error"]

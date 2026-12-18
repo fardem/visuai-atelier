@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
@@ -13,7 +13,7 @@ from ..errors import UserError
 from ..fileops import count_trash, managed_folder, target_folders
 from ..gallery import SORTS, folder_tree, is_image_name, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
-from ..inbox import count_inbox
+from ..inbox import count_inbox, save_form
 from ..library import image_details
 from ..projects import (
     InvalidName,
@@ -275,12 +275,17 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
 
 
 @router.get("/projects/{name}/details", response_class=HTMLResponse)
-def details(request: Request, name: str, path: str = "") -> HTMLResponse:
-    """Fragment with the facts about one image, for the lightbox."""
-    project_or_404(request, name)
+def details(request: Request, name: str, path: str = "", origin: str = Query("", alias="from")) -> HTMLResponse:
+    """Fragment with the facts about one image, for the lightbox; `from` names the page it was opened on, whose
+    actions it adds."""
+    project = project_or_404(request, name)
+    state = request.app.state
     try:
-        info = image_details(request.app.state.settings, request.app.state.db, name, path)
+        info = image_details(state.settings, state.db, name, path)
     except NotFound:
         raise not_found() from None
-    return render(request, "_details.html", project=name, info=info,
+    actions: dict[str, Any] = {}
+    if origin == "inbox" and info.result_status == "inbox":
+        actions["keep"] = save_form(state.settings, state.db, project)
+    return render(request, "_details.html", project=name, info=info, **actions,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

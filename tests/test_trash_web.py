@@ -8,6 +8,7 @@ from visuai_atelier.projects import create_project
 
 from .conftest import make_settings, signed_in
 from .test_gallery_actions import image, listing
+from .test_inbox import JOB, add_result
 
 DAY = "_trash/2026-12-17"  # the test clock's day
 
@@ -198,3 +199,44 @@ def test_restore_several_refuses_foreign_origin(web):
                                headers={"Origin": "https://evil.example"})
     assert response.status_code == 403
     assert (web.project / DAY / "References" / "a.png").is_file()
+
+
+# --- Undo after discarding in the inbox -----------------------------------------------------
+
+
+def test_undo_after_discard_brings_the_result_back_to_the_inbox(web):
+    result_id = add_result(web.app.state.db, web.project)
+    name = f"{JOB[:8]}_1.png"
+    web.client.post(f"/results/{result_id}/discard")
+    assert name not in web.client.get("/projects/Film/inbox").text
+    assert "from Inbox" in tile(web.client.get("/projects/Film/trash").text, name)
+
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"], "next": "/projects/Film/inbox"},
+                               follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/inbox?done=restore&count=1"
+    page = web.client.get(response.headers["location"]).text
+    assert "Restored: 1." in page
+    assert f'data-src="/files/Film/Inbox/{name}"' in page
+    assert listing(web.project / "Inbox") == [name]
+
+
+def test_undo_after_discard_in_the_lightbox(web):
+    result_id = add_result(web.app.state.db, web.project)
+    response = web.client.post(f"/results/{result_id}/discard", headers={"Accept": "application/json"})
+    assert response.status_code == 200 and response.json() == {"undo": [1]}
+    restored = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]},
+                               headers={"Accept": "application/json"})
+    assert restored.json() == {"restored": 1}
+    assert f"/results/{result_id}/save" in web.client.get("/projects/Film/inbox").text
+
+
+def test_restore_from_the_trash_page_into_a_taken_inbox_name(web):
+    result_id = add_result(web.app.state.db, web.project)
+    name = f"{JOB[:8]}_1.png"
+    web.client.post(f"/results/{result_id}/discard")
+    (web.project / "Inbox" / name).write_bytes(b"keep me")
+    response = web.client.post("/projects/Film/trash/1/restore", follow_redirects=False)
+    assert response.status_code == 303
+    assert (web.project / "Inbox" / name).read_bytes() == b"keep me"
+    assert listing(web.project / "Inbox") == [f"{JOB[:8]}_1-2.png", name]
+    assert f'data-src="/files/Film/Inbox/{JOB[:8]}_1-2.png"' in web.client.get("/projects/Film/inbox").text

@@ -1,0 +1,8 @@
+<div class="toast{% if error %} is-error{% endif %}"><span>{{ t(text_key, **params) }}</span>
+{%- if undo %}
+<form method="post" action="/projects/{{ project | urlencode }}/trash/restore">
+  {% for id in undo %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
+  <input type="hidden" name="next" value="/projects/{{ project | urlencode }}/inbox">
+  <button type="submit">{{ t('undo') }}</button>
+</form>
+{%- endif %}</div>

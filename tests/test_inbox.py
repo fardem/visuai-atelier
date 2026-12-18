@@ -1,10 +1,13 @@
 import json
+import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from visuai_atelier.db import Database
+from visuai_atelier.fileops import list_trash, restore_trashed
 from visuai_atelier.inbox import (
     DEFAULT_NAME_PATTERN,
     discard_result,
@@ -16,6 +19,8 @@ from visuai_atelier.inbox import (
 from visuai_atelier.projects import create_project
 
 JOB = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+OTHER_JOB = "f0e1d2c3b4a5968778695a4b3c2d1e0f"
+NOW = datetime(2026, 12, 18, 9, 30, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -30,25 +35,26 @@ def project(settings) -> Path:
     return create_project(settings, "Film")
 
 
-def add_result(db, project: Path, idx: int = 1) -> str:
+def add_result(db, project: Path, idx: int = 1, job: str = JOB, prompt: str = "p",
+               model: str = "gpt-image-2.6-sunburst", created: str = "2026-12-17T12:00:00+00:00") -> str:
     """A result as the job service leaves it: PNG in Inbox, original and meta kept."""
-    base = f"{JOB[:8]}_{idx}"
+    base = f"{job[:8]}_{idx}"
     Image.new("RGB", (32, 18), "teal").save(project / "Inbox" / f"{base}.png")
     Image.new("RGB", (32, 20), "teal").save(project / "_original" / f"{base}.png")
-    (project / "_meta" / f"{base}.json").write_text(json.dumps({"job_id": JOB, "result_index": idx}), "utf-8")
-    result_id = f"r{idx}"
+    (project / "_meta" / f"{base}.json").write_text(json.dumps({"job_id": job, "result_index": idx}), "utf-8")
+    result_id = f"r{idx}" if job == JOB else f"{job[:4]}-r{idx}"
     with db.connect() as conn:
         conn.execute(
             """INSERT OR IGNORE INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt,
                    references_json, options_json, aspect, tier, target_width, target_height, count, status, created_at)
-               VALUES (?, 'tok', 'Film', 'gpt-image-2.6', 'sunburst', 'gpt-image-2.6-sunburst', 'standard', 'p',
-                   '[]', '{}', '16:9', 'Full HD', 32, 18, 1, 'completed', '2026-12-17T12:00:00+00:00')""",
-            (JOB,),
+               VALUES (?, ?, 'Film', 'gpt-image-2.6', 'sunburst', ?, 'standard', ?,
+                   '[]', '{}', '16:9', 'Full HD', 32, 18, 1, 'completed', ?)""",
+            (job, f"tok-{job}", model, prompt, created),
         )
         conn.execute(
             """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path, width, height, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, 32, 18, 'inbox', '2026-12-17T12:01:00+00:00')""",
-            (result_id, JOB, idx, f"_original/{base}.png", f"Inbox/{base}.png", f"_meta/{base}.json"),
+            (result_id, job, idx, f"_original/{base}.png", f"Inbox/{base}.png", f"_meta/{base}.json"),
         )
     return result_id
 
@@ -185,19 +191,178 @@ def test_meta_name_collision_keeps_both(settings, db, project):
     assert json.loads(second_meta.read_text("utf-8"))["saved_path"] == "Shots/F1_v1.png"
 
 
-def test_discard_keeps_original_and_meta(settings, db, project):
+def test_discard_moves_into_trash(settings, db, project):
     result_id = add_result(db, project)
-    discard_result(settings, db, result_id)
-    assert not (project / "Inbox" / f"{JOB[:8]}_1.png").exists()
-    assert (project / "_original" / f"{JOB[:8]}_1.png").exists()
+    name = f"{JOB[:8]}_1.png"
+    trash_id = discard_result(settings, db, result_id, NOW)
+
+    assert not (project / "Inbox" / name).exists()
+    assert (project / "_trash" / "2026-12-18" / "Inbox" / name).is_file()
+    assert (project / "_original" / name).exists()
     assert (project / "_meta" / f"{JOB[:8]}_1.json").exists()
     result = get_result(db, result_id)
     assert (result["status"], result["inbox_path"]) == ("discarded", None)
+    [item] = list_trash(settings, db, "Film", NOW)
+    assert (item.id, item.folder, item.name) == (trash_id, "Inbox", name)
+
+
+def test_discard_of_an_image_gone_from_the_inbox_only_marks_the_result(settings, db, project):
+    result_id = add_result(db, project)
+    (project / "Inbox" / f"{JOB[:8]}_1.png").unlink()  # removed over the share
+    assert discard_result(settings, db, result_id, NOW) is None
+    assert get_result(db, result_id)["status"] == "discarded"
+    assert list_trash(settings, db, "Film", NOW) == []
 
 
 def test_discard_saved_result_is_rejected(settings, db, project):
     result_id = add_result(db, project)
     save_result(settings, db, result_id, "Images", "F1_v1.png")
     with pytest.raises(ValueError):
-        discard_result(settings, db, result_id)
+        discard_result(settings, db, result_id, NOW)
     assert (project / "Images" / "F1_v1.png").exists()
+
+
+def test_undo_discard_puts_it_back_in_the_inbox(settings, db, project):
+    result_id = add_result(db, project)
+    trash_id = discard_result(settings, db, result_id, NOW)
+
+    assert restore_trashed(settings, db, "Film", trash_id) == f"Inbox/{JOB[:8]}_1.png"
+    assert (project / "Inbox" / f"{JOB[:8]}_1.png").is_file()
+    result = get_result(db, result_id)
+    assert (result["status"], result["inbox_path"], result["saved_path"]) == ("inbox", f"Inbox/{JOB[:8]}_1.png", None)
+    assert result["meta_path"] == f"_meta/{JOB[:8]}_1.json"
+    assert sorted(path.name for path in (project / "_meta").iterdir()) == [f"{JOB[:8]}_1.json"]
+    assert list_trash(settings, db, "Film", NOW) == []
+
+
+def test_undo_discard_with_taken_name(settings, db, project):
+    result_id = add_result(db, project)
+    trash_id = discard_result(settings, db, result_id, NOW)
+    taken = project / "Inbox" / f"{JOB[:8]}_1.PNG"  # the same name on SMB
+    taken.write_bytes(b"keep me")
+
+    restored = restore_trashed(settings, db, "Film", trash_id)
+    assert restored == f"Inbox/{JOB[:8]}_1-2.png"
+    assert taken.read_bytes() == b"keep me"
+    assert (project / restored).is_file()
+    assert get_result(db, result_id)["inbox_path"] == restored
+
+
+# --- inbox page ------------------------------------------------------------------------------
+
+
+def groups(page: str) -> list[str]:
+    return re.findall(r'<section class="inbox-group".*?</section>', page, re.S)
+
+
+def test_inbox_groups_by_job(client, db, project):
+    add_result(db, project, 1)
+    add_result(db, project, 2)
+    prompt = "A night drive through a city in neon light, rain on the windscreen, seen from the passenger seat. " * 2
+    add_result(db, project, 1, job=OTHER_JOB, model="seedream-4.0", created="2026-12-17T10:00:00+00:00",
+               prompt=prompt)
+    newest, older = groups(client.get("/projects/Film/inbox").text)
+
+    assert newest.count('<figure class="tile') == 2 and older.count('<figure class="tile') == 1
+    head = newest[:newest.index("<figure")]
+    for part in ("gpt-image-2.6-sunburst", "16:9", "Full HD", "just now", f'href="/jobs/{JOB}"'):
+        assert part in head, part
+    head = older[:older.index("<figure")]
+    assert "seedream-4.0" in head and "2 h ago" in head and "A night drive through a city" in head
+    assert prompt.strip() not in older  # only the start of the prompt
+
+
+def test_inbox_tiles_open_the_lightbox_with_keep_and_discard(client, db, project):
+    result_id = add_result(db, project)
+    page = client.get("/projects/Film/inbox").text
+    link = re.search(r'<a [^>]*data-lightbox="inbox"[^>]*>', page).group(0)
+    path = f"Inbox/{JOB[:8]}_1.png"
+    assert f'data-src="/files/Film/{path}"' in link
+    assert f'data-details="/projects/Film/details?path={path}&amp;from=inbox"' in link
+    assert f'data-delete="/results/{result_id}/discard"' in link
+    assert 'data-restore="/projects/Film/trash/restore"' in link
+    assert f'<input type="checkbox" name="ids" value="{result_id}" form="discard-form"' in page
+    assert 'action="/projects/Film/inbox/discard"' in page
+    assert client.get("/static/inbox.js").status_code == 200
+
+
+def test_details_in_the_inbox_offer_keep_and_discard(client, db, project):
+    result_id = add_result(db, project)
+    client.app.state.db.set_setting("ui.last_asset_id", "F1")
+    (project / "Images" / "F1_v1.png").write_bytes(b"x")
+    path = f"Inbox/{JOB[:8]}_1.png"
+
+    panel = client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
+    assert f'hx-post="/results/{result_id}/save"' in panel
+    assert 'name="asset_id" value="F1"' in panel
+    assert 'name="target" value="Images"' in panel
+    assert 'name="filename" value="F1_v2.png"' in panel
+    assert '<datalist id="details-folders">' in panel and '<option value="Images">' in panel
+    assert f'hx-post="/results/{result_id}/discard"' in panel
+    for other in ({"path": path}, {"path": path, "from": "gallery"}):
+        plain = client.get("/projects/Film/details", params=other).text
+        assert "/save" not in plain and "/discard" not in plain
+
+
+def test_save_still_works(client, db, project):
+    result_id = add_result(db, project)
+    response = client.post(f"/results/{result_id}/save",
+                           data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert (project / "Images" / "F1_v1.png").is_file()
+    page = client.get(response.headers["location"]).text
+    assert "Saved as Images/F1_v1.png." in page
+    assert f"/results/{result_id}/" not in page
+
+
+def test_keep_and_discard_by_htmx_answer_with_a_message(client, db, project):
+    first, second, third = (add_result(db, project, idx) for idx in (1, 2, 3))
+    htmx = {"HX-Request": "true"}
+    kept = client.post(f"/results/{first}/save", headers=htmx,
+                       data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    assert kept.status_code == 200
+    assert '<div class="toast">' in kept.text and "Saved as Images/F1_v1.png." in kept.text
+
+    taken = client.post(f"/results/{second}/save", headers=htmx,
+                        data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    assert taken.status_code == 409
+    assert '<div class="toast is-error">' in taken.text and "already exists" in taken.text
+
+    discarded = client.post(f"/results/{third}/discard", headers=htmx)
+    assert discarded.status_code == 200
+    assert f"Discarded: {JOB[:8]}_3.png." in discarded.text
+    undo = re.search(r'<form method="post" action="/projects/Film/trash/restore">.*?</form>', discarded.text, re.S)
+    assert 'name="ids" value="1"' in undo.group(0)
+    assert 'name="next" value="/projects/Film/inbox"' in undo.group(0)
+
+
+def test_discard_without_javascript_offers_undo_on_the_inbox_page(client, db, project):
+    result_id = add_result(db, project)
+    response = client.post(f"/results/{result_id}/discard", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/projects/Film/inbox?done=discard&count=1&undo=1"
+    page = client.get(response.headers["location"]).text
+    assert "Moved to the trash: 1." in page
+    undo = re.search(r'<form class="undo".*?</form>', page, re.S).group(0)
+    assert 'action="/projects/Film/trash/restore"' in undo
+    assert 'name="ids" value="1"' in undo and 'name="next" value="/projects/Film/inbox"' in undo
+
+
+def test_discard_several(client, settings, db, project):
+    ids = [add_result(db, project, idx) for idx in (1, 2, 3)]
+    response = client.post("/projects/Film/inbox/discard", data={"ids": ids[:2]}, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/projects/Film/inbox?done=discard&count=2&undo=1&undo=2"
+    assert [get_result(db, result_id)["status"] for result_id in ids] == ["discarded", "discarded", "inbox"]
+    assert sorted(item.name for item in list_trash(settings, db, "Film", NOW)) == [f"{JOB[:8]}_1.png",
+                                                                                   f"{JOB[:8]}_2.png"]
+    undo = re.search(r'<form class="undo".*?</form>', client.get(response.headers["location"]).text, re.S).group(0)
+    assert re.findall(r'name="ids" value="(\d+)"', undo) == ["1", "2"]
+
+
+def test_discard_several_with_an_unknown_id_discards_nothing(client, db, project):
+    first = add_result(db, project, 1)
+    for ids in ([first, "nope"], []):
+        assert client.post("/projects/Film/inbox/discard", data={"ids": ids}).status_code in (400, 404)
+    assert client.post("/projects/Nope/inbox/discard", data={"ids": [first]}).status_code == 404
+    assert get_result(db, first)["status"] == "inbox"

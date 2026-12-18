@@ -17,8 +17,7 @@ from .config import Settings
 from .db import Database
 from .errors import UserError
 from .gallery import is_image_name
-from .inbox import free_meta_path
-from .meta import write_meta
+from .meta import free_meta_path, write_meta
 from .projects import RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside, validate_name
 
 NAME_ATTEMPTS = 100
@@ -602,6 +601,34 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
     return report
 
 
+def trash_inbox_result(settings: Settings, db: Database, project_name: str, result_id: str, inbox_rel: str,
+                       now: datetime) -> int | None:
+    """Move an inbox image into the trash like delete_images and mark its result discarded; returns the trash id.
+
+    The meta file stays in the meta folder. None if the image is already gone; the result is discarded all the same.
+    """
+    project = project_dir(settings, project_name).resolve()
+    rel = PurePosixPath(inbox_rel)
+    source = resolve_inside(project, inbox_rel)
+    folder = project / settings.folder_trash / now.date().isoformat() / rel.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    stem, extension = rel.name.rsplit(".", 1)
+    try:
+        trashed = place_without_overwrite(source, folder, stem, extension)
+    except FileNotFoundError:
+        _update_result(db, result_id, status="discarded", inbox_path=None)
+        return None
+    undo: list[Callable[[], object]] = [lambda: _put_back(trashed, source)]
+    try:
+        _update_result(db, result_id, status="discarded", inbox_path=None)
+        undo.append(lambda: _update_result(db, result_id, status="inbox", inbox_path=inbox_rel))
+        return _record_trash(db, project_name, inbox_rel, trashed.relative_to(project).as_posix(), None, None,
+                             result_id, now)
+    except BaseException:
+        _undo(undo)
+        raise
+
+
 def _in_trash(settings: Settings, project: Path, rel: str | None) -> Path | None:
     """A path from the trash list, only if it lies in the project's trash folder (rows are never trusted blindly)."""
     if not rel:
@@ -652,11 +679,38 @@ def count_trash(db: Database, project_name: str) -> int:
         return conn.execute("SELECT COUNT(*) FROM trash WHERE project = ?", (project_name,)).fetchone()[0]
 
 
+def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: Any, source: Path) -> str:
+    """Put a discarded result back into the inbox folder (made again if missing); returns its path.
+
+    Never overwrites: a name taken meanwhile gets -2, -3 ... NotFound if the result is no longer discarded.
+    """
+    result_id = found["result_id"]
+    with db.connect() as conn:
+        result = conn.execute("SELECT status FROM results WHERE id = ?", (result_id,)).fetchone()
+    if result is None or result["status"] != "discarded":
+        raise NotFound(str(found["id"]))
+    folder = resolve_inside(project, settings.folder_inbox)
+    folder.mkdir(exist_ok=True)
+    stem, extension = PurePosixPath(found["original_path"]).name.rsplit(".", 1)
+    restored = place_without_overwrite(source, folder, stem, extension)
+    new_rel = restored.relative_to(project).as_posix()
+    undo: list[Callable[[], object]] = [lambda: _put_back(restored, source)]
+    try:
+        _update_result(db, result_id, status="inbox", inbox_path=new_rel, saved_path=None)
+        undo.append(lambda: _update_result(db, result_id, status="discarded", inbox_path=None))
+        _drop_trash_row(db, found["id"])
+    except BaseException:
+        _undo(undo)
+        raise
+    return new_rel
+
+
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Put a deleted image back where it was (the folder is made again if missing); returns its path.
 
     Never overwrites: a name taken meanwhile gets -2, -3 ... Its meta file goes back to the meta folder with
-    saved_path set, and its result counts as saved again unless it was changed since.
+    saved_path set, and its result counts as saved again unless it was changed since. A discarded inbox result
+    goes back into the inbox (_restore_into_inbox).
     On any failure every step done so far is undone before the error goes on.
     """
     project = project_dir(settings, project_name).resolve()
@@ -669,6 +723,8 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         raise UserError("the image is no longer in the trash", "error.trash_gone")
     original = PurePosixPath(found["original_path"])
     folder_rel = "" if original.parent.as_posix() == "." else original.parent.as_posix()
+    if found["result_id"] is not None and "/" not in folder_rel and _is_inbox(settings, (folder_rel,)):
+        return _restore_into_inbox(settings, db, project, found, source)
     if folder_rel:
         parts = tuple(folder_rel.split("/"))
         if any(not part or _hidden(part) for part in parts) or _is_inbox(settings, parts):

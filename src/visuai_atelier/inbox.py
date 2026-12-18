@@ -3,17 +3,29 @@
 import json
 import re
 import shutil
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .config import Settings
 from .db import Database
-from .meta import write_meta
-from .projects import InvalidName, NotFound, create_subfolder, project_dir, resolve_inside, validate_name
+from .fileops import trash_inbox_result
+from .meta import free_meta_path, write_meta
+from .projects import (
+    RESERVED_PREFIXES,
+    InvalidName,
+    NotFound,
+    create_subfolder,
+    project_dir,
+    resolve_inside,
+    validate_name,
+)
 
 DEFAULT_NAME_PATTERN = "{id}_v{n}"
 ASSET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 APPROVED_SUFFIX = "_APPROVED"
+FOLDER_DEPTH = 2
 
 
 def validate_asset_id(asset_id: str) -> str:
@@ -40,6 +52,52 @@ def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PA
             if match:
                 taken.append(int(match.group(1)))
     return pattern.format(id=asset_id, n=max(taken) + 1) + ".png"
+
+
+def save_folders(settings: Settings, project: Path) -> list[str]:
+    """Visible project folders (two levels deep) that saved images may go to."""
+    hidden = {settings.folder_inbox, settings.folder_original, settings.folder_meta}
+    found: list[str] = []
+
+    def walk(folder: Path, rel: str, depth: int) -> None:
+        for entry in sorted(folder.iterdir(), key=lambda e: e.name.casefold()):
+            if not entry.is_dir() or entry.is_symlink() or entry.name.startswith(RESERVED_PREFIXES):
+                continue
+            path = f"{rel}/{entry.name}" if rel else entry.name
+            if path in hidden:
+                continue
+            found.append(path)
+            if depth < FOLDER_DEPTH:
+                walk(entry, path, depth + 1)
+
+    walk(project, "", 1)
+    return found
+
+
+def suggestion(project: Path, asset_id: str, target: str) -> str:
+    """Next free file name, or "" when the ID or the folder is not usable."""
+    try:
+        validate_asset_id(asset_id)
+        return suggest_name(resolve_inside(project, target.strip().strip("/")), asset_id)
+    except (ValueError, NotFound):
+        return ""
+
+
+@dataclass(frozen=True)
+class SaveForm:
+    """What the Keep form shows before anything is typed."""
+
+    asset_id: str  # the last one saved with
+    target: str
+    filename: str
+    folders: list[str]
+
+
+def save_form(settings: Settings, db: Database, project: Path) -> SaveForm:
+    asset_id = db.get_setting("ui.last_asset_id") or ""
+    target = settings.folder_images
+    filename = suggestion(project, asset_id, target) if asset_id else ""
+    return SaveForm(asset_id, target, filename, save_folders(settings, project))
 
 
 def count_inbox(db: Database, project: str) -> int:
@@ -84,19 +142,6 @@ def _png_filename(filename: str) -> str:
         raise ValueError(f"invalid file name: {exc}") from exc
 
 
-META_NAME_ATTEMPTS = 100
-
-
-def free_meta_path(meta_dir: Path, stem: str, fallback: str) -> Path:
-    """`stem.json`, else `stem__fallback.json`, else `stem__fallback-2.json` …; never an existing file."""
-    names = [f"{stem}.json", f"{stem}__{fallback}.json"]
-    names += [f"{stem}__{fallback}-{number}.json" for number in range(2, META_NAME_ATTEMPTS)]
-    for name in names:
-        if not (meta_dir / name).exists():
-            return meta_dir / name
-    raise FileExistsError(f"meta file for {stem} exists")
-
-
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
     """Move the inbox PNG to target_rel/filename and rename its meta file along. Never overwrites."""
     result, project = _inbox_result(settings, db, result_id)
@@ -134,9 +179,10 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     return dest
 
 
-def discard_result(settings: Settings, db: Database, result_id: str) -> None:
-    """Delete the inbox PNG; the original and the meta file stay for later."""
-    result, project = _inbox_result(settings, db, result_id)
-    (project / result["inbox_path"]).unlink(missing_ok=True)
-    with db.connect() as conn:
-        conn.execute("UPDATE results SET status = 'discarded', inbox_path = NULL WHERE id = ?", (result_id,))
+def discard_result(settings: Settings, db: Database, result_id: str, now: datetime) -> int | None:
+    """Move the inbox PNG into the project's trash; returns the trash id (None if the PNG was already gone).
+
+    The original and the meta file stay. Restoring it from the trash puts the result back into the inbox.
+    """
+    result, _ = _inbox_result(settings, db, result_id)
+    return trash_inbox_result(settings, db, result["project"], result_id, result["inbox_path"], now)

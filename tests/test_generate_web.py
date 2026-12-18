@@ -608,6 +608,7 @@ def test_job_results_open_the_lightbox(web):
         assert f'href="/files/Film/{inbox}"' in link and f'data-src="/files/Film/{inbox}"' in link
         assert f'data-details="/projects/Film/details?path={inbox}"' in link
         assert f'data-delete="/results/{result["id"]}/discard"' in link
+        assert 'data-restore="/projects/Film/trash/restore"' in link
     web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
     link = lightbox_link(web.client.get(f"/jobs/{job_id}").text, job_id)
     assert 'data-src="/files/Film/Images/F1_v1.png"' in link
@@ -668,7 +669,7 @@ def test_job_status_offers_download(web):
 def test_inbox_offers_download(web):
     result = completed_result(web)
     html = web.client.get("/projects/Film/inbox").text
-    image_part = html[html.index('<div class="tile-image">'):html.index('<div class="details">')]
+    image_part = html[html.index('<div class="tile-image">'):html.index('</figure>')]
     assert f'<a class="icon" href="/files/Film/{quote(result["inbox_path"])}?download=1" download title="Download"' in image_part
 
 

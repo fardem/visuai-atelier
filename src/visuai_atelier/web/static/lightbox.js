@@ -76,7 +76,7 @@
   }
 
   // Requests from #lightbox-details run one after another (htmx queues them); the htmx:beforeSwap
-  // handler below drops an answer for an image no longer shown.
+  // handler below drops an answer for an image no longer shown. Forms in the details swap their own targets.
   function loadDetails(url) {
     detailsUrl = url || "";
     details.textContent = "";
@@ -235,6 +235,7 @@
   });
 
   // Capture phase: while the lightbox is open, these keys reach nothing on the page behind it.
+  // In a text field of the details (Keep in the inbox) ← and → move the caret.
   document.addEventListener("keydown", function (event) {
     if (!dialog.open) {
       return;
@@ -242,7 +243,7 @@
     if (event.key === "Escape") {
       event.stopPropagation(); // the dialog closes itself
     } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.altKey && !event.ctrlKey &&
-               !event.metaKey && !event.shiftKey) {
+               !event.metaKey && !event.shiftKey && !event.target.closest("input, textarea, select")) {
       event.preventDefault();
       event.stopPropagation();
       step(event.key === "ArrowLeft" ? -1 : 1);
@@ -258,7 +259,7 @@
   });
 
   details.addEventListener("htmx:beforeSwap", function (event) {
-    if (event.detail.requestConfig.path !== detailsUrl) {
+    if (event.detail.target === details && event.detail.requestConfig.path !== detailsUrl) {
       event.detail.shouldSwap = false;
     }
   });
