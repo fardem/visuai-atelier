@@ -1670,6 +1670,17 @@ def test_model_without_references_shows_its_own_texts(web, monkeypatch):
     assert re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1) == t("en", "generate.no_references")
 
 
+def test_no_reference_model_page_has_its_not_selected_text(web, monkeypatch):
+    use_no_reference_model(monkeypatch)
+    page = web.client.post("/projects/Film/generate", data=form(provider="test", model="test-norefs",
+                                                                 channel="standard", prompt="   ")).text
+    texts = json.loads(re.search(r'<script type="application/json" id="generate-texts">(.*?)</script>', page,
+                                 re.S).group(1))
+    assert texts["notSelectedNoReferences"] == Translator().t("en", "generate.not_selected_no_references",
+                                                              count="{count}")
+    assert texts["notSelectedNoReferences"] == "{count} not selected: this model takes no reference images."
+
+
 def test_no_reference_model_refuses_selected_references(web, monkeypatch):
     use_no_reference_model(monkeypatch)
     response = web.client.post("/projects/Film/generate", data=form(

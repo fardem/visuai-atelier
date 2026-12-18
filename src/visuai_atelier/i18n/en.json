@@ -303,6 +303,7 @@
   "generate.uploading": "Uploading …",
   "generate.uploaded": "{count} uploaded to {folder}/.",
   "generate.not_selected": "{count} not selected: this model takes at most {max} references.",
+  "generate.not_selected_no_references": "{count} not selected: this model takes no reference images.",
   "generate.started": "Job started",
   "generate.from_job_applied": "Settings taken from the job.",
   "generate.shortcut": "Ctrl or ⌘ + Enter",

@@ -86,6 +86,12 @@
     return "/thumbs/" + encodeURIComponent(project) + "/" + encodeURIComponent(path).replace(/%2F/g, "/");
   }
 
+  function notSelectedText(count) {
+    var max = maximum();
+    return max === 0 ? fill(texts.notSelectedNoReferences, { count: count })
+      : fill(texts.notSelected, { count: count, max: max });
+  }
+
   function toast(text, options) {
     if (window.atelierToast) {
       window.atelierToast(text, options);
@@ -695,7 +701,7 @@
         }).length;
         refresh(true);
         var text = fill(texts.uploaded, { count: paths.length });
-        toast(skipped ? text + " " + fill(texts.notSelected, { count: skipped, max: maximum() }) : text);
+        toast(skipped ? text + " " + notSelectedText(skipped) : text);
         return reloadLibrary();
       })
       .catch(function () {
@@ -867,7 +873,7 @@
       verifyTiles();
       refresh(true);
       if (skipped) {
-        toast(fill(texts.notSelected, { count: skipped, max: maximum() }));
+        toast(notSelectedText(skipped));
       }
     }
     if (refs.length || params.has("from")) {
@@ -961,7 +967,7 @@
     }
     event.preventDefault();
     if (!addReference(link.getAttribute("data-use-reference"))) {
-      toast(fill(texts.notSelected, { count: 1, max: maximum() }));
+      toast(notSelectedText(1));
     }
     refresh(true);
     var dialog = link.closest("dialog") || document.getElementById("lightbox");

@@ -303,6 +303,7 @@
   "generate.uploading": "Yükleniyor …",
   "generate.uploaded": "{count} dosya {folder}/ klasörüne yüklendi.",
   "generate.not_selected": "{count} dosya seçilmedi: Bu model en fazla {max} referans alır.",
+  "generate.not_selected_no_references": "{count} dosya seçilmedi: Bu model referans görsel almaz.",
   "generate.started": "İş başlatıldı",
   "generate.from_job_applied": "Ayarlar işten alındı.",
   "generate.shortcut": "Ctrl veya ⌘ + Enter",
