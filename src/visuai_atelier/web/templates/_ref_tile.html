@@ -1,6 +1,7 @@
-<div class="ref-tile" tabindex="0" data-path="{{ path }}" aria-keyshortcuts="ArrowLeft ArrowRight">
+<div class="ref-tile" tabindex="0" data-path="{{ path }}" title="{{ path }}" aria-keyshortcuts="ArrowLeft ArrowRight">
   <input type="hidden" name="references" value="{{ path }}">
   <img alt="" draggable="false"{% if path %} src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}"{% endif %}>
+  <span class="ref-missing">{{ t('generate.missing') }}</span>
   <button type="button" class="ref-number" data-action="first" title="{{ t('generate.make_first') }}" aria-label="{{ t('generate.make_first') }}">{{ number }}</button>
   <button type="button" class="ref-remove" data-action="remove" title="{{ t('generate.remove_reference') }}" aria-label="{{ t('generate.remove_reference') }}">✕</button>
   <span class="name">{{ path }}</span>

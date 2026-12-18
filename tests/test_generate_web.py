@@ -104,12 +104,32 @@ def generate(web, **overrides) -> str:
     return response.headers["location"].rsplit("/", 1)[-1]
 
 
+RADIO = re.compile(r'<input type="radio" name="([^"]+)" value="([^"]*)"([^>]*)>')
+
+
+def radio_values(page: str, name: str) -> list[str]:
+    values = [value for radio, value, _ in RADIO.findall(page) if radio == name]
+    assert values, f"no radios {name}"
+    return values
+
+
+def checked(page: str, name: str) -> str:
+    """The value of the one checked radio of a group; "" when none or several are checked."""
+    found = [value for radio, value, rest in RADIO.findall(page) if radio == name and re.search(r"\bchecked\b", rest)]
+    return found[0] if len(found) == 1 else ""
+
+
+def main_part(page: str) -> str:
+    """The page from the swapped part on, without the top bar and its forms."""
+    return page[page.index('id="generate-main"'):]
+
+
 # --- generate page and jobs -------------------------------------------------------------
 
 
 def test_generate_page_has_library_context(web):
     page = web.client.get("/projects/Film/generate").text
-    assert 'data-library-path="References/sheet.png"' in page
+    assert 'data-path="References/sheet.png"' in page
 
 
 def test_generate_page_has_form_and_token(web):
@@ -123,7 +143,7 @@ def test_generate_page_has_form_and_token(web):
 
 def test_generate_form_attributes_not_inherited(web):
     # Without this the price request inherits the form's hx-target/hx-select and replaces the page.
-    form_tag = re.search(r"<form class=\"generate\"[^>]*>", web.client.get("/projects/Film/generate").text)[0]
+    form_tag = re.search(r"<form class=\"job-card\"[^>]*>", web.client.get("/projects/Film/generate").text)[0]
     assert 'hx-disinherit="*"' in form_tag
 
 
@@ -243,10 +263,10 @@ def test_from_job_prefills_the_form(web):
     page = web.client.get(f"/projects/Film/generate?from={job_id}").text
     assert f'data-from-job="{job_id}"' in page
     assert "Prefilled prompt</textarea>" in page
-    assert re.search(r'<option value="gpt-image-2.6:sunburst" selected', page)
-    assert re.search(r'<option value="1:1" selected', page)
-    assert re.search(r'<option value="2K"[^>]* selected', page)
-    assert 'name="count" value="2"' in page
+    assert checked(page, "model") == "gpt-image-2.6:sunburst"
+    assert checked(page, "aspect") == "1:1"
+    assert checked(page, "tier") == "2K"
+    assert checked(page, "count") == "2"
     assert 'name="references" value="References/sheet.png"' in page
 
 
@@ -266,7 +286,7 @@ def test_from_job_with_a_model_that_is_gone_shows_a_valid_choice(web):
         conn.execute("UPDATE jobs SET family = 'gone', variant = '', aspect = '3:7', tier = 'Huge'")
     page = web.client.get(f"/projects/Film/generate?from={job_id}")
     assert page.status_code == 200
-    assert re.search(r'<option value="gpt-image-2.6:sunburst" selected', page.text)
+    assert checked(page.text, "model") == "gpt-image-2.6:sunburst"
 
 
 def test_from_job_of_another_project_is_404(web):
@@ -329,11 +349,11 @@ def test_generate_remembers_last_settings(web):
     wait_final(web.app, generate(web, model="gpt-image-2.6:flare", channel="adobe", aspect="9:16", tier="QHD",
                                  count="2"))
     page = web.client.get("/projects/Film/generate").text
-    assert re.search(r'<option value="gpt-image-2.6:flare" selected', page)
-    assert re.search(r'<option value="adobe" selected', page)
-    assert re.search(r'<option value="9:16" selected', page)
-    assert re.search(r'<option value="QHD" selected', page)
-    assert 'name="count" value="2"' in page
+    assert checked(page, "model") == "gpt-image-2.6:flare"
+    assert checked(page, "channel") == "adobe"
+    assert checked(page, "aspect") == "9:16"
+    assert checked(page, "tier") == "QHD"
+    assert checked(page, "count") == "2"
 
 
 def test_generate_without_key(client, settings):
@@ -895,7 +915,7 @@ def test_reference_picker_includes_subfolders(web):
 
 
 def test_estimate_uses_matching_tier_while_sizes_change(web):
-    # The aspect select fires the estimate before /sizes has replaced the tier options.
+    # A form whose size choice belongs to another aspect ratio still gets a price.
     response = web.client.post("/projects/Film/estimate", data=form(aspect="1:1", tier="Full HD"))
     assert "$0.010" in response.text
     [(model, payload)] = web.mcp.estimates
@@ -976,7 +996,7 @@ def test_selected_references_keep_their_order_after_an_error(web):
     assert response.status_code == 400
     assert [value for value in HIDDEN_REF.findall(response.text) if value] == refs
     assert NUMBER.findall(response.text) == ["1", "2"]
-    assert "2 of 16" in response.text
+    assert re.search(r'<span id="reference-count"[^>]*>2/16<', response.text)
 
 
 def test_job_keeps_the_submitted_reference_order(web):
@@ -991,7 +1011,7 @@ def test_reference_picker_has_no_named_checkboxes(web):
     assert not re.search(r'<input type="checkbox"[^>]*name="references"', page)
     assert 'class="ref-pick" value="References/sheet.png"' in page
     assert 'id="selected-references"' in page and 'id="ref-tile-template"' in page
-    assert "0 of 16" in page
+    assert re.search(r'<span id="reference-count"[^>]*>0/16<', page)
 
 
 def test_odd_reference_paths_round_trip(web):
@@ -1007,18 +1027,18 @@ def test_odd_reference_paths_round_trip(web):
                                            ("en", "image 1, image 2")])
 def test_reference_order_hint_translated(web, lang, expected):
     web.client.post("/language", data={"lang": lang})
-    assert expected in web.client.get("/projects/Film/generate").text
-
-
-def test_generate_page_loads_reference_script_outside_swapped_part(web):
     page = web.client.get("/projects/Film/generate").text
-    script = page.index(f'<script src="/static/references.js?v={__version__}" defer></script>')
-    main_start = page.index('<div id="generate-main">')
-    assert script > main_start and page.count('id="generate-main"') == 1
+    assert expected in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
+
+
+def test_generate_page_loads_its_script_outside_swapped_part(web):
+    page = web.client.get("/projects/Film/generate").text
+    script = page.index(f'<script src="/static/generate.js?v={__version__}" defer></script>')
+    assert page.count('id="generate-main"') == 1
     # the script sits after the swapped part, so an htmx swap never loads it twice
-    assert page.rindex("</form>", 0, page.index("</main>")) < script
+    main = page.index('<div id="generate-main">')
+    assert main < page.index("</form>", main) < script
     assert re.search(r'<textarea name="prompt"[^>]*data-autogrow', page)
-    assert web.client.get("/static/references.js").status_code == 200
 
 
 def test_selected_reference_tiles_have_no_arrow_buttons(web):
@@ -1034,6 +1054,102 @@ def test_selected_reference_tiles_have_no_arrow_buttons(web):
     assert page.count('data-action="remove"') == 3 and page.count('data-action="first"') == 3
 
 
+# --- job card and library ------------------------------------------------------------------
+
+
+def test_card_has_two_chip_rows_and_the_button_last(web):
+    page = main_part(web.client.get("/projects/Film/generate").text)
+    assert page.index('id="model-row"') < page.index('name="prompt"') < page.index('id="selected-references"') \
+        < page.index('id="image-row"') < page.index('type="submit"')
+
+
+def test_model_fields_returns_both_rows(web):
+    r = web.client.get("/projects/Film/model-fields", params={"provider": "google", "model": "nano-banana-3"})
+    assert r.text.lstrip().startswith('<div id="model-row"') and 'id="image-row" hx-swap-oob="true"' in r.text
+    assert 'name="thinking_level"' in r.text and 'name="quality"' not in r.text
+
+
+def test_radios_carry_labels(web):
+    page = model_fields(web, provider="openai", model="gpt-image-2.6:sunburst", channel="standard")
+    radios = re.findall(r'<input type="radio"[^>]*>', page)
+    assert radios and all('data-label="' in radio for radio in radios)
+    assert radio_values(page, "aspect") == ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]
+    assert radio_values(page, "tier") == ["HD", "Full HD", "QHD", "4K UHD"]
+    assert re.search(r'name="tier" value="Full HD" data-label="Full HD"', page)
+
+
+def test_count_grid_stops_at_the_model_maximum(web, monkeypatch):
+    assert radio_values(model_fields(web), "count") == [str(n) for n in range(1, 11)]
+    use_small_model(monkeypatch)
+    page = model_fields(web, provider="test", model="test-small", count="5")
+    assert radio_values(page, "count") == ["1", "2"]
+    assert checked(page, "count") == "2"
+
+
+def test_library_tabs_and_tiles(web):
+    (web.project / "Images" / "Shots").mkdir()
+    (web.project / "Images" / "Shots" / "frame.png").write_bytes(png_bytes())
+    page = web.client.get("/projects/Film/generate").text
+    library = page[page.index('<aside class="library'):page.index("</aside>")]
+    seg = re.search(r'<div class="seg"[^>]*>(.*?)</div>', library, re.S).group(1)
+    assert re.search(r'References\s*<span class="mono">2</span>', seg)
+    assert re.search(r'Recent\s*<span class="mono">2</span>', seg)
+    refs = library[library.index('data-library="refs"'):library.index('data-library="recent"')]
+    tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', refs).group(0)
+    assert 'data-folder="References"' in tile and 'data-name="sheet.png"' in tile
+    assert 'data-path="Images/Shots/frame.png"' in library[library.index('data-library="recent"'):]
+    assert library.count('class="ref-badge"') == 4 and library.count("data-lightbox=") == 4
+    assert re.search(r'<input type="search"', library) and 'type="file" name="files" multiple' in library
+    assert radio_values(library, "library-folder") == ["", "References", "Images/Shots"]
+
+
+def test_selected_references_render_in_order(web):
+    (web.project / "References" / "b.png").write_bytes(png_bytes(color="blue"))
+    response = web.client.post("/projects/Film/generate",
+                               data=form(prompt="   ", references=["References/b.png", "References/sheet.png"]))
+    assert response.status_code == 400
+    row = response.text[response.text.index('id="selected-references"'):response.text.index('id="ref-tile-template"')]
+    assert re.findall(r'<div class="ref-tile"[^>]*data-path="([^"]*)"', row) == ["References/b.png",
+                                                                               "References/sheet.png"]
+    assert NUMBER.findall(row) == ["1", "2"]
+    badges = dict(re.findall(r'data-path="([^"]*)"[^>]*>\s*<input type="checkbox"[^>]*>\s*'
+                             r'<span class="ref-badge">(\d*)</span>', response.text))
+    assert badges == {"References/b.png": "1", "References/sheet.png": "2"}
+
+
+def test_page_loads_generate_js_not_references_js(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert f'<script src="/static/generate.js?v={__version__}" defer></script>' in page
+    assert "references.js" not in page
+    assert web.client.get("/static/generate.js").status_code == 200
+    assert web.client.get("/static/references.js").status_code == 404
+
+
+def test_form_sends_without_javascript(web):
+    page = web.client.get("/projects/Film/generate").text
+    form_tag = re.search(r'<form class="job-card"[^>]*>', page).group(0)
+    assert 'method="post"' in form_tag and 'action="/projects/Film/generate"' in form_tag
+    card = page[page.index('<form class="job-card"'):page.index("</form>", page.index('<form class="job-card"'))]
+    assert re.search(r'<button type="submit" class="btn btn-primary"', card)
+    for name in ("provider", "model", "channel", "aspect", "tier", "count", "quality", "complexity"):
+        assert checked(card, name), name
+
+
+def test_model_fields_keep_the_button_disabled_without_key(client, settings):
+    create_project(settings, "Film")
+    fields = client.get("/projects/Film/model-fields").text
+    assert re.search(r'<button type="submit"[^>]*\bdisabled', fields)
+
+
+def test_page_has_the_texts_for_its_script(web):
+    web.client.post("/language", data={"lang": "de"})
+    page = web.client.get("/projects/Film/generate").text
+    texts = json.loads(re.search(r'<script type="application/json" id="generate-texts">(.*?)</script>', page,
+                                 re.S).group(1))
+    assert texts["started"] == "Auftrag gestartet" and texts["undo"] == "Rückgängig"
+    assert "References/" in texts["drop"]
+
+
 # --- model choice: provider → model → channel ---------------------------------------------
 
 
@@ -1043,27 +1159,21 @@ def model_fields(web, **params) -> str:
     return response.text
 
 
-def select_options(page: str, name: str) -> list[str]:
-    block = re.search(rf'<select name="{name}"[^>]*>(.*?)</select>', page, re.S)
-    assert block, f"no select {name}"
-    return re.findall(r'<option value="([^"]*)"', block.group(1))
-
-
-def selected(page: str, name: str) -> str:
-    block = re.search(rf'<select name="{name}"[^>]*>(.*?)</select>', page, re.S)
-    match = re.search(r'<option value="([^"]*)" selected', block.group(1))
-    return match.group(1) if match else ""
+def tier_labels(page: str) -> dict[str, str]:
+    """Text of each size radio's label, tags removed and spaces collapsed."""
+    found = re.findall(r'<input type="radio" name="tier" value="([^"]*)"[^>]*>(.*?)</label>', page, re.S)
+    return {tier: " ".join(re.sub(r"<[^>]+>", " ", label).split()) for tier, label in found}
 
 
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
-    assert select_options(page, "provider") == ["openai", "google", "bytedance", "minimax"]
-    assert selected(page, "provider") == "openai"
+    assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax"]
+    assert checked(page, "provider") == "openai"
     assert ">OpenAI<" in page
-    assert select_options(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
+    assert radio_values(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
                                              "gpt-image-2.5:flare", "gpt-image-2"]
     assert ">GPT Image 2.5 Flare<" in page
-    assert select_options(page, "channel") == ["standard", "adobe", "official"]
+    assert radio_values(page, "channel") == ["standard", "adobe", "official"]
     assert "up to 16 references" in page
     assert 'name="variant"' not in page
 
@@ -1073,41 +1183,41 @@ def test_model_fields_follow_the_model(web):
         "provider": "openai", "model": "gpt-image-2.5:flare", "channel": "standard", "quality": "max",
         "complexity": "high"})
     assert response.headers["HX-Trigger"] == "model-updated"
-    assert selected(response.text, "quality") == "max"
+    assert checked(response.text, "quality") == "max"
     assert 'name="complexity"' not in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
     assert 'name="quality"' not in page
-    assert select_options(page, "channel") == ["standard", "adobe", "official", "beta"]
+    assert radio_values(page, "channel") == ["standard", "adobe", "official", "beta"]
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="adobe", quality="max")
-    assert selected(page, "quality") == "high"
+    assert checked(page, "quality") == "high"
 
 
 def test_model_fields_keep_size_and_count(web):
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard", aspect="9:16",
                         tier="QHD", count="3")
-    assert selected(page, "aspect") == "9:16"
-    assert selected(page, "tier") == "QHD"
+    assert checked(page, "aspect") == "9:16"
+    assert checked(page, "tier") == "QHD"
     assert 'name="count" value="3"' in page
 
 
 def test_model_fields_request_carries_no_prompt(web):
     page = web.client.get("/projects/Film/generate").text
-    for name in ("provider", "model", "channel"):
-        tag = re.search(rf'<select name="{name}"[^>]*>', page).group(0)
-        assert 'hx-include="#model-fields"' in tag
-        assert 'hx-get="/projects/Film/model-fields"' in tag
+    for name in ("provider", "model", "channel", "aspect"):
+        tags = re.findall(rf'<input type="radio" name="{name}"[^>]*>', page)
+        assert tags and all('hx-include="#model-row, #image-row"' in tag for tag in tags)
+        assert all('hx-get="/projects/Film/model-fields"' in tag for tag in tags)
     fields = model_fields(web)
-    assert fields.lstrip().startswith('<div id="model-fields"')
+    assert fields.lstrip().startswith('<div id="model-row"')
     assert 'name="prompt"' not in fields
 
 
-def test_single_channel_model_has_no_channel_select(web, monkeypatch):
+def test_single_channel_model_has_no_channel_choice(web, monkeypatch):
     use_small_model(monkeypatch)
     page = model_fields(web, provider="test", model="test-small", channel="adobe")
-    assert '<select name="channel"' not in page
+    assert 'type="radio" name="channel"' not in page
     assert '<input type="hidden" name="channel" value="standard">' in page
     assert 'data-max-references="2"' in page
-    assert select_options(page, "style") == ["plain", "fancy"]
+    assert radio_values(page, "style") == ["plain", "fancy"]
 
 
 def test_gpt2_standard_count_three_sends_three_tasks(web):
@@ -1144,17 +1254,17 @@ def test_old_remembered_settings_open_the_default_model(web):
     response = web.client.get("/projects/Film/generate")
     assert response.status_code == 200
     page = response.text
-    assert selected(page, "model") == "gpt-image-2.6:sunburst"
-    assert selected(page, "channel") == "adobe"
-    assert selected(page, "aspect") == "9:16"
+    assert checked(page, "model") == "gpt-image-2.6:sunburst"
+    assert checked(page, "channel") == "adobe"
+    assert checked(page, "aspect") == "9:16"
 
 
 def test_generate_remembers_the_model_choice(web):
     wait_final(web.app, generate(web, model="gpt-image-2", channel="official", quality="medium"))
     page = web.client.get("/projects/Film/generate").text
-    assert selected(page, "model") == "gpt-image-2"
-    assert selected(page, "channel") == "official"
-    assert selected(page, "quality") == "medium"
+    assert checked(page, "model") == "gpt-image-2"
+    assert checked(page, "channel") == "official"
+    assert checked(page, "quality") == "medium"
 
 
 def test_estimate_follows_the_model(web):
@@ -1165,8 +1275,8 @@ def test_estimate_follows_the_model(web):
 
 
 def test_estimate_prices_what_the_new_model_fields_will_show(web):
-    # The model select fires the estimate before the model fields are swapped in: quality "max" is
-    # still in the form although GPT Image 2 Adobe shows "high".
+    # A form that still holds the previous model's settings: quality "max" is in the form although
+    # GPT Image 2 Adobe shows "high".
     response = web.client.post("/projects/Film/estimate", data=form(model="gpt-image-2", channel="adobe",
                                                                     quality="max"))
     [(model, payload)] = web.mcp.estimates
@@ -1175,8 +1285,10 @@ def test_estimate_prices_what_the_new_model_fields_will_show(web):
 
 
 def test_price_refreshes_after_model_change(web):
-    page = web.client.get("/projects/Film/generate").text
-    assert "model-updated from:body" in re.search(r'<div id="price"[^>]*>', page).group(0)
+    # The image row with the price comes along with every model change and loads its price itself.
+    fields = model_fields(web, provider="google", model="nano-banana-3")
+    image_row = fields[fields.index('<div id="image-row" hx-swap-oob="true"'):]
+    assert "load" in re.search(r'<div id="price"[^>]*>', image_row).group(0)
 
 
 def test_every_model_setting_has_a_label():
@@ -1206,11 +1318,10 @@ def test_generate_page_has_limit_notes(web):
     page = web.client.get("/projects/Film/generate").text
     assert re.search(r'<p id="reference-over"[^>]*\bhidden', page)
     assert re.search(r'<p id="prompt-over"[^>]*\bhidden', page)
-    fields = re.search(r'<div id="model-fields"[^>]*>', page, re.S).group(0)
-    assert 'data-max-prompt="32000"' in fields
+    fields = re.search(r'<div id="model-row"[^>]*>', page, re.S).group(0)
+    assert 'data-max-prompt="32000"' in fields and 'data-max-references="16"' in fields
     assert "{extra}" in re.search(r'data-over-references-text="([^"]*)"', fields).group(1)
-    hint = re.search(r'<span id="reference-hint"[^>]*>', page).group(0)
-    assert 'data-text="' in hint and "{max}" in hint
+    assert re.search(r'<span id="prompt-count"[^>]*>0 / 32\u202f000<', page)
 
 
 def test_prompt_line_breaks_count_once(web, monkeypatch):
@@ -1225,19 +1336,18 @@ def test_prompt_line_breaks_count_once(web, monkeypatch):
 
 
 def test_generate_button_sits_under_the_prompt(web):
-    page = web.client.get("/projects/Film/generate").text
+    page = main_part(web.client.get("/projects/Film/generate").text)
     prompt = page.index('<textarea name="prompt"')
-    row = page.index('<div class="submit-row">')
-    assert prompt < row < page.index('class="selected-references"')
-    assert row < page.index('id="prompt-over"') < page.index('<div id="price"')
-    assert page.index('<button type="submit"', row) < page.index('class="selected-references"')
+    assert prompt < page.index('id="prompt-over"') < page.index('id="selected-references"')
+    row = page.index('<div id="image-row"')
+    assert row < page.index('<div id="price"') < page.index('<button type="submit"', row)
 
 
 def test_prompt_field_has_no_maxlength(web):
     # maxlength would cut a pasted prompt silently; the note under the prompt and the server say it instead.
     page = web.client.get("/projects/Film/generate").text
     assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
-    assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/references.js").read_text()
+    assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/generate.js").read_text()
 
 
 # --- stage 2: Google, upscaled sizes ------------------------------------------------------
@@ -1245,10 +1355,10 @@ def test_prompt_field_has_no_maxlength(web):
 
 def test_google_offers_three_models(web):
     page = model_fields(web, provider="google", model="", channel="")
-    assert select_options(page, "model") == ["nano-banana-3", "nano-banana-2.1", "nano-banana-2-lite"]
+    assert radio_values(page, "model") == ["nano-banana-3", "nano-banana-2.1", "nano-banana-2-lite"]
     assert ">Nano Banana 2 Lite<" in page
-    assert select_options(page, "channel") == ["standard", "official"]
-    assert selected(page, "thinking_level") == "high"
+    assert radio_values(page, "channel") == ["standard", "official"]
+    assert checked(page, "thinking_level") == "high"
     assert "up to 14 references" in page
     assert "upscaled" not in page
 
@@ -1256,11 +1366,9 @@ def test_google_offers_three_models(web):
 def test_lite_marks_upscaled_sizes(web):
     page = model_fields(web, provider="google", model="nano-banana-2-lite", channel="", aspect="16:9",
                         tier="Full HD")
-    assert '<select name="channel"' not in page
-    assert ">HD · 1280×720</option>" in page
-    assert ">Full HD · 1920×1080 · upscaled</option>" in page
-    assert ">QHD · 2560×1440 · upscaled</option>" in page
-    assert ">4K UHD · 3840×2160 · upscaled</option>" in page
+    assert 'type="radio" name="channel"' not in page
+    assert tier_labels(page) == {"HD": "HD 1280 × 720", "Full HD": "Full HD upscaled 1920 × 1080",
+                                 "QHD": "QHD upscaled 2560 × 1440", "4K UHD": "4K UHD upscaled 3840 × 2160"}
 
 
 def test_sizes_endpoint_marks_for_the_model(web):
@@ -1271,9 +1379,9 @@ def test_sizes_endpoint_marks_for_the_model(web):
     assert "upscaled" not in web.client.get("/sizes", params={"aspect": "1:1"}).text
 
 
-def test_aspect_select_sends_the_model(web):
+def test_aspect_radios_send_the_model(web):
     page = web.client.get("/projects/Film/generate").text
-    assert 'hx-include="#model-fields"' in re.search(r'<select name="aspect"[^>]*>', page).group(0)
+    assert 'hx-include="#model-row, #image-row"' in re.search(r'<input type="radio" name="aspect"[^>]*>', page).group(0)
 
 
 def test_gpt_sizes_not_marked(web):
@@ -1282,7 +1390,7 @@ def test_gpt_sizes_not_marked(web):
         "provider": "openai", "model": "gpt-image-2", "channel": "standard", "aspect": "16:9", "tier": "4K UHD",
         "count": "1"})
     page = web.client.get("/projects/Film/generate").text
-    assert selected(page, "model") == "gpt-image-2"
+    assert checked(page, "model") == "gpt-image-2"
     assert "upscaled" not in page
 
 
@@ -1319,9 +1427,9 @@ SEEDREAM_MODELS = ["doubao-seedream-5-5", "doubao-seedream-5-0-pro", "doubao-see
 
 def test_bytedance_offers_four_models(web):
     page = model_fields(web, provider="bytedance", model="", channel="")
-    assert select_options(page, "model") == SEEDREAM_MODELS
+    assert radio_values(page, "model") == SEEDREAM_MODELS
     assert ">Seedream 5.0 Flash<" in page
-    assert '<select name="channel"' not in page
+    assert 'type="radio" name="channel"' not in page
     assert '<input type="hidden" name="channel" value="standard">' in page
     assert "up to 10 references" in page
     lite = model_fields(web, provider="bytedance", model="doubao-seedream-5-0-lite", channel="")
@@ -1330,17 +1438,17 @@ def test_bytedance_offers_four_models(web):
 
 def test_minimax_offers_two_models(web):
     page = model_fields(web, provider="minimax", model="", channel="")
-    assert select_options(page, "model") == ["minimax-h3-image", "minimax-h3-image:highspeed"]
+    assert radio_values(page, "model") == ["minimax-h3-image", "minimax-h3-image:highspeed"]
     assert ">MiniMax H3 Highspeed<" in page
-    assert '<select name="channel"' not in page
+    assert 'type="radio" name="channel"' not in page
     assert "up to 16 references" in page
 
 
 @pytest.mark.parametrize("model", ["doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash"])
 def test_pro_and_flash_mark_4k_uhd(web, model):
     page = model_fields(web, provider="bytedance", model=model, channel="", aspect="16:9", tier="QHD")
-    assert ">QHD · 2560×1440</option>" in page
-    assert ">4K UHD · 3840×2160 · upscaled</option>" in page
+    assert tier_labels(page)["QHD"] == "QHD 2560 × 1440"
+    assert tier_labels(page)["4K UHD"] == "4K UHD upscaled 3840 × 2160"
     assert page.count("upscaled") == 1
 
 
@@ -1349,15 +1457,15 @@ def test_pro_and_flash_mark_4k_uhd(web, model):
     ("minimax", "minimax-h3-image"), ("minimax", "minimax-h3-image:highspeed")])
 def test_other_new_models_mark_nothing(web, provider, model):
     page = model_fields(web, provider=provider, model=model, channel="", aspect="16:9", tier="4K UHD")
-    assert selected(page, "model") == model
-    assert ">4K UHD · 3840×2160</option>" in page
+    assert checked(page, "model") == model
+    assert tier_labels(page)["4K UHD"] == "4K UHD 3840 × 2160"
     assert "upscaled" not in page
 
 
 def test_minimax_shows_prompt_enhancement_on(web):
     page = model_fields(web, provider="minimax", model="minimax-h3-image", channel="")
-    assert select_options(page, "prompt_enhancement") == ["on", "off"]
-    assert selected(page, "prompt_enhancement") == "on"
+    assert radio_values(page, "prompt_enhancement") == ["on", "off"]
+    assert checked(page, "prompt_enhancement") == "on"
     assert "Prompt enhancement" in page
     assert 'name="prompt_enhancement"' not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
 

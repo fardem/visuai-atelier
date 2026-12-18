@@ -1,0 +1,43 @@
+{% from "_icons.html" import icon_upload, icon_expand, icon_search %}
+{% macro library_tile(image, group) %}{% set number = selected_references.index(image.rel_path) + 1 if image.rel_path in selected_references else '' %}
+<label class="tile pick" data-path="{{ image.rel_path }}" data-folder="{{ image.folder }}" data-name="{{ image.name }}" title="{{ image.rel_path }}">
+  <input type="checkbox" class="ref-pick" value="{{ image.rel_path }}"{% if number %} checked{% endif %}>
+  <span class="ref-badge">{{ number }}</span>
+  <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="">
+  <span class="tile-caption"><span class="tile-name">{{ image.name }}</span><span class="tile-folder">{{ image.folder }}</span></span>
+  <span class="tile-tools"><a class="icon" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" target="_blank" rel="noopener" data-lightbox="{{ group }}" title="{{ t('library.enlarge') }}" aria-label="{{ t('library.enlarge') }}">{{ icon_expand() }}</a></span>
+</label>
+{% endmacro %}
+<aside class="library card" aria-label="{{ t('library.title') }}">
+  <div class="library-head">
+    <div class="seg">
+      <label><input type="radio" name="library-view" value="refs" checked>{{ t('library.references') }} <span class="mono">{{ library_refs | length }}</span></label>
+      <label><input type="radio" name="library-view" value="recent">{{ t('library.recent') }} <span class="mono">{{ library_recent | length }}</span></label>
+    </div>
+    <label class="library-search">{{ icon_search() }}<input type="search" placeholder="{{ t('library.search') }}" aria-label="{{ t('library.search') }}" autocomplete="off"></label>
+    <div class="chip folder-chip" data-chip="library-folder">
+      <button type="button" class="chip-button" aria-expanded="false" aria-controls="folder-panel">
+        <span class="chip-label">{{ t('library.folder') }}</span>
+        <span class="chip-value">{{ t('library.all') }}</span>
+      </button>
+      <div class="chip-panel is-end" id="folder-panel" hidden>
+        <label><input type="radio" name="library-folder" value="" data-label="{{ t('library.all') }}" checked>{{ t('library.all') }}</label>
+        {% for folder, count in library_folders %}<label><input type="radio" name="library-folder" value="{{ folder }}" data-label="{{ folder }}">{{ folder }}<small>{{ count }}</small></label>
+        {% endfor %}
+      </div>
+    </div>
+    <form class="library-upload" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data">
+      <label class="btn">{{ icon_upload() }}{{ t('generate.upload_button') }}<input type="file" name="files" multiple id="library-files" class="visually-hidden" accept="image/png,image/jpeg,image/webp"></label>
+      <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
+    </form>
+  </div>
+  <p class="library-full" hidden>{{ t('generate.reference_limit', max=max_references) }}</p>
+  <div class="library-grid" data-library="refs">
+    {% for image in library_refs %}{{ library_tile(image, 'refs') }}{% else %}<p class="library-empty">{{ t('library.empty') }}</p>{% endfor %}
+  </div>
+  <div class="library-grid" data-library="recent" hidden>
+    {% for image in library_recent %}{{ library_tile(image, 'recent') }}{% else %}<p class="library-empty">{{ t('library.empty') }}</p>{% endfor %}
+  </div>
+  <p class="library-none" hidden>{{ t('library.no_match') }}</p>
+  <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
+</aside>

@@ -1,0 +1,44 @@
+{% set caps = choice.capabilities %}
+{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #image-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
+<div id="image-row"{% if oob %} hx-swap-oob="true"{% endif %} class="job-row">
+  <div class="chip" data-chip="aspect">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="aspect-panel">
+      <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
+      {% set w, h = values.aspect.split(':') %}<span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>
+      <span class="chip-value">{{ values.aspect }}</span>
+    </button>
+    <div class="chip-panel aspect-panel" id="aspect-panel" hidden>
+      {% for a in aspects %}{% set w, h = a.split(':') %}<label><input type="radio" name="aspect" value="{{ a }}" data-label="{{ a }}" {{ refresh }}{% if a == values.aspect %} checked{% endif %}><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>{{ a }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="chip" data-chip="tier">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="tier-panel">
+      <span class="visually-hidden">{{ t('generate.size') }}:</span>
+      <span class="chip-value">{{ values.tier }}</span>
+    </button>
+    <div class="chip-panel tier-panel" id="tier-panel" hidden>
+      {% for option in tiers %}<label><input type="radio" name="tier" value="{{ option.tier }}" data-label="{{ option.tier }}"{% if option.tier == values.tier %} checked{% endif %}>{{ option.tier }}{% if caps.max_pixels and option.width * option.height > caps.max_pixels %} <span class="tier-note">{{ t('generate.upscaled') }}</span>{% endif %}<small>{{ option.width }} × {{ option.height }}</small></label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="chip" data-chip="count">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="count-panel">
+      <span class="chip-label">{{ t('generate.count') }}</span>
+      <span class="chip-value">{{ values.count }}</span>
+    </button>
+    <div class="chip-panel count-panel" id="count-panel" hidden>
+      {% for n in range(1, caps.max_count + 1) %}<label><input type="radio" name="count" value="{{ n }}" data-label="{{ n }}"{% if n | string == values.count %} checked{% endif %}>{{ n }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="send">
+    {# Radios with hx-get bring a new image row, whose price loads itself; the prompt does not change the price. #}
+    <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
+         hx-trigger="load, change[!target.hasAttribute('hx-get') && target.name !== 'prompt'] from:closest form">
+      <span class="muted">{{ t('generate.price_loading') }}</span>
+      <input type="hidden" name="estimated_credits" value="">
+    </div>
+    <button type="submit" class="btn btn-primary" aria-keyshortcuts="Control+Enter Meta+Enter" title="{{ t('generate.shortcut') }}"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
+  </div>
+</div>

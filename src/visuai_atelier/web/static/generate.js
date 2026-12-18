@@ -1,0 +1,1037 @@
+// Generate page: job card, library, uploads from the file explorer and a draft per project; handlers
+// sit on the document because htmx replaces #model-row, #image-row and #generate-main.
+(function () {
+  "use strict";
+
+  var HEIGHT_KEY = "atelier.promptHeight";
+  var DRAFT_PREFIX = "atelier.draft.";
+  var SAVE_MS = 300; // the draft is written at most this often
+  var PROMPT_LINES = 12; // the prompt grows up to this many lines, then scrolls
+  var HOLD_MS = 250; // a finger holds a reference this long before it can be dragged
+  var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
+  var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
+  var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
+
+  var texts = {};
+  var ready = false; // false while a draft is being put back: no saving in between
+  var saveTimer = null;
+  var drag = null;
+  var lastHeight = null;
+  var pendingFocus = null;
+  var dropTimer = null;
+  var innerDrag = false;
+
+  /* ---- Lookups ---- */
+
+  function form() {
+    return document.querySelector("form.job-card");
+  }
+
+  function row() {
+    return document.getElementById("selected-references");
+  }
+
+  function modelRow() {
+    return document.getElementById("model-row");
+  }
+
+  function library() {
+    return document.querySelector("aside.library");
+  }
+
+  function promptField() {
+    return document.querySelector("textarea[data-autogrow]");
+  }
+
+  function tiles() {
+    var current = row();
+    return current ? Array.prototype.slice.call(current.querySelectorAll(".ref-tile")) : [];
+  }
+
+  function picks() {
+    return Array.prototype.slice.call(document.querySelectorAll("input.ref-pick"));
+  }
+
+  function tileFor(path) {
+    return tiles().filter(function (tile) {
+      return tile.getAttribute("data-path") === path;
+    })[0];
+  }
+
+  function maximum() {
+    var current = row();
+    var max = current ? parseInt(current.getAttribute("data-max"), 10) : NaN;
+    return isNaN(max) ? 16 : max;
+  }
+
+  function checkedValue(name) {
+    var radio = document.querySelector('input[type="radio"][name="' + name + '"]:checked');
+    return radio ? radio.value : "";
+  }
+
+  function fill(text, values) {
+    Object.keys(values).forEach(function (key) {
+      text = text.replace("{" + key + "}", String(values[key]));
+    });
+    return text;
+  }
+
+  // Same grouping as grouped() in web/deps.py: a narrow no-break space every three digits.
+  function grouped(number) {
+    return String(number).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+  }
+
+  function thumbUrl(path) {
+    var project = form().getAttribute("data-project");
+    return "/thumbs/" + encodeURIComponent(project) + "/" + encodeURIComponent(path).replace(/%2F/g, "/");
+  }
+
+  function toast(text, options) {
+    if (window.atelierToast) {
+      window.atelierToast(text, options);
+    }
+  }
+
+  function showNote(id, text) {
+    var note = document.getElementById(id);
+    if (note) {
+      note.hidden = !text;
+      note.textContent = text || "";
+    }
+  }
+
+  /* ---- Limits, numbers and the Generate button ---- */
+
+  // The chosen model's reference limit onto the row and the library note.
+  function applyLimits() {
+    var fields = modelRow();
+    var current = row();
+    if (!fields || !current) {
+      return;
+    }
+    current.setAttribute("data-max", fields.getAttribute("data-max-references"));
+    var full = document.querySelector(".library-full");
+    if (full) {
+      full.textContent = fields.getAttribute("data-limit-text");
+    }
+  }
+
+  // Only a button this script disabled is enabled again: without an API key it stays disabled.
+  function blockSubmit(blocked) {
+    var current = form();
+    var button = current ? current.querySelector('button[type="submit"]') : null;
+    if (!button) {
+      return;
+    }
+    if (blocked && !button.disabled) {
+      button.disabled = true;
+      button.setAttribute("data-limit-blocked", "");
+    } else if (!blocked && button.hasAttribute("data-limit-blocked")) {
+      button.removeAttribute("data-limit-blocked");
+      button.disabled = false;
+    }
+  }
+
+  // References past the model's limit, missing references and a prompt longer than the model takes
+  // are marked and block Generate; nothing is removed or shortened.
+  function checkLimits() {
+    var fields = modelRow();
+    if (!fields) {
+      return;
+    }
+    var max = maximum();
+    var list = tiles();
+    var extra = Math.max(0, list.length - max);
+    list.forEach(function (tile, index) {
+      tile.classList.toggle("over-limit", index >= max);
+    });
+    showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    var missing = list.some(function (tile) {
+      return tile.classList.contains("is-missing");
+    });
+    var missingNote = document.getElementById("reference-missing");
+    if (missingNote) {
+      missingNote.hidden = !missing;
+    }
+    var field = promptField();
+    var maxPrompt = parseInt(fields.getAttribute("data-max-prompt"), 10);
+    var length = field ? Array.from(field.value).length : 0; // characters as the server counts them
+    var tooLong = !isNaN(maxPrompt) && length > maxPrompt;
+    showNote("prompt-over",
+      tooLong ? fill(fields.getAttribute("data-over-prompt-text"), { length: length, max: maxPrompt }) : "");
+    var count = document.getElementById("prompt-count");
+    if (count && !isNaN(maxPrompt)) {
+      count.textContent = grouped(length) + " / " + grouped(maxPrompt);
+      count.classList.toggle("is-over", tooLong);
+    }
+    blockSubmit(extra > 0 || missing || tooLong);
+  }
+
+  function showClear() {
+    var field = promptField();
+    var clear = document.querySelector('[data-action="clear-draft"]');
+    if (clear && field) {
+      clear.hidden = !field.value && tiles().length === 0;
+    }
+  }
+
+  // Numbers in the row and on the library tiles, the counter, the limit; with setChanged the
+  // form hears a change, so the price follows the new set of references.
+  function refresh(setChanged) {
+    var current = row();
+    if (!current) {
+      return;
+    }
+    applyLimits();
+    var list = tiles();
+    var max = maximum();
+    var full = list.length >= max;
+    var numbers = {};
+    list.forEach(function (tile, index) {
+      tile.querySelector(".ref-number").textContent = String(index + 1);
+      numbers[tile.getAttribute("data-path")] = index + 1;
+    });
+    picks().forEach(function (box) {
+      var number = numbers[box.value];
+      var tile = box.closest(".tile");
+      box.checked = !!number;
+      box.disabled = !number && full;
+      if (tile) {
+        tile.classList.toggle("is-dimmed", !number && full);
+        tile.querySelector(".ref-badge").textContent = number ? String(number) : "";
+      }
+    });
+    var note = document.querySelector(".library-full");
+    if (note) {
+      note.hidden = !full || max === 0;
+    }
+    var counter = document.getElementById("reference-count");
+    if (counter) {
+      counter.textContent = list.length + "/" + max;
+    }
+    var strip = current.closest(".ref-strip");
+    if (strip) {
+      strip.classList.toggle("is-empty", list.length === 0);
+    }
+    showClear();
+    checkLimits();
+    if (setChanged && form()) {
+      form().dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    scheduleSave();
+  }
+
+  /* ---- Reference row ---- */
+
+  function newTile(path, src) {
+    var template = document.getElementById("ref-tile-template");
+    var tile = template.content.firstElementChild.cloneNode(true);
+    tile.setAttribute("data-path", path);
+    tile.setAttribute("title", path);
+    tile.querySelector('input[name="references"]').value = path;
+    tile.querySelector(".name").textContent = path;
+    tile.querySelector("img").src = src || thumbUrl(path);
+    return tile;
+  }
+
+  // false when the row is full; a reference already in the row counts as added
+  function addReference(path, src) {
+    var current = row();
+    if (!current || !path) {
+      return false;
+    }
+    if (tileFor(path)) {
+      return true;
+    }
+    if (tiles().length >= maximum()) {
+      return false;
+    }
+    current.appendChild(newTile(path, src));
+    return true;
+  }
+
+  // A draft may hold more references than the model takes: they are kept and marked, as after a model change.
+  function setReferences(paths) {
+    tiles().forEach(function (tile) {
+      tile.remove();
+    });
+    var current = row();
+    paths.forEach(function (path) {
+      if (typeof path === "string" && path && !tileFor(path)) {
+        current.appendChild(newTile(path));
+      }
+    });
+  }
+
+  function libraryThumb(box) {
+    var img = box.closest(".tile") ? box.closest(".tile").querySelector("img") : null;
+    return img && img.complete && img.naturalWidth ? img.currentSrc || img.src : "";
+  }
+
+  document.addEventListener("change", function (event) {
+    var box = event.target;
+    if (!box.classList || !box.classList.contains("ref-pick") || !row()) {
+      return;
+    }
+    var tile = tileFor(box.value);
+    if (box.checked && !tile && !addReference(box.value, libraryThumb(box))) {
+      box.checked = false;
+    } else if (!box.checked && tile) {
+      tile.remove();
+    }
+    refresh(true);
+  });
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest(".ref-tile [data-action]") : null;
+    var current = row();
+    if (!button || !current || !current.contains(button)) {
+      return;
+    }
+    var tile = button.closest(".ref-tile");
+    if (button.getAttribute("data-action") === "first") {
+      current.insertBefore(tile, current.firstElementChild);
+      refresh(false);
+    } else if (button.getAttribute("data-action") === "remove") {
+      tile.remove();
+      refresh(true);
+    }
+  });
+
+  // A focused reference moves one place with the left and right arrow keys.
+  document.addEventListener("keydown", function (event) {
+    var tile = event.target;
+    var current = row();
+    if (!current || !tile.classList || !tile.classList.contains("ref-tile") || tile.parentNode !== current) {
+      return;
+    }
+    if (event.key === "ArrowLeft" && tile.previousElementSibling) {
+      current.insertBefore(tile, tile.previousElementSibling);
+      tile.focus();
+    } else if (event.key === "ArrowRight" && tile.nextElementSibling) {
+      current.insertBefore(tile.nextElementSibling, tile);
+    } else if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    event.preventDefault();
+    refresh(false);
+  });
+
+  // A thumbnail that does not load belongs to a moved or deleted file; image errors do not bubble,
+  // so the listener captures them.
+  function markMissing(tile) {
+    if (tile && !tile.classList.contains("is-missing")) {
+      tile.classList.add("is-missing");
+      checkLimits();
+    }
+  }
+
+  document.addEventListener("error", function (event) {
+    if (event.target.tagName === "IMG" && event.target.getAttribute("src")) {
+      markMissing(event.target.closest(".ref-tile"));
+    }
+  }, true);
+
+  // The browser shows a cached thumbnail of a deleted file without asking, so each tile in the row
+  // asks the server once.
+  function verifyTiles() {
+    tiles().forEach(function (tile) {
+      var src = tile.querySelector("img").getAttribute("src");
+      if (!src || tile.hasAttribute("data-verified")) {
+        return;
+      }
+      tile.setAttribute("data-verified", "");
+      fetch(src, { cache: "no-cache", credentials: "same-origin" }).then(function (response) {
+        if (response.status === 404) {
+          markMissing(tile);
+        }
+      }, function () {
+        // offline: the image error, if any, marks the tile
+      });
+    });
+  }
+
+  /* ---- Dragging references with mouse, pen or finger ---- */
+  // The mouse drags at once, a finger only after a short hold, so a swipe over the row still scrolls the page.
+
+  function startDrag() {
+    var tile = drag.tile;
+    var box = tile.getBoundingClientRect();
+    var ghost = tile.cloneNode(true);
+    ghost.classList.add("ref-ghost");
+    ghost.removeAttribute("tabindex");
+    ghost.setAttribute("aria-hidden", "true");
+    var field = ghost.querySelector('input[name="references"]');
+    if (field) {
+      field.remove();
+    }
+    ghost.style.left = box.left + "px";
+    ghost.style.top = box.top + "px";
+    ghost.style.width = box.width + "px";
+    document.body.appendChild(ghost);
+    tile.classList.add("dragging");
+    document.body.classList.add("ref-dragging");
+    drag.ghost = ghost;
+    drag.active = true;
+    try {
+      tile.setPointerCapture(drag.pointerId);
+    } catch (error) {
+      // the pointer is already gone; the next pointer event ends the drag
+    }
+    follow();
+  }
+
+  function follow() {
+    drag.ghost.style.transform = "translate(" + (drag.lastX - drag.x) + "px, " + (drag.lastY - drag.y) + "px)";
+    var current = row();
+    if (!current || drag.tile.parentNode !== current) {
+      return; // the row was replaced meanwhile
+    }
+    var area = current.getBoundingClientRect();
+    if (drag.lastY < area.top - 60 || drag.lastY > area.bottom + 60) {
+      return; // far from the row: the reference keeps its place
+    }
+    var nearest = null;
+    var best = Infinity;
+    tiles().forEach(function (tile) {
+      if (tile === drag.tile) {
+        return;
+      }
+      var box = tile.getBoundingClientRect();
+      var centerX = box.left + box.width / 2;
+      var distance = Math.pow(drag.lastX - centerX, 2) + Math.pow(drag.lastY - (box.top + box.height / 2), 2);
+      if (distance < best) {
+        best = distance;
+        nearest = { tile: tile, centerX: centerX };
+      }
+    });
+    if (!nearest) {
+      return;
+    }
+    var before = drag.lastX < nearest.centerX ? nearest.tile : nearest.tile.nextElementSibling;
+    if (before !== drag.tile && before !== drag.tile.nextElementSibling) {
+      current.insertBefore(drag.tile, before);
+      refresh(false);
+    }
+  }
+
+  function endDrag() {
+    if (!drag) {
+      return;
+    }
+    clearTimeout(drag.timer);
+    if (drag.active) {
+      drag.ghost.remove();
+      drag.tile.classList.remove("dragging");
+      document.body.classList.remove("ref-dragging");
+      drag.tile.focus({ preventScroll: true });
+      refresh(false);
+    }
+    drag = null;
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var current = row();
+    var tile = event.target.closest ? event.target.closest(".ref-tile") : null;
+    if (drag || !current || !tile || tile.parentNode !== current || event.button !== 0 ||
+        event.target.closest("button")) {
+      return;
+    }
+    drag = {
+      tile: tile,
+      pointerId: event.pointerId,
+      touch: event.pointerType !== "mouse",
+      x: event.clientX,
+      y: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      active: false,
+      timer: null,
+    };
+    if (drag.touch) {
+      drag.timer = setTimeout(function () {
+        if (drag && !drag.active) {
+          startDrag();
+        }
+      }, HOLD_MS);
+    }
+  });
+
+  document.addEventListener("pointermove", function (event) {
+    if (!drag || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (!drag.active) {
+      var moved = Math.max(Math.abs(drag.lastX - drag.x), Math.abs(drag.lastY - drag.y));
+      if (drag.touch && moved > TOUCH_SLOP) {
+        endDrag(); // a swipe: let the page scroll
+      } else if (!drag.touch && moved >= MOUSE_START) {
+        startDrag();
+      }
+      return;
+    }
+    event.preventDefault();
+    follow();
+  });
+
+  document.addEventListener("pointerup", function (event) {
+    if (drag && event.pointerId === drag.pointerId) {
+      endDrag();
+    }
+  });
+
+  document.addEventListener("pointercancel", function (event) {
+    if (drag && event.pointerId === drag.pointerId) {
+      endDrag();
+    }
+  });
+
+  // While a finger drags, the page must not scroll and no context menu may open.
+  document.addEventListener("touchmove", function (event) {
+    if (drag && drag.active) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+
+  document.addEventListener("contextmenu", function (event) {
+    if (drag && event.target.closest && event.target.closest(".ref-tile")) {
+      event.preventDefault();
+    }
+  });
+
+  /* ---- Prompt ---- */
+
+  function savedHeight() {
+    try {
+      return parseFloat(window.localStorage.getItem(HEIGHT_KEY)) || 0;
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  function saveHeight(height) {
+    try {
+      window.localStorage.setItem(HEIGHT_KEY, String(Math.round(height)));
+    } catch (error) {
+      // private mode: the height is simply not remembered
+    }
+  }
+
+  // Grows with the text from its base height up to PROMPT_LINES lines; a height dragged by hand is the new base.
+  function grow(field) {
+    var style = window.getComputedStyle(field);
+    var base = savedHeight() || parseFloat(field.getAttribute("data-start-height"));
+    var frame = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + field.offsetHeight - field.clientHeight;
+    var cap = Math.max(base, PROMPT_LINES * (parseFloat(style.lineHeight) || 22) + frame);
+    field.style.height = "auto";
+    var wanted = field.scrollHeight + field.offsetHeight - field.clientHeight;
+    field.style.height = Math.min(Math.max(wanted, base), cap) + "px";
+    lastHeight = field.offsetHeight;
+  }
+
+  document.addEventListener("input", function (event) {
+    if (event.target.matches && event.target.matches("textarea[data-autogrow]")) {
+      grow(event.target);
+      showClear();
+      checkLimits();
+      scheduleSave();
+    }
+  });
+
+  document.addEventListener("pointerup", function () {
+    var field = promptField();
+    if (field && lastHeight !== null && Math.abs(field.offsetHeight - lastHeight) > 2) {
+      saveHeight(field.offsetHeight);
+      lastHeight = field.offsetHeight;
+    }
+  });
+
+  /* ---- Library: view, filter, folder ---- */
+
+  function applyFilter() {
+    var shelf = library();
+    if (!shelf) {
+      return;
+    }
+    var view = checkedValue("library-view") || "refs";
+    var folder = checkedValue("library-folder");
+    var search = shelf.querySelector('input[type="search"]');
+    var query = search ? search.value.trim().toLowerCase() : "";
+    var shown = 0;
+    var total = 0;
+    Array.prototype.forEach.call(shelf.querySelectorAll("[data-library]"), function (grid) {
+      var active = grid.getAttribute("data-library") === view;
+      grid.hidden = !active;
+      Array.prototype.forEach.call(grid.querySelectorAll(".tile[data-path]"), function (tile) {
+        var text = (tile.getAttribute("data-name") + " " + tile.getAttribute("data-folder")).toLowerCase();
+        var match = (!folder || tile.getAttribute("data-folder") === folder) && text.indexOf(query) !== -1;
+        tile.hidden = !match;
+        if (active) {
+          total += 1;
+          shown += match ? 1 : 0;
+        }
+      });
+    });
+    var none = shelf.querySelector(".library-none");
+    if (none) {
+      none.hidden = total === 0 || shown > 0;
+    }
+  }
+
+  // ui.js writes the chip's value on a change event, so the folder radio is checked and a change dispatched.
+  function setFolder(folder) {
+    var radio = Array.prototype.filter.call(document.querySelectorAll('input[name="library-folder"]'), function (input) {
+      return input.value === folder;
+    })[0];
+    if (radio && !radio.checked) {
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+
+  function libraryState() {
+    var search = library() ? library().querySelector('input[type="search"]') : null;
+    return { view: checkedValue("library-view"), folder: checkedValue("library-folder"), query: search ? search.value : "" };
+  }
+
+  function restoreLibrary(state) {
+    var shelf = library();
+    if (!shelf) {
+      return;
+    }
+    var view = shelf.querySelector('input[name="library-view"][value="' + state.view + '"]');
+    if (view) {
+      view.checked = true;
+    }
+    var search = shelf.querySelector('input[type="search"]');
+    if (search) {
+      search.value = state.query;
+    }
+    setFolder(state.folder);
+    applyFilter();
+  }
+
+  function reloadLibrary() {
+    var state = libraryState();
+    return htmx.ajax("GET", window.location.pathname, { select: "aside.library", target: "aside.library", swap: "outerHTML" })
+      .then(function () {
+        restoreLibrary(state);
+        refresh(false);
+      });
+  }
+
+  document.addEventListener("change", function (event) {
+    var name = event.target.name;
+    if (name === "library-view" || name === "library-folder") {
+      applyFilter();
+      scheduleSave();
+    } else if (event.target.id === "library-files") {
+      upload(event.target.files);
+      event.target.value = "";
+    } else if (form() && form().contains(event.target)) {
+      scheduleSave();
+    }
+  });
+
+  document.addEventListener("input", function (event) {
+    if (event.target.type === "search" && library() && library().contains(event.target)) {
+      applyFilter();
+    }
+  });
+
+  /* ---- Uploads from the file explorer ---- */
+
+  function hasFiles(event) {
+    var types = event.dataTransfer ? event.dataTransfer.types : null;
+    return !innerDrag && !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
+  }
+
+  function dropZone(target) {
+    return target.closest ? target.closest("form.job-card, aside.library") : null;
+  }
+
+  function markDrop(zone) {
+    Array.prototype.forEach.call(document.querySelectorAll(".is-drop"), function (element) {
+      if (element !== zone) {
+        element.classList.remove("is-drop");
+      }
+    });
+    if (zone) {
+      zone.classList.add("is-drop");
+    }
+  }
+
+  // Paths come back in upload order; they join the row at the end while it has room.
+  function upload(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    var target = document.querySelector("form.library-upload");
+    if (!files.length || !target || !row()) {
+      return;
+    }
+    var data = new FormData();
+    files.forEach(function (file) {
+      data.append("files", file, file.name);
+    });
+    var busy = toastBusy();
+    fetch(target.action, { method: "POST", body: data, headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (response) {
+        return response.json().catch(function () {
+          return {};
+        }).then(function (body) {
+          return { ok: response.ok, body: body || {} };
+        });
+      })
+      .then(function (result) {
+        var paths = result.body.paths;
+        if (!result.ok || !Array.isArray(paths)) {
+          toast(result.body.error || texts.uploadFailed, { error: true });
+          return;
+        }
+        var skipped = paths.filter(function (path) {
+          return !addReference(path);
+        }).length;
+        refresh(true);
+        var text = fill(texts.uploaded, { count: paths.length });
+        toast(skipped ? text + " " + fill(texts.notSelected, { count: skipped, max: maximum() }) : text);
+        return reloadLibrary();
+      })
+      .catch(function () {
+        toast(texts.uploadFailed, { error: true });
+      })
+      .then(function () {
+        if (busy) {
+          busy.remove();
+        }
+      });
+  }
+
+  function toastBusy() {
+    var region = document.getElementById("toasts");
+    if (!region) {
+      return null;
+    }
+    var note = document.createElement("div");
+    note.className = "toast";
+    note.setAttribute("data-timed", ""); // stays until the upload ends
+    note.textContent = texts.uploading;
+    region.appendChild(note);
+    return note;
+  }
+
+  document.addEventListener("dragstart", function () {
+    innerDrag = true; // an image of this page, not a file
+  });
+
+  document.addEventListener("dragend", function () {
+    innerDrag = false;
+  });
+
+  document.addEventListener("dragover", function (event) {
+    if (!hasFiles(event) || !form()) {
+      return;
+    }
+    event.preventDefault(); // else the browser opens a file dropped anywhere on the page
+    var zone = dropZone(event.target);
+    event.dataTransfer.dropEffect = zone ? "copy" : "none";
+    markDrop(zone);
+    clearTimeout(dropTimer);
+    dropTimer = setTimeout(markDrop, DROP_CLEAR_MS, null);
+  });
+
+  document.addEventListener("drop", function (event) {
+    if (!hasFiles(event) || !form()) {
+      return;
+    }
+    event.preventDefault();
+    clearTimeout(dropTimer);
+    markDrop(null);
+    if (dropZone(event.target)) {
+      upload(event.dataTransfer.files);
+    }
+  });
+
+  /* ---- Draft per project ---- */
+
+  function draftKey() {
+    return DRAFT_PREFIX + form().getAttribute("data-project");
+  }
+
+  function readDraft() {
+    try {
+      var draft = JSON.parse(window.localStorage.getItem(draftKey()));
+      return draft && typeof draft === "object" ? draft : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeDraft(draft) {
+    try {
+      window.localStorage.setItem(draftKey(), JSON.stringify(draft));
+    } catch (error) {
+      // private mode or full storage: the draft is simply not kept
+    }
+  }
+
+  function chipFields() {
+    var fields = {};
+    ["model-row", "image-row"].forEach(function (id) {
+      var part = document.getElementById(id);
+      Array.prototype.forEach.call(part ? part.querySelectorAll("input[name]") : [], function (input) {
+        if (input.name !== "estimated_credits" && (input.type !== "radio" || input.checked)) {
+          fields[input.name] = input.value;
+        }
+      });
+    });
+    return fields;
+  }
+
+  function currentDraft() {
+    var field = promptField();
+    return {
+      prompt: field ? field.value : "",
+      references: tiles().map(function (tile) {
+        return tile.getAttribute("data-path");
+      }),
+      fields: chipFields(),
+      folder: checkedValue("library-folder"),
+    };
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (ready && form()) {
+      writeDraft(currentDraft());
+    }
+  }
+
+  function scheduleSave() {
+    if (ready && !saveTimer) {
+      saveTimer = setTimeout(saveNow, SAVE_MS);
+    }
+  }
+
+  // Prompt, references and library folder at once; the chip values come from the server, which
+  // corrects a model that is gone or values outside its limits.
+  function applyContent(draft) {
+    var field = promptField();
+    field.value = typeof draft.prompt === "string" ? draft.prompt : "";
+    grow(field);
+    setReferences(Array.isArray(draft.references) ? draft.references : []);
+    if (typeof draft.folder === "string") {
+      setFolder(draft.folder);
+    }
+  }
+
+  function applyDraft(draft) {
+    ready = false;
+    applyContent(draft);
+    refresh(false);
+    var fields = draft.fields && typeof draft.fields === "object" ? draft.fields : {};
+    var query = new URLSearchParams();
+    Object.keys(fields).forEach(function (key) {
+      if (typeof fields[key] === "string") {
+        query.append(key, fields[key]);
+      }
+    });
+    var source = modelRow().querySelector("[hx-get]");
+    // the new image row loads its own price; only without it the old price has to follow the references
+    return htmx.ajax("GET", source.getAttribute("hx-get") + "?" + query.toString(),
+      { target: "#model-row", swap: "outerHTML" })
+      .then(function () {
+        return false;
+      }, function () {
+        return true;
+      })
+      .then(function (failed) {
+        ready = true;
+        verifyTiles();
+        refresh(failed);
+        saveNow();
+      });
+  }
+
+  // ?ref= (any number) joins the row after the draft; ?ref= and ?from= then leave the address,
+  // so that a reload shows the draft.
+  function applyAddress() {
+    var params = new URLSearchParams(window.location.search);
+    var refs = params.getAll("ref");
+    if (refs.length) {
+      var skipped = refs.filter(function (path) {
+        return !addReference(path);
+      }).length;
+      verifyTiles();
+      refresh(true);
+      if (skipped) {
+        toast(fill(texts.notSelected, { count: skipped, max: maximum() }));
+      }
+    }
+    if (refs.length || params.has("from")) {
+      params.delete("ref");
+      params.delete("from");
+      var rest = params.toString();
+      window.history.replaceState(window.history.state, "",
+        window.location.pathname + (rest ? "?" + rest : "") + window.location.hash);
+    }
+  }
+
+  function restore() {
+    var old = readDraft();
+    if (form().hasAttribute("data-from-job")) {
+      ready = true;
+      saveNow();
+      toast(texts.fromJob, old ? { action: { label: texts.undo, onClick: function () {
+        applyDraft(old);
+      } } } : {});
+      applyAddress();
+    } else if (old) {
+      applyDraft(old).then(applyAddress);
+    } else {
+      ready = true;
+      applyAddress();
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest('[data-action="clear-draft"]') : null;
+    if (!button || !form()) {
+      return;
+    }
+    var old = currentDraft();
+    applyContent({ prompt: "", references: [] });
+    refresh(true);
+    saveNow();
+    promptField().focus();
+    toast(texts.cleared, { action: { label: texts.undo, onClick: function () {
+      applyContent(old);
+      verifyTiles();
+      refresh(true);
+    } } });
+  });
+
+  window.addEventListener("pagehide", function () {
+    if (saveTimer) {
+      saveNow();
+    }
+  });
+
+  /* ---- Sending ---- */
+
+  // Ctrl or Cmd + Enter sends, unless sending is blocked or already running.
+  document.addEventListener("keydown", function (event) {
+    var current = form();
+    if (!current || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented ||
+        (event.target.closest && event.target.closest("dialog"))) {
+      return;
+    }
+    event.preventDefault();
+    var button = current.querySelector('button[type="submit"]');
+    if (button && !button.disabled && !current.classList.contains("htmx-request")) {
+      button.click();
+    }
+  });
+
+  // The next send needs the new token, or the server answers with the job just started.
+  document.addEventListener("job-started", function (event) {
+    var detail = event.detail || {};
+    var current = form();
+    if (current && detail.token) {
+      current.elements.client_token.value = detail.token;
+    }
+    toast(texts.started, detail.url ? { action: { label: texts.open, href: detail.url } } : {});
+  });
+
+  // htmx enables the button again after the request, whatever blocked it before
+  document.addEventListener("htmx:afterRequest", function (event) {
+    if (event.target === form()) {
+      refresh(false);
+    }
+  });
+
+  // "Use as reference" in the lightbox adds the image here instead of loading the page again.
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest ? event.target.closest("[data-use-reference]") : null;
+    if (!link || !row() || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    if (!addReference(link.getAttribute("data-use-reference"))) {
+      toast(fill(texts.notSelected, { count: 1, max: maximum() }));
+    }
+    refresh(true);
+    var dialog = link.closest("dialog") || document.getElementById("lightbox");
+    if (dialog && dialog.open && typeof dialog.close === "function") {
+      dialog.close();
+    }
+  });
+
+  /* ---- Chip rows swapped by htmx: open panel and focus stay ---- */
+
+  function chipState() {
+    var open = document.querySelector(
+      '#model-row .chip-button[aria-expanded="true"], #image-row .chip-button[aria-expanded="true"]');
+    var active = document.activeElement;
+    var chip = open ? open.closest("[data-chip]")
+      : active && active.closest ? active.closest("#model-row [data-chip], #image-row [data-chip]") : null;
+    if (!chip) {
+      return null;
+    }
+    return {
+      panel: chip.querySelector(":scope > .chip-button").getAttribute("aria-controls"),
+      open: !!open,
+      radio: active && active.type === "radio" && chip.contains(active) ? active.name : null,
+    };
+  }
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.target && event.detail.target.id === "model-row") {
+      pendingFocus = chipState();
+    }
+  });
+
+  document.addEventListener("htmx:afterSwap", function () {
+    var state = pendingFocus;
+    pendingFocus = null;
+    var button = state ? document.querySelector('.chip-button[aria-controls="' + state.panel + '"]') : null;
+    if (!button) {
+      return;
+    }
+    if (state.open) {
+      button.click(); // ui.js opens the panel and keeps track of it
+    }
+    var radio = state.radio ? button.parentNode.querySelector('input[name="' + state.radio + '"]:checked') : null;
+    (radio || button).focus();
+  });
+
+  /* ---- Start ---- */
+
+  function init() {
+    var field = promptField();
+    if (field && !field.getAttribute("data-start-height")) {
+      field.setAttribute("data-start-height", String(field.offsetHeight));
+      grow(field);
+    }
+    verifyTiles();
+    applyFilter();
+    refresh(false);
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var source = document.getElementById("generate-texts");
+    texts = source ? JSON.parse(source.textContent) : {};
+    if (form()) {
+      init();
+      restore();
+    }
+  });
+
+  document.addEventListener("htmx:load", function () {
+    if (form()) {
+      init();
+    }
+  });
+})();

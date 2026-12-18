@@ -22,7 +22,13 @@ def usd(credits: int, digits: int = 3) -> str:
     return f"${credits * USD_PER_CREDIT:.{digits}f}"
 
 
+def grouped(number: int) -> str:
+    """Digits in groups of three with a narrow no-break space ("32 000"), the same in every language."""
+    return f"{number:,}".replace(",", "\u202f")
+
+
 TEMPLATES.env.filters["usd"] = usd
+TEMPLATES.env.filters["grouped"] = grouped
 
 
 def static_url(path: str) -> str:

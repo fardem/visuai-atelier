@@ -20,7 +20,7 @@ from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
-from .deps import current_language, render
+from .deps import TEMPLATES, current_language, render
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -114,12 +114,14 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
 
 
 def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
-    """What _model_fields.html needs; corrects values to a valid choice and size."""
+    """What _model_row.html and _image_row.html need; corrects values to a valid choice, size and count."""
     choice = shown_choice(values)
-    if not any(option.tier == values["tier"] for option in tiers(values["aspect"])):
+    try:
+        values["tier"] = pick_tier(values["aspect"], values["tier"])
+    except UserError:
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
-    if values["count"].isdigit():
-        values["count"] = str(min(max(int(values["count"]), 1), choice.capabilities.max_count))
+    count = int(values["count"]) if values["count"].isdigit() else 1
+    values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
     return {
         "choice": choice,
         "providers": catalog.PROVIDERS,
@@ -159,6 +161,7 @@ def generate_page(
         library_refs=library_refs,
         library_recent=recent_library(request.app.state.settings, project),
         library_folders=library_folders(library_refs),
+        references_folder=request.app.state.settings.folder_references,
         max_references=fields["choice"].capabilities.max_references,
         can_generate=request.app.state.jobs.client is not None,
         **fields,
@@ -231,13 +234,14 @@ def last_job(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
 def model_fields(request: Request, name: str) -> HTMLResponse:
-    """The model-dependent part of the form, for another provider, model or channel."""
+    """Both chip rows for another provider, model, channel or aspect ratio; the image row replaces its own by id."""
     project_or_404(request, name)
     values = DEFAULTS | dict(request.query_params)
     values.pop("prompt", None)
-    response = render(request, "_model_fields.html", project=name, **model_fields_context(values))
-    response.headers["HX-Trigger"] = "model-updated"
-    return response
+    row = render(request, "_model_row.html", project=name, can_generate=request.app.state.jobs.client is not None,
+                 **model_fields_context(values))
+    image_row = TEMPLATES.get_template("_image_row.html").render(row.context | {"oob": True})
+    return HTMLResponse(row.body.decode() + image_row, headers={"HX-Trigger": "model-updated"})
 
 
 @router.get("/sizes", response_class=HTMLResponse)

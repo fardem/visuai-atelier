@@ -1,75 +1,61 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon_plus %}
 {% block title %}{{ t('generate.title') }} – {{ project }}{% endblock %}
 {% block content %}
+{% set caps = choice.capabilities %}
+<div class="page-head">
+  <h1>{{ t('generate.title') }} <span class="muted">· {{ project }}</span></h1>
+  <div id="last-job" hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="load, job-started from:body" hx-swap="innerHTML"></div>
+</div>
+<div class="generate-grid">
 <div id="generate-main">
-<h1>{{ t('generate.title') }} <span class="muted">· {{ project }}</span></h1>
-<div id="last-job" hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="load, job-started from:body" hx-swap="innerHTML"></div>
-{% if missing_from_job %}<p class="muted" role="status">{{ t('generate.from_job_missing', paths=missing_from_job | join(', ')) }}</p>{% endif %}
-{% if not can_generate %}<p class="error">{{ t('generate.no_key') }}</p>{% endif %}
+{% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing', paths=missing_from_job | join(', ')) }}</p>{% endif %}
+{% if not can_generate %}<p class="error">{{ t('generate.no_key') }} <a href="/settings">{{ t('nav.settings') }}</a></p>{% endif %}
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
-
-<form class="generate"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
+<form class="job-card" data-project="{{ project }}"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
-      hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-disinherit="*">
+      hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-sync="this:drop" hx-disinherit="*">
   <input type="hidden" name="client_token" value="{{ client_token }}">
-
-  <label class="wide">{{ t('generate.prompt') }}
-    <textarea name="prompt" rows="7" required data-autogrow>{{ values.prompt }}</textarea>
-  </label>
-  <div class="submit-row">
-    <p id="prompt-over" class="error" hidden></p>
-    <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
-         hx-trigger="load, change from:closest form, sizes-updated from:body, model-updated from:body">
-      <span class="muted">{{ t('generate.price_loading') }}</span>
-      <input type="hidden" name="estimated_credits" value="">
+  {% include "_model_row.html" %}
+  <div class="job-body">
+    <textarea name="prompt" rows="6" required data-autogrow aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.prompt_placeholder') }}">{{ values.prompt }}</textarea>
+    <button type="button" class="prompt-clear" data-action="clear-draft" title="{{ t('generate.clear_draft') }}" aria-label="{{ t('generate.clear_draft') }}" hidden>✕</button>
+    <div class="prompt-meta">
+      <p id="prompt-over" class="job-note" hidden></p>
+      <span id="prompt-count" class="mono">{{ values.prompt | length }} / {{ caps.max_prompt_chars | grouped }}</span>
     </div>
-    <button type="submit" class="btn btn-primary"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
-  </div>
-
-  <section class="selected-references">
-    <p class="selected-head">{{ t('generate.selected_references') }} ·
-      <span id="reference-count" data-text="{{ t('generate.selected_count', count='{count}', max=max_references) }}">{{ t('generate.selected_count', count=selected_references | length, max=max_references) }}</span></p>
-    <p class="muted hint">{{ t('generate.reference_order_hint') }}</p>
-    <p id="reference-limit" class="error" hidden>{{ t('generate.reference_limit', max=max_references) }}</p>
-    <p id="reference-over" class="error" hidden></p>
-    <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
-      {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
-      {% endfor %}
+    <div class="ref-strip{% if not selected_references %} is-empty{% endif %}">
+      <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
+        {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
+        {% endfor %}
+      </div>
+      <label class="ref-add" for="library-files" title="{{ t('generate.choose_files') }}">{{ icon_plus() }}<span>{{ t('generate.choose_files') }}</span></label>
+      <p class="ref-hint"><span class="if-empty">{{ t('generate.refs_empty') }}</span><span class="if-filled">{{ t('generate.refs_hint') }}</span></p>
+      <span id="reference-count" class="mono">{{ selected_references | length }}/{{ max_references }}</span>
+      <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
     </div>
     <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
-  </section>
-
-  {% include "_model_fields.html" %}
-
-  <fieldset class="references">
-    <legend>{{ t('generate.references') }} <span class="muted">(<span id="reference-hint" data-text="{{ t('generate.references_hint', max='{max}') }}">{{ t('generate.references_hint', max=max_references) }}</span>)</span></legend>
-    {% if library_refs %}
-    <div class="grid small">
-      {% for image in library_refs %}{% set path = image.rel_path %}
-      <label class="tile pick" data-library-path="{{ path }}">
-        <input type="checkbox" class="ref-pick" value="{{ path }}"{% if path in selected_references %} checked{% endif %}>
-        <span class="ref-badge">{% if path in selected_references %}{{ selected_references.index(path) + 1 }}{% endif %}</span>
-        <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}" alt="">
-        <span class="name">{{ path }}</span>
-      </label>
-      {% endfor %}
-    </div>
-    {% else %}
-    <p class="muted">{{ t('generate.no_references') }}</p>
-    {% endif %}
-  </fieldset>
-
+    <p id="reference-over" class="job-note" hidden></p>
+    <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
+  </div>
+  {% include "_image_row.html" %}
 </form>
-
-<section>
-  <h2>{{ t('generate.upload') }}</h2>
-  <form class="inline" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data">
-    <input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp">
-    <button type="submit" class="btn">{{ t('generate.upload_button') }}</button>
-  </form>
-  <p class="muted">{{ t('generate.upload_hint') }}</p>
-</section>
 </div>
-<script src="{{ static('references.js') }}" defer></script>
+{% include "_library.html" %}
+</div>
+{% set texts = {
+  'started': t('generate.started'),
+  'open': t('details.job'),
+  'undo': t('undo'),
+  'fromJob': t('generate.from_job_applied'),
+  'cleared': t('generate.draft_cleared'),
+  'drop': t('generate.drop', folder=references_folder),
+  'uploading': t('generate.uploading'),
+  'uploaded': t('generate.uploaded', count='{count}', folder=references_folder),
+  'notSelected': t('generate.not_selected', count='{count}', max='{max}'),
+  'uploadFailed': t('generate.upload_error'),
+} %}
+<script type="application/json" id="generate-texts">{{ texts | tojson }}</script>
+<script src="{{ static('generate.js') }}" defer></script>
 {% endblock %}
