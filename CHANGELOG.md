@@ -4,6 +4,34 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.11.0] - 2026-12-18
+
+Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.yml` are needed. The database is migrated to version 5 at the first start.
+
+### Added
+
+- **Projects** are cards with a mosaic of the four newest images, "{n} images · {m} in the inbox", the last activity and a badge on the current project. A click opens **Generate** of that project. The numbers are cached for 60 seconds.
+- **New project** has the option **Create folder template** (checked by default) with the list of folders.
+- Settings card **Folder template**: one path per line, checked like folder creation, starting with the References or Images folder (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). Stored in the database (`ui.folder_template`).
+- **Gallery**: folder tree with image counts and links to **Inbox** and **Trash**, breadcrumbs, subfolder chips, search by name, **Sort** and **View** (large/small, stored as `ui.gallery_density`), **Upload**, **New folder**.
+- A click on a gallery tile opens the lightbox; the checkbox and the tools appear on hover. The selection bar offers **Move to**, **Use as reference** and **Delete**.
+- Dragging tiles onto a folder in the tree moves them. A drop on **Inbox** or on the same folder is refused.
+- **Undo** in the notice after deleting in the gallery and in the lightbox.
+- **Inbox**: results grouped per job; **Keep** opens a small form; **Discard** for one or several selected images; in the lightbox **Keep** and **Discard** sit in the details panel and the next image opens.
+- **Jobs**: status chip per row; the list reloads every 3 seconds while a job runs. **Costs**: cards for today, 30 days and all time.
+- Job page: settings chips, references, **Copy** for the prompt and **Repeat with these settings**.
+- **Trash** tiles show the original folder, the deletion date and the days left, with **Restore** and **Delete for good** (confirmed).
+- The lightbox opens from every image tile. Its actions depend on the page; the details show **File** as `W × H · FORMAT · size`. In the trash the details are read-only.
+- New routes: `POST /settings/folder-template`, `POST /projects/{name}/trash/restore` (several ids), `POST /projects/{name}/inbox/discard`, `GET /projects/{name}/jobs?part=list`, parameter `from=` on `GET /projects/{name}/details`.
+- Migration 5: ids in the trash are never reused.
+
+### Changed
+
+- Choosing another project in the top bar keeps the kind of page. `POST /projects/{name}/select` accepts `next`.
+- `POST /results/{id}/discard` moves the image into the trash; its JSON answer carries `undo`.
+- `POST /projects/{name}/images/delete` answers with JSON `{"undo": [...]}`.
+- **Use as reference** is not offered for Inbox and trash images.
+
 ## [0.10.0] - 2026-12-18
 
 New Generate page. No changes to `.env` or `docker-compose.yml` are needed.

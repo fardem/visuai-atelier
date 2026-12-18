@@ -8,14 +8,14 @@ The full concept (German) is in [docs/concept.md](docs/concept.md).
 
 Build phases 1 and 2 are done:
 
-- Projects: create new ones or pick any existing folder in the base folder; missing subfolders are added.
-- Gallery with cached thumbnails.
+- Projects as cards: create new ones (optionally with a folder template) or pick any existing folder in the base folder; missing subfolders are added.
+- Gallery with folder tree, search and cached thumbnails.
 - User interface in English, German and Turkish.
 - Public hand-over folder `webtemp` for reference images: random tokens, expiry, automatic cleanup, access log.
 - Docker image and an example compose file.
 - Generating with every GPT Image model at reAPI (GPT Image 2.6 and 2.5 in Sunburst and Flare, GPT Image 2), with Google's Nano Banana 3, 2.1 and 2 Lite, ByteDance's Seedream 5.5, 5.0 Pro, 5.0 Flash and 5.0 Lite and MiniMax H3 and H3 Highspeed, chosen as provider → model → channel, up to 16 references in the order you choose (image 1, image 2, …), exact output sizes. More providers follow.
 - Price before sending, credit balance in the header, costs per month, model and channel.
-- Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), save them into the project or discard them.
+- Inbox: name results with an asset ID (`F1_v1.png`, `F1-K1_v2.png`, …), keep them in the project or discard them.
 - File management in the gallery: new folders, uploads (also by drag and drop), moving between folders and projects, renaming.
 
 Presets, approval with write protection and editing in stages follow in later build phases.
@@ -278,7 +278,7 @@ The **Generate** page is one card with the library on its right.
 3. The image row holds aspect ratio, size, number of images, the price and **Generate**. The price comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
 4. **Generate** sends exactly one job, also on a double click or with Ctrl/⌘+Enter. The page stays open and a line under the card shows the last job with a link to its page. The job page updates every 2 seconds. Without JavaScript the form is sent as a normal POST and opens the job page.
 5. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
-6. In the **Inbox**, enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …). The next free name is suggested. **Save** moves the image into the chosen folder, **Discard** deletes the inbox copy; the original stays. The download icon (↓) over the image saves it on your device, on the job page as well.
+6. In the **Inbox**, **Keep** opens a small form: enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …); the next free name is suggested. **Save** moves the image into the chosen folder. **Discard** moves it into the project's trash (see "Gallery and files"). The download icon (↓) over the image saves it on your device, on the job page as well.
 
 The prompt, the references, the chip values and the library folder are kept per project in this browser as a draft. **Clear prompt and references** empties the first two.
 
@@ -293,7 +293,11 @@ The library lists the images of `References/` and `Images/` under **References**
 - Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. A file that is not an image or is larger than `UPLOAD_MAX_MB` is reported and skipped; the others are kept.
 - If a chosen reference was moved or deleted, its tile shows "missing" and **Generate** stays blocked until it is removed.
 
-The ⤢ icon on a library image, and the images of a job page, open the lightbox. ←/→ step through the images, Esc closes it. It shows size, date and, for a generated image, model, channel and prompt, and **Use as reference** adds the image to the reference row. At the top right, ↓ downloads the image and the trash icon deletes it: a project image goes into the project's trash (see "Gallery and files"), an inbox result is discarded. Inbox images listed under **Recent** cannot be deleted there.
+Every image tile opens the lightbox: the ⤢ icon on a library image, a click on a tile in the gallery, the inbox, the trash and on the job page. ←/→ step through the images, Esc closes it. The details panel shows name, folder, **File** (`W × H · FORMAT · size`), date and, for a generated image, prompt, model, channel, options, format, credits and references. The actions depend on the page:
+
+- **Gallery, library, job page:** **Use as reference** adds the image to the reference row; **Repeat with these settings** and **Open job** appear for a generated image. At the top right, ↓ downloads the image and the trash icon moves it into the project's trash, with **Undo**.
+- **Inbox:** **Keep** and **Discard** sit in the details panel; after either, the next image opens. **Use as reference** is not offered. Inbox images listed under **Recent** cannot be deleted there.
+- **Trash:** read-only details and the download; no **Use as reference**, no **Repeat with these settings**.
 
 ### Order of the references
 
@@ -333,7 +337,7 @@ When you switch to another model, settings it also knows stay, the others take i
 
 If the answer from reAPI is lost while sending, the job shows "Outcome unknown". The app never sends it again by itself: check the task list at reAPI first.
 
-**Costs** shows the credits reAPI actually charged, per month, model and channel (1 credit = $0.001).
+**Jobs** lists the jobs of the project with a status chip; while a job runs, the list reloads every 3 seconds. **Costs** shows cards for today, the last 30 days and all time, and the credits reAPI actually charged per month, model and channel (1 credit = $0.001).
 
 ### Check the reAPI connection (free)
 
@@ -347,27 +351,45 @@ docker compose exec atelier python -m visuai_atelier.reapi.mcp
 
 It prints the credit balance and the price of one Full HD image. Neither costs anything.
 
+## Projects
+
+**Projects** shows one card per project: a mosaic of its four newest images, "{n} images · {m} in the inbox", the last activity and a badge on the current project. A click on a card selects the project and opens its **Generate** page. The numbers are cached for 60 seconds. Choosing another project in the top bar keeps the kind of page that is open.
+
+**New project** has the option **Create folder template** (checked by default) and lists the folders it creates. The template is a card on the **Settings** page: one path per line, checked like folder names and starting with the references or the images folder (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). It is stored in the database (`ui.folder_template`).
+
+## Inbox
+
+The **Inbox** page groups the results by job, each group with model, format, age, prompt and a link to the job.
+
+- **Keep** opens a small form (see "Generating", step 6).
+- **Discard** moves the image into the project's trash, and the notice offers **Undo**. Tick several images to discard them together.
+- A click on an image opens the lightbox with **Keep** and **Discard** in the details panel; after either, the next image opens.
+
 ## Gallery and files
 
 The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS.
 
-It shows every image below the open folder, in one section per folder with its path and the number of images; click a section's heading to fold it. The open folder comes first, the others by path. `Inbox` and hidden folders are left out (the inbox has its own page). The folder buttons above open a folder on its own. **Sort** orders the images inside each section: newest first (default), oldest first, name A–Z or name Z–A; names sort naturally (`F2` before `F10`). The choice is kept.
+A folder tree on the left lists the folders with their number of images; **Inbox** and **Trash** are linked below it. On a phone the tree is the **Folders** chip. Breadcrumbs above the images and chips for the subfolders open a folder on its own.
+
+The gallery shows every image below the open folder, in one section per folder with its path and the number of images; click a section's heading to fold it. The open folder comes first, the others by path. `Inbox` and hidden folders are left out (the inbox has its own page). The search field filters by name. **Sort** orders the images inside each section: newest first (default), oldest first, name A–Z or name Z–A; names sort naturally (`F2` before `F10`). **View** switches between large and small tiles. Both choices are kept.
 
 In the top level of a project and in every visible folder except `Inbox`:
 
-- **Icons over each image**, top right: ↓ saves it on your device under its own name (also in the installed app on a phone), the trash can deletes it. With a mouse they appear when you point at the image; on a phone they are always there.
+- **Click on an image** opens the lightbox. Over each image, with the checkbox and the tools: rename, ↓ saves it on your device under its own name (also in the installed app on a phone), the trash can deletes it. With a mouse they appear when you point at the image; on a phone they are always there.
 - **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
-- **Move**: tick images (also in several sections; **Select all** works per section), choose a project and a folder, then **Move**. Images already in the target folder are skipped. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
+- **Selection bar**: tick images (also in several sections; **Select all** works per section). The bar offers **Move to**, **Use as reference** and **Delete**.
+- **Move to**: choose a project and a folder, then **Move**. Images already in the target folder are skipped. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
 - **Rename** under an image: enter the new name; the extension stays (typing it again does no harm).
-- **Delete**: the trash icon over an image, or **Delete selected** next to **Move** for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash.
-- **Trash** (link in the gallery, with the number of images): deleted images with the folder they came from, the day they were deleted and the days left. **Restore** (↺) puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.
+- **Drag onto a folder**: dragging images onto a folder in the tree moves them there. A drop on the same folder or on **Inbox** is refused with a notice.
+- **Delete**: the trash icon over an image, or **Delete** in the selection bar for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash, and the notice offers **Undo**.
+- **Trash** (link in the tree, with the number of images): each deleted image shows the folder it came from, the day it was deleted and the days left. **Restore** puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.
 
 On the NAS the trash is a hidden folder in the project, one folder per day (`_trash/2026-12-18/Images/F1.png`, the folder path kept). A generated image takes its JSON along (`_trash/<day>/_meta/`) and disappears from its job page; restored, it counts as saved again. `_original/` keeps the raw file, as with **Discard** in the inbox.
 
 Generated images take their JSON file from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`), and the old one notes where the image went (`moved_to`); costs, history and `_original/` stay with the project where the image was made. Moved back there, it counts as a saved result of its job again. If the JSON or the database cannot follow, the move is undone.
 
-`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting folders and renaming folders are not part of the app; use SMB for that.
+`Inbox` is view-only in the gallery: keep or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting folders and renaming folders are not part of the app; use SMB for that.
 
 ## Versioning
 

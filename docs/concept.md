@@ -71,6 +71,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 - Den Basisordner in der `.env` festlegen (`BASE_DIR`), die Einstellungsseite zeigt ihn nur an.
 - Projekte in der Oberfläche neu anlegen oder einen vorhandenen Ordner im Basisordner wählen, auch einen, der z. B. im Windows-Explorer angelegt wurde. Fehlende Unterordner legt die App beim Wählen an, vorhandene Dateien bleiben unberührt.
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
+- Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, beginnend mit dem Referenz- oder dem Bilderordner. Sie liegt in der Datenbank.
 
 ## 5. Ablauf in der Oberfläche
 
