@@ -72,7 +72,9 @@ def test_secret_and_has_key():
 @pytest.mark.parametrize("url", ["http://api.reapi.ai/v1", "https://localhost/v1", "https://nas/v1",
     "https://10.0.0.5/v1", "https://[::1]/v1", "https://169.254.1.1/x", "https://box.local/x",
     "https://user:pw@api.reapi.ai/v1", "ftp://api.reapi.ai", "https://", "https://x.internal/a",
-    "https://router.home.arpa/a", "https://0.0.0.0/a", "https://224.0.0.1/a", "https://127.0.0.1/a"])
+    "https://router.home.arpa/a", "https://0.0.0.0/a", "https://224.0.0.1/a", "https://127.0.0.1/a",
+    "https://127.1/", "https://0x7f.0.0.1/", "https://127.0.1/", "https://0177.0.0.1/", "https://0x7f.1/",
+    "https://2130706433.example.0x1/"])
 def test_unsafe_addresses_refused(url):
     with pytest.raises(UserError) as error:
         validate_reapi_url(url)

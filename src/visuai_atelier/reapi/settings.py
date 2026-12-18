@@ -5,6 +5,7 @@
 
 import ipaddress
 import logging
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ KEY_BASE_URL = "reapi.base_url"
 KEY_MCP_URL = "reapi.mcp_url"
 
 URL_ERROR_KEY = "settings.reapi.error.url"
+_NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
 
@@ -65,7 +67,10 @@ def validate_reapi_url(url: str) -> str:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        if host == "localhost" or "." not in host or host.endswith(_LOCAL_SUFFIXES):
+        # A numeric or hex last label ("127.1", "0x7f.0.0.1") is an IPv4 short form the OS resolver
+        # accepts; no real top-level domain looks like that.
+        if (host == "localhost" or "." not in host or host.endswith(_LOCAL_SUFFIXES)
+                or _NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[1])):
             raise _url_error(url) from None
     else:
         if (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
