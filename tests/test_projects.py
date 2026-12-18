@@ -2,7 +2,6 @@ import shutil
 import os
 
 import pytest
-from fastapi.testclient import TestClient
 
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import (
@@ -16,6 +15,8 @@ from visuai_atelier.projects import (
     resolve_inside,
     validate_name,
 )
+
+from .conftest import signed_in
 
 STANDARD = ("Inbox", "References", "Images", "_original", "_meta")
 
@@ -174,7 +175,7 @@ def test_select_system_folder_404(client, settings):
 def test_current_project_persists(client, settings, clock):
     create_project(settings, "Film")
     client.post("/projects/Film/select")
-    with TestClient(create_app(settings, clock)) as fresh:
+    with signed_in(create_app(settings, clock)) as fresh:
         assert '<option value="Film" selected>' in fresh.get("/").text
 
 

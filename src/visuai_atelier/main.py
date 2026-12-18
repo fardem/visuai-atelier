@@ -20,7 +20,9 @@ from .jobs import JobService
 from .maintenance import housekeeping
 from .reapi.services import ReapiFactory, build_reapi, close_quietly
 from .reapi.settings import import_reapi_from_env, load_reapi_config
-from .web import gallery_actions, generate, inbox, pages, trash, webtemp_routes
+from .users import UserStore
+from .web import auth, gallery_actions, generate, inbox, pages, trash, webtemp_routes
+from .web.auth import LoginThrottle, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, same_origin_middleware
 from .web.generate import run_in_worker
 
@@ -58,8 +60,9 @@ def create_app(
 ) -> FastAPI:
     """Build the FastAPI app. Without arguments, settings come from the environment.
 
-    Generation needs the reAPI key from the Atelier settings; without it the app runs with projects and
-    gallery only. `reapi_client` and `mcp` replace what the factory would build (tests).
+    Every page needs a login; while there is no user yet, the log shows a code for /setup. Generation needs
+    the reAPI key from the Atelier settings; without it the app runs with projects and gallery only.
+    `reapi_client` and `mcp` replace what the factory would build (tests).
     """
     settings = settings or load_settings()
     if settings.umask is not None:
@@ -81,6 +84,11 @@ def create_app(
         else:
             close_quietly(built_mcp)
     jobs = JobService(settings, db, handover, reapi_client, clock)
+    users = UserStore(db, clock)
+    setup_code = None
+    if not users.has_users():
+        setup_code = new_setup_code()  # new at every start, valid until the first user exists
+        logger.warning("No user yet. Open /setup and enter the code %s", setup_code)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -122,6 +130,9 @@ def create_app(
     app.state.db = db
     app.state.handover = handover
     app.state.jobs = jobs
+    app.state.users = users
+    app.state.login_throttle = LoginThrottle(clock)
+    app.state.setup_code = setup_code
     app.state.mcp = mcp
     app.state.reapi_factory = factory
     app.state.reapi_lock = threading.Lock()
@@ -136,10 +147,12 @@ def create_app(
     def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    app.middleware("http")(auth_middleware)  # first, so innermost: the same-origin check runs before it
     app.middleware("http")(webtemp_routes.access_log_middleware)
     app.middleware("http")(same_origin_middleware)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(webtemp_routes.router)
+    app.include_router(auth.router)
     app.include_router(pages.router)
     app.include_router(gallery_actions.router)
     app.include_router(trash.router)

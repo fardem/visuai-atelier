@@ -2,10 +2,11 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from visuai_atelier.i18n import SUPPORTED_LANGUAGES, Translator
 from visuai_atelier.main import create_app
+
+from .conftest import signed_in
 
 CATALOG_DIR = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n"
 
@@ -53,7 +54,7 @@ def test_language_switch_persists(client, settings, clock):
     response = client.post("/language", data={"lang": "de"}, follow_redirects=False)
     assert response.status_code == 303
     assert '<html lang="de">' in client.get("/").text
-    with TestClient(create_app(settings, clock)) as fresh:
+    with signed_in(create_app(settings, clock)) as fresh:
         assert '<html lang="de">' in fresh.get("/").text
 
 

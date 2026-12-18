@@ -1,4 +1,4 @@
-"""User interface pages (behind Authelia)."""
+"""User interface pages (behind the login, see web/auth.py)."""
 
 from pathlib import Path
 from typing import Any

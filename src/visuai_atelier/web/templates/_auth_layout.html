@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#15171a">
+  <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ static('app.css') }}">
+  <link rel="manifest" href="{{ static('manifest.webmanifest') }}" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" href="{{ static('icon-192.png') }}">
+</head>
+<body class="auth">
+  <main class="auth-card">
+    <p class="brand">{{ t('app.name') }}</p>
+    {% block card %}{% endblock %}
+  </main>
+</body>
+</html>

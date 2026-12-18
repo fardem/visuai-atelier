@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import SecretStr
 
@@ -19,7 +18,7 @@ from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.client import ReapiError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 from .fake_models import use_small_model
 from .test_jobs import CDN, FakeClient
 
@@ -62,7 +61,7 @@ def web(tmp_path, clock):
     reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
     mcp = FakeMcp()
     app = create_app(settings, clock, reapi_client=reapi, mcp=mcp)
-    with TestClient(app) as client:
+    with signed_in(app) as client:
         client.post("/projects/Film/select")
         yield SimpleNamespace(client=client, app=app, settings=settings, project=project, reapi=reapi, mcp=mcp,
                               clock=clock)
@@ -626,7 +625,7 @@ def test_upload_errors_translated(web):
 def test_upload_too_large_refused_before_reading(tmp_path, clock):
     settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), upload_max_mb=1)
     create_project(settings, "Film")
-    with TestClient(create_app(settings, clock, reapi_client=FakeClient(), mcp=FakeMcp())) as client:
+    with signed_in(create_app(settings, clock, reapi_client=FakeClient(), mcp=FakeMcp())) as client:
         big = png_bytes() + b"x" * (1024 * 1024)
         response = client.post("/projects/Film/references", files=[("files", ("big.png", big, "image/png"))])
     assert response.status_code == 413

@@ -1,0 +1,16 @@
+{% extends "_auth_layout.html" %}
+{% block title %}{{ t('login.title') }} – {{ t('app.name') }}{% endblock %}
+{% block card %}
+<h1>{{ t('login.title') }}</h1>
+<form method="post" action="/login">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>{{ t('login.username') }}
+    <input name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+  </label>
+  <label>{{ t('login.password') }}
+    <input type="password" name="password" autocomplete="current-password" required>
+  </label>
+  {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
+  <button type="submit">{{ t('login.submit') }}</button>
+</form>
+{% endblock %}

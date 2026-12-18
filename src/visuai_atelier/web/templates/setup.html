@@ -1,0 +1,22 @@
+{% extends "_auth_layout.html" %}
+{% block title %}{{ t('setup.title') }} – {{ t('app.name') }}{% endblock %}
+{% block card %}
+<h1>{{ t('setup.title') }}</h1>
+<p class="muted">{{ t('setup.intro') }}</p>
+<form method="post" action="/setup">
+  <label>{{ t('setup.code') }}
+    <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required autofocus>
+  </label>
+  <label>{{ t('login.username') }}
+    <input name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  </label>
+  <label>{{ t('setup.password') }}
+    <input type="password" name="password" autocomplete="new-password" minlength="{{ min_length }}" required>
+  </label>
+  <label>{{ t('setup.password2') }}
+    <input type="password" name="password2" autocomplete="new-password" minlength="{{ min_length }}" required>
+  </label>
+  {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
+  <button type="submit">{{ t('setup.submit') }}</button>
+</form>
+{% endblock %}

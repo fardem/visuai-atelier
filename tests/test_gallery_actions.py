@@ -4,14 +4,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image
 
 from visuai_atelier import __version__
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 
 
 def png_bytes(color="red") -> bytes:
@@ -30,7 +29,7 @@ def web(tmp_path, clock):
     project = create_project(settings, "Film")
     other = create_project(settings, "Other")
     app = create_app(settings, clock)
-    with TestClient(app) as client:
+    with signed_in(app) as client:
         client.post("/projects/Film/select")
         yield SimpleNamespace(client=client, settings=settings, project=project, other=other)
 

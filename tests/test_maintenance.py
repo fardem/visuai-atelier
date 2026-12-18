@@ -1,12 +1,12 @@
 import os
 from datetime import timedelta
 
-from fastapi.testclient import TestClient
-
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
 from visuai_atelier.maintenance import housekeeping, prune_access_log, purge_trash
 from visuai_atelier.projects import create_project
+
+from .conftest import signed_in
 
 
 def add_access(db: Database, ts: str) -> None:
@@ -51,7 +51,7 @@ def test_housekeeping_drops_old_deleted_tokens(settings, clock):
 def test_app_start_runs_housekeeping(settings, clock):
     db = make_db(settings)
     add_access(db, (clock() - timedelta(days=60)).isoformat())
-    with TestClient(create_app(settings, clock)):
+    with signed_in(create_app(settings, clock)):
         pass
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM webtemp_access").fetchone()[0] == 0

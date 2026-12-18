@@ -1,7 +1,6 @@
 import re
 
 import pytest
-from fastapi.testclient import TestClient
 
 from visuai_atelier.db import Database
 from visuai_atelier.jobs import JobService
@@ -12,7 +11,7 @@ from visuai_atelier.reapi.client import TaskState
 from visuai_atelier.reapi.services import apply_reapi_config, build_reapi
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig, save_reapi_config
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 from .test_generate_web import FakeMcp
 from .test_jobs import CDN, FakeClient, FakeHandover, request
 
@@ -59,7 +58,7 @@ def test_key_from_env_reaches_the_factory(tmp_path, clock):
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
     settings = make_settings(tmp_path, reapi_api_key="sk-test12345")
-    with TestClient(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
         assert seen[0].api_key == "sk-test12345"
         assert isinstance(client.app.state.jobs.client, FakeClient)
 
@@ -71,7 +70,7 @@ def test_key_in_database_reaches_the_factory(tmp_path, clock):
     save_reapi_config(database, "sk-stored-1234", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    with TestClient(create_app(settings, clock, reapi_factory=factory)):
+    with signed_in(create_app(settings, clock, reapi_factory=factory)):
         assert seen[0].api_key == "sk-stored-1234"
 
 
@@ -107,7 +106,7 @@ def test_retired_clients_closed_on_shutdown(tmp_path, clock):
     old, new = Closable(), Closable()
     app = create_app(make_settings(tmp_path), clock, reapi_client=old, mcp=FakeMcp(),
                      reapi_factory=lambda cfg: (new, FakeMcp()))
-    with TestClient(app):
+    with signed_in(app):
         apply_reapi_config(app, config())
         assert not old.closed
     assert old.closed
@@ -176,13 +175,13 @@ def test_mcp_command_without_key(monkeypatch, tmp_path):
 def test_factory_built_objects_closed_on_shutdown_but_injected_not(tmp_path, clock):
     built, built_mcp = Closable(), Closable()
     app = create_app(make_settings(tmp_path), clock, reapi_factory=lambda cfg: (built, built_mcp))
-    with TestClient(app):
+    with signed_in(app):
         pass
     assert built.closed and built_mcp.closed
     injected, injected_mcp = Closable(), Closable()
     (tmp_path / "b").mkdir()
     app = create_app(make_settings((tmp_path / "b").resolve()), clock, reapi_client=injected, mcp=injected_mcp)
-    with TestClient(app):
+    with signed_in(app):
         pass
     assert not injected.closed and not injected_mcp.closed
 

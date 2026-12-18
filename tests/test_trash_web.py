@@ -2,12 +2,11 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 from .test_gallery_actions import image, listing
 
 DAY = "_trash/2026-12-17"  # the test clock's day
@@ -19,7 +18,7 @@ def web(tmp_path, clock):
     project = create_project(settings, "Film")
     other = create_project(settings, "Other")
     app = create_app(settings, clock)
-    with TestClient(app) as client:
+    with signed_in(app) as client:
         client.post("/projects/Film/select")
         yield SimpleNamespace(client=client, settings=settings, project=project, other=other, app=app)
 

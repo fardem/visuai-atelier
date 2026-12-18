@@ -195,5 +195,20 @@
   "settings.reapi.error.url": "The address must start with https:// and must not point into your own network.",
   "account.error.username": "The username must be 1 to 64 characters without spaces or control characters.",
   "account.error.username_taken": "This username is already taken.",
-  "account.error.password_short": "The password needs at least {min} characters."
+  "account.error.password_short": "The password needs at least {min} characters.",
+  "login.title": "Sign in",
+  "login.username": "Username",
+  "login.password": "Password",
+  "login.submit": "Sign in",
+  "login.error.invalid": "Wrong username or password.",
+  "login.error.throttled": "Too many attempts. Please try again in {minutes} minutes.",
+  "setup.title": "Set up the Atelier",
+  "setup.intro": "Enter the setup code from the server log (docker compose logs atelier), then choose a username and a password.",
+  "setup.code": "Setup code",
+  "setup.password": "Password",
+  "setup.password2": "Repeat password",
+  "setup.submit": "Create account",
+  "setup.error.code": "The setup code is wrong. The current code is in the server log.",
+  "account.error.password_wrong": "The current password is wrong.",
+  "account.error.password_mismatch": "The two passwords do not match."
 }

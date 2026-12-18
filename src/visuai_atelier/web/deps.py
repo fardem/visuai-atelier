@@ -61,6 +61,7 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "projects": list_projects(request.app.state.settings),
         "current_project": current_project(request),
         "version": __version__,
+        "user": getattr(request.state, "user", None),
     }
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
 
@@ -76,9 +77,9 @@ def _origin(url: str) -> str:
 async def same_origin_middleware(request: Request, call_next):
     """Refuse state-changing requests that a browser sent from another site.
 
-    Authelia's session cookie already blocks most of them; this also covers
-    sibling subdomains, which count as the same site for cookies. Generating
-    costs money, so every POST must come from the Atelier's own pages.
+    The session cookie (SameSite=Lax) already blocks most of them; this also
+    covers sibling subdomains, which count as the same site for cookies.
+    Generating costs money, so every POST must come from the Atelier's own pages.
     """
     if request.method not in SAFE_METHODS:
         fetch_site = request.headers.get("sec-fetch-site")

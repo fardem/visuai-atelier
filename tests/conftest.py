@@ -1,8 +1,12 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from visuai_atelier.config import Settings
 from visuai_atelier.main import create_app
@@ -22,6 +26,8 @@ class FakeClock:
 
 
 MARKER = ".visuai-atelier"
+TEST_USER = "admin"
+TEST_PASSWORD = "correct-horse-42"
 
 
 def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Settings:
@@ -50,7 +56,41 @@ def settings(tmp_path: Path) -> Settings:
     return make_settings(tmp_path)
 
 
+def sign_in(client: TestClient) -> TestClient:
+    """Log the client in as TEST_USER, creating the user first if the app has none by that name."""
+    users = client.app.state.users
+    if users.find_user(TEST_USER) is None:
+        users.create_user(TEST_USER, TEST_PASSWORD)
+    response = client.post("/login", data={"username": TEST_USER, "password": TEST_PASSWORD}, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    return client
+
+
+@contextmanager
+def signed_in(app: FastAPI, **kwargs) -> Iterator[TestClient]:
+    with TestClient(app, **kwargs) as client:
+        yield sign_in(client)
+
+
 @pytest.fixture
 def client(settings: Settings, clock: FakeClock):
-    with TestClient(create_app(settings, clock)) as test_client:
+    with signed_in(create_app(settings, clock)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def anon(settings: Settings, clock: FakeClock):
+    """A client without a session, of an app that already has TEST_USER."""
+    app = create_app(settings, clock)
+    app.state.users.create_user(TEST_USER, TEST_PASSWORD)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def png(settings: Settings) -> Path:
+    """A small PNG in the project "Film"."""
+    path = settings.base_dir / "Film" / "References" / "sheet.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (16, 16), "blue").save(path, format="PNG")
+    return path

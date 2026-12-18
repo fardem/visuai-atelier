@@ -195,5 +195,20 @@
   "settings.reapi.error.url": "Adres https:// ile başlamalı ve kendi ağınızı göstermemeli.",
   "account.error.username": "Kullanıcı adı 1 ile 64 karakter arasında olmalı; boşluk veya denetim karakteri içermemeli.",
   "account.error.username_taken": "Bu kullanıcı adı zaten alınmış.",
-  "account.error.password_short": "Parola en az {min} karakter olmalı."
+  "account.error.password_short": "Parola en az {min} karakter olmalı.",
+  "login.title": "Giriş yap",
+  "login.username": "Kullanıcı adı",
+  "login.password": "Parola",
+  "login.submit": "Giriş yap",
+  "login.error.invalid": "Kullanıcı adı veya parola yanlış.",
+  "login.error.throttled": "Çok fazla deneme. Lütfen {minutes} dakika sonra tekrar deneyin.",
+  "setup.title": "Atelier'i kur",
+  "setup.intro": "Sunucu günlüğündeki kurulum kodunu (docker compose logs atelier) girin, ardından bir kullanıcı adı ve parola seçin.",
+  "setup.code": "Kurulum kodu",
+  "setup.password": "Parola",
+  "setup.password2": "Parolayı tekrarla",
+  "setup.submit": "Hesap oluştur",
+  "setup.error.code": "Kurulum kodu yanlış. Geçerli kod sunucu günlüğünde.",
+  "account.error.password_wrong": "Mevcut parola yanlış.",
+  "account.error.password_mismatch": "İki parola eşleşmiyor."
 }

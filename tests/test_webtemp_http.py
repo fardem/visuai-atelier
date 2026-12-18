@@ -1,25 +1,19 @@
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image
 
 from visuai_atelier.handover import Publication
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 
 
 def make_png(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (16, 16), "blue").save(path, format="PNG")
     return path
-
-
-@pytest.fixture
-def png(settings) -> Path:
-    return make_png(settings.base_dir / "Film" / "References" / "sheet.png")
 
 
 @pytest.fixture
@@ -114,17 +108,17 @@ def test_other_paths_not_logged(client):
 
 
 def test_startup_purges_expired(settings, clock, png):
-    with TestClient(create_app(settings, clock)) as first:
+    with signed_in(create_app(settings, clock)) as first:
         token = first.app.state.handover.publish([png]).handle
     assert (settings.webtemp_dir / token).exists()
     clock.advance(minutes=61)
-    with TestClient(create_app(settings, clock)):
+    with signed_in(create_app(settings, clock)):
         assert not (settings.webtemp_dir / token).exists()
 
 
 def test_settings_page_masks_key(tmp_path, clock):
     settings = make_settings(tmp_path, reapi_api_key="secret-key-123")
-    with TestClient(create_app(settings, clock)) as client:
+    with signed_in(create_app(settings, clock)) as client:
         response = client.get("/settings")
     assert response.status_code == 200
     assert "secret-key-123" not in response.text

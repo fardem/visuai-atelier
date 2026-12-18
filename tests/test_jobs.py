@@ -12,7 +12,7 @@ from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
 
-from .conftest import make_settings
+from .conftest import make_settings, signed_in
 
 CDN = "https://cdn.reapi.test/media"
 
@@ -411,8 +411,6 @@ def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
 def test_app_resumes_pending_jobs_at_startup(settings, clock):
     import time as real_time
 
-    from fastapi.testclient import TestClient
-
     from visuai_atelier.main import create_app
 
     settings = settings.model_copy(update={"reapi_api_key": __import__("pydantic").SecretStr("sk-test")})
@@ -428,7 +426,7 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
             (job_id,),
         )
     client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    with TestClient(create_app(settings, clock, reapi_client=client)) as test_client:
+    with signed_in(create_app(settings, clock, reapi_client=client)) as test_client:
         jobs = test_client.app.state.jobs
         for _ in range(100):
             if jobs.get_job(job_id)["status"] == "completed":
