@@ -863,3 +863,16 @@ def test_discard_deletes_for_good(settings, db, project):
     assert row(db, rid)["status"] == "deleted"
     assert listing(project / "_original") == ["a1b2c3d4_1.png"]
 
+
+
+@pytest.mark.parametrize("original", ["_evil/a.png", "Inbox/new/a.png", "inbox/a.png", "../Other/a.png"])
+def test_restore_never_makes_a_folder_the_gallery_may_not_change(settings, db, project, other, original):
+    image(project / DAY / "Images" / "a.png")
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO trash (project, original_path, trash_path, deleted_at)
+                        VALUES ('Film', ?, ?, ?)""", (original, f"{DAY}/Images/a.png", NOW.isoformat()))
+    with pytest.raises((NotFound, UserError)):
+        restore_trashed(settings, db, "Film", 1)
+    assert not (project / "_evil").exists() and not (project / "Inbox" / "new").exists()
+    assert listing(other) == sorted(entry.name for entry in other.iterdir()) and not (other / "a.png").exists()
+    assert (project / DAY / "Images" / "a.png").is_file()

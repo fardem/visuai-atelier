@@ -640,6 +640,9 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     original = PurePosixPath(found["original_path"])
     folder_rel = "" if original.parent.as_posix() == "." else original.parent.as_posix()
     if folder_rel:
+        parts = tuple(folder_rel.split("/"))
+        if any(not part or _hidden(part) for part in parts) or _is_inbox(settings, parts):
+            raise NotFound(folder_rel)  # checked before a missing folder is made again
         folder = resolve_inside(project, folder_rel)
         if not folder.exists():
             folder.mkdir(parents=True)
