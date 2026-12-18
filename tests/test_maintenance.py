@@ -1,10 +1,12 @@
+import os
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
-from visuai_atelier.maintenance import housekeeping, prune_access_log
+from visuai_atelier.maintenance import housekeeping, prune_access_log, purge_trash
+from visuai_atelier.projects import create_project
 
 
 def add_access(db: Database, ts: str) -> None:
@@ -53,3 +55,74 @@ def test_app_start_runs_housekeeping(settings, clock):
         pass
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM webtemp_access").fetchone()[0] == 0
+
+
+# --- trash ---------------------------------------------------------------------------------
+
+
+def trash_day(project, day, name="a.png"):
+    folder = project / "_trash" / day / "Images"
+    folder.mkdir(parents=True)
+    (folder / name).write_bytes(b"x")
+    return folder.parent
+
+
+def test_purge_trash_removes_day_folders_older_than_trash_days(settings, clock):
+    # clock: 2026-12-17; TRASH_DAYS 30 → folders from before 2026-11-17 go
+    project = create_project(settings, "Film")
+    old = trash_day(project, "2026-11-16")
+    edge = trash_day(project, "2026-11-17")
+    recent = trash_day(project, "2026-12-17")
+    assert purge_trash(settings, clock()) == 1
+    assert not old.exists() and edge.is_dir() and recent.is_dir()
+
+
+def test_purge_trash_covers_every_project(settings, clock):
+    film, other = create_project(settings, "Film"), create_project(settings, "Other")
+    trash_day(film, "2026-10-01")
+    trash_day(other, "2026-10-02")
+    assert purge_trash(settings, clock()) == 2
+    assert list((film / "_trash").iterdir()) == [] and list((other / "_trash").iterdir()) == []
+
+
+def test_purge_trash_leaves_other_names_and_links_alone(settings, clock, tmp_path):
+    project = create_project(settings, "Film")
+    trash = project / "_trash"
+    (trash / "keep me").mkdir(parents=True)
+    (trash / "20261001").mkdir()
+    (trash / "2026-10-01.png").write_bytes(b"x")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious.png").write_bytes(b"x")
+    os.symlink(outside, trash / "2026-09-01")
+    assert purge_trash(settings, clock()) == 0
+    assert sorted(entry.name for entry in trash.iterdir()) == ["2026-09-01", "2026-10-01.png", "20261001", "keep me"]
+    assert (outside / "precious.png").is_file()
+
+
+def test_purge_trash_ignores_a_trash_that_is_a_link(settings, clock, tmp_path):
+    project = create_project(settings, "Film")
+    outside = tmp_path / "outside"
+    (outside / "2026-01-01").mkdir(parents=True)
+    os.symlink(outside, project / "_trash")
+    assert purge_trash(settings, clock()) == 0
+    assert (outside / "2026-01-01").is_dir()
+
+
+def test_purge_trash_follows_trash_days(tmp_path, clock):
+    from .conftest import make_settings
+
+    settings = make_settings(tmp_path, trash_days=7)
+    project = create_project(settings, "Film")
+    old = trash_day(project, "2026-12-09")
+    kept = trash_day(project, "2026-12-10")
+    assert purge_trash(settings, clock()) == 1
+    assert not old.exists() and kept.is_dir()
+
+
+def test_housekeeping_empties_the_trash(settings, clock):
+    project = create_project(settings, "Film")
+    old = trash_day(project, "2026-01-01")
+    assert housekeeping(settings, make_db(settings), clock)["trash"] == 1
+    assert not old.exists()
+

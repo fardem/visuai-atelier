@@ -9,6 +9,7 @@ import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -136,6 +137,12 @@ def target_folders(settings: Settings, project: Path) -> list[str]:
 class MoveReport:
     moved: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # name taken in the target folder
+    missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
+
+
+@dataclass
+class DeleteReport:
+    deleted: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
 
 
@@ -473,3 +480,67 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         _put_back(dest, source)
         raise
     return new_name
+
+
+# --- delete into the trash -------------------------------------------------------------------
+
+
+def _trash_follow(settings: Settings, db: Database, project: Path, companion: _Companion, day: Path,
+                  trashed: Path) -> None:
+    """The meta file goes into the day's trash, named after the trashed image; the result row is marked deleted.
+
+    The meta file keeps its content, so its saved_path still says where the image belongs.
+    On any failure every step done so far is undone before the error goes on.
+    """
+    undo: list[Callable[[], object]] = []
+    try:
+        meta_rel = companion.db_meta_path
+        meta = companion.meta
+        if meta is not None:
+            meta_dir = day / settings.folder_meta
+            meta_dir.mkdir(parents=True, exist_ok=True)
+            moved = place_without_overwrite(meta, meta_dir, trashed.stem, "json")
+            undo.append(lambda: _put_back(moved, meta))
+            meta_rel = moved.relative_to(project).as_posix()
+        if companion.result_id is not None:
+            _update_result(db, companion.result_id, status="deleted", saved_path=None, meta_path=meta_rel)
+    except BaseException:
+        _undo(undo)
+        raise
+
+
+def delete_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
+                  now: datetime) -> DeleteReport:
+    """Move images from a gallery folder into the project's trash. Never overwrites.
+
+    They go to `<trash>/<YYYY-MM-DD>/<folder path>/` (UTC day), so the housekeeping can remove a whole day
+    after trash_days and a person on the share can see where each image belongs.
+    """
+    project = project_dir(settings, project_name).resolve()
+    source = managed_folder(settings, project, rel)
+    if not names:
+        raise UserError("no images selected", "error.nothing_selected")
+    day = project / settings.folder_trash / now.date().isoformat()
+    folder = day / source.relative_to(project)
+    report = DeleteReport()
+    for name in dict.fromkeys(names):
+        if not _is_plain_image(source, name):
+            report.missing.append(name)
+            continue
+        old_rel = (source / name).relative_to(project).as_posix()
+        companion = _find_companion(settings, db, project_name, project, old_rel)
+        folder.mkdir(parents=True, exist_ok=True)
+        stem, extension = name.rsplit(".", 1)
+        try:
+            trashed = place_without_overwrite(source / name, folder, stem, extension)
+        except FileNotFoundError:
+            report.missing.append(name)
+            continue
+        try:
+            _trash_follow(settings, db, project, companion, day, trashed)
+        except BaseException:
+            _put_back(trashed, source / name)
+            raise
+        report.deleted.append(name)
+    return report
+
