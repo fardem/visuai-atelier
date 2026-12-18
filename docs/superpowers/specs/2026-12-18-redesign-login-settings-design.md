@@ -1,6 +1,6 @@
 # Neues Design, Anmeldung und reAPI-Einstellungen (0.9.0 bis 0.11.0)
 
-Stand: 18.12.2026. Entwurf, wartet auf Freigabe.
+Stand: 18.12.2026. Vom Nutzer freigegeben.
 
 Entwürfe in [`2026-12-18-redesign/`](2026-12-18-redesign/): `farbe.png` (Farbe), `logo.png`, `logo-b.svg`, `logo-c.svg`
 (Logo), `generieren.png` und `entwurf-generieren.html` (Generieren-Seite), `referenzleiste.png` (Referenzreihe in vier
