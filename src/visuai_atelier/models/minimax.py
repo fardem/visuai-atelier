@@ -1,8 +1,8 @@
 """MiniMax H3 on reAPI: H3 and H3 Highspeed, one channel.
 
 Exact pixel size, all images in one task (`n`). MiniMax rewrites the prompt unless `disable_prompt_enhanced`
-is set, which needs a pixel size or a fixed aspect ratio; the Atelier always sends a pixel size. Values follow
-the reAPI docs read on 17.12.2026 (docs/concept.md §7).
+is set, which needs a pixel size or a fixed aspect ratio (the Atelier always sends a pixel size) and works only
+without reference images (measured 18.12.2026). Values follow the reAPI docs read on 17.12.2026 (docs/concept.md §7).
 """
 
 from typing import Any
@@ -42,6 +42,10 @@ class MiniMaxH3Adapter:
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
         options = checked_options(self.capabilities(spec.variant, spec.channel), spec)
+        if spec.reference_urls and options["prompt_enhancement"] == "off":
+            # MiniMax takes disable_prompt_enhanced for generation only; with references it fails (measured 18.12.2026)
+            raise UserError("prompt enhancement can only be turned off without reference images",
+                            "error.enhancement_with_references")
         width, height = fit_pixel_range(spec.target.width, spec.target.height, MINIMAX_MIN_PIXELS,
                                         MINIMAX_MAX_PIXELS)
         payload: dict[str, Any] = {

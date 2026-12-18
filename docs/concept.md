@@ -263,10 +263,55 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 - Größe: etwa 1K (≈ 1,06 MP). Größere Zielgrößen rechnet das Atelier hoch und markiert sie im Größenfeld mit „hochgerechnet“.
 - Preis: 0,015 $ pro Bild.
 
+### Seedream (ByteDance)
+
+- IDs: `doubao-seedream-5-5`, `doubao-seedream-5-0-pro`, `doubao-seedream-5-0-flash`, `doubao-seedream-5-0-lite`. Je ein Kanal.
+- Felder (Doku 17.12.2026):
+  - `prompt` (bis 32.000 Zeichen, Lite 4.000)
+  - `size`: 5.5, Pro und Flash als BREITExHÖHE, 921.600 bis 8.294.400 px (5.5) bzw. 4.624.220 px (Pro, Flash); Lite als Seitenverhältnis, dazu `resolution` (2K, 3K, 4K)
+  - Referenzen: 5.5 in `image`, die anderen in `image_urls`; bis 10, Lite bis 14 und nur JPEG/PNG
+  - `output_format`, `watermark`
+  - Kein `n` bei 5.5, Pro und Flash; bei Lite ergibt `n` eine zusammenhängende Serie. Das Atelier schickt einen Auftrag pro Bild.
+- Testaufträge 18.12.2026 (16:9 Full HD, PNG, Wasserzeichen aus):
+
+| Modell | angefragt | geliefert | Credits |
+|---|---|---|---|
+| 5.5 | 1920x1080 | 1920×1080 PNG | 17 |
+| 5.0 Pro | 1920x1080 | 1920×1080 PNG | 32 |
+| 5.0 Flash, 1 Referenz | 1920x1080 | 1920×1080 PNG | 14 |
+| 5.0 Lite | 16:9, `2K` | 2848×1600 PNG | 31 |
+
+- Die Pixelgröße kommt exakt, PNG kommt als PNG, Lite `2K` bei 16:9 liefert die Pixel aus der Doku. Die Credits entsprechen der Schätzung; die Referenz kostet bei Flash nichts extra.
+- 5.0 Pro berechnet ein Bild auch, wenn die Inhaltssperre es blockiert (Fehler 80006).
+
+### MiniMax H3
+
+- IDs: `minimax-h3-image`, `minimax-h3-image-highspeed`. Ein Kanal.
+- Felder:
+  - `prompt` (bis 32.000 Zeichen)
+  - `size` als BREITExHÖHE, 655.360 bis 20.000.000 px (alternativ `aspect_ratio` + `area`, im Atelier nicht genutzt)
+  - `images` als Liste `[{"image_url": …}]`, bis 16
+  - `n` (1–10, alle Bilder in einem Auftrag)
+  - `output_format` (Vorgabe jpeg, das Atelier schickt png), `aigc_watermark`, `disable_prompt_enhanced`
+- Abrechnung nach Tokens. Highspeed kostet je Bild-Token das Doppelte von H3.
+- Testaufträge 18.12.2026 (16:9 Full HD, PNG, Wasserzeichen aus):
+
+| Modell | Prompt-Verbesserung | geliefert | Credits (Schätzung) |
+|---|---|---|---|
+| H3 | an | 1920×1080 PNG | 23 (31) |
+| H3 Highspeed | aus | 1920×1080 PNG | 31 (62) |
+| H3 Highspeed, 1 Referenz | aus | abgelehnt: Fehler 80007 „Check the prompt parameter“ | 0 |
+
+- Prompt-Verbesserung an: MiniMax schreibt einen kurzen Prompt zu einer langen Bildbeschreibung aus (`revised_prompt` in `image_details`). Aus: der Prompt geht wörtlich ans Modell.
+- Abschalten geht nur ohne Referenzbilder (Schema: „Generation only“). Das Atelier sperrt „aus“ mit Referenzen vor dem Senden: kein Preis, beim Generieren eine Meldung, und unter der Einstellung steht ein Hinweis.
+- Die Schätzung lag über dem echten Preis; die Kostenseite zeigt den echten.
+
 ### Varianten
 
 - GPT: über `n` (jedes Bild wird einzeln berechnet).
 - Nano Banana: mehrere Aufträge parallel abschicken. Scheitert einer (z. B. Inhaltssperre), behält der Auftrag die übrigen Bilder und nennt, wie viele fehlen.
+- Seedream: wie Nano Banana, ein Auftrag pro Bild.
+- MiniMax: über `n`, alle Bilder in einem Auftrag.
 
 ## 8. Übergabeordner `webtemp` (Modul `webtemp`)
 

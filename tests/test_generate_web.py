@@ -1158,6 +1158,34 @@ def test_foreign_setting_ignored_after_switch(web):
     assert "Price unknown" not in response.text
 
 
+@pytest.mark.parametrize("lang,hint", [
+    ("en", "“off” keeps your prompt word for word; only without reference images."),
+    ("de", "„off“ übernimmt den Prompt wörtlich; nur ohne Referenzbilder."),
+    ("tr", "“off” istemi aynen kullanır; yalnızca referans görsel olmadan.")])
+def test_prompt_enhancement_hint_shown(web, lang, hint):
+    web.client.post("/language", data={"lang": lang})
+    assert hint in model_fields(web, provider="minimax", model="minimax-h3-image")
+    assert hint not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
+
+
+def test_minimax_enhancement_off_with_references_refused(web):
+    web.client.post("/language", data={"lang": "de"})
+    response = web.client.post("/projects/Film/generate", data=form(
+        provider="minimax", model="minimax-h3-image", channel="standard", prompt_enhancement="off",
+        references=["References/sheet.png"]))
+    assert response.status_code == 400
+    assert "nur ohne Referenzbilder abschalten" in response.text
+    assert web.reapi.submits == []
+
+
+def test_minimax_enhancement_off_with_references_has_no_price(web):
+    response = web.client.post("/projects/Film/estimate", data=form(
+        provider="minimax", model="minimax-h3-image", channel="standard", prompt_enhancement="off",
+        references=["References/sheet.png"]))
+    assert "Price unknown" in response.text
+    assert web.mcp.estimates == []
+
+
 def test_minimax_job_sends_one_task(web):
     web.reapi.states = [TaskState("completed", [f"{CDN}/0.png", f"{CDN}/1.png"], 10)]
     job = wait_final(web.app, generate(web, provider="minimax", model="minimax-h3-image:highspeed",

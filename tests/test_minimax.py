@@ -93,3 +93,23 @@ def test_minimax_reference_limits():
                                         ("tr", "İstem iyileştirme")])
 def test_prompt_enhancement_label(lang, label):
     assert Translator().t(lang, "generate.prompt_enhancement") == label
+
+
+def test_minimax_enhancement_off_with_references_refused():
+    # Measured 18.12.2026: MiniMax rejects disable_prompt_enhanced with reference images (error 80007).
+    with pytest.raises(UserError) as exc:
+        get_adapter(FAMILY).build_payloads(spec(reference_urls=URLS, options={"prompt_enhancement": "off"}))
+    assert exc.value.key == "error.enhancement_with_references"
+
+
+def test_minimax_enhancement_on_with_references_allowed():
+    payload = get_adapter(FAMILY).build_payloads(spec(reference_urls=URLS, options={"prompt_enhancement": "on"}))[0]
+    assert payload["disable_prompt_enhanced"] is False
+
+
+@pytest.mark.parametrize("lang,text", [
+    ("en", "Prompt enhancement can only be turned off without reference images."),
+    ("de", "Die Prompt-Verbesserung lässt sich nur ohne Referenzbilder abschalten."),
+    ("tr", "İstem iyileştirme yalnızca referans görsel olmadan kapatılabilir.")])
+def test_enhancement_with_references_message(lang, text):
+    assert Translator().t(lang, "error.enhancement_with_references") == text

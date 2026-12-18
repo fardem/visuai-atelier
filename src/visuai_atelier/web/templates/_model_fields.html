@@ -38,6 +38,7 @@
     <select name="{{ setting.name }}">
       {% for v in setting.values %}<option value="{{ v }}"{% if v == values[setting.name] %} selected{% endif %}>{{ v }}</option>{% endfor %}
     </select>
+    {% if setting.name == 'prompt_enhancement' %}<small class="muted setting-hint">{{ t('generate.prompt_enhancement_hint') }}</small>{% endif %}
   </label>
   {% endfor %}
   <label>{{ t('generate.count') }}
