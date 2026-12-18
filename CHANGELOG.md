@@ -4,6 +4,15 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.7.1] - 2026-12-18
+
+Fixes. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Fixed
+
+- After an update, a caching proxy such as NPMplus could keep serving the old stylesheet, so the icons from 0.6.3 sat under the images instead of over them. The app now puts its version into the addresses of its own files (`/static/app.css?v=0.7.1`), so every update brings new addresses and the proxy fetches the new files. Nothing to do on your side.
+- On the job page, "1 of 3 images failed" now appears in the chosen language, followed by reAPI's reason. Older jobs too.
+
 ## [0.7.0] - 2026-12-18
 
 Two new providers in the model choice: ByteDance and MiniMax. No changes to `.env` or `docker-compose.yml` are needed.
