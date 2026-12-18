@@ -1,7 +1,6 @@
-"""Application settings, read from environment variables and `.env`.
+"""Application settings from environment variables and `.env`.
 
-Domain, paths and keys have no defaults here: they must come from the
-environment. Values with defaults follow docs/concept.md.
+BASE_DIR, DATA_DIR and PUBLIC_BASE_URL have no default.
 """
 
 import os
@@ -21,13 +20,12 @@ WINDOWS_RESERVED = frozenset(
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # Required: where things live and how the app is reached.
     base_dir: Path
     data_dir: Path
     public_base_url: str
 
-    # reAPI: the key and addresses now live in the database (reapi/settings.py). REAPI_* here is only
-    # read once, to take over values from an older installation; delete them from .env afterwards.
+    # REAPI_* only fill database entries that are still empty (reapi/settings.py import_reapi_from_env);
+    # the key and addresses in the database apply.
     reapi_api_key: SecretStr | None = None
     reapi_base_url: str = "https://api.reapi.ai/v1"
     reapi_mcp_url: str = "https://api.reapi.ai/api/mcp"

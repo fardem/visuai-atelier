@@ -439,7 +439,7 @@ def test_failed_upload_placement_leaves_no_placeholder(tmp_path, monkeypatch):
     assert sorted(entry.name for entry in tmp_path.iterdir()) == [".t.partial"]
 
 
-# --- follow-ups: typed extension, rollback, moving back ---------------------------------
+# --- typed extension, rollback, moving back ---------------------------------------------
 
 
 @pytest.mark.parametrize("typed", ["F1.png", "F1.PNG", " F1.png"])

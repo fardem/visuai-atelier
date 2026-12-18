@@ -4,7 +4,7 @@ The OpenAPI spec has no REST endpoint for either, so the app calls two MCP
 tools. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
 
-Live check with your key (free, creates no task):
+Live check with the stored key (free, creates no task):
     python -m visuai_atelier.reapi.mcp
 """
 

@@ -60,8 +60,7 @@ def _with_notice(url: str, **notice: object) -> str:
 
 @router.post("/projects/{name}/trash/restore", response_model=None)
 async def restore_ids(request: Request, name: str) -> Response:
-    """Several images back at once (Undo after deleting); to `next` or to the page of the first one's folder, with a
-    notice."""
+    """Several images back at once (Undo after deleting), then to `next` or the first one's folder, with a notice."""
     project_or_404(request, name)
     form = await request.form()
     ids = [str(value) for value in form.getlist("ids")]

@@ -44,7 +44,7 @@ async def purge_loop(handover: ImageHandover) -> None:
 
 
 async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> None:
-    """Trim the access log and the thumbnail cache once an hour until cancelled."""
+    """Run maintenance.housekeeping once an hour until cancelled."""
     while True:
         await asyncio.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
         try:
@@ -60,10 +60,8 @@ def create_app(
     mcp=None,
     reapi_factory: ReapiFactory | None = None,
 ) -> FastAPI:
-    """Build the FastAPI app. Without arguments, settings come from the environment.
+    """Build the FastAPI app; settings come from the environment unless given.
 
-    Every page needs a login; while there is no user yet, the log shows a code for /setup. Generation needs
-    the reAPI key from the Atelier settings; without it the app runs with projects and gallery only.
     `reapi_client` and `mcp` replace what the factory would build (tests).
     """
     settings = settings or load_settings()

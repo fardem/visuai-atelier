@@ -217,7 +217,7 @@ def test_thumbnail_renders_are_bounded(settings, project, monkeypatch):
 
 def test_thumb_route_huge_image_404(client, project, monkeypatch):
     make_image(project / "Images" / "huge.png", size=(64, 64))
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 64×64 is now a "decompression bomb"
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 64×64 is over twice the limit: Pillow refuses it
     assert client.get("/thumbs/Film/Images/huge.png").status_code == 404
 
 
@@ -253,7 +253,7 @@ def test_gallery_offers_download(client, project):
             'aria-label="Download: F1_v1.png"><svg') in tools
 
 
-# --- gallery grouped by folder (0.8.0) ---------------------------------------------------
+# --- gallery grouped by folder ---------------------------------------------------------
 
 from visuai_atelier.gallery import SORTS, list_tree, natural_key  # noqa: E402
 

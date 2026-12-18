@@ -1,6 +1,6 @@
 """The reAPI key and addresses, kept in the database `settings` table.
 
-`.env` is only read once, to take over values from an older installation.
+`REAPI_*` from `.env` only fill entries the table does not have yet (import_reapi_from_env).
 """
 
 import ipaddress

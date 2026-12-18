@@ -249,7 +249,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
 def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "") -> HTMLResponse:
-    if sort in SORTS:  # the choice is kept like other settings
+    if sort in SORTS:
         request.app.state.db.set_setting("ui.gallery_sort", sort)
     if density in DENSITIES:
         request.app.state.db.set_setting("ui.gallery_density", density)

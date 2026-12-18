@@ -1,4 +1,4 @@
-"""Gallery grouped by folder, sorting, and actions across folders (0.8.0)."""
+"""Gallery grouped by folder, sorting, and actions across folders."""
 
 import re
 

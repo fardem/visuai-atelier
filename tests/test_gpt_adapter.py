@@ -157,7 +157,7 @@ def test_empty_prompt_rejected():
         Gpt26Adapter().build_payloads(spec(prompt="   "))
 
 
-# --- model choice, stage 1: capabilities and GPT Image 2.5 / 2 ----------------------------
+# --- model choice: capabilities and GPT Image 2.5 / 2 -------------------------------------
 
 QUALITY_FULL = ("auto", "low", "medium", "high", "xhigh", "max")
 QUALITY_GPT2 = ("auto", "low", "medium", "high")

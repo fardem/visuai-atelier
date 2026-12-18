@@ -938,7 +938,7 @@ def test_webtemp_get_not_affected_by_origin_check(web):
 
 
 
-# --- follow-ups from the review ---------------------------------------------------------
+# --- translated errors, uploads, price, balance, check again, history --------------------
 
 
 @pytest.mark.parametrize("lang,overrides,expected", [
@@ -1650,7 +1650,7 @@ def test_prompt_field_has_no_maxlength(web):
     assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/generate.js").read_text()
 
 
-# --- stage 2: Google, upscaled sizes ------------------------------------------------------
+# --- Google, upscaled sizes ---------------------------------------------------------------
 
 
 def test_google_offers_three_models(web):
@@ -1711,7 +1711,7 @@ def test_upscaled_label_translated(web, lang, label):
     assert label in model_fields(web, provider="google", model="nano-banana-2-lite", aspect="16:9")
 
 
-# --- stage 3: ByteDance Seedream, MiniMax H3 ----------------------------------------------
+# --- ByteDance Seedream, MiniMax H3 -------------------------------------------------------
 
 SEEDREAM_MODELS = ["doubao-seedream-5-5", "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash",
                    "doubao-seedream-5-0-lite"]

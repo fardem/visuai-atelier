@@ -1,7 +1,6 @@
 """Hand-over of reference images to reAPI, which accepts only public URLs.
 
-Each backend publishes local files under public URLs for a limited time.
-Only `webtemp` is built; `imgbb` and `r2` can be added as further modules.
+Each backend publishes local files under public URLs for a limited time; only `webtemp` is implemented.
 """
 
 from collections.abc import Collection, Sequence
@@ -17,7 +16,7 @@ from ..db import Database
 
 @dataclass(frozen=True)
 class Publication:
-    handle: str  # webtemp: token; imgbb: delete ids; r2: object prefix
+    handle: str  # what release() needs; webtemp: the token
     urls: tuple[str, ...]  # same order as the published files
     expires_at: datetime
 

@@ -43,7 +43,7 @@ def gpt2_resolution(target: SizeOption) -> str:
     """Smallest GPT Image 2 tier whose output covers the target.
 
     Test jobs (17.12.2026, 16:9): "2k" delivered 2736x1536 on standard and official, 2560x1440 on beta,
-    so 2k covers a long edge up to 2560. "1k" (long edge about 1024) and "4k" are not measured yet.
+    so 2k covers a long edge up to 2560. "1k" (long edge about 1024) and "4k" are not measured.
     """
     edge = max(target.width, target.height)
     if edge <= 1024:

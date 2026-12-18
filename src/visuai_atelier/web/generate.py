@@ -150,7 +150,7 @@ def generate_page(
     project = project_or_404(request, name)
     if values is None:
         last = request.app.state.db.get_setting("ui.last_generation") or {}
-        # Settings saved before 0.4 carry "variant" and no "model": they open the default model.
+        # Keys the form does not know (e.g. "variant") are ignored; without "model" DEFAULT_MODEL opens.
         values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
     fields = model_fields_context(dict(values))
@@ -437,10 +437,7 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
 
 
 def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
-    """Credits charged for the project's jobs created today, in the last 30 days (today included) and in all.
-
-    Days are UTC days.
-    """
+    """Credits charged for the project's jobs: today, the last 30 days (today included) and in all; UTC days."""
     today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     with db.connect() as conn:
         # created_at is UTC ISO text (JobService.create_job), so comparing the text compares the times.

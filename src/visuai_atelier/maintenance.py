@@ -1,4 +1,4 @@
-"""Housekeeping: keep the access log, old token rows and the thumbnail cache small, and empty the trash."""
+"""Housekeeping: trim the access log, token rows, thumbnails and login sessions, and empty the trash."""
 
 import logging
 import re

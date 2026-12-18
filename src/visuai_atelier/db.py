@@ -93,7 +93,7 @@ MIGRATIONS: list[str] = [
         UNIQUE (job_id, idx)
     );
     """,
-    # 2: images deleted in the gallery; the files stay in <project>/<FOLDER_TRASH>/<day>/ until purged
+    # 3: images deleted in the gallery; the files stay in <project>/<FOLDER_TRASH>/<day>/ until purged
     """
     CREATE TABLE trash (
         id INTEGER PRIMARY KEY,
