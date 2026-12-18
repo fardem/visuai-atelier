@@ -291,12 +291,16 @@ It prints the credit balance and the price of one Full HD image. Neither costs a
 
 ## Gallery and files
 
-The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS. In the top level of a project and in every visible folder except `Inbox`:
+The gallery works like a small file manager, also from outside the house where there is no SMB access to the NAS.
+
+It shows every image below the open folder, in one section per folder with its path and the number of images; click a section's heading to fold it. The open folder comes first, the others by path. `Inbox` and hidden folders are left out (the inbox has its own page). The folder buttons above open a folder on its own. **Sort** orders the images inside each section: newest first (default), oldest first, name A–Z or name Z–A; names sort naturally (`F2` before `F10`). The choice is kept.
+
+In the top level of a project and in every visible folder except `Inbox`:
 
 - **Icons over each image**, top right: ↓ saves it on your device under its own name (also in the installed app on a phone), the trash can deletes it. With a mouse they appear when you point at the image; on a phone they are always there.
 - **New folder** creates one folder in the open folder. Names follow the same rules as project names (valid on Windows/SMB).
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
-- **Move**: tick images (or **Select all**), choose a project and a folder, then **Move**. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
+- **Move**: tick images (also in several sections; **Select all** works per section), choose a project and a folder, then **Move**. Images already in the target folder are skipped. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
 - **Rename** under an image: enter the new name; the extension stays (typing it again does no harm).
 - **Delete**: the trash icon over an image, or **Delete selected** next to **Move** for the ticked ones. A question comes first, with the focus on **Cancel**, so Enter or Esc never delete. Images are not removed at once: they go into the project's trash.
 - **Trash** (link in the gallery, with the number of images): deleted images with the folder they came from, the day they were deleted and the days left. **Restore** (↺) puts an image back where it was; a missing folder is made again, and a name taken meanwhile gets `-2`. **Delete for good** (trash icon, with a question) removes it at once. After `TRASH_DAYS` days (30) the app removes deleted images by itself.

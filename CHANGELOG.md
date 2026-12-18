@@ -4,6 +4,19 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.8.0] - 2026-12-18
+
+Start page and gallery. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Changed
+
+- The app opens on the **Generate** page of the last chosen project. Without one, it shows the project list, which is now at `/projects` (menu **Projects**). A new project opens its Generate page.
+- The **gallery** shows every image below the open folder, in one foldable section per folder (path and number of images). `Inbox` and hidden folders stay out. Ticking, **Move** and **Delete selected** work across sections; **Select all** works per section.
+
+### Added
+
+- **Sort** in the gallery: newest first, oldest first, name A–Z, name Z–A (`F2` before `F10`). The choice is kept.
+
 ## [0.7.2] - 2026-12-18
 
 Fix. No changes to `.env` or `docker-compose.yml` are needed.
