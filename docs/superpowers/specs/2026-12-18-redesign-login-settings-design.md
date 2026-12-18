@@ -74,6 +74,7 @@ Authelia-Kopfzeilen; gespeicherte Einstellungssätze (im Konzept für später); 
 - Googles Aussehen ganz übernehmen und wo möglich verbessern. Hover und kurze Übergänge sind erwünscht, nur verspielte,
   nervige Effekte nicht; so war „keine Animationen und Maus-Effekte“ im Konzept gemeint.
 - Gelb statt Orange; ein eigenes Logo, das auch als Favicon taugt: Logo B „V.“.
+- Der Lichtschein von Logo C kommt als Hintergrund auf die Anmeldeseite.
 - Ablauf weitgehend von Google übernehmen.
 - Eigene Anmeldung, vorerst ein Benutzer.
 - Server-Werte bleiben in `.env`; reAPI-Schlüssel, Basis-Adresse und MCP-Adresse kommen in die Einstellungen.
@@ -337,20 +338,19 @@ Jede Stufe mit Tests, Texten in en/de/tr, README, CHANGELOG und eigener Version.
 ## Meine Entscheidungen (zum Prüfen)
 
 1. Authelia bleibt Sache des Proxys; die App-Anmeldung trägt allein, Zwei-Faktor erst später.
-2. Der Lichtschein von Logo C als Hintergrund der Anmeldeseite.
-3. Nach „Generieren“ bleibt die Seite stehen, statt zur Auftragsseite zu springen.
-4. Entwurf (Prompt, Referenzen, Einstellungen) je Projekt im Browser.
-5. Bibliothek: „Referenzen“ zeigt `References/` und `Images/` wie heute, `References/` zuerst; „Zuletzt“ enthält den
+2. Nach „Generieren“ bleibt die Seite stehen, statt zur Auftragsseite zu springen.
+3. Entwurf (Prompt, Referenzen, Einstellungen) je Projekt im Browser.
+4. Bibliothek: „Referenzen“ zeigt `References/` und `Images/` wie heute, `References/` zuerst; „Zuletzt“ enthält den
    Eingang.
-6. Uploads auf der Generieren-Seite gehen nach `References/`; über der Modellgrenze hochgeladen, aber nicht gewählt.
-7. ↑/↓ auf einem fokussierten Chip schaltet direkt um.
-8. Geänderte reAPI-Werte gelten sofort für alle Aufrufe, auch für laufende Aufträge; nichts wird abgebrochen.
-9. reAPI-Adressen nur https, keine privaten Adressen.
-10. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je 15 Minuten.
-11. Ordnervorlage beim Anlegen vorausgewählt, in `References/` und `Images/` einsortiert, änderbar.
-12. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
-13. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
-14. Projekte weiter nach Name sortiert.
+5. Uploads auf der Generieren-Seite gehen nach `References/`; über der Modellgrenze hochgeladen, aber nicht gewählt.
+6. ↑/↓ auf einem fokussierten Chip schaltet direkt um.
+7. Geänderte reAPI-Werte gelten sofort für alle Aufrufe, auch für laufende Aufträge; nichts wird abgebrochen.
+8. reAPI-Adressen nur https, keine privaten Adressen.
+9. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je 15 Minuten.
+10. Ordnervorlage beim Anlegen vorausgewählt, in `References/` und `Images/` einsortiert, änderbar.
+11. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
+12. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
+13. Projekte weiter nach Name sortiert.
 
 ## Dem Bauenden überlassen
 
