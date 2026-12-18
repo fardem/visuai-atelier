@@ -28,7 +28,7 @@ version = { attr = "visuai_atelier.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-visuai_atelier = ["i18n/*.json", "web/templates/*.html", "web/static/*"]
+visuai_atelier = ["i18n/*.json", "web/templates/*.html", "web/static/*", "web/static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -146,6 +147,11 @@ def create_app(
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        """Browsers ask for /favicon.ico on their own, without a link and before any sign-in."""
+        return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
 
     app.middleware("http")(auth_middleware)  # first, so innermost: the same-origin check runs before it
     app.middleware("http")(webtemp_routes.access_log_middleware)
