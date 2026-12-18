@@ -137,9 +137,9 @@ def create_app(
     app.state.setup_code = setup_code
     app.state.mcp = mcp
     app.state.reapi_factory = factory
-    # web/settings_page.py _save_and_apply holds it around apply_reapi_config, which takes it again
+    # An RLock: reapi/services.py apply_reapi_config takes it again inside web/settings_page.py _save_and_apply.
     app.state.reapi_lock = threading.RLock()
-    app.state.retired_reapi = []  # replaced clients, closed at shutdown: a worker may still use one
+    app.state.retired_reapi = []  # replaced clients, closed at shutdown: a worker may be using one
     app.state.balance_cache = {"at": None, "value": None}
     app.state.balance_lock = threading.Lock()
     app.state.workers = set()  # job threads, awaited briefly on shutdown

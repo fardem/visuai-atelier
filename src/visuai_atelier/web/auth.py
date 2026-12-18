@@ -46,7 +46,7 @@ class LoginThrottle:
         self._swept_at = clock()
 
     def _recent(self, ip: str, now: datetime) -> deque[datetime] | None:
-        """The failures of `ip` still inside the window; drops the entry once none are left."""
+        """The failures of `ip` inside the window; drops the entry once none are left."""
         failures = self._failures.get(ip)
         if failures is None:
             return None
@@ -58,7 +58,7 @@ class LoginThrottle:
         return failures
 
     def wait_for(self, ip: str) -> timedelta | None:
-        """How long `ip` must wait before the next attempt; None if it may try now."""
+        """How long `ip` must wait before the next attempt; None if it may try at once."""
         with self._lock:
             now = self.clock()
             failures = self._recent(ip, now)

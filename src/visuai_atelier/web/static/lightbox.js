@@ -59,7 +59,7 @@
     return decodeURIComponent(url.split("/").pop());
   }
 
-  // A focused control that disappears hands the focus to Close, so the keys still reach the lightbox.
+  // A focused control that disappears hands the focus to Close, so the keys reach the lightbox.
   function setHidden(control, hidden) {
     if (hidden && document.activeElement === control) {
       closeButton.focus();
@@ -76,7 +76,7 @@
   }
 
   // Requests from #lightbox-details run one after another (htmx queues them); the htmx:beforeSwap
-  // handler below drops an answer for an image no longer shown. Forms in the details swap their own targets.
+  // handler below drops an answer for an image other than the shown one. Forms in the details swap their own targets.
   function loadDetails(url) {
     detailsUrl = url || "";
     details.textContent = "";
@@ -90,7 +90,7 @@
     current = member;
     src = member.getAttribute("data-src");
     index = at;
-    image.classList.add("is-loading"); // until the new image has loaded, the old one would still show
+    image.classList.add("is-loading"); // else the old image shows until the new one has loaded
     image.src = src;
     image.alt = fileName(src);
     download.href = src + "?download=1";

@@ -178,7 +178,7 @@ def generate_page(
 
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
-    """Form values of a stored job; a model the catalog no longer has is left empty and resolves to the default."""
+    """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
     provider, model = model_key_for(job["family"], job["variant"]) or ("", "")
     values = DEFAULTS | {"provider": provider, "model": model, "channel": job["channel"], "aspect": job["aspect"],
                          "tier": job["tier"], "count": str(job["count"])}
@@ -252,7 +252,7 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
             pass
         base = request.app.state.settings.public_base_url
         urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
-        shown_choice(values)  # a draft can carry a model or setting values the catalog no longer offers
+        shown_choice(values)  # a draft can carry a model or setting values the catalog does not offer
         try:
             req = job_request(name, values, references)
             adapter = get_adapter(req.family)
@@ -370,7 +370,7 @@ def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
-    """Each reference of the job in order, and whether its file is still in the project."""
+    """Each reference of the job in order, and whether its file is in the project."""
     try:
         project = project_dir(request.app.state.settings, job["project"])
     except NotFound:

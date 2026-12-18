@@ -28,8 +28,8 @@ def apply_reapi_config(app: FastAPI, config: ReapiConfig) -> bool:
     """Swap client and MCP for the ones built from `config`.
 
     The old objects are kept in `app.state.retired_reapi` and closed at shutdown: a worker may be using
-    one right now. True when there was no client before and there is one now; the caller then resumes
-    pending jobs in a worker.
+    one. True when there was no client before and there is one after; the caller then resumes pending jobs
+    in a worker.
     """
     client, mcp = app.state.reapi_factory(config)
     state = app.state

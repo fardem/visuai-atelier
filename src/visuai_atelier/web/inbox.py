@@ -217,7 +217,7 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
         try:
             trash_id = discard_result(state.settings, state.db, result["id"], state.clock())
         except ValueError:
-            continue  # kept or discarded meanwhile, e.g. in another tab
+            continue  # already kept or discarded, e.g. in another tab
         count += 1
         if trash_id is not None:
             trash_ids.append(trash_id)

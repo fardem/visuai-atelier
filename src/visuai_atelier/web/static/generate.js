@@ -175,8 +175,8 @@
     }
   }
 
-  // Numbers in the row and on the library tiles, the counter, the limit; with setChanged the
-  // form hears a change, so the price follows the new set of references.
+  // Numbers in the row and on the library tiles, the counter, the limit; setChanged dispatches change on the
+  // form, which makes #price ask for the price again.
   function refresh(setChanged) {
     var current = row();
     if (!current) {
@@ -352,7 +352,7 @@
   }
 
   /* ---- Dragging references with mouse, pen or finger ---- */
-  // The mouse drags at once, a finger only after a short hold, so a swipe over the row still scrolls the page.
+  // The mouse drags at once, a finger only after a short hold, so a swipe over the row scrolls the page.
 
   function startDrag() {
     var tile = drag.tile;
@@ -385,7 +385,7 @@
     drag.ghost.style.transform = "translate(" + (drag.lastX - drag.x) + "px, " + (drag.lastY - drag.y) + "px)";
     var current = row();
     if (!current || drag.tile.parentNode !== current) {
-      return; // the row was replaced meanwhile
+      return; // an htmx swap replaced the row during the drag
     }
     var area = current.getBoundingClientRect();
     if (drag.lastY < area.top - 60 || drag.lastY > area.bottom + 60) {
@@ -580,7 +580,7 @@
     }
   }
 
-  // ui.js writes the chip's value on a change event, so the folder radio is checked and a change dispatched.
+  // The change event lets ui.js write the chip's value.
   function setFolder(folder) {
     var radio = Array.prototype.filter.call(document.querySelectorAll('input[name="library-folder"]'), function (input) {
       return input.value === folder;
@@ -839,7 +839,7 @@
       }
     });
     var source = modelRow().querySelector("[hx-get]");
-    // the new image row loads its own price; only without it the old price has to follow the references
+    // a swapped image row loads its price itself; after a failed request refresh(true) asks again
     return htmx.ajax("GET", source.getAttribute("hx-get") + "?" + query.toString(),
       { target: "#model-row", swap: "outerHTML" })
       .then(function () {

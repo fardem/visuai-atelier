@@ -145,7 +145,7 @@ class TrashItem:
     id: int
     name: str  # the name it had in the gallery
     folder: str  # where it was, relative to the project ("" = top level)
-    trash_path: str  # where it is now, relative to the project
+    trash_path: str  # its place in the trash, relative to the project
     deleted_at: datetime
     days_left: int
 
@@ -280,7 +280,7 @@ def _rename_case_safe(source: Path, target: Path) -> None:
     source.replace(step)
     try:
         with open(target, "xb"):
-            pass  # reserved: on SMB the old name is free now, so only another file blocks it
+            pass  # source sits at step, so only another file fails here
     except BaseException:
         step.replace(source)
         raise
@@ -303,7 +303,7 @@ def _put_back(current: Path, original: Path) -> None:
             _rename_case_safe(current, original)
             return
         with open(original, "xb"):
-            pass  # reserved: if someone took the old name meanwhile, the image stays where it is
+            pass  # a file at the old name fails here; the image then stays where it is
         try:
             current.replace(original)
         except BaseException:
@@ -354,7 +354,7 @@ def _follow_within(settings: Settings, db: Database, project: Path, companion: _
             undo.append(lambda: _update_result(db, companion.result_id, saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
         if meta is not None and target is not None and not _same_name(target, meta):
-            meta.unlink()  # last: until here the old meta file still describes the image
+            meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
         _undo(undo)
         raise
@@ -539,7 +539,7 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
     """The meta file goes into the day's trash, named after the trashed image; the result row is marked deleted;
     the trash list gets a row, whose id is returned.
 
-    The meta file keeps its content, so its saved_path still says where the image belongs.
+    The meta file keeps its content, so its saved_path says where the image belongs.
     On any failure every step done so far is undone before the error goes on.
     """
     undo: list[Callable[[], object]] = []
@@ -700,7 +700,7 @@ def count_trash(db: Database, project_name: str) -> int:
 def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: Any, source: Path) -> str:
     """Put a discarded result back into the inbox folder (made again if missing); returns its path.
 
-    Never overwrites: a name taken meanwhile gets -2, -3 ... NotFound if the result is no longer discarded.
+    Never overwrites: a taken name gets -2, -3 ... NotFound unless the result is discarded.
     """
     result_id = found["result_id"]
     with db.connect() as conn:
@@ -726,8 +726,8 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Put a deleted image back where it was (the folder is made again if missing); returns its path.
 
-    Never overwrites: a name taken meanwhile gets -2, -3 ... Its meta file goes back to the meta folder with
-    saved_path set, and its result counts as saved again unless it was changed since. A discarded inbox result
+    Never overwrites: a taken name gets -2, -3 ... Its meta file goes back to the meta folder with
+    saved_path set, and its result counts as saved again if its status is "deleted". A discarded inbox result
     goes back into the inbox (_restore_into_inbox).
     On any failure every step done so far is undone before the error goes on.
     """
@@ -750,7 +750,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         folder = resolve_inside(project, folder_rel)
         if not folder.exists():
             folder.mkdir(parents=True)
-    folder = managed_folder(settings, project, folder_rel)  # still a folder the gallery may change
+    folder = managed_folder(settings, project, folder_rel)  # the gallery's checks, also for a folder made above
     stem, extension = original.name.rsplit(".", 1)
     restored = place_without_overwrite(source, folder, stem, extension)
     new_rel = restored.relative_to(project).as_posix()
@@ -781,7 +781,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         _undo(undo)
         raise
     if meta_rel is not None and meta_trash is not None:
-        meta_trash.unlink(missing_ok=True)  # last: until here it still described the image
+        meta_trash.unlink(missing_ok=True)  # last: up to here it describes the image
     return new_rel
 
 
@@ -826,7 +826,7 @@ def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:
         try:
             discard_trashed(settings, db, found["project"], found["id"])
         except (NotFound, InvalidName):
-            _drop_trash_row(db, found["id"])  # project or path no longer there: nothing on disk to remove
+            _drop_trash_row(db, found["id"])  # project or path gone: nothing on disk to remove
         except OSError as exc:
             logger.warning("could not empty trash entry %s: %s", found["id"], exc)
             continue

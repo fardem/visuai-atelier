@@ -82,7 +82,7 @@ def model_by_key(key: str) -> CatalogModel:
 
 
 def model_key_for(family: str, variant: str) -> tuple[str, str] | None:
-    """(provider key, model key) of a stored family and variant; None for a model the catalog no longer has."""
+    """(provider key, model key) of a stored family and variant; None for a model the catalog does not have."""
     for provider in PROVIDERS:
         for model in provider.models:
             if model.family == family and model.variant == variant:

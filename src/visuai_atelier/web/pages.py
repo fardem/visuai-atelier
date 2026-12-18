@@ -76,7 +76,7 @@ def _projects_page(request: Request, status_code: int = 200, error: str | None =
     for name in list_projects(state.settings):
         try:
             summary = state.overview.summary(state.settings, state.db, name)
-        except NotFound:  # removed since the listing
+        except NotFound:  # folder removed after the listing
             continue
         last = summary.last_activity
         cards.append((summary, None if last is None else age_parts(now, datetime.fromtimestamp(last, UTC))))
@@ -129,7 +129,7 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
                               use_template=use_template)
     except FileExistsError:
         return _projects_page(request, 409, new_error="projects.error.exists", new_name=name, use_template=use_template)
-    request.app.state.overview.forget(name)  # the cache may still hold a removed project of the same name
+    request.app.state.overview.forget(name)  # the cache may hold a removed project of the same name
     request.app.state.db.set_setting("ui.current_project", name)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 

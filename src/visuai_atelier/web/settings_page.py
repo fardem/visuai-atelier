@@ -129,8 +129,7 @@ def _save_and_apply(app: FastAPI, api_key: str | None, base_url: str, mcp_url: s
     key is to be removed.
     """
     state = app.state
-    # Held from the check to the swap, like web/generate.py create_job_with_key around a new job, so no job
-    # is created in between; apply_reapi_config takes it again (an RLock, see main.py).
+    # Held from the check to the swap, so no job is created in between (web/generate.py create_job_with_key).
     with state.reapi_lock:
         if api_key == "" and state.jobs.active_count() > 0:
             return None, False

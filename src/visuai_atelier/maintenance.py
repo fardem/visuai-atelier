@@ -35,7 +35,7 @@ def prune_deleted_tokens(db: Database, now: datetime, days: int) -> int:
 
 def purge_trash(settings: Settings, db: Database, now: datetime) -> int:
     """Empty the trash: listed images older than trash_days, then day folders (YYYY-MM-DD) from before then in
-    every project, which also catches files the list no longer knows. Returns images plus folders removed.
+    every project, which also catches files missing from the list. Returns images plus folders removed.
 
     Only such folders directly in the trash go; other names stay, and links are never followed.
     """

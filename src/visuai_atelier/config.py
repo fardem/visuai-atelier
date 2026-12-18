@@ -24,46 +24,34 @@ class Settings(BaseSettings):
     data_dir: Path
     public_base_url: str
 
-    # REAPI_* only fill database entries that are still empty (reapi/settings.py import_reapi_from_env);
-    # the key and addresses in the database apply.
+    # Read only by reapi/settings.py import_reapi_from_env; the database holds the values in use.
     reapi_api_key: SecretStr | None = None
     reapi_base_url: str = "https://api.reapi.ai/v1"
     reapi_mcp_url: str = "https://api.reapi.ai/api/mcp"
 
-    # Public hand-over folder for reference images.
     webtemp_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     webtemp_dirname: str = "_webtemp"
     webtemp_delete_on_complete: bool = True
     handover_backend: Literal["webtemp", "imgbb", "r2"] = "webtemp"
 
-    # Folder names inside each project.
     folder_inbox: str = "Inbox"
     folder_references: str = "References"
     folder_images: str = "Images"
     folder_original: str = "_original"
     folder_meta: str = "_meta"
-    # Deleted gallery images go into day folders here (hidden, never shown in the gallery)
-    # and are removed for good after trash_days days.
     folder_trash: str = "_trash"
     trash_days: int = Field(default=30, ge=1, le=3650)
 
     default_language: Literal["en", "de", "tr"] = "en"
 
-    # File in BASE_DIR that marks the real share. Without it the app does not start,
-    # so an unmounted NAS never ends up with projects on the local disk. Empty = off.
     base_dir_marker: str = ".visuai-atelier"
 
-    # Housekeeping: days to keep the public access log and unused thumbnails,
-    # and how many thumbnails may be rendered at the same time.
     access_log_days: int = Field(default=30, ge=1, le=3650)
     thumb_cache_days: int = Field(default=30, ge=1, le=3650)
     thumbnail_workers: int = Field(default=2, ge=1, le=16)
 
-    # Largest reference upload per request (all files together), in MB.
     upload_max_mb: int = Field(default=200, ge=1, le=4096)
 
-    # Permission mask for new files and folders, octal like the shell's umask (002: the group may
-    # write too, as with Samba). Empty: keep the container's default (022).
     umask: int | None = None
 
     @field_validator("base_dir", "data_dir")

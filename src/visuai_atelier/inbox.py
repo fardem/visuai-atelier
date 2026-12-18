@@ -101,7 +101,7 @@ def save_form(settings: Settings, db: Database, project: Path) -> SaveForm:
 
 
 def count_inbox(db: Database, project: str) -> int:
-    """Results of the project still waiting in the inbox."""
+    """Results of the project waiting in the inbox."""
     with db.connect() as conn:
         row = conn.execute(
             """SELECT COUNT(*) FROM results JOIN jobs ON jobs.id = results.job_id

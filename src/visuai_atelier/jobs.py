@@ -270,7 +270,7 @@ class JobService:
 
     @staticmethod
     def can_recheck(job: dict[str, Any]) -> bool:
-        """A failed or unknown job whose reAPI task may still have images to fetch."""
+        """A failed or unknown job whose reAPI task may have images to fetch."""
         return job["status"] in ("failed", "unknown") and any(task["status"] != "failed" for task in job["tasks"])
 
     def claim_recheck(self, job_id: str) -> bool:
@@ -361,7 +361,7 @@ class JobService:
                 if task_id in states:
                     continue
                 client = self.client
-                if client is None:  # key removed: wait as if the task were still processing
+                if client is None:  # key removed: wait as if the task were processing
                     continue
                 try:
                     state = client.get_task(task_id)

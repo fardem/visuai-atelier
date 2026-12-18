@@ -60,7 +60,7 @@ def current_language(request: Request) -> str:
 
 
 def current_project(request: Request) -> str | None:
-    """The selected project, if its folder still exists."""
+    """The selected project, if its folder exists."""
     name = request.app.state.db.get_setting("ui.current_project")
     if not name:
         return None
@@ -90,7 +90,7 @@ def active_nav(path: str) -> str | None:
 
 
 def inbox_count(request: Request, project: str | None) -> int:
-    """Results of the project still waiting in the inbox; 0 without a project."""
+    """Results of the project waiting in the inbox; 0 without a project."""
     return 0 if project is None else count_inbox(request.app.state.db, project)
 
 

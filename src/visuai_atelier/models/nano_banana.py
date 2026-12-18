@@ -74,7 +74,7 @@ class NanoBanana3Adapter(_NanoBananaAdapter):
     tier_pixels = NB3_TIER_PIXELS
 
     def _payload(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        # Asked for PNG, but the test jobs still got JPEG; the inbox copy is PNG either way.
+        # The test jobs asked for PNG and got JPEG; the inbox copy is PNG either way.
         return super()._payload(spec, options) | {"output_format": "png"}
 
 
