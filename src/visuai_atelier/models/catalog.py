@@ -51,6 +51,17 @@ PROVIDERS: tuple[Provider, ...] = (
         _model("MiniMax H3", "minimax-h3-image"),
         _model("MiniMax H3 Highspeed", "minimax-h3-image", "highspeed"),
     )),
+    Provider("alibaba", "Alibaba", (
+        _model("Qwen Image 3.0 Pro", "qwen-image-3.0", "pro"),
+        _model("Qwen Image 3.0", "qwen-image-3.0"),
+        _model("Qwen Image 2.1", "qwen-image-2.1"),
+        _model("Qwen Image 2", "qwen-image-2"),
+        _model("Wan 2.7 Image Pro", "wan2.7-image", "pro"),
+        _model("Wan 2.7 Image", "wan2.7-image"),
+        _model("Z-Image Pro", "z-image-pro"),
+        _model("Z-Image", "z-image"),
+    )),
+    Provider("kuaishou", "Kuaishou", (_model("Kling Image 4", "kling-image-4-0"),)),
 )
 
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"

@@ -17,7 +17,7 @@ from visuai_atelier import __version__
 from visuai_atelier.i18n import Translator
 from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
-from visuai_atelier.models.catalog import model_key_for
+from visuai_atelier.models.catalog import model_key_for, resolve_choice
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.client import ReapiError, TaskState
 from visuai_atelier.reapi.mcp import McpError
@@ -1469,7 +1469,7 @@ def tier_labels(page: str) -> dict[str, str]:
 
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
-    assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax"]
+    assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou"]
     assert checked(page, "provider") == "openai"
     assert ">OpenAI<" in page
     assert radio_values(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
@@ -1531,6 +1531,49 @@ def test_gpt2_standard_count_three_sends_three_tasks(web):
         assert payload["size"] == "16:9" and payload["resolution"] == "2k"
         assert not {"quality", "complexity", "n"} & set(payload)
     assert len(job["results"]) == 3
+
+
+NEW_MODELS = [
+    ("alibaba", "qwen-image-3.0:pro", "qwen-image-3.0-pro"),
+    ("alibaba", "qwen-image-3.0", "qwen-image-3.0"),
+    ("alibaba", "qwen-image-2.1", "qwen-image-2.1"),
+    ("alibaba", "qwen-image-2", "qwen-image-2"),
+    ("alibaba", "wan2.7-image:pro", "wan2.7-image-pro"),
+    ("alibaba", "wan2.7-image", "wan2.7-image"),
+    ("alibaba", "z-image-pro", "z-image-pro"),
+    ("alibaba", "z-image", "z-image"),
+    ("kuaishou", "kling-image-4-0", "kling-image-4-0"),
+]
+
+
+@pytest.mark.parametrize("provider,model,model_id", NEW_MODELS)
+def test_new_models_send_their_payload(web, provider, model, model_id):
+    choice = resolve_choice(provider, model, "")
+    job = wait_final(web.app, generate(web, provider=provider, model=model, channel=choice.channel,
+                                       aspect="16:9", tier="Full HD", quality="", complexity=""))
+    assert job["status"] == "completed", job
+    assert len(web.reapi.submits) == 1
+    payload = web.reapi.submits[0]
+    assert payload["model"] == model_id
+    if model_id == "kling-image-4-0":
+        assert payload["contents"][0]["text"] == "F1 at the harbour"
+    else:
+        assert payload["prompt"] == "F1 at the harbour"
+
+
+def test_switching_to_z_image_with_references_blocks_generate(web):
+    t = Translator().t
+    fields = model_fields(web, provider="alibaba", model="z-image")
+    row = re.search(r'<div id="model-row"[^>]*>', fields, re.S).group(0)
+    assert 'data-max-references="0"' in row
+    assert (re.search(r'data-over-references-text="([^"]*)"', row).group(1)
+            == t("en", "generate.over_no_references", extra="{extra}"))
+    response = web.client.post("/projects/Film/generate", data=form(
+        provider="alibaba", model="z-image", channel=resolve_choice("alibaba", "z-image", "").channel,
+        quality="", complexity="", references=["References/sheet.png"]))
+    assert response.status_code == 400
+    assert t("en", "error.no_references") in response.text
+    assert web.reapi.submits == []
 
 
 @pytest.mark.parametrize("overrides", [{"model": "midjourney"}, {"model": "gpt-image-2", "channel": "cheap"}])

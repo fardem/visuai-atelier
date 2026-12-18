@@ -7,7 +7,7 @@ from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key
 
 
 def test_openai_models_in_order():
-    assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax"]
+    assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou"]
     openai = PROVIDERS[0]
     assert openai.label == "OpenAI"
     assert [(m.key, m.label) for m in openai.models] == [
@@ -48,6 +48,27 @@ def test_minimax_models_in_order():
         ("minimax-h3-image", "MiniMax H3"),
         ("minimax-h3-image:highspeed", "MiniMax H3 Highspeed"),
     ]
+
+
+def test_alibaba_models_in_order():
+    alibaba = PROVIDERS[4]
+    assert (alibaba.key, alibaba.label) == ("alibaba", "Alibaba")
+    assert [(m.key, m.label) for m in alibaba.models] == [
+        ("qwen-image-3.0:pro", "Qwen Image 3.0 Pro"),
+        ("qwen-image-3.0", "Qwen Image 3.0"),
+        ("qwen-image-2.1", "Qwen Image 2.1"),
+        ("qwen-image-2", "Qwen Image 2"),
+        ("wan2.7-image:pro", "Wan 2.7 Image Pro"),
+        ("wan2.7-image", "Wan 2.7 Image"),
+        ("z-image-pro", "Z-Image Pro"),
+        ("z-image", "Z-Image"),
+    ]
+
+
+def test_kuaishou_models_in_order():
+    kuaishou = PROVIDERS[5]
+    assert (kuaishou.key, kuaishou.label) == ("kuaishou", "Kuaishou")
+    assert [(m.key, m.label) for m in kuaishou.models] == [("kling-image-4-0", "Kling Image 4")]
 
 
 def test_every_catalog_model_has_an_adapter():
