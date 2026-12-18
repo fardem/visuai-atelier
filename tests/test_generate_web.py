@@ -105,6 +105,11 @@ def generate(web, **overrides) -> str:
 # --- generate page and jobs -------------------------------------------------------------
 
 
+def test_generate_page_has_library_context(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert 'data-library-path="References/sheet.png"' in page
+
+
 def test_generate_page_has_form_and_token(web):
     response = web.client.get("/projects/Film/generate")
     assert response.status_code == 200
@@ -298,6 +303,56 @@ def test_estimate_without_key_shows_unknown(client, settings):
 
 
 # --- reference upload ---------------------------------------------------------------------
+
+JSON = {"Accept": "application/json"}
+
+
+def test_json_upload_returns_paths(web):
+    files = [("files", ("Jacke.png", png_bytes(), "image/png"))]
+    response = web.client.post("/projects/Film/references", files=files, headers=JSON)
+    assert response.status_code == 201
+    assert response.json() == {"paths": ["References/Jacke.png"]}
+    assert (web.project / "References" / "Jacke.png").is_file()
+
+
+def test_json_upload_keeps_order(web):
+    files = [("files", ("b.png", png_bytes(), "image/png")), ("files", ("a.png", png_bytes(), "image/png"))]
+    response = web.client.post("/projects/Film/references", files=files, headers=JSON)
+    assert response.json() == {"paths": ["References/b.png", "References/a.png"]}
+
+
+def test_json_upload_refuses_non_image(web):
+    files = [("files", ("good.png", png_bytes(), "image/png")), ("files", ("evil.png", b"<script>", "image/png"))]
+    response = web.client.post("/projects/Film/references", files=files, headers=JSON)
+    assert response.status_code == 400
+    assert "evil.png" in response.json()["error"]
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
+
+
+def test_json_upload_error_is_translated(web):
+    web.client.post("/language", data={"lang": "de"})
+    files = [("files", ("evil.png", b"<script>", "image/png"))]
+    error = web.client.post("/projects/Film/references", files=files, headers=JSON).json()["error"]
+    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in error
+
+
+def test_json_upload_too_large(tmp_path, clock):
+    settings = make_settings(tmp_path, upload_max_mb=1)
+    create_project(settings, "Film")
+    with signed_in(create_app(settings, clock)) as client:
+        big = png_bytes(size=(1500, 1500), color="white") + bytes(range(256)) * 8192
+        response = client.post("/projects/Film/references", files=[("files", ("big.png", big, "image/png"))],
+                               headers=JSON)
+    assert response.status_code == 413
+    assert "error" in response.json()
+
+
+def test_form_upload_unchanged(web):
+    files = [("files", ("a.png", png_bytes(), "image/png"))]
+    response = web.client.post("/projects/Film/references", files=files, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/projects/Film/generate"
+
 
 
 def test_upload_saves_into_references(web):

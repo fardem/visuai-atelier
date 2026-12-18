@@ -238,5 +238,19 @@
   "setup.error.code": "Der Einrichtungscode stimmt nicht. Der gültige Code steht im Server-Log.",
   "account.error.password_wrong": "Das aktuelle Passwort ist falsch.",
   "account.error.password_mismatch": "Die beiden Passwörter stimmen nicht überein.",
-  "account.error.throttled": "Zu viele Versuche. Bitte später erneut versuchen."
+  "account.error.throttled": "Zu viele Versuche. Bitte später erneut versuchen.",
+  "details.name": "Name",
+  "details.folder": "Ordner",
+  "details.dimensions": "Größe",
+  "details.date": "Datum",
+  "details.prompt": "Prompt",
+  "details.model": "Modell",
+  "details.channel": "Kanal",
+  "details.options": "Optionen",
+  "details.format": "Format",
+  "details.credits": "Credits",
+  "details.references": "Referenzen",
+  "details.use_reference": "Als Referenz nutzen",
+  "details.repeat": "Nochmal mit diesen Einstellungen",
+  "details.job": "Auftrag öffnen"
 }

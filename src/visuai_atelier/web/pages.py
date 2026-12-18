@@ -1,5 +1,6 @@
 """User interface pages (behind the login, see web/auth.py)."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -10,8 +11,9 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, managed_folder, target_folders
-from ..gallery import SORTS, is_image_name, list_folder, list_tree, thumbnail
+from ..gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
+from ..library import image_details
 from ..projects import (
     InvalidName,
     NotFound,
@@ -26,7 +28,6 @@ from ..projects import (
 from .deps import current_project, render
 
 router = APIRouter()
-SUBFOLDER_DEPTH = 3
 
 
 def not_found() -> HTTPException:
@@ -232,6 +233,18 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
+
+
+@router.get("/projects/{name}/details", response_class=HTMLResponse)
+def details(request: Request, name: str, path: str = "") -> HTMLResponse:
+    """Fragment with the facts about one image, for the lightbox."""
+    project_or_404(request, name)
+    try:
+        info = image_details(request.app.state.settings, request.app.state.db, name, path)
+    except NotFound:
+        raise not_found() from None
+    return render(request, "_details.html", project=name, info=info,
+                  date=datetime.fromtimestamp(info.mtime).strftime("%Y-%m-%d %H:%M"))
 
 
 def project_images(request: Request, project: Path, include_inbox: bool = True, recursive: bool = False) -> list[str]:

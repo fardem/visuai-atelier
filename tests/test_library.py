@@ -1,0 +1,69 @@
+import os
+
+from PIL import Image
+
+from visuai_atelier.library import LibraryImage, library_folders, recent_library, reference_library
+from visuai_atelier.projects import create_project
+
+
+def add(project, rel, mtime):
+    path = project / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (4, 4)).save(path, format="PNG")
+    os.utime(path, (mtime, mtime))
+
+
+def test_reference_library_puts_references_first(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Images/b.png", 300)
+    add(project, "References/Characters/c.png", 200)
+    assert [i.rel_path for i in reference_library(settings, project)] == [
+        "References/Characters/c.png", "References/a.png", "Images/b.png"]
+
+
+def test_reference_library_fields(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/Characters/c.png", 200)
+    [image] = reference_library(settings, project)
+    assert image == LibraryImage("References/Characters/c.png", "c.png", "References/Characters", 200)
+
+
+def test_reference_library_skips_hidden_and_inbox(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "References/_meta/m.png", 100)
+    add(project, "References/.x/h.png", 100)
+    add(project, "Inbox/i.png", 100)
+    assert [i.rel_path for i in reference_library(settings, project)] == ["References/a.png"]
+
+
+def test_reference_library_depth(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a/b/c/ok.png", 100)
+    add(project, "References/a/b/c/d/deep.png", 100)
+    assert [i.name for i in reference_library(settings, project)] == ["ok.png"]
+
+
+def test_recent_library_includes_inbox_newest_first(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Images/b.png", 200)
+    add(project, "Inbox/r.png", 300)
+    assert [i.rel_path for i in recent_library(settings, project)] == ["Inbox/r.png", "Images/b.png", "References/a.png"]
+
+
+def test_recent_library_limit(settings):
+    project = create_project(settings, "Film")
+    for index in range(70):
+        add(project, f"Images/{index:02d}.png", 1000 + index)
+    images = recent_library(settings, project)
+    assert len(images) == 60 and images[0].name == "69.png"
+    assert len(recent_library(settings, project, limit=5)) == 5
+
+
+def test_library_folders_counts():
+    images = [LibraryImage("References/Characters/c.png", "c.png", "References/Characters", 3),
+              LibraryImage("References/a.png", "a.png", "References", 2),
+              LibraryImage("References/Characters/d.png", "d.png", "References/Characters", 1)]
+    assert library_folders(images) == [("References/Characters", 2), ("References", 1)]

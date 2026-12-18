@@ -1,0 +1,31 @@
+{% from "_icons.html" import icon_download %}
+{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (info.rel_path | urlencode) %}
+{% set meta = info.meta %}
+<div class="details">
+  <dl>
+    <dt>{{ t('details.name') }}</dt><dd>{{ info.name }}</dd>
+    {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
+    <dt>{{ t('details.dimensions') }}</dt><dd>{{ info.width }} × {{ info.height }}</dd>
+    <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
+    {% if meta %}
+    <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
+    <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
+    <dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>
+    {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{{ key }}: {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
+    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{{ meta.aspect }} · {{ meta.tier }}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
+    {% if meta.credits is not none and meta.credits is defined %}<dt>{{ t('details.credits') }}</dt><dd>{{ meta.credits }}</dd>{% endif %}
+    {% if meta.references %}
+    <dt>{{ t('details.references') }}</dt>
+    <dd class="details-refs">
+      {% for ref in meta.references %}<img loading="lazy" alt="" title="{{ ref }}" src="/thumbs/{{ project | urlencode }}/{{ ref | urlencode }}">{% endfor %}
+    </dd>
+    {% endif %}
+    {% endif %}
+  </dl>
+  <div class="details-actions">
+    <a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>
+    {% if info.job_id %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>
+    <a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
+    <a class="btn" href="{{ file_url }}?download=1" download>{{ icon_download() }} {{ t('files.download') }}</a>
+  </div>
+</div>

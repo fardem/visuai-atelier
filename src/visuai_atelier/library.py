@@ -1,0 +1,105 @@
+"""Images of a project as the reference library of the Generate page, and the details of one image."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, UnidentifiedImageError
+
+from .config import Settings
+from .db import Database
+from .fileops import image_record
+from .gallery import SUBFOLDER_DEPTH, is_image_name, list_folder
+from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
+
+RECENT_LIMIT = 60
+
+
+@dataclass(frozen=True)
+class LibraryImage:
+    rel_path: str
+    name: str
+    folder: str
+    mtime: float
+
+
+@dataclass(frozen=True)
+class ImageDetails:
+    rel_path: str
+    name: str
+    folder: str
+    width: int
+    height: int
+    mtime: float
+    meta: dict[str, Any] | None
+    job_id: str | None
+    result_id: str | None
+    result_status: str | None
+
+
+def _scan(project: Path, top: str) -> list[LibraryImage]:
+    """Images below a top folder, subfolders down to SUBFOLDER_DEPTH, newest first."""
+    found: list[LibraryImage] = []
+
+    def collect(rel: str, depth: int) -> None:
+        try:
+            view = list_folder(project, rel)
+        except NotFound:
+            return
+        found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime) for entry in view.images)
+        if depth < SUBFOLDER_DEPTH:
+            for sub in view.subfolders:
+                collect(f"{view.rel}/{sub}", depth + 1)
+
+    collect(top, 0)
+    return sorted(found, key=lambda image: image.mtime, reverse=True)
+
+
+def reference_library(settings: Settings, project: Path) -> list[LibraryImage]:
+    """Images of the references and images folders, references first, newest first within each."""
+    return _scan(project, settings.folder_references) + _scan(project, settings.folder_images)
+
+
+def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT) -> list[LibraryImage]:
+    """The newest images of the references, images and inbox folders."""
+    images = [image for top in (settings.folder_references, settings.folder_images, settings.folder_inbox)
+              for image in _scan(project, top)]
+    return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
+
+
+def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:
+    """Folders with their image count, in the order of first appearance."""
+    counts: dict[str, int] = {}
+    for image in images:
+        counts[image.folder] = counts.get(image.folder, 0) + 1
+    return list(counts.items())
+
+
+def image_details(settings: Settings, db: Database, project_name: str, rel: str) -> ImageDetails:
+    """Size, date and, for a generated image, its description. NotFound for any other path."""
+    project = project_dir(settings, project_name)
+    parts = rel.split("/")
+    if not rel or not is_image_name(rel) or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in parts):
+        raise NotFound(rel)
+    file = resolve_inside(project, rel)
+    if not file.is_file() or file.relative_to(project.resolve()).as_posix() != rel:
+        raise NotFound(rel)
+    try:
+        with Image.open(file) as image:
+            width, height = image.size
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise NotFound(rel) from None
+    record = image_record(settings, db, project_name, project, rel)
+    job_id = record.meta.get("job_id") if record.meta else None
+    return ImageDetails(
+        rel_path=rel,
+        name=file.name,
+        folder="/".join(parts[:-1]),
+        width=width,
+        height=height,
+        mtime=file.stat().st_mtime,
+        meta=record.meta,
+        job_id=job_id if isinstance(job_id, str) else None,
+        result_id=record.result_id,
+        result_status=record.result_status,
+    )

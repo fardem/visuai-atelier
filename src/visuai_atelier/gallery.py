@@ -19,6 +19,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 THUMB_MAX_EDGE = 384
 THUMBS_DIRNAME = "thumbs"
 USED_MARK_SECONDS = 24 * 3600
+SUBFOLDER_DEPTH = 3  # levels below a top folder that listings descend
 
 
 @dataclass(frozen=True)

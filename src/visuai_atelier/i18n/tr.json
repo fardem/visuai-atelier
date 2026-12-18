@@ -238,5 +238,19 @@
   "setup.error.code": "Kurulum kodu yanlış. Geçerli kod sunucu günlüğünde.",
   "account.error.password_wrong": "Mevcut parola yanlış.",
   "account.error.password_mismatch": "İki parola eşleşmiyor.",
-  "account.error.throttled": "Çok fazla deneme. Lütfen daha sonra tekrar deneyin."
+  "account.error.throttled": "Çok fazla deneme. Lütfen daha sonra tekrar deneyin.",
+  "details.name": "Ad",
+  "details.folder": "Klasör",
+  "details.dimensions": "Boyut",
+  "details.date": "Tarih",
+  "details.prompt": "Prompt",
+  "details.model": "Model",
+  "details.channel": "Kanal",
+  "details.options": "Seçenekler",
+  "details.format": "Biçim",
+  "details.credits": "Kredi",
+  "details.references": "Referanslar",
+  "details.use_reference": "Referans olarak kullan",
+  "details.repeat": "Bu ayarlarla tekrarla",
+  "details.job": "İşi aç"
 }

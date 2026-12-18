@@ -238,5 +238,19 @@
   "setup.error.code": "The setup code is wrong. The current code is in the server log.",
   "account.error.password_wrong": "The current password is wrong.",
   "account.error.password_mismatch": "The two passwords do not match.",
-  "account.error.throttled": "Too many attempts. Please try again later."
+  "account.error.throttled": "Too many attempts. Please try again later.",
+  "details.name": "Name",
+  "details.folder": "Folder",
+  "details.dimensions": "Size",
+  "details.date": "Date",
+  "details.prompt": "Prompt",
+  "details.model": "Model",
+  "details.channel": "Channel",
+  "details.options": "Options",
+  "details.format": "Format",
+  "details.credits": "Credits",
+  "details.references": "References",
+  "details.use_reference": "Use as reference",
+  "details.repeat": "Repeat with these settings",
+  "details.job": "Open job"
 }

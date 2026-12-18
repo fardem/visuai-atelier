@@ -216,6 +216,33 @@ def _find_companion(settings: Settings, db: Database, project_name: str, project
     return _Companion(None, None)
 
 
+@dataclass(frozen=True)
+class ImageRecord:
+    result_id: str | None
+    result_status: str | None
+    meta: dict[str, Any] | None
+
+
+def image_record(settings: Settings, db: Database, project_name: str, project: Path, rel: str) -> ImageRecord:
+    """Result row and description of a generated image, in the inbox or saved. All None for other images."""
+    companion = _find_companion(settings, db, project_name, project, rel)
+    if companion.result_id is not None:
+        meta = _read_meta(companion.meta) if companion.meta is not None else None
+        return ImageRecord(companion.result_id, "saved", meta)
+    if companion.meta is not None:
+        return ImageRecord(None, None, _read_meta(companion.meta))
+    with db.connect() as conn:
+        found = conn.execute(
+            """SELECT results.id, results.status, results.meta_path FROM results
+               JOIN jobs ON jobs.id = results.job_id
+               WHERE results.status = 'inbox' AND results.inbox_path = ? AND jobs.project = ?""",
+            (rel, project_name),
+        ).fetchone()
+    if found is None:
+        return ImageRecord(None, None, None)
+    return ImageRecord(found["id"], found["status"], _read_meta(project / found["meta_path"]))
+
+
 def _update_result(db: Database, result_id: str, **columns: object) -> None:
     """Set columns of one result row (column names come from this module only)."""
     assignments = ", ".join(f"{column} = ?" for column in columns)

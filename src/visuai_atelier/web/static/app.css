@@ -2251,6 +2251,49 @@ details.rename button {
 }
 
 
+/* ---- Image details ---- */
+
+.details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 16px;
+}
+
+.details dt {
+  color: var(--text-muted);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.details-prompt {
+  white-space: pre-wrap;
+}
+
+.details-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.details-refs img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+}
+
+.details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+
 /* ---------------------------------------------------------------------------------------------
    8 · Narrow screens: the navigation gets its own row below 1280 px; below 640 px the tab bar
    takes it over, with the language, settings and sign out.

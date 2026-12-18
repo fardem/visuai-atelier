@@ -42,10 +42,10 @@
 
   <fieldset class="references">
     <legend>{{ t('generate.references') }} <span class="muted">(<span id="reference-hint" data-text="{{ t('generate.references_hint', max='{max}') }}">{{ t('generate.references_hint', max=max_references) }}</span>)</span></legend>
-    {% if reference_images %}
+    {% if library_refs %}
     <div class="grid small">
-      {% for path in reference_images %}
-      <label class="tile pick">
+      {% for image in library_refs %}{% set path = image.rel_path %}
+      <label class="tile pick" data-library-path="{{ path }}">
         <input type="checkbox" class="ref-pick" value="{{ path }}"{% if path in selected_references %} checked{% endif %}>
         <span class="ref-badge">{% if path in selected_references %}{{ selected_references.index(path) + 1 }}{% endif %}</span>
         <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ path | urlencode }}" alt="">

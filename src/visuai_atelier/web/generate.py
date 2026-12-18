@@ -7,19 +7,20 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..jobs import FINAL, FormAlreadySent, JobRequest, partly_failed
+from ..library import library_folders, recent_library, reference_library
 from ..models import GenerationSpec, get_adapter
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
-from .deps import render
-from .pages import not_found, project_images, project_or_404
+from .deps import current_language, render
+from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
@@ -142,6 +143,7 @@ def generate_page(
         values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
     fields = model_fields_context(dict(values))
+    library_refs = reference_library(request.app.state.settings, project)
     return render(
         request,
         "generate.html",
@@ -149,7 +151,9 @@ def generate_page(
         project=name,
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
-        reference_images=project_images(request, project, include_inbox=False, recursive=True),
+        library_refs=library_refs,
+        library_recent=recent_library(request.app.state.settings, project),
+        library_folders=library_folders(library_refs),
         max_references=fields["choice"].capabilities.max_references,
         can_generate=request.app.state.jobs.client is not None,
         **fields,
@@ -253,23 +257,34 @@ async def submit_generation(request: Request, name: str) -> Response:
 # --- reference upload -------------------------------------------------------------------
 
 
+def _upload_refusal(request: Request, name: str, status: int, error: UserError) -> Response:
+    if "application/json" in request.headers.get("accept", ""):
+        text = request.app.state.translator.t(current_language(request), error.key, **error.params)
+        return JSONResponse({"error": text}, status_code=status)
+    return render(request, "upload_error.html", status_code=status, project=name, error=error)
+
+
 @router.post("/projects/{name}/references", response_model=None)
 async def upload_references(request: Request, name: str) -> Response:
     project = project_or_404(request, name)
     limit = request.app.state.settings.upload_max_mb * 1024 * 1024
     refusal = length_refusal(request, limit)
     if refusal is not None:
-        status, error = refusal
-        return render(request, "upload_error.html", status_code=status, project=name, error=error)
+        return _upload_refusal(request, name, *refusal)
     folder = project / request.app.state.settings.folder_references
     folder.mkdir(exist_ok=True)
     try:
         staged = await stage_uploads(request, folder, limit)
     except UserError as exc:
         status = 413 if exc.key == "error.upload_too_large" else 400
-        return render(request, "upload_error.html", status_code=status, project=name, error=exc)
+        return _upload_refusal(request, name, status, exc)
+    paths = []
     for temp, filename, extension in staged:
-        await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, "reference"), extension)
+        placed = await run_in_threadpool(place_without_overwrite, temp, folder, upload_stem(filename, "reference"),
+                                         extension)
+        paths.append(placed.relative_to(project).as_posix())
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"paths": paths}, status_code=201)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
