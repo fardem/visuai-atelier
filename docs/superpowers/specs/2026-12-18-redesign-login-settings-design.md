@@ -76,7 +76,8 @@ Authelia-Kopfzeilen; gespeicherte Einstellungssätze (im Konzept für später); 
 - Gelb statt Orange; ein eigenes Logo, das auch als Favicon taugt: Logo B „V.“.
 - Der Lichtschein von Logo C kommt als Hintergrund auf die Anmeldeseite.
 - Ablauf weitgehend von Google übernehmen.
-- Eigene Anmeldung, vorerst ein Benutzer.
+- Eigene Anmeldung, vorerst ein Benutzer. Authelia bleibt vorerst davor; eine normale Anmeldung mit Name und Passwort
+  reicht, ohne Zwei-Faktor.
 - Server-Werte bleiben in `.env`; reAPI-Schlüssel, Basis-Adresse und MCP-Adresse kommen in die Einstellungen.
 - Generieren: Einstellungen schmal, Zusammengehöriges in einer Zeile, über Klapp-Auswahl; der Knopf direkt unter Prompt
   und Referenzen; die Modellwahl (Anbieter, Modell) kompakt und schnell umschaltbar.
@@ -316,8 +317,9 @@ Fehlermeldung verrät nicht, ob der Name stimmt. Dazu die Seite zum ersten Einri
   gleicher Herkunft (`same_origin_middleware`) bleibt.
 - **Passwort vergessen:** `docker compose exec -it atelier python -m visuai_atelier.users reset-password <name>` fragt
   zweimal das neue Passwort ab und beendet alle Sitzungen dieses Benutzers.
-- **Authelia:** Die Anmeldung trägt allein. Ob Authelia davor bleibt, entscheidet der Nutzer im Proxy; die App braucht
-  dafür nichts. Fällt Authelia weg, ist Zwei-Faktor (TOTP) der nächste sinnvolle Schritt.
+- **Authelia** bleibt vorerst davor (Entscheidung des Nutzers); die App braucht dafür nichts. Die Anmeldung ist
+  trotzdem so gebaut, dass sie allein trägt. Fällt Authelia später weg, ist Zwei-Faktor (TOTP) der nächste sinnvolle
+  Schritt.
 - Anzupassen: der Kommentar „The app has no login of its own“ in `docker-compose.example.yml`, der Sicherheitsteil im
   README und im Konzept „Die Anmeldung übernimmt Authelia …“ sowie die Zeile zu Animationen und Maus-Effekten.
 
@@ -337,20 +339,19 @@ Jede Stufe mit Tests, Texten in en/de/tr, README, CHANGELOG und eigener Version.
 
 ## Meine Entscheidungen (zum Prüfen)
 
-1. Authelia bleibt Sache des Proxys; die App-Anmeldung trägt allein, Zwei-Faktor erst später.
-2. Nach „Generieren“ bleibt die Seite stehen, statt zur Auftragsseite zu springen.
-3. Entwurf (Prompt, Referenzen, Einstellungen) je Projekt im Browser.
-4. Bibliothek: „Referenzen“ zeigt `References/` und `Images/` wie heute, `References/` zuerst; „Zuletzt“ enthält den
+1. Nach „Generieren“ bleibt die Seite stehen, statt zur Auftragsseite zu springen.
+2. Entwurf (Prompt, Referenzen, Einstellungen) je Projekt im Browser.
+3. Bibliothek: „Referenzen“ zeigt `References/` und `Images/` wie heute, `References/` zuerst; „Zuletzt“ enthält den
    Eingang.
-5. Uploads auf der Generieren-Seite gehen nach `References/`; über der Modellgrenze hochgeladen, aber nicht gewählt.
-6. ↑/↓ auf einem fokussierten Chip schaltet direkt um.
-7. Geänderte reAPI-Werte gelten sofort für alle Aufrufe, auch für laufende Aufträge; nichts wird abgebrochen.
-8. reAPI-Adressen nur https, keine privaten Adressen.
-9. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je 15 Minuten.
-10. Ordnervorlage beim Anlegen vorausgewählt, in `References/` und `Images/` einsortiert, änderbar.
-11. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
-12. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
-13. Projekte weiter nach Name sortiert.
+4. Uploads auf der Generieren-Seite gehen nach `References/`; über der Modellgrenze hochgeladen, aber nicht gewählt.
+5. ↑/↓ auf einem fokussierten Chip schaltet direkt um.
+6. Geänderte reAPI-Werte gelten sofort für alle Aufrufe, auch für laufende Aufträge; nichts wird abgebrochen.
+7. reAPI-Adressen nur https, keine privaten Adressen.
+8. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je 15 Minuten.
+9. Ordnervorlage beim Anlegen vorausgewählt, in `References/` und `Images/` einsortiert, änderbar.
+10. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
+11. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
+12. Projekte weiter nach Name sortiert.
 
 ## Dem Bauenden überlassen
 
