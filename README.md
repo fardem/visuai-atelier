@@ -276,7 +276,7 @@ The **Generate** page is one card with the library on its right.
 1. Choose a project, then **Generate**.
 2. The model row holds chips for provider · model · channel and the model's settings (see "Choosing the model"). Below it are the prompt and the reference row. The prompt field grows with the text up to twice its height; drag its lower right corner to change that height. The height is kept in this browser.
 3. The image row holds aspect ratio, size, number of images, the price and **Generate**. The price comes from reAPI's free `estimate_cost`; "Price unknown" means reAPI could not price it.
-4. **Generate** sends exactly one job, also on a double click or with Ctrl/⌘+Enter. The page stays open and a line under the card shows the last job with a link to its page. The job page updates every 2 seconds. Without JavaScript the form is sent as a normal POST and opens the job page.
+4. **Generate** sends exactly one job, also on a double click or with Ctrl/⌘+Enter. The page stays open and a line in the page head shows the last job with a link to its page. The job page updates every 2 seconds. Without JavaScript the form is sent as a normal POST and opens the job page.
 5. Results land in `Inbox/` at the exact target size (e.g. 1920×1080), the untouched reAPI image in `_original/` (e.g. 1920×1088), and a JSON file with model, prompt, settings, references, task ID and actual credits in `_meta/`.
 6. In the **Inbox**, **Keep** opens a small form: enter the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`, …); the next free name is suggested. **Save** moves the image into the chosen folder. **Discard** moves it into the project's trash (see "Gallery and files"). The download icon (↓) over the image saves it on your device, on the job page as well.
 
@@ -290,7 +290,7 @@ The library lists the images of `References/` and `Images/` under **References**
 
 - A click on an image adds it to the reference row; a click on a chosen image removes it.
 - **Upload** takes PNG, JPEG and WebP; existing files are never overwritten.
-- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. A file that is not an image or is larger than `UPLOAD_MAX_MB` is reported and skipped; the others are kept.
+- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. All or nothing: if one file is not an image or the upload is larger than `UPLOAD_MAX_MB` in total, nothing is uploaded and a message names the reason.
 - If a chosen reference was moved or deleted, its tile shows "missing" and **Generate** stays blocked until it is removed.
 
 Every image tile opens the lightbox: the ⤢ icon on a library image, a click on a tile in the gallery, the inbox, the trash and on the job page. ←/→ step through the images, Esc closes it. The details panel shows name, folder, **File** (`W × H · FORMAT · size`), date and, for a generated image, prompt, model, channel, options, format, credits and references. The actions depend on the page:

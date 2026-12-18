@@ -24,6 +24,8 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - The lightbox opens from every image tile. Its actions depend on the page; the details show **File** as `W × H · FORMAT · size`. In the trash the details are read-only.
 - New routes: `POST /settings/folder-template`, `POST /projects/{name}/trash/restore` (several ids), `POST /projects/{name}/inbox/discard`, `GET /projects/{name}/jobs?part=list`, parameter `from=` on `GET /projects/{name}/details`.
 - Migration 5: ids in the trash are never reused.
+- A request that fails (no connection, a server error) shows an error message, also on **Generate**.
+- Every answer carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
 
 ### Changed
 
@@ -31,6 +33,13 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - `POST /results/{id}/discard` moves the image into the trash; its JSON answer carries `undo`.
 - `POST /projects/{name}/images/delete` answers with JSON `{"undo": [...]}`.
 - **Use as reference** is not offered for trash images.
+- A request from a script without a valid session gets `401` with a JSON error instead of a redirect to the login.
+- The reAPI address must not point to `100.64.0.0/10` (carrier-grade NAT, Tailscale) either.
+
+### Fixed
+
+- After the session had ended, **Delete** and **Undo** in the lightbox reported success although nothing was changed.
+- JPEG photos with a second embedded picture (MPO, common from phones) are accepted on upload and as references; the details show them as JPEG.
 
 ## [0.10.0] - 2026-12-18
 
@@ -40,7 +49,7 @@ New Generate page. No changes to `.env` or `docker-compose.yml` are needed.
 
 - **Generate** is one card: model row (chips for provider · model · channel and the model's settings), prompt, numbered reference row, and an image row with aspect ratio, size, number of images, price and **Generate**. Ctrl/⌘+Enter sends.
 - **Library** on the right with the tabs **References** and **Recent**, a filter, a folder chip and **Upload**. A click on an image adds it to the reference row; the row is reordered by dragging.
-- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. A file that is not an image or exceeds `UPLOAD_MAX_MB` is reported; the others are kept.
+- Files dragged from the file manager onto the card or the library are uploaded into `References/` and appended to the row. All or nothing: a file that is not an image, or an upload larger than `UPLOAD_MAX_MB` in total, uploads nothing and is reported.
 - A reference that was moved or deleted shows "missing" and blocks **Generate** until it is removed. The server answers such a job with `error.reference_missing`.
 - Draft per project in the browser: prompt, references, chip values and library folder. **Clear prompt and references** empties prompt and references.
 - After sending, the page stays open and shows a line with the last job.
