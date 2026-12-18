@@ -308,10 +308,13 @@ Fehlermeldung verrät nicht, ob der Name stimmt. Dazu die Seite zum ersten Einri
   Passwort) beendet alle anderen Sitzungen, „Überall abmelden“ alle. Abgelaufene Sitzungen räumt die vorhandene
   Hausarbeit weg.
 - **Passwort:** mindestens 10 Zeichen.
-- **Schutz vor Raten:** je echter Client-IP und je Benutzername höchstens 10 Fehlversuche in 15 Minuten, danach 429
-  mit Wartezeit. Die IP liefert uvicorn über `FORWARDED_ALLOW_IPS` (wie heute); `X-Forwarded-For` von anderen zählt
-  nicht. Jeder Fehlversuch schreibt eine Logzeile in festem Format (`login failed ip=… user="…"`), im README
-  beschrieben, damit CrowdSec sie auswerten kann.
+- **Schutz vor Raten:** je Client-IP höchstens 10 Fehlversuche in 15 Minuten (über alle Benutzernamen), danach 429
+  mit Wartezeit. Bewusst kein Zähler je Benutzername: Sonst könnte jeder, der `/login` erreicht, den Besitzer
+  aussperren. Die IP liefert uvicorn über `FORWARDED_ALLOW_IPS` (wie heute). Das heißt: Aus dem Internet zählt die
+  echte Adresse, Geräte im eigenen Netz gelten wie heute als vertrauenswürdig und könnten eine Adresse vortäuschen;
+  das README sagt das. Die Vorgaben für Port und vertrauenswürdige Netze bleiben (Authelia steht davor). Jeder
+  Fehlversuch schreibt eine Logzeile in festem Format (`login failed ip=… user="…"`), im README beschrieben, damit
+  CrowdSec sie auswerten kann.
 - **Ohne Anmeldung erreichbar:** `/login`, `/setup`, `/healthz`, `/static/*`, `/webtemp/*`, die Favicons. Sonst leiten
   Seitenaufrufe zu `/login?next=…` (nur eigene Pfade); HTMX-Anfragen bekommen 401 mit `HX-Redirect`. Die Prüfung
   gleicher Herkunft (`same_origin_middleware`) bleibt.
@@ -319,7 +322,7 @@ Fehlermeldung verrät nicht, ob der Name stimmt. Dazu die Seite zum ersten Einri
   zweimal das neue Passwort ab und beendet alle Sitzungen dieses Benutzers.
 - **Authelia** bleibt vorerst davor (Entscheidung des Nutzers); die App braucht dafür nichts. Die Anmeldung ist
   trotzdem so gebaut, dass sie allein trägt. Fällt Authelia später weg, ist Zwei-Faktor (TOTP) der nächste sinnvolle
-  Schritt.
+  Schritt. Mit Authelia meldet man sich zweimal an, die App aber nur alle 30 Tage je Gerät.
 - Anzupassen: der Kommentar „The app has no login of its own“ in `docker-compose.example.yml`, der Sicherheitsteil im
   README und im Konzept „Die Anmeldung übernimmt Authelia …“ sowie die Zeile zu Animationen und Maus-Effekten.
 
@@ -347,7 +350,8 @@ Jede Stufe mit Tests, Texten in en/de/tr, README, CHANGELOG und eigener Version.
 5. ↑/↓ auf einem fokussierten Chip schaltet direkt um.
 6. Geänderte reAPI-Werte gelten sofort für alle Aufrufe, auch für laufende Aufträge; nichts wird abgebrochen.
 7. reAPI-Adressen nur https, keine privaten Adressen.
-8. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je 15 Minuten.
+8. Passwort ab 10 Zeichen, Sitzung 30 Tage ab letzter Nutzung, höchstens 10 Fehlversuche je IP in 15 Minuten, kein
+   Zähler je Benutzername; das eigene Netz bleibt vertrauenswürdig wie heute.
 9. Ordnervorlage beim Anlegen vorausgewählt, in `References/` und `Images/` einsortiert, änderbar.
 10. Galerie: Unterordner-Chips und Baum ersetzen die Ordner-Kacheln aus 0.8.0.
 11. Eingang je Auftrag gruppiert; in seiner Großansicht geht es nach Behalten oder Verwerfen zum nächsten Bild.
