@@ -290,10 +290,11 @@ The gallery works like a small file manager, also from outside the house where t
 - **Upload** puts images into the open folder: choose files or drop them anywhere on the page. PNG, JPEG and WebP only, checked by content; if one file is not an image, none is kept. An existing name gets `-2`, `-3`, … and is never overwritten.
 - **Move**: tick images (or **Select all**), choose a project and a folder, then **Move**. A name that already exists in the target folder, in any letter case, is skipped and listed; nothing is renamed automatically. The notice links to the target folder.
 - **Rename** under an image: enter the new name; the extension stays (typing it again does no harm).
+- **Delete** under an image, or **Delete selected** for the ticked ones, after a question in the browser. Images are not removed at once: they go into the project's hidden trash folder, one folder per day (`_trash/2026-12-18/Images/F1.png`, the folder path kept), and the app removes each day folder for good after `TRASH_DAYS` days (30). To get an image back within that time, move it back over SMB. A generated image takes its JSON along (`_trash/<day>/_meta/`); `_original/` keeps the raw file, as with **Discard** in the inbox.
 
 Generated images take their JSON file from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`), and the old one notes where the image went (`moved_to`); costs, history and `_original/` stay with the project where the image was made. Moved back there, it counts as a saved result of its job again. If the JSON or the database cannot follow, the move is undone.
 
-`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting files and renaming folders are not part of the app; use SMB for that.
+`Inbox` is view-only in the gallery: save or discard new results on the **Inbox** page. Hidden folders (`_meta`, `_original`, anything starting with `_ . @ #`) are never shown, never a source and never a target. Deleting folders and renaming folders are not part of the app; use SMB for that.
 
 ## Versioning
 

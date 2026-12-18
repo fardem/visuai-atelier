@@ -130,7 +130,7 @@ def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLRespon
     return RedirectResponse(safe_back_url(request), status_code=303)
 
 
-NOTICES = frozenset({"folder", "upload", "move", "rename"})
+NOTICES = frozenset({"folder", "upload", "move", "rename", "delete"})
 
 
 def _int(value: str | None) -> int:
@@ -186,6 +186,8 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         targets=target_folders(settings, project) if can_manage and view.images else [],
         in_inbox=in_inbox,
         inbox_folder=settings.folder_inbox,
+        trash_folder=settings.folder_trash,
+        trash_days=settings.trash_days,
         notice=_notice(request) if error is None else None,
         error=error,
     )

@@ -1,4 +1,4 @@
-"""File management in the gallery: new folder, upload, move, rename. Every action is a POST."""
+"""File management in the gallery: new folder, upload, move, rename, delete. Every action is a POST."""
 
 import logging
 from urllib.parse import quote, urlencode
@@ -8,7 +8,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
-from ..fileops import create_folder, managed_folder, move_images, place_without_overwrite, rename_image, target_folders
+from ..fileops import (
+    create_folder,
+    delete_images,
+    managed_folder,
+    move_images,
+    place_without_overwrite,
+    rename_image,
+    target_folders,
+)
 from ..projects import NotFound
 from .deps import render
 from .pages import gallery_response, not_found, project_or_404
@@ -113,6 +121,30 @@ async def move(request: Request, name: str) -> Response:
     notice: dict[str, object] = {"done": "move", "count": len(report.moved), "skipped": report.skipped[:REPORT_NAMES],
                                  "missing": report.missing[:REPORT_NAMES], "to_project": target_project,
                                  "to_path": target_rel}
+    if more:
+        notice["more"] = more
+    return back_to_gallery(name, rel, **notice)
+
+
+@router.post("/projects/{name}/gallery/delete", response_model=None)
+async def delete(request: Request, name: str) -> Response:
+    """Selected images go into the project's trash, which the housekeeping empties after TRASH_DAYS."""
+    project_or_404(request, name)
+    form = await request.form()
+    rel = str(form.get("path", "")).strip("/")
+    names = [str(item) for item in form.getlist("names")]
+    state = request.app.state
+    try:
+        report = await run_in_threadpool(delete_images, state.settings, state.db, name, rel, names, state.clock())
+    except NotFound:
+        raise not_found() from None
+    except UserError as exc:
+        return gallery_response(request, name, rel, _status(exc), exc)
+    except OSError as exc:
+        return gallery_response(request, name, rel, 500, file_system_error(exc))
+    notice: dict[str, object] = {"done": "delete", "count": len(report.deleted),
+                                 "missing": report.missing[:REPORT_NAMES]}
+    more = max(0, len(report.missing) - REPORT_NAMES)
     if more:
         notice["more"] = more
     return back_to_gallery(name, rel, **notice)

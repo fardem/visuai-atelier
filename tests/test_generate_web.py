@@ -409,6 +409,15 @@ def test_job_status_page_hides_moved_results(web):
     assert (web.settings.base_dir / "Other" / "Images" / "F1_v1.png").is_file()
 
 
+def test_job_status_page_hides_deleted_results(web):
+    result = completed_result(web)
+    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    response = web.client.post("/projects/Film/gallery/delete", follow_redirects=False,
+                               data={"path": "Images", "names": ["F1_v1.png"]})
+    assert response.status_code == 303
+    assert "F1_v1.png" not in web.client.get(f"/jobs/{result['job_id']}/status").text
+
+
 def test_job_status_page_shows_result_again_after_moving_back(web):
     result = completed_result(web)
     web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})

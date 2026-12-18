@@ -12,6 +12,9 @@
   {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
   {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
   {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
+  {% elif notice.done == 'delete' %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}
+  {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
+  {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
   {% elif notice.done == 'move' %}{{ t('files.done.move', count=notice.count) }}
   {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
   {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
@@ -57,7 +60,16 @@
       <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}">
     </a>
     <figcaption class="name">{{ image.name }}</figcaption>
-    <a class="download" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}?download=1" download>{{ t('files.download') }}</a>
+    <div class="tile-actions">
+      <a class="download" href="/files/{{ project | urlencode }}/{{ image.rel_path | urlencode }}?download=1" download>{{ t('files.download') }}</a>
+      {% if can_manage %}
+      <form class="inline delete" method="post" action="/projects/{{ project | urlencode }}/gallery/delete" data-confirm="{{ t('files.delete_confirm', name=image.name) }}">
+        <input type="hidden" name="path" value="{{ view.rel }}">
+        <input type="hidden" name="names" value="{{ image.name }}">
+        <button type="submit" class="danger">{{ t('files.delete') }}</button>
+      </form>
+      {% endif %}
+    </div>
     {% if can_manage %}
     <details class="rename">
       <summary>{{ t('files.rename') }}</summary>
@@ -85,6 +97,8 @@
     {% with folders=targets %}{% include "_target_options.html" %}{% endwith %}
   </select>
   <button type="submit">{{ t('files.move') }}</button>
+  <button type="submit" class="danger" formaction="/projects/{{ project | urlencode }}/gallery/delete"
+          data-confirm-selected="{{ t('files.delete_confirm_selected', count='{count}') }}">{{ t('files.delete_selected') }}</button>
 </form>
 {% endif %}
 {% else %}
