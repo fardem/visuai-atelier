@@ -678,8 +678,11 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     return new_rel
 
 
-def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> None:
-    """Delete an image in the trash for good, with its meta file. The result stays marked deleted."""
+def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
+    """Delete an image in the trash for good, with its meta file; returns the name it had.
+
+    The result stays marked deleted.
+    """
     project = project_dir(settings, project_name).resolve()
     found = _trash_row(db, project_name, trash_id)
     source = _in_trash(settings, project, found["trash_path"]) if found is not None else None
@@ -690,6 +693,7 @@ def discard_trashed(settings: Settings, db: Database, project_name: str, trash_i
     if meta is not None:
         meta.unlink(missing_ok=True)
     _drop_trash_row(db, trash_id)
+    return PurePosixPath(found["original_path"]).name
 
 
 def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:

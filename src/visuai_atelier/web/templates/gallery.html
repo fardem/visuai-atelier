@@ -37,6 +37,7 @@
     <button type="submit">{{ t('files.upload') }}</button>
   </form>
   <p id="drop-zone" class="drop-zone muted">{{ t('files.drop_hint') }}</p>
+  <p class="trash-link"><a href="/projects/{{ project | urlencode }}/trash">{{ t('trash.link', count=trash_count) }}</a></p>
 </section>
 {% elif in_inbox %}
 <p class="muted">{{ t('files.inbox_hint') }} <a href="/projects/{{ project | urlencode }}/inbox">{{ t('nav.inbox') }}</a></p>

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon_restore, icon_trash %}
+{% block title %}{{ t('trash.title') }} – {{ project }} – {{ t('app.name') }}{% endblock %}
+{% block content %}
+<h1><a href="/projects/{{ project | urlencode }}/gallery">{{ project }}</a> / {{ t('trash.title') }}</h1>
+
+{% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
+{% if notice %}
+<p class="notice" role="status">
+  {% if notice.done == 'restore' %}{{ t('trash.done.restore', name=notice.item) }}
+  <a href="/projects/{{ project | urlencode }}/gallery?path={{ notice.folder | urlencode }}">{{ t('files.open_target') }}</a>
+  {% else %}{{ t('trash.done.discard', name=notice.item) }}{% endif %}
+</p>
+{% endif %}
+<p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder) }}</p>
+
+{% if items %}
+<div class="grid">
+  {% for item in items %}
+  <figure class="tile">
+    <div class="tile-image">
+      <a href="/files/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" target="_blank" rel="noopener">
+        <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">
+      </a>
+      <div class="tile-tools">
+        <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/restore">
+          <button type="submit" class="icon" title="{{ t('trash.restore') }}" aria-label="{{ t('trash.restore') }}: {{ item.name }}">{{ icon_restore() }}</button>
+        </form>
+        <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/discard" data-confirm="{{ t('trash.discard_confirm', name=item.name) }}" data-confirm-yes="{{ t('trash.discard') }}">
+          <button type="submit" class="icon danger" title="{{ t('trash.discard') }}" aria-label="{{ t('trash.discard') }}: {{ item.name }}">{{ icon_trash() }}</button>
+        </form>
+      </div>
+    </div>
+    <figcaption class="name">{{ item.name }}</figcaption>
+    <p class="muted meta-line">{{ t('trash.from', folder=item.folder or t('files.top_level')) }} · {{ t('trash.deleted', date=item.deleted_at.date().isoformat()) }} · {% if item.days_left == 1 %}{{ t('trash.day_left') }}{% else %}{{ t('trash.days_left', count=item.days_left) }}{% endif %}</p>
+  </figure>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">{{ t('trash.empty') }}</p>
+{% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
-from ..fileops import managed_folder, target_folders
+from ..fileops import count_trash, managed_folder, target_folders
 from ..gallery import is_image_name, list_folder, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..projects import (
@@ -187,6 +187,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         in_inbox=in_inbox,
         inbox_folder=settings.folder_inbox,
         trash_folder=settings.folder_trash,
+        trash_count=count_trash(request.app.state.db, name),
         trash_days=settings.trash_days,
         notice=_notice(request) if error is None else None,
         error=error,
