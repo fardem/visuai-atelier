@@ -141,6 +141,17 @@ def json_error(request: Request, status_code: int, key: str, **params: Any) -> J
     return JSONResponse({"error": text}, status_code=status_code)
 
 
+PAGE_HEADERS = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
+
+
+async def page_headers_middleware(request: Request, call_next):
+    """No framing by other pages, no content sniffing, no address sent to other sites; /webtemp keeps its own."""
+    response = await call_next(request)
+    for name, value in PAGE_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 

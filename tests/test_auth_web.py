@@ -129,6 +129,28 @@ def test_form_posts_without_session_still_lead_to_the_login(anon, headers):
     assert location(anon.post("/projects", data={"name": "Film"}, headers=headers, follow_redirects=False)) == "/login"
 
 
+PAGE_HEADERS = {"x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "same-origin"}
+
+
+def test_every_answer_refuses_frames_and_sniffing(client):
+    answers = [
+        client.get("/projects"),
+        client.get("/static/app.css"),
+        client.get("/balance", headers={"HX-Request": "true"}),
+        client.post("/language", data={"lang": "de"}, follow_redirects=False),
+        client.post("/language", data={"lang": "de"}, headers={"Origin": "https://evil.example"}),
+    ]
+    client.cookies.clear()
+    answers += [
+        client.get("/login"),
+        client.get("/projects", follow_redirects=False),
+        client.post("/projects/Film/images/delete", headers={"Accept": "application/json"}),
+        client.get("/healthz"),
+    ]
+    for response in answers:
+        assert {name: response.headers.get(name) for name in PAGE_HEADERS} == PAGE_HEADERS, response.request.url
+
+
 def test_public_paths_without_login(anon):
     for path in ("/healthz", "/static/app.css", "/login"):
         assert anon.get(path, follow_redirects=False).status_code == 200, path

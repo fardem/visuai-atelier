@@ -6,7 +6,7 @@
 import ipaddress
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
@@ -31,7 +31,7 @@ _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
 @dataclass(frozen=True)
 class ReapiConfig:
-    api_key: str
+    api_key: str = field(repr=False)
     base_url: str
     mcp_url: str
 
@@ -73,8 +73,9 @@ def validate_reapi_url(url: str) -> str:
                 or _NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[1])):
             raise _url_error(url) from None
     else:
-        if (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
-                or address.is_multicast or address.is_unspecified):
+        # is_global also leaves out carrier NAT (100.64.0.0/10, e.g. Tailscale); multicast counts as global
+        if (not address.is_global or address.is_private or address.is_loopback or address.is_link_local
+                or address.is_reserved or address.is_multicast or address.is_unspecified):
             raise _url_error(url)
     return cleaned
 

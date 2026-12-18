@@ -38,6 +38,9 @@ def test_serves_published_file(client, published, png):
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-frame-options"] == "DENY"
+    missing = client.get(url_path(published).replace("ref-01", "ref-02"))
+    assert missing.status_code == 404 and missing.headers["referrer-policy"] == "no-referrer"
 
 
 def test_head_allowed(client, published):

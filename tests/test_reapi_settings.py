@@ -74,7 +74,8 @@ def test_secret_and_has_key():
     "https://user:pw@api.reapi.ai/v1", "ftp://api.reapi.ai", "https://", "https://x.internal/a",
     "https://router.home.arpa/a", "https://0.0.0.0/a", "https://224.0.0.1/a", "https://127.0.0.1/a",
     "https://127.1/", "https://0x7f.0.0.1/", "https://127.0.1/", "https://0177.0.0.1/", "https://0x7f.1/",
-    "https://2130706433.example.0x1/"])
+    "https://2130706433.example.0x1/", "https://100.64.0.1/v1", "https://100.127.255.254/v1",
+    "https://[fc00::1]/v1", "https://[2001:db8::1]/v1", "https://198.18.0.1/v1"])
 def test_unsafe_addresses_refused(url):
     with pytest.raises(UserError) as error:
         validate_reapi_url(url)
@@ -83,6 +84,14 @@ def test_unsafe_addresses_refused(url):
 
 def test_public_ip_literal_allowed():
     assert validate_reapi_url("https://8.8.8.8/v1") == "https://8.8.8.8/v1"
+    assert validate_reapi_url("https://100.128.0.1/v1") == "https://100.128.0.1/v1"  # just past carrier NAT
+    assert validate_reapi_url("https://[2606:4700::1111]/v1") == "https://[2606:4700::1111]/v1"
+
+
+def test_key_stays_out_of_the_repr():
+    config = ReapiConfig("sk-abcdefgh1234", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    assert "sk-abcdefgh1234" not in repr(config) and "1234" not in repr(config)
+    assert DEFAULT_BASE_URL in repr(config)
 
 
 def test_address_is_trimmed():
