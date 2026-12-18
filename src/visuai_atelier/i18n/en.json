@@ -78,6 +78,7 @@
   "job.credits": "Cost",
   "job.estimate": "Estimate",
   "job.error_code": "Error",
+  "job.partly_failed": "{failed} of {total} images failed",
   "job.unknown_hint": "The answer from reAPI was lost. The job was not sent again. Check reAPI's task list before you try again.",
   "job.to_inbox": "Name and save in the inbox",
   "job.again": "New job",

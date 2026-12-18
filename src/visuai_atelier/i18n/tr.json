@@ -78,6 +78,7 @@
   "job.credits": "Maliyet",
   "job.estimate": "Tahmin",
   "job.error_code": "Hata",
+  "job.partly_failed": "{total} görselden {failed} tanesi başarısız oldu",
   "job.unknown_hint": "reAPI yanıtı kayboldu. İş tekrar gönderilmedi. Yeniden denemeden önce reAPI görev listesini kontrol edin.",
   "job.to_inbox": "Gelen kutusunda adlandır ve kaydet",
   "job.again": "Yeni iş",

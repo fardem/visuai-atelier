@@ -14,7 +14,8 @@
   {% endif %}
   {% if job.error_code or job.error_message %}
   <p class="error" role="alert">
-    {% if job.error_code %}{{ t('job.error_code') }} {{ job.error_code }}: {% endif %}{{ job.error_message or '' }}
+    {% if partly_failed %}{{ t('job.partly_failed', failed=partly_failed[0], total=partly_failed[1]) }}{% if job.error_code or partly_failed[2] %}<br>{% endif %}{% endif %}
+    {% if job.error_code %}{{ t('job.error_code') }} {{ job.error_code }}: {% endif %}{{ partly_failed[2] or '' if partly_failed else job.error_message or '' }}
     {% if job.request_id %}<br><span class="muted">request_id: {{ job.request_id }}</span>{% endif %}
   </p>
   {% endif %}

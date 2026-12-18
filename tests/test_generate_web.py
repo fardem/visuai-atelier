@@ -1195,3 +1195,19 @@ def test_minimax_job_sends_one_task(web):
     assert job["model_id"] == "minimax-h3-image-highspeed"
     [payload] = web.reapi.submits
     assert payload["n"] == 2 and payload["disable_prompt_enhanced"] is False
+
+
+@pytest.mark.parametrize("lang,text", [("en", "1 of 3 images failed"), ("de", "1 von 3 Bildern fehlgeschlagen"),
+                                       ("tr", "3 görselden 1 tanesi başarısız oldu")])
+def test_partly_failed_job_translated(web, lang, text):
+    blocked = ReapiError(200, 80006, "content blocked", "req_7")
+    web.reapi.states = [TaskState("completed", [f"{CDN}/0.png"], 10), TaskState("failed", [], 0, blocked),
+                        TaskState("completed", [f"{CDN}/2.png"], 10)]
+    job_id = generate(web, provider="openai", model="gpt-image-2", channel="standard", count="3")
+    assert wait_final(web.app, job_id)["status"] == "completed"
+    web.client.post("/language", data={"lang": lang})
+    page = web.client.get(f"/jobs/{job_id}").text
+    assert text in page
+    assert "80006" in page and "content blocked" in page and "req_7" in page
+    if lang != "en":
+        assert "images failed" not in page

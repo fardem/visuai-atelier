@@ -78,6 +78,7 @@
   "job.credits": "Kosten",
   "job.estimate": "Schätzung",
   "job.error_code": "Fehler",
+  "job.partly_failed": "{failed} von {total} Bildern fehlgeschlagen",
   "job.unknown_hint": "Die Antwort von reAPI ging verloren. Der Auftrag wurde nicht erneut gesendet. Vor einem neuen Versuch die Aufgabenliste bei reAPI prüfen.",
   "job.to_inbox": "Im Eingang benennen und speichern",
   "job.again": "Neuer Auftrag",

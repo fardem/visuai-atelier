@@ -12,6 +12,7 @@ polled again; jobs without one are never sent again.
 
 import json
 import logging
+import re
 import threading
 import uuid
 from collections.abc import Callable, Sequence
@@ -39,6 +40,15 @@ logger = logging.getLogger("visuai_atelier.jobs")
 
 ACTIVE = ("queued", "publishing", "submitting", "processing", "downloading")
 FINAL = ("completed", "failed", "unknown")
+# Stored in English for the log; the job page translates it (partly_failed).
+PARTLY_FAILED = "{failed} of {total} images failed"
+PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
+
+
+def partly_failed(message: str | None) -> tuple[int, int, str | None] | None:
+    """(failed, total, reAPI's message) when a job's message says that some of its images failed."""
+    match = PARTLY_FAILED_RE.fullmatch(message or "")
+    return (int(match[1]), int(match[2]), match[3]) if match else None
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 
 
@@ -316,7 +326,7 @@ class JobService:
             # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
             error = next((state.error for state in failed if state.error), None)
             self._finish(job_id, "completed", credits=credits, error=error,
-                         message=f"{len(failed)} of {len(task_ids)} images failed")
+                         message=PARTLY_FAILED.format(failed=len(failed), total=len(task_ids)))
         else:
             self._finish(job_id, "completed", credits=credits)
         self._release(job_id)

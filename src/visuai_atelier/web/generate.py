@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
 from ..fileops import place_without_overwrite
-from ..jobs import FINAL, FormAlreadySent, JobRequest
+from ..jobs import FINAL, FormAlreadySent, JobRequest, partly_failed
 from ..models import GenerationSpec, get_adapter
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, resolve_choice
@@ -273,7 +273,8 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
+            "partly_failed": partly_failed(job["error_message"])}
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
