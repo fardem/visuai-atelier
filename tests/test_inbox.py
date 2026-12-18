@@ -12,6 +12,7 @@ from visuai_atelier.inbox import (
     DEFAULT_NAME_PATTERN,
     discard_result,
     get_result,
+    save_folders,
     save_result,
     suggest_name,
     validate_asset_id,
@@ -103,6 +104,13 @@ def test_valid_asset_ids(asset_id):
 def test_invalid_asset_ids(asset_id):
     with pytest.raises(ValueError):
         validate_asset_id(asset_id)
+
+
+def test_save_folders_leave_out_the_inbox_in_any_letter_case(settings, project):
+    (project / "Inbox").rename(project / "inbox")
+    folders = save_folders(settings, project)
+    assert "inbox" not in folders
+    assert "Images" in folders
 
 
 def test_get_result(settings, db, project):

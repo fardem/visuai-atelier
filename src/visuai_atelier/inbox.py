@@ -10,7 +10,7 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
-from .fileops import trash_inbox_result
+from .fileops import is_inbox, trash_inbox_result
 from .meta import free_meta_path, write_meta
 from .projects import (
     RESERVED_PREFIXES,
@@ -56,7 +56,7 @@ def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PA
 
 def save_folders(settings: Settings, project: Path) -> list[str]:
     """Visible project folders (two levels deep) that saved images may go to."""
-    hidden = {settings.folder_inbox, settings.folder_original, settings.folder_meta}
+    hidden = {settings.folder_original, settings.folder_meta}
     found: list[str] = []
 
     def walk(folder: Path, rel: str, depth: int) -> None:
@@ -64,7 +64,7 @@ def save_folders(settings: Settings, project: Path) -> list[str]:
             if not entry.is_dir() or entry.is_symlink() or entry.name.startswith(RESERVED_PREFIXES):
                 continue
             path = f"{rel}/{entry.name}" if rel else entry.name
-            if path in hidden:
+            if path in hidden or is_inbox(settings, path):
                 continue
             found.append(path)
             if depth < FOLDER_DEPTH:
