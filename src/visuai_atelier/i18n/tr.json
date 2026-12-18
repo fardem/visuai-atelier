@@ -264,7 +264,7 @@
   "account.error.throttled": "Çok fazla deneme. Lütfen daha sonra tekrar deneyin.",
   "details.name": "Ad",
   "details.folder": "Klasör",
-  "details.dimensions": "Boyut",
+  "details.file": "Dosya",
   "details.date": "Tarih (UTC)",
   "details.prompt": "Prompt",
   "details.model": "Model",

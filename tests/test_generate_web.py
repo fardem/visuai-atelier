@@ -606,7 +606,7 @@ def test_job_results_open_the_lightbox(web):
     for page in (web.client.get(f"/jobs/{job_id}").text, web.client.get(f"/jobs/{job_id}/status").text):
         link = lightbox_link(page, job_id)
         assert f'href="/files/Film/{inbox}"' in link and f'data-src="/files/Film/{inbox}"' in link
-        assert f'data-details="/projects/Film/details?path={inbox}"' in link
+        assert f'data-details="/projects/Film/details?path={inbox}&amp;from=job"' in link
         assert f'data-delete="/results/{result["id"]}/discard"' in link
         assert 'data-restore="/projects/Film/trash/restore"' in link
     web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
@@ -1164,7 +1164,7 @@ def test_job_page_shows_settings_chips_and_references(web):
     link = re.search(r'<a [^>]*data-lightbox[^>]*>', refs).group(0)
     assert f'data-lightbox="refs-{job["id"]}"' in link
     assert 'href="/files/Film/References/sheet.png"' in link and 'data-src="/files/Film/References/sheet.png"' in link
-    assert 'data-details="/projects/Film/details?path=References/sheet.png"' in link
+    assert 'data-details="/projects/Film/details?path=References/sheet.png&amp;from=job"' in link
     assert "data-delete" not in refs
     assert '<span class="badge">1</span>' in refs
     assert page.index('class="job-refs"') > page.index('class="job-chips"')

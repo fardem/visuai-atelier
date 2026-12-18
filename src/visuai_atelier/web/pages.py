@@ -276,16 +276,18 @@ def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
 
 @router.get("/projects/{name}/details", response_class=HTMLResponse)
 def details(request: Request, name: str, path: str = "", origin: str = Query("", alias="from")) -> HTMLResponse:
-    """Fragment with the facts about one image, for the lightbox; `from` names the page it was opened on, whose
-    actions it adds."""
+    """Fragment with the facts about one image, for the lightbox. `from` names the page it was opened on (gallery,
+    inbox, job, trash; none is the gallery) and decides the actions; images in the trash need from=trash."""
     project = project_or_404(request, name)
     state = request.app.state
+    in_trash = origin == "trash"
     try:
-        info = image_details(state.settings, state.db, name, path)
+        info = image_details(state.settings, state.db, name, path, in_trash=in_trash)
     except NotFound:
         raise not_found() from None
-    actions: dict[str, Any] = {}
-    if origin == "inbox" and info.result_status == "inbox":
-        actions["keep"] = save_form(state.settings, state.db, project)
-    return render(request, "_details.html", project=name, info=info, **actions,
+    in_inbox = path.split("/")[0].casefold() == state.settings.folder_inbox.casefold()
+    keep = save_form(state.settings, state.db, project) if origin == "inbox" and info.result_status == "inbox" else None
+    return render(request, "_details.html", project=name, info=info, keep=keep,
+                  use_reference=origin not in ("inbox", "trash") and not in_inbox,
+                  repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

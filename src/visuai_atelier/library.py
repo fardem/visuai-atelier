@@ -8,7 +8,7 @@ from PIL import Image, UnidentifiedImageError
 
 from .config import Settings
 from .db import Database
-from .fileops import image_record
+from .fileops import image_record, trash_record
 from .gallery import SUBFOLDER_DEPTH, is_image_name, list_folder
 from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
 
@@ -30,6 +30,8 @@ class ImageDetails:
     folder: str
     width: int
     height: int
+    file_format: str  # as Pillow reads it from the content: PNG, JPEG, WEBP
+    size_bytes: int
     mtime: float
     meta: dict[str, Any] | None
     job_id: str | None
@@ -75,11 +77,17 @@ def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:
     return list(counts.items())
 
 
-def image_details(settings: Settings, db: Database, project_name: str, rel: str) -> ImageDetails:
-    """Size, date and, for a generated image, its description. NotFound for any other path."""
+def image_details(settings: Settings, db: Database, project_name: str, rel: str,
+                  in_trash: bool = False) -> ImageDetails:
+    """Size, date and, for a generated image, its description. NotFound for any other path.
+
+    With in_trash only images of the trash list, named and placed as before they were deleted.
+    """
     project = project_dir(settings, project_name)
     parts = rel.split("/")
-    if not rel or not is_image_name(rel) or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in parts):
+    below = parts[1:] if in_trash else parts  # inside the trash only the trash folder itself is hidden
+    if (not rel or not is_image_name(rel) or (in_trash and parts[0] != settings.folder_trash)
+            or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in below)):
         raise NotFound(rel)
     file = resolve_inside(project, rel)
     if not file.is_file() or file.relative_to(project.resolve()).as_posix() != rel:
@@ -87,17 +95,25 @@ def image_details(settings: Settings, db: Database, project_name: str, rel: str)
     try:
         with Image.open(file) as image:
             width, height = image.size
+            file_format = image.format or ""
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise NotFound(rel) from None
-    record = image_record(settings, db, project_name, project, rel)
+    if in_trash:
+        original, record = trash_record(settings, db, project_name, project, rel)
+    else:
+        original, record = rel, image_record(settings, db, project_name, project, rel)
+    folder, _, name = original.rpartition("/")
+    stat = file.stat()
     job_id = record.meta.get("job_id") if record.meta else None
     return ImageDetails(
         rel_path=rel,
-        name=file.name,
-        folder="/".join(parts[:-1]),
+        name=name,
+        folder=folder,
         width=width,
         height=height,
-        mtime=file.stat().st_mtime,
+        file_format=file_format,
+        size_bytes=stat.st_size,
+        mtime=stat.st_mtime,
         meta=record.meta,
         job_id=job_id if isinstance(job_id, str) else None,
         result_id=record.result_id,

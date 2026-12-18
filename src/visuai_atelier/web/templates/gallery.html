@@ -127,7 +127,7 @@
         <figure class="tile{% if can_manage %} managed{% endif %}"{% if can_manage %} draggable="true"{% endif %} data-name="{{ image.name }}" data-folder="{{ section.rel }}" data-path="{{ image.rel_path }}">
           {% if can_manage %}<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ image.name) if section.sub else image.name }}" form="move-form" aria-label="{{ t('files.select') }}: {{ image.name }}">{% endif %}
           <div class="tile-image">
-            <a href="{{ file_url }}" target="_blank" rel="noopener" draggable="false" data-lightbox="gallery" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ image.rel_path | urlencode }}"{% if can_manage %} data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore"{% endif %}>
+            <a href="{{ file_url }}" target="_blank" rel="noopener" draggable="false" data-lightbox="gallery" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ image.rel_path | urlencode }}&amp;from=gallery"{% if can_manage %} data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore"{% endif %}>
               <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">
             </a>
             <div class="tile-tools">

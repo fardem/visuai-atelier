@@ -33,7 +33,7 @@
       {% for path, present in references %}
       {% if present %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
       <figure class="tile">
-        <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ path }}" data-lightbox="refs-{{ job.id }}" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ path | urlencode }}"><img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="{{ path }}"></a>
+        <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ path }}" data-lightbox="refs-{{ job.id }}" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ path | urlencode }}&amp;from=job"><img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="{{ path }}"></a>
         <span class="badge">{{ loop.index }}</span>
       </figure>
       {% else %}

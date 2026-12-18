@@ -264,7 +264,7 @@
   "account.error.throttled": "Zu viele Versuche. Bitte später erneut versuchen.",
   "details.name": "Name",
   "details.folder": "Ordner",
-  "details.dimensions": "Größe",
+  "details.file": "Datei",
   "details.date": "Datum (UTC)",
   "details.prompt": "Prompt",
   "details.model": "Modell",

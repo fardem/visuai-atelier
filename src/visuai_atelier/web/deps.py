@@ -29,8 +29,19 @@ def grouped(number: int) -> str:
     return f"{number:,}".replace(",", "\u202f")
 
 
+DECIMAL_COMMA_LANGUAGES = frozenset({"de", "tr"})
+
+
+def file_size(size: int, lang: str) -> str:
+    """Bytes as KB below 1 MB, else MB, 1024-based with one decimal as Windows Explorer shows them."""
+    kilobytes = size / 1024
+    text = f"{kilobytes:.1f} KB" if round(kilobytes, 1) < 1024 else f"{kilobytes / 1024:.1f} MB"
+    return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
 TEMPLATES.env.filters["usd"] = usd
 TEMPLATES.env.filters["grouped"] = grouped
+TEMPLATES.env.filters["file_size"] = file_size
 
 
 def static_url(path: str) -> str:

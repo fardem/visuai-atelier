@@ -674,6 +674,23 @@ def list_trash(settings: Settings, db: Database, project_name: str, now: datetim
     return items
 
 
+def trash_record(settings: Settings, db: Database, project_name: str, project: Path,
+                 trash_rel: str) -> tuple[str, ImageRecord]:
+    """Where an image in the trash list was before, with its result row and description. NotFound if not listed."""
+    with db.connect() as conn:
+        found = conn.execute("SELECT * FROM trash WHERE project = ? AND trash_path = ?",
+                             (project_name, trash_rel)).fetchone()
+        result = None if found is None or found["result_id"] is None else conn.execute(
+            "SELECT status, meta_path FROM results WHERE id = ?", (found["result_id"],)).fetchone()
+    if found is None:
+        raise NotFound(trash_rel)
+    meta = _in_trash(settings, project, found["meta_trash"])
+    if meta is None and result is not None and result["meta_path"]:
+        meta = project / result["meta_path"]  # a discarded inbox result keeps its meta file in the meta folder
+    return found["original_path"], ImageRecord(found["result_id"], result["status"] if result else None,
+                                               _read_meta(meta) if meta is not None else None)
+
+
 def count_trash(db: Database, project_name: str) -> int:
     with db.connect() as conn:
         return conn.execute("SELECT COUNT(*) FROM trash WHERE project = ?", (project_name,)).fetchone()[0]

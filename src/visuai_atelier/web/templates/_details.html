@@ -1,5 +1,3 @@
-{% from "_icons.html" import icon_download %}
-{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (info.rel_path | urlencode) %}
 {% set meta = info.meta %}
 <div class="details">
   {% if keep %}
@@ -12,7 +10,7 @@
   <dl>
     <dt>{{ t('details.name') }}</dt><dd>{{ info.name }}</dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.dimensions') }}</dt><dd>{{ info.width }} × {{ info.height }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }} · {{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
     {% if meta %}
     <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
@@ -29,10 +27,11 @@
     {% endif %}
     {% endif %}
   </dl>
+  {% if use_reference or info.job_id %}
   <div class="details-actions">
-    <a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>
-    {% if info.job_id %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>
-    <a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
-    <a class="btn" href="{{ file_url }}?download=1" download>{{ icon_download() }} {{ t('files.download') }}</a>
+    {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>{% endif %}
+    {% if repeat %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>{% endif %}
+    {% if info.job_id %}<a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
   </div>
+  {% endif %}
 </div>

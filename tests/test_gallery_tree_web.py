@@ -192,7 +192,7 @@ def test_tiles_open_the_lightbox(web):
     [link] = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', page)
     assert 'data-lightbox="gallery"' in link
     assert 'data-src="/files/Film/References/r.png"' in link
-    assert 'data-details="/projects/Film/details?path=References/r.png"' in link
+    assert 'data-details="/projects/Film/details?path=References/r.png&amp;from=gallery"' in link
     assert 'data-delete="/projects/Film/images/delete"' in link
     assert 'data-restore="/projects/Film/trash/restore"' in link
     inbox = web.client.get("/projects/Film/gallery?path=Inbox").text

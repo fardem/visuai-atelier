@@ -1,11 +1,14 @@
 import re
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from visuai_atelier import __version__
 from visuai_atelier.fileops import list_trash
+from visuai_atelier.web.deps import file_size
 
-from .test_generate_web import form, generate, png_bytes, wait_final, web  # noqa: F401
+from .test_generate_web import JSON, form, generate, png_bytes, wait_final, web  # noqa: F401
 
 
 def test_details_of_a_result_show_prompt_and_actions(web):
@@ -17,8 +20,7 @@ def test_details_of_a_result_show_prompt_and_actions(web):
     assert "F1 at the harbour" in response.text
     assert "gpt-image-2.6" in response.text
     assert f"/projects/Film/generate?from={job_id}" in response.text
-    assert f'data-use-reference="Inbox/{inbox.name}"' in response.text
-    assert f"/projects/Film/generate?ref=Inbox/{inbox.name}" in response.text
+    assert "data-use-reference" not in response.text  # not for images in the Inbox
     assert "<html" not in response.text
 
 
@@ -122,3 +124,143 @@ def test_discard_with_json_answers_the_trash_id(web):
     assert not (web.project / result["inbox_path"]).exists()
     again = web.client.post(f"/results/{result['id']}/discard", headers={"Accept": "application/json"})
     assert again.status_code == 400 and again.json()["error"]
+
+
+def keep_as(filename: str) -> dict:
+    return {"asset_id": "F1", "target": "Images", "filename": filename}
+
+
+@pytest.fixture
+def places(web):
+    """A saved result with references, a result in the Inbox and a deleted result in the trash."""
+    saved_job = generate(web, references=["References/sheet.png"])
+    saved = wait_final(web.app, saved_job)["results"][0]
+    web.client.post(f"/results/{saved['id']}/save", data=keep_as("F1_v1.png"))
+    inbox_job = generate(web, client_token="tok-2", prompt="Still in the inbox")
+    inbox = wait_final(web.app, inbox_job)["results"][0]
+    deleted = wait_final(web.app, generate(web, client_token="tok-3", prompt="Deleted at dawn"))["results"][0]
+    web.client.post(f"/results/{deleted['id']}/save", data=keep_as("F1_v2.png"))
+    web.client.post("/projects/Film/images/delete", data={"path": "Images/F1_v2.png"}, headers=JSON)
+    [trashed] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    return SimpleNamespace(web=web, saved_job=saved_job, saved="Images/F1_v1.png", inbox_job=inbox_job,
+                           inbox=inbox["inbox_path"], trashed=trashed.trash_path)
+
+
+TILE = re.compile(r'<(figure|label)\b[^>]*\bclass="tile(?: [^"]*)?"[^>]*>.*?</\1>', re.S)
+TRIGGER = re.compile(r'<a\b[^>]*\bdata-lightbox="[^"]*"[^>]*>')
+
+
+def attribute(tag: str, name: str) -> str | None:
+    found = re.search(rf'\b{name}="([^"]*)"', tag)
+    return None if found is None else found.group(1)
+
+
+def test_every_image_tile_opens_the_lightbox(places):
+    pages = [
+        ("/projects/Film/gallery", "gallery"),
+        ("/projects/Film/gallery?path=Inbox", "gallery"),
+        ("/projects/Film/inbox", "inbox"),
+        (f"/jobs/{places.saved_job}", "job"),  # a saved result and a reference
+        (f"/jobs/{places.inbox_job}", "job"),  # a result in the Inbox
+        ("/projects/Film/trash", "trash"),
+        ("/projects/Film/generate", None),  # the library
+    ]
+    for url, place in pages:
+        page = places.web.client.get(url).text
+        tiles = [tile.group(0) for tile in TILE.finditer(page) if "<img" in tile.group(0)]
+        assert tiles, url
+        for tile in tiles:
+            triggers = TRIGGER.findall(tile)
+            assert triggers, (url, tile)
+            thumb = attribute(tile[tile.index("<img"):], "src")
+            assert all(attribute(trigger, "data-src") == thumb.replace("/thumbs/", "/files/", 1)
+                       for trigger in triggers), (url, tile)
+        for trigger in TRIGGER.findall(page):
+            details = attribute(trigger, "data-details")
+            assert attribute(trigger, "data-src") and details, (url, trigger)
+            assert details.startswith("/projects/Film/details?path=")
+            assert ("&amp;from=" not in details) if place is None else details.endswith(f"&amp;from={place}"), url
+
+
+def actions(panel: str) -> set[str]:
+    """The actions a details panel offers."""
+    found = {
+        "reference": "data-use-reference=" in panel,
+        "repeat": "/projects/Film/generate?from=" in panel,
+        "keep": re.search(r'hx-post="/results/[^"]+/save"', panel) is not None,
+        "discard": "/discard" in panel,
+        "download": re.search(r"\bdownload\b", panel) is not None,
+    }
+    return {name for name, offered in found.items() if offered}
+
+
+def test_details_actions_depend_on_the_place(places):
+    client = places.web.client
+    cases = [
+        (places.saved, None, {"reference", "repeat"}),
+        (places.saved, "gallery", {"reference", "repeat"}),
+        ("References/sheet.png", "gallery", {"reference"}),
+        (places.inbox, None, {"repeat"}),
+        (places.inbox, "gallery", {"repeat"}),
+        (places.saved, "job", {"reference", "repeat"}),
+        (places.inbox, "job", {"repeat"}),
+        ("References/sheet.png", "job", {"reference"}),
+        (places.inbox, "inbox", {"keep", "discard", "repeat"}),
+        (places.trashed, "trash", set()),
+    ]
+    for path, place, expected in cases:
+        params = {"path": path} | ({"from": place} if place else {})
+        response = client.get("/projects/Film/details", params=params)
+        assert response.status_code == 200, (path, place)
+        assert actions(response.text) == expected, (path, place)
+    trash_panel = client.get("/projects/Film/details", params={"path": places.trashed, "from": "trash"}).text
+    assert "Deleted at dawn" in trash_panel  # its description, read from the trash
+    assert "<dd>F1_v2.png</dd>" in trash_panel and "<dd>Images</dd>" in trash_panel  # where it came from
+    for place in (None, "gallery", "inbox", "job"):
+        params = {"path": places.trashed} | ({"from": place} if place else {})
+        assert client.get("/projects/Film/details", params=params).status_code == 404, place
+
+
+@pytest.mark.parametrize("path", ["References/sheet.png", "_trash", "_trash/{day}", "_trash/{day}/_meta/a.png",
+                                  "_trash/../References/sheet.png", "_trash/{day}/../../References/sheet.png",
+                                  "_trash/{day}/References/missing.png", "_trash/{day}/Images/stray.png",
+                                  "_TRASH/{day}/References/sheet.png", "_meta/a.png", "../x.png", "/etc/passwd"])
+def test_details_from_the_trash_only_show_listed_trash_images(web, path):
+    web.client.post("/projects/Film/images/delete", data={"path": "References/sheet.png"}, headers=JSON)
+    [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    day = item.trash_path.split("/")[1]
+    trash_day = web.project / "_trash" / day
+    for folder in (trash_day / "_meta", trash_day / "Images", web.project / "_meta"):
+        folder.mkdir(parents=True, exist_ok=True)
+    (trash_day / "_meta" / "a.png").write_bytes(png_bytes())
+    (web.project / "_meta" / "a.png").write_bytes(png_bytes())
+    (trash_day / "Images" / "stray.png").write_bytes(png_bytes())  # not in the trash list
+    (web.project / "References" / "sheet.png").write_bytes(png_bytes())
+    listed = web.client.get("/projects/Film/details", params={"path": item.trash_path, "from": "trash"})
+    assert listed.status_code == 200
+    response = web.client.get("/projects/Film/details", params={"path": path.format(day=day), "from": "trash"})
+    assert response.status_code == 404
+
+
+def test_details_name_the_format_from_the_content_and_the_file_size(web):
+    photo = web.project / "References" / "photo.png"
+    Image.new("RGB", (40, 30), "green").save(photo, format="JPEG")
+    kilobytes = f"{photo.stat().st_size / 1024:.1f}"
+    panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
+    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes} KB</dd>" in panel
+    web.client.post("/language", data={"lang": "de"})
+    panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
+    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')} KB</dd>" in panel
+
+
+@pytest.mark.parametrize("size,lang,text", [
+    (512, "en", "0.5 KB"),
+    (1536, "de", "1,5 KB"),
+    (1_048_524, "en", "1023.9 KB"),  # the largest size shown in KB
+    (1_048_525, "tr", "1,0 MB"),  # 1023.95 KB would round to 1024.0 KB
+    (1_048_576, "en", "1.0 MB"),
+    (1_258_291, "de", "1,2 MB"),
+    (52_428_800, "en", "50.0 MB"),
+])
+def test_file_size_counts_like_windows_explorer(size, lang, text):
+    assert file_size(size, lang) == text

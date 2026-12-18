@@ -1211,7 +1211,7 @@ dialog.lightbox {
   padding: 0;
   overflow: hidden;
   color: var(--text-primary);
-  background: transparent;
+  background: var(--surface-media);
   border: 0;
 }
 
