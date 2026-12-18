@@ -17,7 +17,7 @@ MAX_REFERENCES = 16
 MAX_PROMPT_CHARS = 32_000
 MAX_COUNT = 10
 MAX_REFERENCE_BYTES = 30 * 1024 * 1024  # 64 MiB allowed; larger references are shrunk on hand-over
-PROMPT_ENHANCEMENT = Setting("prompt_enhancement", ("on", "off"), "on")
+PROMPT_ENHANCEMENT = Setting("prompt_enhancement", ("on", "off"), "on", hint="generate.prompt_enhancement_hint")
 
 
 class MiniMaxH3Adapter:

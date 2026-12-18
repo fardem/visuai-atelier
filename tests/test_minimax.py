@@ -95,6 +95,10 @@ def test_prompt_enhancement_label(lang, label):
     assert Translator().t(lang, "generate.prompt_enhancement") == label
 
 
+def test_prompt_enhancement_keeps_its_hint():
+    assert PROMPT_ENHANCEMENT.hint == "generate.prompt_enhancement_hint"
+
+
 def test_minimax_enhancement_off_with_references_refused():
     # Measured 18.12.2026: MiniMax rejects disable_prompt_enhanced with reference images (error 80007).
     with pytest.raises(UserError) as exc:

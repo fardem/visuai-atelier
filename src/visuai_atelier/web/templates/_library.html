@@ -31,7 +31,7 @@
       <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
     </form>
   </div>
-  <p class="library-full" hidden>{{ t('generate.reference_limit', max=max_references) }}</p>
+  <p class="library-full" hidden>{{ t('generate.reference_limit', max=max_references) if max_references else t('generate.no_references') }}</p>
   <div class="library-grid" data-library="refs">
     {% for image in library_refs %}{{ library_tile(image, 'refs') }}{% else %}<p class="library-empty">{{ t('library.empty') }}</p>{% endfor %}
   </div>

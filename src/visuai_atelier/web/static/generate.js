@@ -203,7 +203,7 @@
     });
     var note = document.querySelector(".library-full");
     if (note) {
-      note.hidden = !full || max === 0;
+      note.hidden = !full;
     }
     var counter = document.getElementById("reference-count");
     if (counter) {

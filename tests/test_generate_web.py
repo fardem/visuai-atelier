@@ -14,6 +14,7 @@ from PIL import Image
 from pydantic import SecretStr
 
 from visuai_atelier import __version__
+from visuai_atelier.i18n import Translator
 from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.models.catalog import model_key_for
@@ -23,7 +24,7 @@ from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_settings, signed_in
-from .fake_models import use_small_model
+from .fake_models import use_no_reference_model, use_small_model
 from .test_jobs import CDN, FakeClient
 
 TEMPLATES = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "templates"
@@ -1591,18 +1592,19 @@ def test_price_refreshes_after_model_change(web):
     assert "load" in re.search(r'<div id="price"[^>]*>', image_row).group(0)
 
 
-def test_every_model_setting_has_a_label():
+def test_every_model_setting_has_a_label_and_known_hint():
     from visuai_atelier.models import get_adapter
     from visuai_atelier.models.catalog import PROVIDERS
 
     catalog = json.loads(CATALOG.read_text("utf-8"))
-    names = set()
+    settings = set()
     for provider in PROVIDERS:
         for model in provider.models:
             adapter = get_adapter(model.family)
             for channel in adapter.channels:
-                names |= {setting.name for setting in adapter.capabilities(model.variant, channel).settings}
-    assert names and not sorted(name for name in names if f"generate.{name}" not in catalog)
+                settings |= set(adapter.capabilities(model.variant, channel).settings)
+    assert settings and not sorted(s.name for s in settings if f"generate.{s.name}" not in catalog)
+    assert not sorted(s.hint for s in settings if s.hint and s.hint not in catalog)
 
 
 @pytest.mark.parametrize("lang,label", [("de", "Anbieter"), ("tr", "Sağlayıcı"), ("en", "Provider")])
@@ -1648,6 +1650,44 @@ def test_prompt_field_has_no_maxlength(web):
     page = web.client.get("/projects/Film/generate").text
     assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
     assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/generate.js").read_text()
+
+
+def test_model_without_references_shows_its_own_texts(web, monkeypatch):
+    use_no_reference_model(monkeypatch)
+    t = Translator().t
+    fields = model_fields(web, provider="test", model="test-norefs")
+    row = re.search(r'<div id="model-row"[^>]*>', fields, re.S).group(0)
+    assert 'data-max-references="0"' in row
+    assert re.search(r'data-limit-text="([^"]*)"', row).group(1) == t("en", "generate.no_references")
+    assert (re.search(r'data-over-references-text="([^"]*)"', row).group(1)
+            == t("en", "generate.over_no_references", extra="{extra}"))
+    limits = t("en", "generate.model_info_no_references", count=2, prompt=40)
+    assert re.search(r'<div class="chip-panel is-end" id="limits-panel"[^>]*><p class="chip-note mono">([^<]*)</p>',
+                     fields).group(1) == limits
+    assert "up to 0 references" not in fields
+    page = web.client.post("/projects/Film/generate", data=form(provider="test", model="test-norefs",
+                                                                 channel="standard", prompt="   ")).text
+    assert re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1) == t("en", "generate.no_references")
+
+
+def test_no_reference_model_refuses_selected_references(web, monkeypatch):
+    use_no_reference_model(monkeypatch)
+    response = web.client.post("/projects/Film/generate", data=form(
+        provider="test", model="test-norefs", channel="standard", references=["References/sheet.png"]))
+    assert response.status_code == 400
+    assert Translator().t("en", "error.no_references") in response.text
+    row = response.text[response.text.index('id="selected-references"'):response.text.index('id="ref-tile-template"')]
+    assert re.findall(r'<div class="ref-tile"[^>]*data-path="([^"]*)"', row) == ["References/sheet.png"]
+    assert web.reapi.submits == []
+
+
+def test_setting_hint_comes_from_the_setting(web, monkeypatch):
+    use_no_reference_model(monkeypatch)
+    fields = model_fields(web, provider="test", model="test-norefs")
+    thinking = re.search(r'id="setting-thinking_mode"[^>]*>(.*?)</div>', fields, re.S).group(1)
+    assert f'<p class="chip-note">{Translator().t("en", "generate.thinking_hint")}</p>' in thinking
+    style = re.search(r'id="setting-style"[^>]*>(.*?)</div>', fields, re.S).group(1)
+    assert "chip-note" not in style
 
 
 # --- Google, upscaled sizes ---------------------------------------------------------------

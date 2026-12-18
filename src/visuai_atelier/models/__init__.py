@@ -27,6 +27,7 @@ class Setting:
     name: str
     values: tuple[str, ...]
     default: str
+    hint: str = ""  # i18n key of a note under the values; empty: no note
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,8 @@ def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:
     if len(spec.prompt) > caps.max_prompt_chars:
         raise UserError(f"prompt must not exceed {caps.max_prompt_chars} characters", "error.prompt_too_long",
                         max=caps.max_prompt_chars)
+    if spec.reference_urls and caps.max_references == 0:
+        raise UserError("this model takes no reference images", "error.no_references")
     if len(spec.reference_urls) > caps.max_references:
         raise UserError(f"at most {caps.max_references} reference images", "error.too_many_references",
                         max=caps.max_references)

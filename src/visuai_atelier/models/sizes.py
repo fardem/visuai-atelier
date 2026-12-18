@@ -1,6 +1,7 @@
 """Target sizes offered in the user interface (docs/concept.md §6)."""
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ..errors import UserError
@@ -70,3 +71,31 @@ def fit_pixel_range(width: int, height: int, min_pixels: int, max_pixels: int) -
     if pixels < min_pixels:
         return tuple(16 * math.ceil(edge * factor / 16) for edge in (width, height))
     return tuple(16 * math.floor(edge * factor / 16) for edge in (width, height))
+
+
+def fit_edges(width: int, height: int, max_edge: int) -> tuple[int, int]:
+    """Size in the same aspect ratio whose longer edge is at most max_edge; a size inside stays as it is."""
+    longer = max(width, height)
+    if longer <= max_edge:
+        return width, height
+    return round(width * max_edge / longer), round(height * max_edge / longer)
+
+
+def _ratio_value(aspect: str) -> float:
+    width, height = aspect.split(":")
+    return int(width) / int(height)
+
+
+def closest_ratio(aspect: str, accepted: Sequence[str]) -> str:
+    """aspect if accepted, else the accepted ratio nearest to it."""
+    if aspect in accepted:
+        return aspect
+    target = math.log(_ratio_value(aspect))
+    # On a log scale 2:1 and 1:2 are equally far from 1:1.
+    return min(accepted, key=lambda other: abs(math.log(_ratio_value(other)) - target))
+
+
+def smallest_tier(target: SizeOption, tier_pixels: Mapping[str, int]) -> str:
+    """First tier, in mapping order, with at least as many pixels as the target; else the last tier."""
+    pixels = target.width * target.height
+    return next((tier for tier, limit in tier_pixels.items() if limit >= pixels), [*tier_pixels][-1])

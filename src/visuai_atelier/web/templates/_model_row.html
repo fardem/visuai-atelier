@@ -1,9 +1,17 @@
 {% set caps = choice.capabilities %}
 {% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #image-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
+{% if caps.max_references %}
 {% set limits = t('generate.model_info', references=caps.max_references, count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% set limit_text = t('generate.reference_limit', max=caps.max_references) %}
+{% set over_references_text = t('generate.over_references', max='{max}', extra='{extra}') %}
+{% else %}
+{% set limits = t('generate.model_info_no_references', count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% set limit_text = t('generate.no_references') %}
+{% set over_references_text = t('generate.over_no_references', extra='{extra}') %}
+{% endif %}
 <div id="model-row" class="job-row" data-max-references="{{ caps.max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
-     data-limit-text="{{ t('generate.reference_limit', max=caps.max_references) }}"
-     data-over-references-text="{{ t('generate.over_references', max='{max}', extra='{extra}') }}"
+     data-limit-text="{{ limit_text }}"
+     data-over-references-text="{{ over_references_text }}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="model-panel" title="{{ choice.provider.label }} · {{ choice.model.label }} · {{ choice.channel }}">
@@ -45,7 +53,7 @@
     <div class="chip-panel" id="setting-{{ setting.name }}" hidden>
       {% for v in setting.values %}<label><input type="radio" name="{{ setting.name }}" value="{{ v }}" data-label="{{ v }}"{% if v == values[setting.name] %} checked{% endif %}>{{ v }}</label>
       {% endfor %}
-      {% if setting.name == 'prompt_enhancement' %}<p class="chip-note">{{ t('generate.prompt_enhancement_hint') }}</p>{% endif %}
+      {% if setting.hint %}<p class="chip-note">{{ t(setting.hint) }}</p>{% endif %}
     </div>
   </div>
   {% endfor %}
