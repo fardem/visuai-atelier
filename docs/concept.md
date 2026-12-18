@@ -443,6 +443,17 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 4. Nano Banana 3, Pro und 2.1.
 5. Freigabe mit Schreibschutz, Bearbeitung in Etappen („Als Referenz übernehmen“).
 6. Später: Nano-Banana-Upscale, Masken.
+7. Weitere Modelle (Wunsch vom 18.12.2026; nach dem neuen Design, also nach Stufe 0.11.0). Laut reAPI-Modellliste gibt es alle unter diesen Kennungen:
+   - Alibaba:
+     - Qwen Image 3.0 und 3.0 Pro (`qwen-image-3.0`, `qwen-image-3.0-pro`)
+     - Qwen Image 2.1 und 2 (`qwen-image-2.1`, `qwen-image-2`)
+     - Wan 2.7 Image und Pro (`wan2.7-image`, `wan2.7-image-pro`)
+     - Z-Image und Pro (`z-image`, `z-image-pro`)
+   - Kuaishou: Kling Image 4 (`kling-image-4-0`). Daneben gibt es `kling-image-4-0-long-image`, das nicht gewünscht ist.
+   - Je Modell vor dem Bau klären:
+     - Schema und Preis (`get_model_schema`, `estimate_cost`)
+     - Referenzbilder und Größen
+     - gelieferte Pixelgröße und Format, mit je einem Testauftrag wie in §7
 
 ## 16. Offen
 
