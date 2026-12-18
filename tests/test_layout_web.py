@@ -58,6 +58,7 @@ def add_inbox_result(client, project: str, result_id: str, status: str = "inbox"
         ("/projects/Film/costs", "jobs"),
         ("/jobs/abc", "jobs"),
         ("/settings", "settings"),
+        ("/settings/reapi", "settings"),
         ("/", None),
         ("/login", None),
         ("/projects/Film/settings", None),

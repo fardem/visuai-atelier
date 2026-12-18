@@ -1109,6 +1109,12 @@ button.danger:not(.icon):hover {
   border-radius: var(--radius-md);
 }
 
+.notice.is-ok {
+  color: var(--status-ok);
+  background: var(--status-ok-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
 /* An error: red text inline, a red panel as a paragraph. */
 .error {
   color: var(--status-danger);
@@ -1560,7 +1566,7 @@ body.auth {
 
 
 /* ---------------------------------------------------------------------------------------------
-   7 · Page classes (generate, references, job status, inbox, costs, gallery, trash)
+   7 · Page classes (generate, references, job status, inbox, costs, gallery, trash, settings)
    --------------------------------------------------------------------------------------------- */
 
 h1 .muted {
@@ -2144,6 +2150,106 @@ details.rename button {
   white-space: nowrap;
 }
 
+/* Settings: cards in two columns where they fit; forms as label | field rows */
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.settings > .wide {
+  grid-column: 1 / -1;
+}
+
+.settings h2 {
+  margin-bottom: 0.9rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin: 0;
+}
+
+.form-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.form-grid > .form-wide {
+  grid-column: 2;
+  margin: 0;
+}
+
+.form-grid > .form-wide:empty {
+  display: none;
+}
+
+.form-grid > .form-wide > :last-child {
+  margin-bottom: 0;
+}
+
+.form-grid [aria-invalid="true"] {
+  border-color: var(--status-danger);
+}
+
+/* an error under its field: red text, not a panel */
+.form-grid > .field-error {
+  margin-top: -0.25rem;
+  padding: 0;
+  font-size: 13px;
+  color: var(--status-danger);
+  background: none;
+  border: 0;
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.field-row > input,
+.field-row > .key-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-value {
+  overflow-wrap: anywhere;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.values :is(th, td) {
+  padding-block: 0.4rem;
+}
+
+.values th {
+  width: 1%;
+  font: 500 12.5px/1.4 var(--font-mono);
+  white-space: nowrap;
+}
+
+.values td {
+  overflow-wrap: anywhere;
+}
+
+.access-log td:first-child {
+  white-space: nowrap;
+}
+
 
 /* ---------------------------------------------------------------------------------------------
    8 · Narrow screens: the navigation gets its own row below 1280 px; below 640 px the tab bar
@@ -2184,6 +2290,38 @@ details.rename button {
   table > tbody {
     display: table;
     width: 100%;
+  }
+
+  /* Settings: labels above their fields */
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+
+  .form-grid > .form-wide {
+    grid-column: auto;
+  }
+
+  .form-grid > .form-label:not(:first-child) {
+    margin-top: 0.45rem;
+  }
+
+  .form-grid > .field-error {
+    margin-top: 0;
+  }
+
+  /* server values: name above value */
+  .values,
+  .values > tbody,
+  .values tr,
+  .values :is(th, td) {
+    display: block;
+    width: auto;
+  }
+
+  .values th {
+    padding-bottom: 0;
+    border-bottom: 0;
   }
 
   /* Inbox: image above the details */

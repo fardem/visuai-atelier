@@ -1,0 +1,12 @@
+{%- if reapi_test -%}
+{%- if reapi_test.state == 'ok' -%}
+<p class="notice is-ok">{{ t('settings.reapi.test_ok', credits=reapi_test.credits, usd=reapi_test.credits | usd(2)) }}</p>
+{%- elif reapi_test.state == 'failed' -%}
+<p class="error">{{ t('settings.reapi.test_failed', error=reapi_test.error) }}</p>
+{%- elif reapi_test.state == 'bad_url' -%}
+{%- set labels = {'base_url': t('settings.reapi.base_url'), 'mcp_url': t('settings.reapi.mcp_url')} -%}
+<p class="error">{{ labels[reapi_test.field] }}: {{ t(reapi_test.key) }}</p>
+{%- else -%}
+<p class="error">{{ t('settings.reapi.no_key') }}</p>
+{%- endif -%}
+{%- endif -%}

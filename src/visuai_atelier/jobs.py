@@ -314,7 +314,7 @@ class JobService:
                 message=(
                     f"reAPI refused the status request (HTTP {error.http_status}, code {error.code}, "
                     f"request_id {error.request_id}): {error.message}. The task may still finish: "
-                    "check REAPI_API_KEY, then use Check again."
+                    "check the reAPI key in the settings, then use Check again."
                 ),
             )
             return

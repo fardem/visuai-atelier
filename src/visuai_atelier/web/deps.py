@@ -61,7 +61,7 @@ def active_nav(path: str) -> str | None:
     parts = path.strip("/").split("/")
     if parts == ["projects"]:
         return "projects"
-    if parts == ["settings"]:
+    if parts[0] == "settings":
         return "settings"
     if parts[0] == "jobs" and len(parts) > 1:
         return "jobs"

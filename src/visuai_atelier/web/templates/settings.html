@@ -2,19 +2,70 @@
 {% block title %}{{ t('nav.settings') }} – {{ t('app.name') }}{% endblock %}
 {% block content %}
 <h1>{{ t('nav.settings') }}</h1>
+<div class="settings">
 
-<section>
-  <h2>{{ t('settings.config') }}</h2>
-  <p class="muted">{{ t('settings.config_hint') }}</p>
-  <table>
-    {% for name, value in config_rows %}
-    <tr><th>{{ name }}</th><td>{{ value }}</td></tr>
+<section class="card" id="reapi">
+  <h2>{{ t('settings.reapi.title') }}</h2>
+  {% if env_leftovers %}<p class="notice">{{ t('settings.reapi.env_leftovers', names=env_leftovers | join(', ')) }}</p>{% endif %}
+  {% if active_jobs == 1 %}<p class="notice">{{ t('settings.reapi.job_running') }}</p>
+  {% elif active_jobs %}<p class="notice">{{ t('settings.reapi.jobs_running', n=active_jobs) }}</p>{% endif %}
+  {% if reapi_error %}<p class="error" role="alert">{{ t(reapi_error) }}</p>{% endif %}
+  {% if reapi_saved %}<p class="notice is-ok" role="status">{{ t('settings.reapi.saved') }}</p>{% endif %}
+  <form id="remove-key" method="post" action="/settings/reapi" data-confirm="{{ t('settings.reapi.remove_confirm') }}" data-confirm-yes="{{ t('settings.reapi.remove') }}">
+    <input type="hidden" name="remove_key" value="1">
+  </form>
+  <form class="form-grid" method="post" action="/settings/reapi">
+    <span class="form-label">{{ t('settings.reapi.key') }}</span>
+    <div class="field-row">
+      {% if reapi.has_key %}
+      <span class="key-value mono">{{ reapi.masked_key }}</span>
+      <button type="submit" form="remove-key" class="btn btn-danger">{{ t('settings.reapi.remove') }}</button>
+      {% else %}
+      <span class="key-value muted">{{ t('settings.reapi.no_key') }}</span>
+      {% endif %}
+    </div>
+    <label class="form-label" for="api_key">{{ t('settings.reapi.new_key') }}</label>
+    <input type="password" name="api_key" autocomplete="off" id="api_key" spellcheck="false" autocapitalize="none" placeholder="{{ t('settings.reapi.new_key_hint') }}">
+    {% for field, label in (('base_url', t('settings.reapi.base_url')), ('mcp_url', t('settings.reapi.mcp_url'))) %}
+    <label class="form-label" for="{{ field }}">{{ label }}</label>
+    <div class="field-row">
+      <input type="url" name="{{ field }}" id="{{ field }}" value="{{ reapi_form[field] }}" required spellcheck="false" autocapitalize="none"{% if url_errors.get(field) %} aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
+      <button type="button" class="btn" data-default-for="{{ field }}" data-default="{{ reapi_defaults[field] }}">{{ t('settings.reapi.default') }}</button>
+    </div>
+    {% if url_errors.get(field) %}<p class="error form-wide field-error" id="{{ field }}-error">{{ t(url_errors.get(field)) }}</p>{% endif %}
     {% endfor %}
-    <tr><th>REAPI_API_KEY</th><td>{{ t('settings.key_set') if key_configured else t('settings.key_missing') }}</td></tr>
-  </table>
+    <div class="form-actions form-wide">
+      <button type="submit" class="btn btn-primary">{{ t('settings.reapi.save') }}</button>
+      <button type="button" class="btn" hx-post="/settings/reapi/test" hx-include="closest form" hx-target="#reapi-test" hx-disabled-elt="this">{{ t('settings.reapi.test') }}</button>
+    </div>
+    <div id="reapi-test" class="form-wide" aria-live="polite">{% include "_reapi_test.html" %}</div>
+  </form>
 </section>
 
-<section>
+<section class="card" id="account">
+  <h2>{{ t('settings.account.title') }}</h2>
+  {% if account_saved %}<p class="notice is-ok" role="status">{{ t('settings.account.saved') }}</p>{% endif %}
+  {% if account_error %}<p class="error" role="alert">{{ t(account_error, min=min_password_length) }}</p>{% endif %}
+  <form id="logout-all" method="post" action="/account/logout-all" data-confirm="{{ t('settings.account.logout_all_confirm') }}" data-confirm-yes="{{ t('settings.account.logout_all') }}"></form>
+  <form method="post" action="/account/password" class="form-grid">
+    <span class="form-label">{{ t('login.username') }}</span>
+    <div class="field-row">
+      <span class="key-value">{{ user.username }}</span>
+      <button type="submit" form="logout-all" class="btn">{{ t('settings.account.logout_all') }}</button>
+    </div>
+    <label class="form-label" for="current">{{ t('settings.account.current') }}</label>
+    <input type="password" name="current" id="current" autocomplete="current-password" required>
+    <label class="form-label" for="password">{{ t('settings.account.new_password') }}</label>
+    <input type="password" name="password" id="password" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+    <label class="form-label" for="password2">{{ t('setup.password2') }}</label>
+    <input type="password" name="password2" id="password2" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+    <div class="form-actions form-wide">
+      <button type="submit" class="btn btn-primary">{{ t('settings.account.change') }}</button>
+    </div>
+  </form>
+</section>
+
+<section class="card" id="handover-test">
   <h2>{{ t('settings.test.title') }}</h2>
   <p class="muted">{{ t('settings.test.hint', minutes=ttl_minutes) }}</p>
   {% if images %}
@@ -36,10 +87,20 @@
   {% endif %}
 </section>
 
-<section>
+<section class="card" id="server">
+  <h2>{{ t('settings.server.title') }}</h2>
+  <p class="muted">{{ t('settings.server.hint') }}</p>
+  <table class="values">
+    {% for name, value in server_rows %}
+    <tr><th>{{ name }}</th><td class="mono">{{ value }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card wide" id="access-log">
   <h2>{{ t('settings.access.title') }}</h2>
   {% if access %}
-  <table>
+  <table class="access-log">
     <tr>
       <th>{{ t('settings.access.time') }}</th><th>{{ t('settings.access.ip') }}</th>
       <th>{{ t('settings.access.token') }}</th><th>{{ t('settings.access.file') }}</th>
@@ -57,4 +118,7 @@
   <p class="muted">{{ t('settings.access.empty') }}</p>
   {% endif %}
 </section>
+
+</div>
+<script src="{{ static('settings.js') }}" defer></script>
 {% endblock %}

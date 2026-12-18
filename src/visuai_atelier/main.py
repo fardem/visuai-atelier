@@ -22,7 +22,7 @@ from .maintenance import housekeeping
 from .reapi.services import ReapiFactory, build_reapi, close_quietly
 from .reapi.settings import import_reapi_from_env, load_reapi_config
 from .users import UserStore
-from .web import auth, gallery_actions, generate, inbox, pages, trash, webtemp_routes
+from .web import auth, gallery_actions, generate, inbox, pages, settings_page, trash, webtemp_routes
 from .web.auth import LoginThrottle, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, same_origin_middleware
 from .web.generate import run_in_worker
@@ -136,7 +136,7 @@ def create_app(
     app.state.setup_code = setup_code
     app.state.mcp = mcp
     app.state.reapi_factory = factory
-    app.state.reapi_lock = threading.Lock()
+    app.state.reapi_lock = threading.RLock()  # the settings page holds it around apply_reapi_config
     app.state.retired_reapi = []  # replaced clients, closed at shutdown: a worker may still use one
     app.state.balance_cache = {"at": None, "value": None}
     app.state.balance_lock = threading.Lock()
@@ -160,6 +160,7 @@ def create_app(
     app.include_router(webtemp_routes.router)
     app.include_router(auth.router)
     app.include_router(pages.router)
+    app.include_router(settings_page.router)
     app.include_router(gallery_actions.router)
     app.include_router(trash.router)
     app.include_router(generate.router)
