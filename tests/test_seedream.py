@@ -154,3 +154,11 @@ def test_seedream_reference_limits(family, max_bytes, formats):
     adapter = get_adapter(family)
     assert adapter.max_reference_bytes == max_bytes
     assert adapter.reference_formats == formats
+
+
+@pytest.mark.parametrize("family,max_pixels", [
+    ("doubao-seedream-5-5", None), ("doubao-seedream-5-0-pro", None), ("doubao-seedream-5-0-flash", None),
+    ("doubao-seedream-5-0-lite", 36_000_000), ("minimax-h3-image", None), ("gpt-image-2.6", None),
+    ("nano-banana-3", None)])
+def test_reference_pixel_limits(family, max_pixels):
+    assert get_adapter(family).max_reference_pixels == max_pixels

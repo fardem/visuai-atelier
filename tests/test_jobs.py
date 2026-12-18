@@ -55,11 +55,13 @@ class FakeHandover:
         self.clock = clock
         self.published: list[tuple[list[Path], str | None, int | None]] = []
         self.formats: list[tuple[str, ...] | None] = []
+        self.max_pixels: list[int | None] = []
         self.released: list[str] = []
 
-    def publish(self, files, *, job_id=None, max_bytes=None, formats=None):
+    def publish(self, files, *, job_id=None, max_bytes=None, formats=None, max_pixels=None):
         self.published.append((list(files), job_id, max_bytes))
         self.formats.append(formats)
+        self.max_pixels.append(max_pixels)
         urls = tuple(f"https://atelier.example.com/webtemp/h1/ref-{i:02d}.png" for i in range(1, len(files) + 1))
         return Publication(handle="h1", urls=urls, expires_at=self.clock() + timedelta(minutes=60))
 
@@ -297,15 +299,16 @@ def test_references_published_and_released(settings, db, project, handover, cloc
     assert meta["references"] == refs
 
 
-@pytest.mark.parametrize("family,variant,formats", [
-    ("doubao-seedream-5-0-lite", "", ("png", "jpg")),
-    ("gpt-image-2.6", "sunburst", None),
+@pytest.mark.parametrize("family,variant,formats,max_pixels", [
+    ("doubao-seedream-5-0-lite", "", ("png", "jpg"), 36_000_000),
+    ("gpt-image-2.6", "sunburst", None, None),
 ])
-def test_job_passes_reference_formats(settings, db, project, handover, clock, family, variant, formats):
+def test_job_passes_reference_formats(settings, db, project, handover, clock, family, variant, formats, max_pixels):
     job = run(make_service(settings, db, handover, FakeClient(), clock),
               request(family=family, variant=variant, references=["References/F1 sheet.png"]))
     assert job["status"] == "completed"
     assert handover.formats == [formats]
+    assert handover.max_pixels == [max_pixels]
 
 
 def test_references_kept_when_delete_on_complete_off(tmp_path, clock, handover):

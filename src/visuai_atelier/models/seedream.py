@@ -37,6 +37,7 @@ class _SeedreamAdapter:
     channels: tuple[str, ...] = ("standard",)
     max_reference_bytes = 30 * MB
     reference_formats: tuple[str, ...] | None = None  # PNG, JPEG and WebP all fine
+    max_reference_pixels: int | None = None
     max_pixels: int | None = None
     max_references = 10
     max_prompt_chars = MAX_PROMPT_CHARS
@@ -94,6 +95,7 @@ class Seedream50LiteAdapter(_SeedreamAdapter):
     family = "doubao-seedream-5-0-lite"
     max_reference_bytes = 10 * MB
     reference_formats = ("png", "jpg")  # Lite takes JPEG and PNG only
+    max_reference_pixels = 36_000_000  # documented limit per reference
     max_references = 14
     max_prompt_chars = LITE_MAX_PROMPT_CHARS
 

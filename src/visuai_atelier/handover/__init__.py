@@ -32,6 +32,7 @@ class ImageHandover(Protocol):
         job_id: str | None = None,
         max_bytes: int | None = None,
         formats: Collection[str] | None = None,  # extensions the model takes; others are sent as PNG
+        max_pixels: int | None = None,  # larger images are scaled down and sent as PNG
     ) -> Publication: ...
 
     def release(self, handle: str) -> None: ...

@@ -12,6 +12,7 @@ class SmallAdapter:
     channels = ("standard",)
     max_reference_bytes = 1024 * 1024
     reference_formats = None
+    max_reference_pixels = None
 
     def model_id(self, variant: str, channel: str) -> str:
         if variant not in self.variants or channel not in self.channels:

@@ -15,7 +15,7 @@ from pathlib import Path
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
-from ..imaging import image_extension, png_within_limit
+from ..imaging import image_extension, pixel_count, png_within_limit
 from . import Publication
 
 TOKEN_RE = r"^[A-Za-z0-9_-]{43}$"
@@ -44,13 +44,17 @@ class WebtempHandover:
         job_id: str | None = None,
         max_bytes: int | None = None,
         formats: Collection[str] | None = None,
+        max_pixels: int | None = None,
     ) -> Publication:
         if not 1 <= len(files) <= MAX_FILES:
             raise ValueError(f"publish needs 1 to {MAX_FILES} files")
         extensions = [detect_extension(path) for path in files]  # validates every file first
-        # As PNG: files above max_bytes, and formats the model does not take (e.g. WebP for Seedream 5.0 Lite).
+        # As PNG: files above max_bytes or max_pixels, and formats the model does not take (e.g. WebP for
+        # Seedream 5.0 Lite).
         as_png = [
-            (max_bytes is not None and path.stat().st_size > max_bytes) or (formats is not None and ext not in formats)
+            (max_bytes is not None and path.stat().st_size > max_bytes)
+            or (formats is not None and ext not in formats)
+            or (max_pixels is not None and pixel_count(path) > max_pixels)
             for path, ext in zip(files, extensions, strict=True)
         ]
         names = [
@@ -64,7 +68,7 @@ class WebtempHandover:
         try:
             for path, name, convert in zip(files, names, as_png, strict=True):
                 if convert:
-                    png_within_limit(path, folder / name, max_bytes)
+                    png_within_limit(path, folder / name, max_bytes, max_pixels=max_pixels)
                 else:
                     shutil.copyfile(path, folder / name)
         except BaseException:

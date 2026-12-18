@@ -6,7 +6,7 @@ import pytest
 from PIL import Image, ImageCms
 
 from visuai_atelier.handover.webtemp import WebtempHandover
-from visuai_atelier.imaging import fit_exact, image_extension, save_png, shrink_to_limit
+from visuai_atelier.imaging import fit_exact, image_extension, png_within_limit, save_png, shrink_to_limit
 
 
 def row_coded(width: int, height: int) -> Image.Image:
@@ -178,3 +178,22 @@ def test_converted_reference_respects_max_bytes(settings, clock, tmp_path):
     assert published.stat().st_size <= limit
     with Image.open(published) as out:
         assert out.format == "PNG"
+
+
+def test_png_within_pixel_limit_keeps_the_aspect_ratio(tmp_path):
+    src = tmp_path / "wide.jpg"
+    Image.new("RGB", (400, 200), "teal").save(src, "JPEG")
+    png_within_limit(src, tmp_path / "out.png", None, max_pixels=20_000)
+    with Image.open(tmp_path / "out.png") as out:
+        width, height = out.size
+        assert out.format == "PNG"
+    assert width * height <= 20_000
+    assert (width, height) == (200, 100)
+
+
+def test_png_within_pixel_limit_leaves_small_images(tmp_path):
+    src = tmp_path / "small.png"
+    Image.new("RGB", (100, 50), "teal").save(src, "PNG")
+    png_within_limit(src, tmp_path / "out.png", None, max_pixels=20_000)
+    with Image.open(tmp_path / "out.png") as out:
+        assert out.size == (100, 50)

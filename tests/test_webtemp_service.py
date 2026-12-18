@@ -223,3 +223,17 @@ def test_publish_without_formats_keeps_webp(handover, settings):
     publication = handover.publish([webp])
     assert publication.urls[0].endswith("/ref-01.webp")
     assert (settings.webtemp_dir / publication.handle / "ref-01.webp").read_bytes() == webp.read_bytes()
+
+
+def test_publish_shrinks_references_above_the_pixel_limit(handover, settings):
+    big = make_image(settings.base_dir / "Film" / "References" / "photo.jpg", "JPEG", size=(400, 300))
+    publication = handover.publish([big], formats=("png", "jpg"), max_pixels=30_000)
+    assert publication.urls[0].endswith("/ref-01.png")
+    with Image.open(settings.webtemp_dir / publication.handle / "ref-01.png") as out:
+        assert out.size[0] * out.size[1] <= 30_000
+        assert out.size == (200, 150)
+
+
+def test_publish_keeps_references_within_the_pixel_limit(handover, settings, jpg):
+    publication = handover.publish([jpg], formats=("png", "jpg"), max_pixels=36_000_000)
+    assert (settings.webtemp_dir / publication.handle / "ref-01.jpg").read_bytes() == jpg.read_bytes()

@@ -67,6 +67,7 @@ class ModelAdapter(Protocol):
     channels: tuple[str, ...]
     max_reference_bytes: int
     reference_formats: tuple[str, ...] | None  # e.g. ("png", "jpg"); None: PNG, JPEG and WebP
+    max_reference_pixels: int | None  # larger references are scaled down on hand-over; None: no limit
 
     def model_id(self, variant: str, channel: str) -> str: ...
 

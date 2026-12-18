@@ -64,11 +64,21 @@ def save_png(img: Image.Image, path: Path, *, optimize: bool = False) -> None:
         raise
 
 
-def png_within_limit(src: Path, dst: Path, max_bytes: int | None) -> Path:
-    """Write src to dst as PNG (EXIF-rotated); with max_bytes, scaled down until the file fits."""
+def pixel_count(path: Path) -> int:
+    """Width times height, read from the header only."""
+    with Image.open(path) as img:
+        return img.width * img.height
+
+
+def png_within_limit(src: Path, dst: Path, max_bytes: int | None, *, max_pixels: int | None = None) -> Path:
+    """Write src to dst as PNG (EXIF-rotated): scaled to at most max_pixels, then down until it fits max_bytes."""
     with Image.open(src) as source:
         img = ImageOps.exif_transpose(source)
         img.load()
+    if max_pixels is not None and img.width * img.height > max_pixels:
+        factor = math.sqrt(max_pixels / (img.width * img.height))
+        size = (max(1, math.floor(img.width * factor)), max(1, math.floor(img.height * factor)))
+        img = img.resize(size, Image.Resampling.LANCZOS)
     while True:
         save_png(img, dst, optimize=max_bytes is not None)
         if max_bytes is None or dst.stat().st_size <= max_bytes:
