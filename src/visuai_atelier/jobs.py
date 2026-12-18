@@ -230,9 +230,18 @@ class JobService:
 
     def _submit(self, job_id: str, payloads: Sequence[dict[str, Any]]) -> bool:
         self._update(job_id, status="submitting")
-        for payload in payloads:
+        for sent, payload in enumerate(payloads):
+            client = self.client  # the key may be removed at any time: read once
+            if client is None:
+                if sent == 0:
+                    logger.error("job %s: no reAPI key is set; nothing was sent", job_id)
+                    self._finish(job_id, "failed", message="no reAPI key is set; nothing was sent")
+                    self._release(job_id)
+                else:
+                    self._finish(job_id, "unknown", message="reAPI key removed while sending; check reAPI before retrying")
+                return False
             try:
-                task_id = self.client.submit_image(payload)
+                task_id = client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
                 logger.error("job %s: submit outcome unknown: %s", job_id, exc)
                 self._finish(job_id, "unknown", message=f"no answer from reAPI after sending: {exc}")
@@ -324,6 +333,9 @@ class JobService:
         self._update(job_id, status="downloading")
         try:
             self._store_results(job, completed)
+        except _Stopped:
+            logger.info("job %s: shutting down, will resume at the next start", job_id)
+            return
         except Exception as exc:
             logger.exception("job %s: storing results failed", job_id)
             self._finish(job_id, "failed", credits=credits, message=f"download failed: {exc}")
@@ -346,8 +358,11 @@ class JobService:
             for task_id in task_ids:
                 if task_id in states:
                     continue
+                client = self.client
+                if client is None:  # key removed: wait as if the task were still processing
+                    continue
                 try:
-                    state = self.client.get_task(task_id)
+                    state = client.get_task(task_id)
                 except ReapiError as exc:
                     if exc.http_status in (401, 403):
                         raise _Refused(exc) from exc
@@ -371,6 +386,17 @@ class JobService:
             if self._stopping.is_set():
                 raise _Stopped
 
+    def _client_for_download(self, job_id: str):
+        """The current client; while the key is removed, wait like polling does."""
+        deadline = self.clock() + timedelta(seconds=self.max_poll_seconds)
+        while (client := self.client) is None:
+            if self.clock() >= deadline:
+                raise RuntimeError("no reAPI key is set")
+            self.sleep(self.poll_interval)
+            if self._stopping.is_set():
+                raise _Stopped
+        return client
+
     def _store_results(self, job: dict[str, Any], completed: list[tuple[str, TaskState]]) -> None:
         project = ensure_structure(self.settings, job["project"])
         folders = {
@@ -388,7 +414,7 @@ class JobService:
                     continue  # stored before a restart
                 base = f"{job['id'][:8]}_{index}"
                 download = project / folders["original"] / f".{base}.download"
-                self.client.download(url, download)
+                self._client_for_download(job["id"]).download(url, download)
                 try:
                     extension = image_extension(download)
                 except ValueError:

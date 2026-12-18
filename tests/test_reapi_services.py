@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -33,6 +35,11 @@ def db(settings) -> Database:
     database = Database(settings.data_dir / "atelier.db")
     database.migrate()
     return database
+
+
+@pytest.fixture
+def handover(clock) -> FakeHandover:
+    return FakeHandover(clock)
 
 
 @pytest.fixture
@@ -119,7 +126,7 @@ def test_running_job_polls_with_the_new_client(settings, db, project, clock):
 def test_generate_page_disabled_without_key(client, project):
     page = client.get("/projects/Film/generate")
     assert page.status_code == 200
-    assert "disabled" in page.text and "Generating is not configured" in page.text
+    assert re.search(r'<button type="submit"[^>]*\bdisabled\b', page.text) and "Generating is not configured" in page.text
     assert client.post("/projects/Film/generate", data={"client_token": "x", "prompt": "p"}).status_code == 503
 
 
@@ -164,3 +171,49 @@ def test_mcp_command_without_key(monkeypatch, tmp_path):
     monkeypatch.setattr(mcp_module, "load_settings", lambda: make_settings(tmp_path))
     with pytest.raises(SystemExit, match="no reAPI key: set it in the Atelier settings"):
         mcp_module.main()
+
+
+def test_factory_built_objects_closed_on_shutdown_but_injected_not(tmp_path, clock):
+    built, built_mcp = Closable(), Closable()
+    app = create_app(make_settings(tmp_path), clock, reapi_factory=lambda cfg: (built, built_mcp))
+    with TestClient(app):
+        pass
+    assert built.closed and built_mcp.closed
+    injected, injected_mcp = Closable(), Closable()
+    (tmp_path / "b").mkdir()
+    app = create_app(make_settings((tmp_path / "b").resolve()), clock, reapi_client=injected, mcp=injected_mcp)
+    with TestClient(app):
+        pass
+    assert not injected.closed and not injected_mcp.closed
+
+
+def test_partial_injection_closes_the_discarded_factory_object(tmp_path, clock):
+    built, built_mcp = Closable(), Closable()
+    injected = Closable()
+    create_app(make_settings(tmp_path), clock, reapi_client=injected, reapi_factory=lambda cfg: (built, built_mcp))
+    assert built.closed and not built_mcp.closed
+
+
+def test_key_removed_before_sending_fails_the_job_unsent(settings, db, project, handover, clock):
+    service = JobService(settings, db, handover, None, clock, sleep=lambda s: clock.advance(seconds=s))
+    job_id = service.create_job(request(), "tok")
+    service.run_job(job_id)
+    job = service.get_job(job_id)
+    assert job["status"] == "failed" and "no reAPI key" in job["error_message"] and "nothing was sent" in job["error_message"]
+
+
+def test_key_removed_while_polling_waits_for_a_client(settings, db, project, handover, clock):
+    first = FakeClient(states=[TaskState("processing", [], 0)])
+    second = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    calls = []
+
+    def sleep(seconds):
+        clock.advance(seconds=seconds)
+        calls.append(seconds)
+        service.client = None if len(calls) == 1 else second
+
+    service = JobService(settings, db, handover, first, clock, sleep=sleep)
+    job_id = service.create_job(request(), "tok")
+    service.run_job(job_id)
+    assert service.get_job(job_id)["status"] == "completed"
+    assert len(calls) >= 2 and second.polls

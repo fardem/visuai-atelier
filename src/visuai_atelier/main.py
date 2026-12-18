@@ -69,13 +69,17 @@ def create_app(
     db.migrate()
     import_reapi_from_env(db, settings)
     factory = reapi_factory or build_reapi
-    if reapi_client is None and mcp is None:
-        reapi_client, mcp = factory(load_reapi_config(db))
-    elif reapi_client is None or mcp is None:
-        built_client, built_mcp = factory(load_reapi_config(db))
-        reapi_client = reapi_client if reapi_client is not None else built_client
-        mcp = mcp if mcp is not None else built_mcp
     injected = [obj for obj in (reapi_client, mcp) if obj is not None]  # the caller closes these
+    if reapi_client is None or mcp is None:
+        built_client, built_mcp = factory(load_reapi_config(db))
+        if reapi_client is None:
+            reapi_client = built_client
+        else:
+            close_quietly(built_client)
+        if mcp is None:
+            mcp = built_mcp
+        else:
+            close_quietly(built_mcp)
     jobs = JobService(settings, db, handover, reapi_client, clock)
 
     @asynccontextmanager
