@@ -1,6 +1,5 @@
-// Inbox: Keep and Discard (forms with data-inbox-done, sent by htmx; the answer is a message in #toasts)
-// take the result's tile off the page and, in the lightbox, show the next image. The selection bar
-// (#discard-form) discards the ticked results. Without JavaScript the forms load the page again.
+// Inbox: Keep and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
+// and show the next image in the lightbox; the selection bar (#discard-form) discards the ticked results.
 (function () {
   "use strict";
 

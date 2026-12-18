@@ -1,6 +1,5 @@
-// Gallery: folder tree, search, selection bar (#move-form), tiles dragged onto a folder of the tree,
-// images dropped from the file manager (uploaded into the shown folder), and the dialogs New folder and
-// Rename. Without JavaScript the file picker still works. The question before deleting is in confirm.js.
+// Gallery: folder tree, search, selection bar (#move-form), tiles dragged onto a tree folder, images dropped
+// from the file manager (uploaded into the shown folder), dialogs New folder and Rename; deleting asks in confirm.js.
 (function () {
   "use strict";
 

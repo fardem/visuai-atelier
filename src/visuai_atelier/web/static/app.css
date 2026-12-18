@@ -1,17 +1,9 @@
-/* Visu.AI Atelier: dark and calm: hover states and short transitions; no cursor effects, no loops
-   (the one exception is the spinner of running jobs).
-
-   Sections: 1 fonts · 2 tokens · 3 base · 4 form fields and tables · 5 building blocks ·
-   6 page frame · 7 page classes · 8 narrow screens and phones · 9 reduced motion.
-
-   Colours, radii, fonts and durations are variables in the token block (section 2); outside it there are
-   no colour values and no written radii except 999px / 50% for pills and circles. Building blocks are
-   single classes; bare elements are styled through :where(), so any class wins over them. */
+/* Colours, radii, fonts and durations come from the token block (section 2); outside it only 999px and 50%
+   (pills, circles). Bare elements are styled through :where(), so any class wins over them. Sections: 1 fonts ·
+   2 tokens · 3 base · 4 fields and tables · 5 building blocks · 6 page frame · 7 pages · 8 narrow · 9 reduced motion. */
 
 
-/* ---------------------------------------------------------------------------------------------
-   1 · Fonts: self-hosted (SIL OFL 1.1, licences next to the files), latin and latin-ext
-   --------------------------------------------------------------------------------------------- */
+/* ---- 1 · Fonts: self-hosted (SIL OFL 1.1, licences next to the files), latin and latin-ext ---- */
 
 @font-face {
   font-family: "Bricolage Grotesque";
@@ -159,9 +151,7 @@
 
 
 
-/* ---------------------------------------------------------------------------------------------
-   2 · Tokens
-   --------------------------------------------------------------------------------------------- */
+/* ---- 2 · Tokens ---- */
 
 /* ::backdrop inherits nothing in older browsers (Safari before 17.4), so it gets the tokens too. */
 :root,
@@ -213,6 +203,7 @@
 
   --ease: cubic-bezier(.2,.8,.2,1);
   --dur: 140ms;
+  --dur-spin: 0.9s;
 
   /* the state change of anything interactive: colour, line, shadow, lift; never size */
   --transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
@@ -224,9 +215,7 @@
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   3 · Base
-   --------------------------------------------------------------------------------------------- */
+/* ---- 3 · Base ---- */
 
 *,
 *::before,
@@ -373,9 +362,7 @@ hr {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   4 · Form fields and tables
-   --------------------------------------------------------------------------------------------- */
+/* ---- 4 · Form fields and tables ---- */
 
 :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"]),
   select,
@@ -508,12 +495,9 @@ hr {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   5 · Building blocks
-   --------------------------------------------------------------------------------------------- */
+/* ---- 5 · Building blocks ---- */
 
-/* Buttons. The secondary button is the default, also for bare <button>s: a surface with a fine
-   line, raised with a strong line on hover. At most one primary (yellow) button per area. */
+/* Buttons: the secondary button is the default, also for bare <button>s; at most one primary button per area. */
 
 .btn,
 :where(button) {
@@ -657,9 +641,8 @@ button.danger:not(.icon):hover {
   border-color: var(--status-danger);
 }
 
-/* Selection chip: label, value, chevron ("Format 16:9 ▾"). As a plain .chip it only shows a
-   value; with [data-chip] it holds a .chip-button that opens a .chip-panel of real form fields
-   (radios), links or buttons. JavaScript only opens and closes the panel. */
+/* Selection chip: label, value, chevron ("Format 16:9 ▾"); a plain .chip only shows a value, with [data-chip]
+   its .chip-button opens a .chip-panel of radios, links or buttons (ui.js). */
 
 .chip {
   position: relative;
@@ -872,7 +855,7 @@ button.danger:not(.icon):hover {
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
-/* Card: surface, fine line, radius 14. */
+/* Card */
 .card {
   padding: 1.1rem 1.25rem;
   background: var(--bg-panel);
@@ -888,8 +871,7 @@ button.danger:not(.icon):hover {
   margin-bottom: 0;
 }
 
-/* Tile: image on the media surface, radius 10; hover lifts it and shows its tools; selected
-   with a yellow line; visible focus. Ring, focus and lift are layered shadows. */
+/* Tile: selection ring, focus ring and lift are layered shadows (--tile-select, --tile-focus, --tile-lift). */
 .tile {
   --tile-select: 0 0 0 0 transparent;
   --tile-focus: 0 0 0 0 transparent;
@@ -1104,7 +1086,7 @@ button.danger:not(.icon):hover {
   border: 2px solid var(--border-strong);
   border-top-color: var(--text-secondary);
   border-radius: 50%;
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--dur-spin) linear infinite;
 }
 
 :is(.status-queued, .status-publishing, .status-submitting, .status-processing, .status-downloading)::before {
@@ -1346,9 +1328,7 @@ dialog.lightbox::backdrop {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   6 · Page frame: top bar, content, footer, phone tab bar, sign-in
-   --------------------------------------------------------------------------------------------- */
+/* ---- 6 · Page frame: top bar, content, footer, phone tab bar, sign-in ---- */
 
 .visually-hidden {
   position: absolute;
@@ -1707,9 +1687,7 @@ body.auth {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   7 · Page classes (generate, references, job status, inbox, costs, gallery, trash, settings)
-   --------------------------------------------------------------------------------------------- */
+/* ---- 7 · Pages ---- */
 
 h1 .muted {
   font-weight: 600;
@@ -3736,10 +3714,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   8 · Narrow screens: the navigation gets its own row below 1280 px; below 640 px the tab bar
-   takes it over, with the language, settings and sign out.
-   --------------------------------------------------------------------------------------------- */
+/* ---- 8 · Narrow screens: navigation in its own row below 1280 px, the tab bar below 640 px ---- */
 
 @media (max-width: 1279px) {
   .nav {
@@ -3809,8 +3784,8 @@ body:has(.selection-bar:not([hidden])) .toasts {
     border-bottom: 0;
   }
 
-  /* Lightbox: bar on top, the image below it, then the details; the whole dialog scrolls. The stage takes
-     the free height but never less than the image; an auto row would shrink to its min-height under long details. */
+  /* Lightbox stacked (bar, image, details) in a scrolling dialog; the stage row is minmax(min-content, 1fr)
+     because an auto row shrinks to its min-height under long details. */
   dialog.lightbox[open] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(min-content, 1fr) auto;
@@ -4106,9 +4081,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
 }
 
 
-/* ---------------------------------------------------------------------------------------------
-   9 · Reduced motion: no transitions, no lift, no fade-ins, and the spinner stands still
-   --------------------------------------------------------------------------------------------- */
+/* ---- 9 · Reduced motion: no transitions, no lift, no fade-ins; the spinner stands still ---- */
 
 @media (prefers-reduced-motion: reduce) {
   *,

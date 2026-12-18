@@ -1,7 +1,6 @@
-// A question before deleting, in a dialog with the focus on Cancel: Enter or Esc never delete.
-// Forms with data-confirm ask before they are sent; a button with data-confirm-selected asks with
-// the number of images ticked for its form ({count}); data-confirm-yes names the red button.
-// Without JavaScript, or in a browser without <dialog>, the form is sent without the question.
+// Question before a form with data-confirm is sent, focus on Cancel (Enter or Esc never delete); a button with
+// data-confirm-selected asks with the ticked count ({count}), data-confirm-yes names the red button; without
+// JavaScript or <dialog> the form is sent unasked.
 (function () {
   "use strict";
   var dialog = document.getElementById("confirm-dialog");

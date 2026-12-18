@@ -214,7 +214,7 @@
     }
   });
 
-  // ---- Messages ----
+  /* ---- Messages ---- */
 
   var region = document.getElementById("toasts");
 

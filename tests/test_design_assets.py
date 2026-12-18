@@ -50,7 +50,8 @@ def css_outside_the_token_block() -> str:
 
 def test_colours_and_radii_come_from_the_token_block():
     rest = css_outside_the_token_block()
-    assert re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(", rest) == []  # also the black of shadows
+    declarations = " ".join(re.findall(r"\{([^{}]*)\}", rest))  # innermost blocks: no selector such as #add-folder
+    assert re.findall(r"#[0-9a-fA-F]{3,8}(?![\w-])|\b(?:rgba?|hsla?)\(", declarations) == []  # also shadow black
     for value in re.findall(r"border-radius:\s*([^;]+);", rest):
         plain = re.sub(r"calc\(var\(--radius-[a-z0-9]+\) - 1px\)|var\(--radius-[a-z0-9]+\)", "", value).split()
         assert set(plain) <= {"0", "999px", "50%", "inherit"}, value
