@@ -92,17 +92,27 @@
     }
   }
 
-  document.addEventListener("pointerdown", function () {
-    lastInput = "pointer";
-  }, true);
-
-  document.addEventListener("click", function (event) {
+  function currentChip() {
     if (openChip && !openChip.isConnected) {
       openChip = null; // replaced by an htmx swap
     }
+    return openChip;
+  }
+
+  // iOS Safari sends no click for a tap on content that is not interactive, so a tap outside closes here
+  document.addEventListener("pointerdown", function (event) {
+    lastInput = "pointer";
+    var chip = currentChip();
+    if (chip && !chip.contains(event.target)) {
+      close(chip, false);
+    }
+  }, true);
+
+  document.addEventListener("click", function (event) {
+    var current = currentChip();
     var chip = event.target.closest("[data-chip]");
-    if (openChip && openChip !== chip) {
-      close(openChip, false);
+    if (current && current !== chip) {
+      close(current, false);
     }
     if (!chip || !chipButton(chip) || !chipPanel(chip)) {
       return;
@@ -123,9 +133,17 @@
   });
 
   document.addEventListener("keydown", function (event) {
-    var key = event.key;
+    var key = event.key || ""; // Chrome sends no key when an autofill suggestion is picked
     lastInput = key.indexOf("Arrow") === 0 ? "arrow" : "key";
-    var chip = event.target.closest ? event.target.closest("[data-chip]") : null;
+    var inside = event.target.closest ? event.target.closest("[data-chip]") : null;
+    var current = currentChip();
+    if (key === "Escape" && current && current !== inside) {
+      event.preventDefault();
+      close(current, true);
+      return;
+    }
+    // Safari and Firefox on macOS do not focus a clicked button, so its keys arrive at the body
+    var chip = inside || (event.target === document.body ? current : null);
     if (!chip || !chipButton(chip) || !chipPanel(chip)) {
       return;
     }
@@ -139,7 +157,7 @@
       }
       return;
     }
-    if (event.target === button) {
+    if (event.target === button || !inside) {
       if (key !== "ArrowDown" && key !== "ArrowUp") {
         return;
       }
@@ -177,10 +195,10 @@
     items[next].focus();
   });
 
-  // relatedTarget is null after a click on nothing focusable; the click handler closes the chip then
-  document.addEventListener("focusout", function (event) {
-    if (openChip && openChip.contains(event.target) && event.relatedTarget && !openChip.contains(event.relatedTarget)) {
-      close(openChip, false);
+  document.addEventListener("focusin", function (event) {
+    var current = currentChip();
+    if (current && !current.contains(event.target)) {
+      close(current, false);
     }
   });
 
