@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from .clock import Clock
 from .config import Settings
 from .db import Database
+from .fileops import purge_trash_rows
 from .gallery import prune_thumbnails
 from .projects import list_projects
 
@@ -31,13 +32,14 @@ def prune_deleted_tokens(db: Database, now: datetime, days: int) -> int:
         ).rowcount
 
 
-def purge_trash(settings: Settings, now: datetime) -> int:
-    """Remove trash day folders (YYYY-MM-DD) older than trash_days in every project; return how many.
+def purge_trash(settings: Settings, db: Database, now: datetime) -> int:
+    """Empty the trash: listed images older than trash_days, then day folders (YYYY-MM-DD) from before then in
+    every project, which also catches files the list no longer knows. Returns images plus folders removed.
 
     Only such folders directly in the trash go; other names stay, and links are never followed.
     """
+    removed = purge_trash_rows(settings, db, now)
     cutoff = (now - timedelta(days=settings.trash_days)).date()
-    removed = 0
     for name in list_projects(settings):
         trash = settings.base_dir / name / settings.folder_trash
         if trash.is_symlink() or not trash.is_dir():
@@ -67,7 +69,7 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "access_log": prune_access_log(db, now, settings.access_log_days),
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
-        "trash": purge_trash(settings, now),
+        "trash": purge_trash(settings, db, now),
     }
     if any(result.values()):
         logger.info("housekeeping removed %s", result)
