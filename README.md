@@ -8,7 +8,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Contents
 
-- [Pages](#pages): [Generate](#generate), [Library and lightbox](#library-and-lightbox), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
+- [Pages](#pages): [Generate](#generate), [Library and Large view](#library-and-large-view), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
 - [On the phone](#on-the-phone)
 - [How it works](#how-it-works)
 - [Folders](#folders)
@@ -25,19 +25,19 @@ The top bar holds the project chip, the pages, the credit balance, the language 
 
 ### Generate
 
-The Generate page is the screenshot above: the job card on the left, the Library on the right.
+The screenshot at the top shows this page.
 
-- Model row: a chip for provider · model · channel, a chip for each setting of the model, and `i` for the model's limits. See [Models](#models).
-- Prompt: grows with the text up to 12 lines. Drag its lower right corner to set the start height; this browser keeps it. ✕ in the prompt is Clear prompt and references.
-- Reference row: the number on each reference is the order in which the model receives it. In the prompt, refer to them as image 1, image 2, …:
+- Model row: provider · model · channel, the settings of the model, and `i` for its limits. See [Models](#models).
+- The prompt grows up to 12 lines. ✕ in the prompt is Clear prompt and references.
+- The number on each reference is the order in which the model receives it. In the prompt, refer to them as image 1, image 2, …:
 
   > Put the red bag from image 2 into the scene from image 1. Keep the lighting of image 1.
 
-- Drag a reference to reorder; on a touch screen, hold it for a moment first. A click on its number makes it image 1. With the keyboard, select it and move it with ← and →. ✕ removes it.
-- Image row: aspect ratio (16:9, 9:16, 4:3, 3:4, 1:1, 21:9), size (from XGA 1024×768 to 4K UHD 3840×2160), Images (how many per job), the price and Generate.
+- Drag a reference to reorder; on a touch screen, hold it first. A click on its number makes it image 1. ✕ removes it.
+- Aspect ratios: 16:9, 9:16, 4:3, 3:4, 1:1, 21:9. Sizes: XGA (1024×768) to 4K UHD (3840×2160).
 - The price comes from reAPI's free `estimate_cost`. "Price unknown" means reAPI could not price the job.
-- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The page stays open; the page head shows the last job with its status and a link.
-- Once the model's reference limit is reached, the other Library images are greyed out. A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
+- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click.
+- A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 
 Prompt, references, chip values and the Library folder are kept per project in this browser.
 
@@ -47,7 +47,7 @@ Each result leaves three files in the project:
 - `_original/<job>_<n>.<ext>`: the file as reAPI delivered it, e.g. 1920×1088.
 - `_meta/<job>_<n>.json`: model, prompt, settings, references, task ID and credits.
 
-### Library and lightbox
+### Library and Large view
 
 The Library has two tabs: References lists the images in `References/` and `Images/`, Recent the 60 newest of `References/`, `Images/` and `Inbox/`. Filter and Folder narrow the list.
 
@@ -56,21 +56,21 @@ The Library has two tabs: References lists the images in `References/` and `Imag
 - PNG, JPEG and WebP only, checked by content. If one file is not an image or the upload is larger than `UPLOAD_MAX_MB` in total, nothing is stored and a message names the reason.
 - Existing files are never overwritten: a taken name gets `-2`, `-3`, ….
 
-The lightbox (Large view) opens from every image tile: ⤢ (Show large) on a Library image, a click on a tile in the gallery, the inbox, the trash and on a job page. ← and → step through the images, Esc closes it.
+The Large view opens from every image tile: ⤢ (Show large) on a Library image, a click on a tile in the gallery, the inbox, the trash and on a job page. ← and → step through the images, Esc closes it.
 
-![Lightbox](docs/screenshots/lightbox.webp)
+![Large view](docs/screenshots/lightbox.webp)
 
-The details show Name, Folder, File (`W × H · format · size`) and Date (UTC); for a generated image also Prompt, Model, Channel, Options, Format, Credits and References. The actions depend on the page:
+The actions depend on the page:
 
 - Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
-- Inbox: the Keep form and Discard in the details; after either, the next image opens.
+- Inbox: the same actions without Delete, plus the Keep form and Discard in the details. After Keep or Discard the next image opens.
 - Trash: no Use as reference, no Repeat with these settings and no Delete.
 
 ### Projects
 
 ![Projects page](docs/screenshots/projects.webp)
 
-- Every folder directly in `BASE_DIR` is a project. A card shows the 4 newest images, the number of images and of inbox results, and the last activity; the current project has the badge "selected". The numbers are cached for 60 seconds.
+- Every folder directly in `BASE_DIR` is a project. The numbers on a card are cached for 60 seconds.
 - A click on a card opens the project's Generate page. The project chip in the top bar switches projects and stays on the same kind of page.
 - New project asks for the Project name: up to 64 characters, valid on Windows and SMB, not starting with `_ . @ #`. With Create folder template (on by default), the project also gets the folders of the Folder template on the Settings page.
 - Every project gets `Inbox/`, `References/`, `Images/`, `_original/` and `_meta/`. Selecting an existing folder adds the missing ones.
@@ -80,7 +80,6 @@ The details show Name, Folder, File (`W × H · format · size`) and Date (UTC);
 
 ![Inbox page](docs/screenshots/inbox.webp)
 
-- New results, grouped by job: model, size, age, prompt and Open job.
 - Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to `Images`; a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
 - Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
 - Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
@@ -91,16 +90,16 @@ The gallery manages the image files of a project, also from outside the home net
 
 ![Gallery page](docs/screenshots/gallery.webp)
 
-- The folder tree on the left shows image counts and links to Inbox and Trash. Breadcrumbs and subfolder chips sit above the images.
+- The folder tree also links to Inbox and Trash.
 - The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
 - Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small. Sort and View are kept.
 - Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
-- Upload (button, or drop files anywhere on the page) puts images into the open folder: PNG, JPEG and WebP, checked by content, all or nothing. A taken name gets `-2`, `-3`, ….
+- Upload (button, or drop files anywhere on the page) puts images into the open folder, with the rules of the [Library upload](#library-and-large-view).
 - New folder creates one folder in the open folder. Folder names follow the rules for project names.
 - Ticked images (Select all works per section) open the selection bar: Move to, Use as reference, Delete.
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
 - Rename keeps the extension.
-- Delete asks first, with the focus on Cancel, so Enter or Esc never delete. The images go into the project's trash, and the notice offers Undo.
+- Delete asks first. The images go into the project's trash, and the notice offers Undo.
 
 A generated image takes its JSON from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`) and the old one notes the target (`moved_to`). Costs, job history and `_original/` stay with the project where the image was made. If the JSON or the database cannot follow, the move is undone.
 
@@ -119,13 +118,13 @@ The app does not delete or rename folders; use SMB for that.
 
 ![Costs page](docs/screenshots/costs.webp)
 
-Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 30 days, All time, and a table per month, model and channel. 1 credit = $0.001. A line below names the jobs with unknown cost and their estimate.
+Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 30 days, All time, and a table per month, model and channel. 1 credit = $0.001. A line below gives the number of jobs with unknown cost and their estimated credits.
 
 ### Trash
 
 ![Trash page](docs/screenshots/trash.webp)
 
-- Each project has its own trash. A tile shows the folder the image came from, the deletion date and the days left.
+- Each project has its own trash.
 - Restore puts an image back. A missing folder is created again, and a name taken meanwhile gets `-2`. A discarded inbox result returns to the inbox.
 - Delete for good (trash icon on the tile, confirmed) removes the image at once.
 - After `TRASH_DAYS` days (default 30), the housekeeping removes deleted images. It runs at start and every hour.
@@ -135,7 +134,7 @@ Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 
 
 ![Settings page](docs/screenshots/settings.webp)
 
-- reAPI: the stored key (masked), New key (empty keeps the current key), Base address and MCP address, Save, Test connection and Remove key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point into the own network.
+- reAPI: New key empty keeps the current key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point to a private or local address.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Folder template: one path per line, starting with `References/` or `Images/` (`FOLDER_REFERENCES`, `FOLDER_IMAGES`). New projects get these folders.
 - Test public link: see [First test](#first-test).
@@ -161,12 +160,12 @@ A tab bar at the bottom holds Projects, Generate, Inbox, Gallery and More (Jobs,
   <tr>
     <td><img src="docs/screenshots/phone-generate.webp" alt="Generate page on a phone" width="260"></td>
     <td><img src="docs/screenshots/phone-gallery.webp" alt="Gallery page on a phone" width="260"></td>
-    <td><img src="docs/screenshots/phone-lightbox.webp" alt="Lightbox on a phone" width="260"></td>
+    <td><img src="docs/screenshots/phone-lightbox.webp" alt="Large view on a phone" width="260"></td>
   </tr>
   <tr>
     <td>Generate: the Library follows below the job card.</td>
     <td>Gallery: the Folders chip replaces the tree; the tile tools are always visible.</td>
-    <td>Lightbox: the details follow below the image.</td>
+    <td>Large view: the details follow below the image.</td>
   </tr>
 </table>
 
@@ -283,7 +282,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    touch "$(env_value HOST_BASE_DIR)/.visuai-atelier"
    ```
 
-   Without this file the app does not start. If the share is not mounted, for example right after a reboot, the container restarts until it is, instead of writing projects to the local disk.
+   Without this file the app does not start. If the share is not mounted, for example right after a reboot, the container restarts until it is, instead of writing projects to the local disk. `docker compose logs atelier` names the reason.
 
 4. Build and start:
 
@@ -299,8 +298,6 @@ All following commands run in this folder. Relative paths in `.env` count from h
 
    The answer is `{"status":"ok","version":"0.11.0"}` with the running version.
 
-The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file. `docker compose logs atelier` names the reason.
-
 ### First user and forgotten password
 
 1. At the first start there is no user, and the log shows a setup code:
@@ -310,7 +307,7 @@ The app refuses to start if `BASE_DIR` is missing, not writable or lacks the mar
    ```
 
    ```text
-   WARNING ... No user yet. Open /setup and enter the code XXXX-XXXX
+   No user yet. Open /setup and enter the code XXXX-XXXX
    ```
 
 2. Open `/setup` and enter the setup code, a username and a password of at least 10 characters. The code is new at every start until the first user exists.
@@ -330,7 +327,7 @@ Open Settings → reAPI and enter the key from <https://reapi.ai/settings/apikey
 
 - `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches the login page at `http://<server-ip>:3060`. Enough for a first test.
 - `"127.0.0.1:3060:3060"`: only the server itself. Use this once NPMplus works; NPMplus reaches the app over its Docker network and does not need the port.
-- Devices in the `FORWARDED_ALLOW_IPS` ranges are trusted to send `X-Forwarded-For`. A device in the own network can therefore fake its IP and avoid the login throttle.
+- Devices in the `FORWARDED_ALLOW_IPS` ranges are trusted to send `X-Forwarded-For`. A device in these ranges can therefore fake its IP and avoid the login throttle.
 
 ### Reverse proxy (NPMplus) and Authelia
 
@@ -379,7 +376,7 @@ NPMplus sends the client IP in `X-Forwarded-For`. The app accepts that header fr
 
 ### Install as an app
 
-In Edge or Chrome, open the Atelier and choose "Install app". It then has its own window and a desktop icon. The manifest is requested with credentials, so this works behind Authelia.
+In Edge or Chrome, open the Atelier and choose "Install app". It then has its own window and a desktop icon. This also works behind Authelia.
 
 ### Updating
 
@@ -434,10 +431,10 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 
 Every model takes up to 10 images per job.
 
-- Channels: standard is a flat price per image, adobe is priced by quality level, official is billed by tokens. Official at a high quality can cost much more; check the price before sending.
+- Channels: standard is a flat price per image, adobe is priced by quality level, official is billed by tokens. MiniMax is billed by tokens although its channel is named standard. Official at a high quality can cost much more; check the price before sending.
 - Sunburst is meant for details and consistency (references, start frames). Flare is fast and good at layouts.
 - On a model change, settings the new model also has keep their value; the others take its defaults. If more references are chosen than the new model takes, or the prompt is too long, a note says so and Generate stays blocked. Nothing is removed or shortened automatically.
-- GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash and both MiniMax models are asked for a pixel size; GPT Image rounds both edges up to a multiple of 16 (1920×1088). GPT Image 2 and Nano Banana get an aspect ratio and a level (1k, 2k, 4k), Seedream 5.0 Lite an aspect ratio and a level (2K, 3K, 4K). The Atelier then scales the result to cover the target size and crops the centre.
+- GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash and both MiniMax models are asked for a pixel size; for GPT Image the Atelier rounds both edges up to a multiple of 16 (1920×1088). GPT Image 2, Nano Banana 3 and 2.1 get an aspect ratio and a level (1k, 2k, 4k), Seedream 5.0 Lite an aspect ratio and a level (2K, 3K, 4K), Nano Banana 2 Lite only an aspect ratio. The Atelier then scales the result to cover the target size and crops the centre.
 - A size larger than the model delivers is marked "upscaled" in the size list. This applies to Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9) and to 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels).
 - Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down.
 - GPT Image 2 standard and beta, Nano Banana and Seedream make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
