@@ -279,6 +279,23 @@
     return toast;
   };
 
+  // One message per failed htmx request, except for a poll (hx-trigger "every …"), which asks again by itself;
+  // a page that shows the answer itself sets isError to false.
+  function requestFailed(event) {
+    var source = event.detail.elt;
+    var trigger = source && source.getAttribute ? source.getAttribute("hx-trigger") || "" : "";
+    if (!region || /(^|,)\s*every\s/.test(trigger)) {
+      return;
+    }
+    var xhr = event.detail.xhr;
+    var text = event.type === "htmx:sendError" ? region.getAttribute("data-no-connection")
+      : region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
+    window.atelierToast(text, { error: true });
+  }
+
+  document.addEventListener("htmx:responseError", requestFailed);
+  document.addEventListener("htmx:sendError", requestFailed);
+
   if (region) {
     Array.prototype.forEach.call(region.querySelectorAll(".toast"), schedule);
     new MutationObserver(function (records) {

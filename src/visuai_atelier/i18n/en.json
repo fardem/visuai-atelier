@@ -319,5 +319,9 @@
   "lightbox.deleted": "Deleted: {name}.",
   "lightbox.delete_failed": "The image could not be deleted.",
   "lightbox.restored": "Restored: {name}.",
-  "lightbox.restore_failed": "The image could not be restored."
+  "lightbox.restore_failed": "The image could not be restored.",
+  "error.session_ended": "You are signed out. Nothing was changed. Sign in again.",
+  "error.request_failed": "Request failed: the server answered with error {status}.",
+  "error.no_connection": "Request failed: no connection to the server.",
+  "error.upload_partly": "{count} of {total} files were uploaded. The file system refused the others, for example because of missing write permission."
 }

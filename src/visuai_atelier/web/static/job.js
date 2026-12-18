@@ -39,7 +39,7 @@
   document.addEventListener("lightbox:restored", function () {
     var section = document.getElementById("job-status");
     if (section && window.htmx) {
-      // htmx reports a failed request itself (htmx:sendError)
+      // ui.js shows a failed request; the catch keeps the rejected promise out of the console
       window.htmx.ajax("GET", section.getAttribute("data-status"), { target: section, swap: "outerHTML" })
         .catch(function () {});
     }

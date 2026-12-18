@@ -319,5 +319,9 @@
   "lightbox.deleted": "Gelöscht: {name}.",
   "lightbox.delete_failed": "Das Bild konnte nicht gelöscht werden.",
   "lightbox.restored": "Wiederhergestellt: {name}.",
-  "lightbox.restore_failed": "Das Bild konnte nicht wiederhergestellt werden."
+  "lightbox.restore_failed": "Das Bild konnte nicht wiederhergestellt werden.",
+  "error.session_ended": "Du bist abgemeldet. Es wurde nichts geändert. Bitte melde dich neu an.",
+  "error.request_failed": "Anfrage fehlgeschlagen: Der Server hat mit Fehler {status} geantwortet.",
+  "error.no_connection": "Anfrage fehlgeschlagen: keine Verbindung zum Server.",
+  "error.upload_partly": "{count} von {total} Dateien wurden hochgeladen. Das Dateisystem hat die übrigen abgelehnt, zum Beispiel wegen fehlender Schreibrechte."
 }

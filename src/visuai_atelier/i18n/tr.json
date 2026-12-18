@@ -319,5 +319,9 @@
   "lightbox.deleted": "Silindi: {name}.",
   "lightbox.delete_failed": "Görsel silinemedi.",
   "lightbox.restored": "Geri yüklendi: {name}.",
-  "lightbox.restore_failed": "Görsel geri yüklenemedi."
+  "lightbox.restore_failed": "Görsel geri yüklenemedi.",
+  "error.session_ended": "Oturumunuz kapandı. Hiçbir şey değiştirilmedi. Lütfen yeniden giriş yapın.",
+  "error.request_failed": "İstek başarısız: sunucu {status} hatasıyla yanıt verdi.",
+  "error.no_connection": "İstek başarısız: sunucuya bağlantı yok.",
+  "error.upload_partly": "{total} dosyadan {count} tanesi yüklendi. Dosya sistemi diğerlerini reddetti, örneğin yazma izni olmadığı için."
 }

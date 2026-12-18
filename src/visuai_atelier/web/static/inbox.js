@@ -104,10 +104,12 @@
     }
   });
 
-  // A refused file operation is answered with a message too; htmx swaps no 5xx answer by itself.
+  // A refused file operation is answered with a message too: htmx swaps no 5xx answer by itself, and isError
+  // false keeps ui.js from adding a second one (detail.elt is the target here, the form is in requestConfig).
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (isInboxForm(event.detail.elt) && event.detail.xhr.status === 500) {
+    if (isInboxForm(event.detail.requestConfig.elt) && event.detail.xhr.status === 500) {
       event.detail.shouldSwap = true;
+      event.detail.isError = false;
     }
   });
 

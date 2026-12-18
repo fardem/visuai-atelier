@@ -106,6 +106,29 @@ def test_htmx_without_session_gets_401(anon):
     assert r.status_code == 401 and r.headers["HX-Redirect"] == "/login"
 
 
+SIGNED_OUT = "You are signed out. Nothing was changed. Sign in again."
+
+
+@pytest.mark.parametrize("method, headers", [
+    ("POST", {"Accept": "application/json"}),
+    ("POST", {"Sec-Fetch-Mode": "cors"}),
+    ("POST", {"Sec-Fetch-Mode": "same-origin", "Accept": "*/*"}),
+    ("GET", {"Accept": "application/json"}),
+])
+def test_script_requests_without_session_get_401_not_the_login(anon, method, headers):
+    response = anon.request(method, "/projects/Film/images/delete", data={"path": "References/sheet.png"},
+                            headers=headers, follow_redirects=False)
+    assert response.status_code == 401
+    assert "location" not in response.headers and "hx-redirect" not in response.headers
+    assert response.json() == {"error": SIGNED_OUT}
+
+
+@pytest.mark.parametrize("headers", [{}, {"Sec-Fetch-Mode": "navigate"}])
+def test_form_posts_without_session_still_lead_to_the_login(anon, headers):
+    assert location(anon.post("/logout", headers=headers, follow_redirects=False)) == "/login"
+    assert location(anon.post("/projects", data={"name": "Film"}, headers=headers, follow_redirects=False)) == "/login"
+
+
 def test_public_paths_without_login(anon):
     for path in ("/healthz", "/static/app.css", "/login"):
         assert anon.get(path, follow_redirects=False).status_code == 200, path

@@ -687,7 +687,8 @@
         var paths = result.body.paths;
         if (!result.ok || !Array.isArray(paths)) {
           toast(result.body.error || texts.uploadFailed, { error: true });
-          return;
+          // the files placed before the refusal stay and join the library
+          return Array.isArray(paths) && paths.length ? reloadLibrary() : null;
         }
         var skipped = paths.filter(function (path) {
           return !addReference(path);

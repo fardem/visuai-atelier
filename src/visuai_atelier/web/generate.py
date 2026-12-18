@@ -22,7 +22,8 @@ from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for,
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..projects import NotFound, project_dir
 from ..reapi.mcp import McpError
-from .deps import TEMPLATES, age_parts, json_error, render, wants_json
+from .deps import TEMPLATES, age_parts, current_language, json_error, render, wants_json
+from .gallery_actions import file_system_error
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -310,6 +311,17 @@ def _upload_refusal(request: Request, name: str, status: int, error: UserError) 
     return render(request, "upload_error.html", status_code=status, project=name, error=error)
 
 
+def _placing_refused(request: Request, name: str, exc: OSError, paths: list[str], total: int) -> Response:
+    """The NAS refused a file after `paths` were placed; those stay, and the message says how many."""
+    error = file_system_error(exc)
+    if paths:
+        error = UserError(str(error), "error.upload_partly", count=len(paths), total=total)
+    if wants_json(request):
+        text = request.app.state.translator.t(current_language(request), error.key, **error.params)
+        return JSONResponse({"error": text, "paths": paths}, status_code=500)
+    return render(request, "upload_error.html", status_code=500, project=name, error=error, placed=bool(paths))
+
+
 @router.post("/projects/{name}/references", response_model=None)
 async def upload_references(request: Request, name: str) -> Response:
     project = project_or_404(request, name)
@@ -324,12 +336,18 @@ async def upload_references(request: Request, name: str) -> Response:
     except UserError as exc:
         status = 413 if exc.key == "error.upload_too_large" else 400
         return _upload_refusal(request, name, status, exc)
-    paths = []
+    except OSError as exc:
+        return _upload_refusal(request, name, 500, file_system_error(exc))
+    paths: list[str] = []
     try:
         for temp, filename, extension in staged:
             placed = await run_in_threadpool(place_without_overwrite, temp, folder,
                                              upload_stem(filename, "reference"), extension)
             paths.append(placed.relative_to(project).as_posix())
+    except OSError as exc:
+        for temp, _, _ in staged[len(paths):]:
+            temp.unlink(missing_ok=True)
+        return _placing_refused(request, name, exc, paths, len(staged))
     finally:
         request.app.state.overview.forget(name)
     if wants_json(request):

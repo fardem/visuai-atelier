@@ -542,6 +542,53 @@ def test_upload_does_not_overwrite(web):
     assert (web.project / "References" / "sheet-3.png").is_file()
 
 
+def refuse_after(monkeypatch, placed: int) -> None:
+    """The file system takes `placed` uploads, then refuses the next."""
+    place = generate_module.place_without_overwrite
+    calls = []
+
+    def flaky(*args):
+        calls.append(args)
+        if len(calls) > placed:
+            raise PermissionError(13, "Permission denied")
+        return place(*args)
+
+    monkeypatch.setattr(generate_module, "place_without_overwrite", flaky)
+
+
+def three_files() -> list:
+    return [("files", (f"{name}.png", png_bytes(), "image/png")) for name in ("a", "b", "c")]
+
+
+def test_json_upload_refused_while_placing_keeps_placed_files_and_no_temps(web, monkeypatch):
+    refuse_after(monkeypatch, 1)
+    response = web.client.post("/projects/Film/references", files=three_files(), headers=JSON)
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": "1 of 3 files were uploaded. The file system refused the others, for example because of missing "
+                 "write permission.",
+        "paths": ["References/a.png"],
+    }
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["a.png", "sheet.png"]
+
+
+def test_json_upload_refused_before_the_first_file_names_the_file_system(web, monkeypatch):
+    refuse_after(monkeypatch, 0)
+    response = web.client.post("/projects/Film/references", files=three_files(), headers=JSON)
+    assert response.status_code == 500
+    assert response.json() == {"error": json.loads(CATALOG.read_text("utf-8"))["error.file_system"], "paths": []}
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
+
+
+def test_form_upload_refused_while_placing_does_not_say_nothing_was_uploaded(web, monkeypatch):
+    refuse_after(monkeypatch, 2)
+    response = web.client.post("/projects/Film/references", files=three_files())
+    assert response.status_code == 500
+    assert "2 of 3 files were uploaded." in response.text
+    assert "Nothing was uploaded" not in response.text
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["a.png", "b.png", "sheet.png"]
+
+
 @pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "reference.png")])
 def test_upload_sanitizes_names(web, name, expected):
     web.client.post("/projects/Film/references", files=[("files", (name, png_bytes(), "image/png"))])

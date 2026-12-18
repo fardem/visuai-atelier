@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from ..clock import Clock
 from ..errors import UserError
 from ..users import MIN_PASSWORD_LENGTH, SESSION_LIFETIME, SessionCheck, UserStore
-from .deps import render
+from .deps import json_error, render, wants_json
 
 logger = logging.getLogger("visuai_atelier.auth")
 router = APIRouter()
@@ -147,10 +147,19 @@ def _is_public(path: str) -> bool:
     return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
 
 
+def _from_script(request: Request) -> bool:
+    """A fetch() call: it asks for JSON, or it changes something and is no form submit (Sec-Fetch-Mode navigate)."""
+    return wants_json(request) or (
+        request.method not in ("GET", "HEAD") and request.headers.get("sec-fetch-mode", "navigate") != "navigate"
+    )
+
+
 def _refuse(request: Request, target: str) -> Response:
-    """Send a request without a valid session to `target` (/login or /setup)."""
+    """Answer a request without a valid session: htmx and scripts get 401, a page or a form goes to `target`."""
     if request.headers.get("hx-request") == "true":
         return Response(status_code=401, headers={"HX-Redirect": target})  # htmx follows it, no fragment
+    if _from_script(request):
+        return json_error(request, 401, "error.session_ended")  # a script would follow a redirect to the login
     if target == "/login" and request.method in ("GET", "HEAD"):
         wanted = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         target = f"/login?next={quote(wanted, safe='/')}"
@@ -164,7 +173,7 @@ async def auth_middleware(request: Request, call_next):
     check = await run_in_threadpool(_check, request)
     if check is None:
         has_users = await run_in_threadpool(request.app.state.users.has_users)
-        return _refuse(request, "/login" if has_users else "/setup")
+        return await run_in_threadpool(_refuse, request, "/login" if has_users else "/setup")
     request.state.user = check.user
     response = await call_next(request)
     if check.renewed and not _sets_session_cookie(response):  # logout deletes the cookie; that must win

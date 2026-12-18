@@ -81,7 +81,7 @@
     detailsUrl = url || "";
     details.textContent = "";
     if (url && window.htmx) {
-      // htmx reports a failed request itself (htmx:sendError)
+      // ui.js shows a failed request; the catch keeps the rejected promise out of the console
       window.htmx.ajax("GET", url, { source: details, target: details, swap: "innerHTML" }).catch(function () {});
     }
   }
@@ -130,17 +130,18 @@
     }
   }
 
-  // The JSON answer of a POST, {} for 204; a refusal or a failed request gives {error}.
+  // The JSON answer of a POST, {} for 204; a refusal, a failed request and an answer that is no JSON or
+  // comes after a redirect (the login page) give {error}.
   function post(url, body, failed) {
     return fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
-        if (response.status === 204) {
+        if (response.status === 204 && !response.redirected) {
           return {};
         }
         return response.json().then(function (answer) {
-          return response.ok ? answer || {} : { error: (answer && answer.error) || failed };
+          return response.ok && !response.redirected ? answer || {} : { error: (answer && answer.error) || failed };
         }, function () {
-          return response.ok ? {} : { error: failed };
+          return { error: failed };
         });
       }, function () {
         return { error: failed };

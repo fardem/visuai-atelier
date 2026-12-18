@@ -2,6 +2,6 @@
 {% block title %}{{ t('generate.upload') }} – {{ project }}{% endblock %}
 {% block content %}
 <h1>{{ t('generate.upload') }}</h1>
-<p class="error" role="alert">{{ t('generate.upload_error') }}: {{ t(error.key, **error.params) }}</p>
+<p class="error" role="alert">{% if not placed %}{{ t('generate.upload_error') }}: {% endif %}{{ t(error.key, **error.params) }}</p>
 <p><a href="/projects/{{ project | urlencode }}/generate">{{ t('back') }}</a></p>
 {% endblock %}

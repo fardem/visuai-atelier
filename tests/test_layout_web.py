@@ -192,6 +192,15 @@ def test_frame_is_ready_for_phones_and_messages(web_film):
     assert f'<script src="{static_url("ui.js")}" defer></script>' in html
 
 
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_messages_for_failed_requests_are_on_every_page(web_film, lang):
+    web_film.post("/language", data={"lang": lang})
+    region = block(web_film.get("/projects").text, r'<div id="toasts"[^>]*>')
+    translate = web_film.app.state.translator.t
+    assert f'data-request-failed="{translate(lang, "error.request_failed", status="{status}")}"' in region
+    assert f'data-no-connection="{translate(lang, "error.no_connection")}"' in region
+
+
 def test_jobs_and_costs_link_each_other(web_film):
     jobs = web_film.get("/projects/Film/jobs").text
     costs = web_film.get("/projects/Film/costs").text
