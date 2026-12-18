@@ -43,6 +43,7 @@ Projects, gallery and inbox redesigned. No changes to `.env` or `docker-compose.
 - After the session had ended, **Delete** and **Undo** in the lightbox reported success although nothing was changed.
 - JPEG photos with a second embedded picture (MPO, common from phones) are accepted on upload and as references; the details show them as JPEG.
 - **Keep** offered a folder named like the Inbox in another letter case (e.g. `inbox`) as target; such folders are now left out.
+- Gallery on phones, view **Small**: the tile tools covered the checkbox. They now sit at the bottom right of the image.
 
 ## [0.10.0] - 2026-12-18
 

@@ -4044,6 +4044,14 @@ body:has(.selection-bar:not([hidden])) .toasts {
     gap: 0.4rem;
   }
 
+  /* at the top, three tiles per row leave no room beside the checkbox */
+  .gallery-grid.is-small .tile-tools {
+    top: auto;
+    right: 4px;
+    bottom: 4px;
+    gap: 3px;
+  }
+
   .gallery-search {
     flex: 1 1 100%;
   }
