@@ -447,10 +447,13 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 16. Offen
 
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
-- Welches Format liefert Nano Banana Pro (PNG oder JPEG)? Nur mit Testauftrag klärbar.
-- Welche Pixelgrößen gibt es je Stufe (1K, 2K, 4K, 8K) bei Nano Banana? reAPI dokumentiert sie nicht, nur mit Testaufträgen klärbar.
-- Liefert `gemini-3-pro-image-preview` per API wirklich Bilder? Es steht in der Modellliste, ein Testauftrag fehlt noch.
+- Welche Pixelgrößen gibt es je Stufe bei Nano Banana? `2k` ist gemessen (§7); `1k`, `4k` und `8k` dokumentiert reAPI nicht, nur mit Testaufträgen klärbar.
+- Nur falls Nano Banana Pro (`gemini-3-pro-image-preview`) in den Katalog kommt (derzeit nicht): Liefert es per API wirklich Bilder, und in welchem Format (PNG oder JPEG)? Nur mit Testauftrag klärbar.
 - MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit `docker compose exec atelier python -m visuai_atelier.reapi.mcp` (kostenlos, legt keinen Auftrag an).
+
+Erledigt (18.12.2026):
+- Seedream 5.5, 5.0 Pro und Flash sowie MiniMax H3 liefern die angefragte Pixelgröße exakt, alle als PNG; Seedream 5.0 Lite `2K` bei 16:9 liefert 2848×1600 (§7).
+- MiniMax: Die Prompt-Verbesserung lässt sich nur ohne Referenzbilder abschalten (§7).
 
 Erledigt (17.12.2026):
 - Basis-URL der API: `https://api.reapi.ai/v1`.

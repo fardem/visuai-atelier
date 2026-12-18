@@ -4,6 +4,30 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.7.0] - 2026-12-18
+
+Two new providers in the model choice: ByteDance and MiniMax. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- **ByteDance:** Seedream 5.5, 5.0 Pro, 5.0 Flash and 5.0 Lite.
+  - 5.5, Pro and Flash are asked for the exact pixel size.
+  - Lite works in levels (2K, 3K, 4K); the Atelier picks the smallest that covers the size.
+  - Up to 10 references; Lite takes 14, but only 4,000 characters of prompt.
+  - Several images are sent as one request each, still as one job.
+- **MiniMax:** H3 and H3 Highspeed, at the exact pixel size, up to 16 references, all images in one request.
+- **Prompt enhancement** for MiniMax (on or off, default on).
+  - With **on**, MiniMax rewrites the prompt into a detailed description first.
+  - With **off**, the prompt goes to the model word for word. MiniMax allows this only without reference images. With references, the Atelier shows no price, says why when you click Generate, and sends nothing. A hint under the setting says so too.
+- Reference images in WebP are handed over as PNG to a model that does not take WebP (Seedream 5.0 Lite).
+
+### Notes
+
+- Sizes below Seedream's minimum (XGA, 1024×768) are asked for larger (1120×832) and scaled down. Nothing is upscaled.
+- 4K UHD is above the limit of Seedream 5.0 Pro and Flash and is marked **upscaled** in the size field.
+- Seedream 5.0 Pro charges an image even when its content filter blocks it; the costs count it.
+- MiniMax bills by tokens. The price before sending is reAPI's estimate; in the test jobs it was higher than the actual charge. **Costs** shows what was charged.
+
 ## [0.6.3] - 2026-12-18
 
 Delete in the gallery, with a trash like Kriterion's, and icons over the images. No changes to `.env` or `docker-compose.yml` are needed; two new settings are optional (below). The database gets a new table at the first start; nothing to do.
