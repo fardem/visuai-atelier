@@ -37,6 +37,22 @@ def test_inbox_in_another_letter_case_stays_out_of_the_top_level(web):
     assert "new.png" in inbox and checkbox_values(inbox) == [] and 'data-delete="' not in inbox
 
 
+def test_counts_can_follow_a_delete_in_the_lightbox(web):
+    image(web.project / "References" / "r.png")
+    image(web.project / "References" / "Characters" / "c.png")
+    page = web.client.get("/projects/Film/gallery").text
+    assert re.search(r'<details class="folder-section" data-rel="References/Characters" open>\s*<summary>'
+                     r'<span class="section-title">[^<]*</span> <span class="muted section-count">\(1\)</span>', page)
+    assert re.search(r'<li class="tree-item" data-rel="References/Characters"[^>]*>.*?'
+                     r'<span class="tree-count">1</span>', page, re.S)
+    assert re.search(r'<a href="/projects/Film/gallery\?path=References/Characters" data-rel="References/Characters"'
+                     r'[^>]*>Characters<small>1</small></a>', page)
+    assert '<span class="tree-count trash-count">0</span>' in page and '<small class="trash-count">0</small>' in page
+    assert '<p class="muted gallery-empty" hidden>No images in this folder.</p>' in page
+    empty = web.client.get("/projects/Film/gallery?path=Images").text
+    assert '<p class="muted gallery-empty">No images in this folder.</p>' in empty
+
+
 def test_subfolder_view_names_sections_relative_to_it(web):
     image(web.project / "References" / "r.png")
     image(web.project / "References" / "Characters" / "c.png")

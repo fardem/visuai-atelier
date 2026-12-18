@@ -18,7 +18,7 @@
     </ul>
     <div class="tree-foot">
       <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count">{{ project_inbox_count }}</span></a>
-      <a href="{{ project_url }}/trash">{{ icon_trash() }}<span class="tree-name">{{ t('trash.title') }}</span><span class="tree-count">{{ trash_count }}</span></a>
+      <a href="{{ project_url }}/trash">{{ icon_trash() }}<span class="tree-name">{{ t('trash.title') }}</span><span class="tree-count trash-count">{{ trash_count }}</span></a>
     </div>
   </nav>
 
@@ -34,11 +34,11 @@
           <span class="chip-value">{{ crumbs[-1][0] if crumbs else project }}</span>
         </button>
         <div class="chip-panel tree-panel" id="tree-panel" hidden>
-          {% for node in tree %}<a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" style="--depth: {{ node.depth }}"{% if node.rel == view.rel %} aria-current="true"{% endif %}>{{ node.name or project }}<small>{{ node.image_count }}</small></a>
+          {% for node in tree %}<a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" data-rel="{{ node.rel }}" style="--depth: {{ node.depth }}"{% if node.rel == view.rel %} aria-current="true"{% endif %}>{{ node.name or project }}<small>{{ node.image_count }}</small></a>
           {% endfor %}
           <hr>
           <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small>{{ project_inbox_count }}</small></a>
-          <a href="{{ project_url }}/trash">{{ t('trash.title') }}<small>{{ trash_count }}</small></a>
+          <a href="{{ project_url }}/trash">{{ t('trash.title') }}<small class="trash-count">{{ trash_count }}</small></a>
         </div>
       </div>
     </div>
@@ -119,8 +119,8 @@
     {% endif %}
 
     {% for section in view.sections %}
-    <details class="folder-section" open>
-      <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted">({{ section.images | length }})</span></summary>
+    <details class="folder-section" data-rel="{{ section.rel }}" open>
+      <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted section-count">({{ section.images | length }})</span></summary>
       {% if can_manage %}<label class="select-all" hidden><input type="checkbox" class="select-section"> {{ t('files.select_all') }}</label>{% endif %}
       <div class="grid gallery-grid is-{{ density }}">
         {% for image in section.images %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
@@ -147,9 +147,8 @@
         {% endfor %}
       </div>
     </details>
-    {% else %}
-    <p class="muted">{{ t('gallery.empty') }}</p>
     {% endfor %}
+    <p class="muted gallery-empty"{% if view.sections %} hidden{% endif %}>{{ t('gallery.empty') }}</p>
     {% if view.sections %}<p class="gallery-none muted" hidden>{{ t('gallery.no_match') }}</p>{% endif %}
   </div>
 </div>

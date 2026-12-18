@@ -64,7 +64,7 @@
       section.hidden = shown === 0;
       found = found || shown > 0;
     });
-    none.hidden = found;
+    none.hidden = found || !gallery.querySelector(".folder-section"); // without images the empty text stands
   }
 
   if (search) {
@@ -76,6 +76,41 @@
       filter(); // the browser kept the text on Back
     }
   }
+
+  /* ---- Counts after a delete in the lightbox ---- */
+
+  function add(element, step) {
+    if (element) {
+      element.textContent = String(Number(element.textContent) + step);
+    }
+  }
+
+  // lightbox.js has removed the tile already; Undo loads the page again (lightbox:restored below).
+  document.addEventListener("lightbox:deleted", function (event) {
+    var folder = event.detail.path.split("/").slice(0, -1).join("/");
+    each(gallery.querySelectorAll("[data-rel]"), function (element) {
+      if (element.getAttribute("data-rel") !== folder) {
+        return;
+      }
+      if (element.classList.contains("folder-section")) {
+        var left = element.querySelectorAll(".tile").length;
+        if (left) {
+          element.querySelector(".section-count").textContent = "(" + left + ")";
+        } else {
+          element.remove();
+        }
+      } else {
+        add(element.querySelector(".tree-count, small"), -1);
+      }
+    });
+    each(gallery.querySelectorAll(".trash-count"), function (count) {
+      add(count, 1);
+    });
+    gallery.querySelector(".gallery-empty").hidden = !!gallery.querySelector(".folder-section");
+    if (search) {
+      filter();
+    }
+  });
 
   /* ---- Selection ---- */
 

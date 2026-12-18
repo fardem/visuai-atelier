@@ -84,7 +84,7 @@ class Section:
 class TreeView:
     rel: str
     subfolders: list[str]  # direct subfolders, to open them
-    sections: list[Section]  # the viewed folder first, then the others by path
+    sections: list[Section]  # the viewed folder first, then the others in tree order
 
 
 def natural_key(name: str) -> tuple[tuple[int, int | str], ...]:
@@ -129,7 +129,8 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
         if images:
             sub = current[len(top.rel) + 1:] if top.rel else current
             sections.append(Section(rel=current, sub=sub, images=_sorted_images(images, sort)))
-    sections.sort(key=lambda section: (section.rel != top.rel, section.rel.casefold()))
+    # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
+    sections.sort(key=lambda section: (section.rel != top.rel, tuple(map(natural_key, section.rel.split("/")))))
     return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
 
 

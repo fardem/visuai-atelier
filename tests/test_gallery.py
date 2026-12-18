@@ -292,6 +292,16 @@ def test_tree_of_a_subfolder_shows_paths_below_it(project):
                                                                        ("References/Characters", "Characters")]
 
 
+def test_tree_sections_follow_the_order_of_the_folder_tree(project):
+    for rel in ("Images/Scenes/F10", "Images/Scenes/f2", "Images/Scenes-B", "Images/Scenes/F10/Take 3",
+                "Images/Scenes/F10/Take 12", "Images"):
+        make_image(project / rel / "x.png")
+    sections = [section.rel for section in list_tree(project, "Images", "name").sections]
+    assert sections == ["Images", "Images/Scenes/f2", "Images/Scenes/F10", "Images/Scenes/F10/Take 3",
+                        "Images/Scenes/F10/Take 12", "Images/Scenes-B"]
+    assert sections == [node.rel for node in folder_tree(project, frozenset()) if node.rel in sections]
+
+
 def test_tree_does_not_follow_symlinked_folders(project, tmp_path):
     outside = tmp_path / "outside"
     make_image(outside / "secret.png")

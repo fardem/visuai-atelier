@@ -21,6 +21,10 @@ def test_details_of_a_result_show_prompt_and_actions(web):
     assert "gpt-image-2.6" in response.text
     assert f"/projects/Film/generate?from={job_id}" in response.text
     assert f'data-use-reference="Inbox/{inbox.name}"' in response.text
+    assert "<dd>Quality: max · Complexity: high</dd>" in response.text  # names as on the job page
+    web.client.post("/language", data={"lang": "de"})
+    german = web.client.get("/projects/Film/details", params={"path": f"Inbox/{inbox.name}"}).text
+    assert "<dd>Qualität: max · Komplexität: high</dd>" in german
     assert "<html" not in response.text
 
 

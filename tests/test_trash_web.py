@@ -114,10 +114,10 @@ def trash_link(page):
 
 def test_gallery_links_to_the_trash_with_its_count(web):
     link = trash_link(web.client.get("/projects/Film/gallery").text)
-    assert '<span class="tree-name">Trash</span><span class="tree-count">0</span>' in link
+    assert '<span class="tree-name">Trash</span><span class="tree-count trash-count">0</span>' in link
     delete(web, ["a.png", "b.png"])
     link = trash_link(web.client.get("/projects/Film/gallery?path=References").text)
-    assert '<span class="tree-count">2</span>' in link
+    assert '<span class="tree-count trash-count">2</span>' in link
 
 
 def test_one_day_left_is_singular(web, clock):
