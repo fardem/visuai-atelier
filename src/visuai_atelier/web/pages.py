@@ -1,6 +1,6 @@
 """User interface pages (behind the login, see web/auth.py)."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -11,7 +11,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, managed_folder, target_folders
-from ..gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, list_tree, thumbnail
+from ..gallery import SORTS, is_image_name, list_tree, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..library import image_details
 from ..projects import (
@@ -244,28 +244,4 @@ def details(request: Request, name: str, path: str = "") -> HTMLResponse:
     except NotFound:
         raise not_found() from None
     return render(request, "_details.html", project=name, info=info,
-                  date=datetime.fromtimestamp(info.mtime).strftime("%Y-%m-%d %H:%M"))
-
-
-def project_images(request: Request, project: Path, include_inbox: bool = True, recursive: bool = False) -> list[str]:
-    """Project-relative paths of images in the references, images and (optionally) inbox folders.
-
-    With recursive, subfolders are searched too (up to SUBFOLDER_DEPTH levels).
-    """
-    settings = request.app.state.settings
-    folders = [settings.folder_references, settings.folder_images] + ([settings.folder_inbox] if include_inbox else [])
-    paths: list[str] = []
-
-    def collect(rel: str, depth: int) -> None:
-        try:
-            view = list_folder(project, rel)
-        except NotFound:
-            return
-        paths.extend(entry.rel_path for entry in view.images)
-        if recursive and depth < SUBFOLDER_DEPTH:
-            for sub in view.subfolders:
-                collect(f"{view.rel}/{sub}", depth + 1)
-
-    for folder in folders:
-        collect(folder, 0)
-    return paths
+                  date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

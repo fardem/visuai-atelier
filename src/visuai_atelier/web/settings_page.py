@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__
 from ..config import Settings
 from ..errors import UserError
+from ..library import recent_library
 from ..reapi.mcp import McpError
 from ..reapi.services import ReapiFactory, apply_reapi_config, close_quietly
 from ..reapi.settings import (
@@ -23,7 +24,7 @@ from ..reapi.settings import (
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
 from .generate import run_in_worker
-from .pages import image_or_404, not_found, project_images
+from .pages import image_or_404, not_found
 
 router = APIRouter()
 
@@ -36,6 +37,7 @@ ACCOUNT_ERRORS = frozenset({
 })
 REAPI_DEFAULTS = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
 ACCESS_LOG_ROWS = 50
+TEST_IMAGE_LIMIT = 500
 
 
 def server_rows(settings: Settings) -> list[tuple[str, str]]:
@@ -73,7 +75,7 @@ def settings_page_response(
     state = request.app.state
     settings = state.settings
     project = current_project(request)
-    images = project_images(request, settings.base_dir / project) if project else []
+    images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
     with state.db.connect() as conn:
         access = [dict(row) for row in conn.execute(
             "SELECT * FROM webtemp_access ORDER BY id DESC LIMIT ?", (ACCESS_LOG_ROWS,)

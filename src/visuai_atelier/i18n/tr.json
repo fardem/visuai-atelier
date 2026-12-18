@@ -242,7 +242,7 @@
   "details.name": "Ad",
   "details.folder": "Klasör",
   "details.dimensions": "Boyut",
-  "details.date": "Tarih",
+  "details.date": "Tarih (UTC)",
   "details.prompt": "Prompt",
   "details.model": "Model",
   "details.channel": "Kanal",

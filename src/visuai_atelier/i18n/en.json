@@ -242,7 +242,7 @@
   "details.name": "Name",
   "details.folder": "Folder",
   "details.dimensions": "Size",
-  "details.date": "Date",
+  "details.date": "Date (UTC)",
   "details.prompt": "Prompt",
   "details.model": "Model",
   "details.channel": "Channel",
