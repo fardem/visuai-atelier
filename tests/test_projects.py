@@ -23,7 +23,7 @@ from visuai_atelier.projects import (
     validate_name,
 )
 
-from .conftest import signed_in
+from .conftest import make_settings, signed_in
 
 STANDARD = ("Inbox", "References", "Images", "_original", "_meta")
 
@@ -277,13 +277,22 @@ def test_duplicate_project_ignores_case(settings):
 # --- folder template --------------------------------------------------------------------
 
 
-def test_template_defaults(db):
-    assert folder_template(db) == list(DEFAULT_FOLDER_TEMPLATE)
+def test_template_defaults(db, settings):
+    assert folder_template(db, settings) == list(DEFAULT_FOLDER_TEMPLATE)
 
 
-def test_template_can_be_empty(db):
+def test_template_can_be_empty(db, settings):
     db.set_setting("ui.folder_template", [])
-    assert folder_template(db) == []
+    assert folder_template(db, settings) == []
+
+
+def test_template_follows_the_configured_folders(tmp_path, db):
+    settings = make_settings(tmp_path, folder_images="Bilder")
+    assert folder_template(db, settings) == [
+        "References/Characters", "References/Locations", "References/Sheets", "Bilder/Startframes",
+        "Bilder/Scenes/Intro", "Bilder/Scenes/Verse_1", "Bilder/Scenes/Chorus"]
+    db.set_setting("ui.folder_template", ["Images/Shots", "Bilder/shots", "Pictures/Old", "References/Props"])
+    assert folder_template(db, settings) == ["Bilder/Shots", "References/Props"]
 
 
 def test_parse_template_skips_blank_and_duplicate_lines(settings):
@@ -427,3 +436,24 @@ def test_dialog_without_a_template_has_no_box(client):
     client.app.state.db.set_setting("ui.folder_template", [])
     dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
     assert 'name="template"' not in dialog and "template-list" not in dialog
+
+
+def test_template_line_that_no_longer_fits_is_neither_shown_nor_created(client, settings):
+    client.app.state.db.set_setting("ui.folder_template", ["Pictures/Old", "References/Props"])
+    dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
+    assert re.findall(r"<li>(.*?)</li>", dialog) == ["References/Props"]
+    client.post("/projects", data={"name": "Film", "template": "1"})
+    project = settings.base_dir / "Film"
+    assert (project / "References" / "Props").is_dir()
+    assert not (project / "Pictures").exists()
+
+
+def test_new_project_uses_the_configured_folders(tmp_path, clock):
+    settings = make_settings(tmp_path, folder_images="Bilder")
+    with signed_in(create_app(settings, clock)) as client:
+        dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
+        assert "<li>Bilder/Startframes</li>" in dialog and "Images/" not in dialog
+        client.post("/projects", data={"name": "Film", "template": "1"})
+    project = settings.base_dir / "Film"
+    assert (project / "Bilder" / "Scenes" / "Intro").is_dir()
+    assert not (project / "Images").exists()

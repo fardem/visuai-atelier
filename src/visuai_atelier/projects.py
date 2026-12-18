@@ -136,10 +136,19 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return candidate
 
 
-def folder_template(db: Database) -> list[str]:
-    """The folders that a new project gets when "Create folder template" is ticked."""
+def folder_template(db: Database, settings: Settings) -> list[str]:
+    """The folders that a new project gets when "Create folder template" is ticked: a leading `References` or
+    `Images` stands for the configured folder, and lines that no longer pass parse_folder_template are left out."""
     saved = db.get_setting(FOLDER_TEMPLATE_SETTING)
-    return list(DEFAULT_FOLDER_TEMPLATE if saved is None else saved)
+    tops = {"references": settings.folder_references, "images": settings.folder_images}
+    usable: list[str] = []
+    for rel in DEFAULT_FOLDER_TEMPLATE if saved is None else saved:
+        top, slash, rest = rel.partition("/")
+        try:
+            usable += parse_folder_template(tops.get(top.casefold(), top) + slash + rest, settings)
+        except UserError:
+            continue
+    return parse_folder_template("\n".join(usable), settings)
 
 
 def parse_folder_template(text: str, settings: Settings) -> list[str]:

@@ -85,7 +85,7 @@ def _projects_page(request: Request, status_code: int = 200, error: str | None =
         status_code=status_code,
         cards=cards,
         unusable=list_unusable_folders(state.settings),
-        template_folders=folder_template(state.db),
+        template_folders=folder_template(state.db, state.settings),
         error=error,
         new_error=new_error,
         new_name=new_name,
@@ -120,7 +120,7 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
     """`template=1` also creates the folders of the folder template."""
     name = name.strip()
     use_template = template == "1"
-    folders = folder_template(request.app.state.db) if use_template else ()
+    folders = folder_template(request.app.state.db, request.app.state.settings) if use_template else ()
     try:
         create_project(request.app.state.settings, name, folders)
     except InvalidName:

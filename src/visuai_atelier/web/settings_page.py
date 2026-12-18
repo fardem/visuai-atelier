@@ -97,7 +97,7 @@ def settings_page_response(
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
-        template_text="\n".join(folder_template(state.db)) if template_text is None else template_text,
+        template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
         references_folder=settings.folder_references,
         images_folder=settings.folder_images,

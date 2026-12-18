@@ -293,3 +293,12 @@ def test_invalid_folder_template_names_the_line(client):
     assert template_field(response.text) == "Images/A\nInbox/x\n"
     assert 'aria-invalid="true"' in response.text
     assert client.app.state.db.get_setting("ui.folder_template") is None
+
+
+def test_folder_template_card_follows_the_configured_folders(tmp_path, clock):
+    with signed_in(create_app(make_settings(tmp_path, folder_images="Bilder"), clock)) as client:
+        shown = template_field(client.get("/settings").text)
+        assert shown.splitlines()[3] == "Bilder/Startframes" and "Images/" not in shown
+        response = client.post("/settings/folder-template", data={"folders": shown}, follow_redirects=False)
+        assert response.status_code == 303
+        assert client.app.state.db.get_setting("ui.folder_template") == shown.splitlines()
