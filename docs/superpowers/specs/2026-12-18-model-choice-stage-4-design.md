@@ -65,7 +65,7 @@ erlaubt“).
   verkleinert. Betroffen ist nur 4K UHD.
 - **Seitenverhältnis plus Stufe** bei Qwen 2.1 und Kling: die kleinste Stufe, die die Zielgröße abdeckt (wie Nano
   Banana). Qwen 2.1: 1K = 1376×768, 2K = 2752×1536 Pixel (bei 16:9 gemessen). Kling: 2k bis 4.194.304 Pixel, sonst 4k.
-- **Nur Seitenverhältnis** bei Qwen 2 und Z-Image. Fehlt das Verhältnis der Zielgröße, geht das nächstbreitere an
+- **Nur Seitenverhältnis** bei Qwen 2 und Z-Image. Fehlt das Verhältnis der Zielgröße, geht das nächstliegende an
   das Modell (21:9 → 16:9), und das Atelier schneidet wie bisher auf die Zielgröße zu. Qwen 2 nimmt 21:9, 2:3 und 3:2
   nur mit Referenz; ohne Referenz gilt die Ersatzregel.
 - **Pixelgrenze für die Markierung „hochgerechnet“:** der kleinste gemessene Wert, damit kein hochgerechnetes Bild
