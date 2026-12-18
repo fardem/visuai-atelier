@@ -30,7 +30,7 @@ reAPI accepts reference images only as public HTTPS URLs. The Atelier copies the
 - Links stop working after `WEBTEMP_TTL_MINUTES` (default 60). A background job deletes expired folders every minute and at startup.
 - Every request to `/webtemp` is logged (time, IP, first 8 characters of the token, file, status, client). The settings page shows the last 50.
 
-Everything else needs a login through Authelia in front of the app. The app itself has no login.
+Everything else needs the app's own login (see "Sign-in"). Authelia in front of the app is still recommended.
 
 ## Folders
 
@@ -112,7 +112,6 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    | `PUID`, `PGID` | User and group that own the files on the NAS share. `stat -c 'PUID=%u PGID=%g' <folder>` shows them for a folder SMB users already work in |
    | `FORWARDED_ALLOW_IPS` | Optional: who may set `X-Forwarded-For`, default the private ranges (see "Reverse proxy") |
    | `PUBLIC_BASE_URL` | Public HTTPS address of the app |
-   | `REAPI_API_KEY` | reAPI key. Without it the app runs, but generating, price and balance are off |
    | `WEBTEMP_TTL_MINUTES` | Lifetime of public reference links, default 60 |
    | `BASE_DIR_MARKER` | Marker file on the share, default `.visuai-atelier` (see step 3) |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | Days to keep the access log and unused thumbnails, default 30 |
@@ -120,6 +119,8 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
    | `THUMBNAIL_WORKERS` | Thumbnails rendered at the same time, default 2 |
    | `UPLOAD_MAX_MB` | Largest reference upload per request, default 200 |
    | `UMASK` | Optional: permission mask for new files and folders, e.g. `002` so the group may write too (files 664, folders 775), as Samba does. Empty: the container's default `022` |
+
+   The reAPI key and addresses are not set here but in the app (see "Sign-in" and "reAPI settings" below). `REAPI_*` values still in `.env` are taken over once at the first start; delete them afterwards.
 
    The port (`3060`) and the NPMplus network are set in `docker-compose.yml`, like in any compose file.
 
@@ -167,12 +168,49 @@ Read [CHANGELOG.md](CHANGELOG.md) before updating: it says when `.env` or `docke
 
 The app refuses to start if `BASE_DIR` is missing, not writable or lacks the marker file, for example when the NAS share is not mounted. `docker compose logs atelier` names the reason.
 
+### Sign-in
+
+The app has its own login. Only `/login`, `/setup`, `/healthz`, `/favicon.ico`, `/static/*` and `/webtemp/*` work without it.
+
+1. At the first start there is no user. The log shows a setup code:
+
+   ```bash
+   docker compose logs atelier
+   ```
+
+   ```text
+   WARNING ... No user yet. Open /setup and enter the code XXXX-XXXX
+   ```
+
+2. Open `/setup`, enter the code, a user name and a password of at least 10 characters.
+3. Sessions last 30 days from the last use. **Sign out everywhere** on the settings page ends all of them; changing the password there ends the sessions on other devices.
+4. Forgotten password: set a new one, which also ends all sessions.
+
+   ```bash
+   docker compose exec -it atelier python -m visuai_atelier.users reset-password <name>
+   ```
+
+After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest failure leaves the window. Wrong current passwords on the password form count too. Each failure writes one log line, for example for CrowdSec:
+
+```text
+login failed ip=203.0.113.9 user="admin"
+```
+
+The password form logs `password change failed ip=… user="…"`.
+
+### reAPI settings
+
+Open **Settings → reAPI** and enter the key from <https://reapi.ai/settings/apikeys>. Without a key the app runs, but generating, price and balance are off. Base and MCP address are only changed if reAPI moves them. **Test connection** shows the credit balance; **Remove key** is refused while a job runs.
+
+`REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` from an older `.env` are taken over once at the first start. Delete them from `.env` afterwards; the settings page lists any that remain.
+
 ### Security: who can reach the app
 
-The app has no login of its own; Authelia in front of NPMplus provides it.
+The app has its own login; Authelia in front of NPMplus is still recommended.
 
-- `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches `http://<server-ip>:3060` without login, including generating, which costs credits. Fine for a first test.
-- `"127.0.0.1:3060:3060"`: only the server itself. Use this once NPMplus with Authelia works; NPMplus reaches the app over its Docker network and does not need the port.
+- `"3060:3060"` (default in `docker-compose.yml`): the whole LAN reaches the login page at `http://<server-ip>:3060`. Fine for a first test.
+- `"127.0.0.1:3060:3060"`: only the server itself. Use this once NPMplus works; NPMplus reaches the app over its Docker network and does not need the port.
+- Devices in the listed `FORWARDED_ALLOW_IPS` ranges are trusted to send `X-Forwarded-For`. A device in your own network could therefore fake its IP and avoid the login throttle.
 
 ## Reverse proxy (NPMplus) and Authelia
 
@@ -228,7 +266,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then gets its o
 1. Open the Atelier, create a project and put an image into its `References` folder.
 2. Open **Settings**, choose the image under "Test public link" and create a test link.
 3. Open the link in a private browser window: it must load without login.
-4. Open the Atelier itself in a private window: it must show the Authelia login.
+4. Open the Atelier itself in a private window: it must show a login (Authelia's, if it is in front, then the app's own).
 5. Check whether CrowdSec AppSec blocks the request. The access log on the settings page shows every request with its status.
 
 ## Generating
@@ -282,6 +320,10 @@ If the answer from reAPI is lost while sending, the job shows "Outcome unknown".
 **Costs** shows the credits reAPI actually charged, per month, model and channel (1 credit = $0.001).
 
 ### Check the reAPI connection (free)
+
+Click **Test connection** under Settings → reAPI. It shows the credit balance and costs nothing.
+
+On the command line, the same check reads the key and addresses from the database:
 
 ```bash
 docker compose exec atelier python -m visuai_atelier.reapi.mcp

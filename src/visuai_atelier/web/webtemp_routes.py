@@ -1,4 +1,4 @@
-"""Public route /webtemp/<token>/<file> (the only path that bypasses Authelia).
+"""Public route /webtemp/<token>/<file> (public: no app login, no Authelia).
 
 Serves exactly the requested file by GET or HEAD. Everything else under
 /webtemp answers 404 with an empty body, uploads answer 405. Every request

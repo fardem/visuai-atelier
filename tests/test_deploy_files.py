@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from visuai_atelier import __version__
 from visuai_atelier.config import Settings
 
 ROOT = Path(__file__).parent.parent
@@ -137,3 +138,15 @@ def test_compose_file_is_the_users_own():
     assert git("ls-files", "docker-compose.yml").stdout == ""
     assert git("check-ignore", "-q", "docker-compose.yml").returncode == 0
     assert git("ls-files", "docker-compose.example.yml").stdout.strip() == "docker-compose.example.yml"
+
+
+def test_env_example_has_no_reapi_values():
+    assert not [key for key in env_example() if key.startswith("REAPI_")]
+
+
+def test_compose_no_longer_says_there_is_no_login():
+    assert "no login of its own" not in COMPOSE.read_text("utf-8")
+
+
+def test_changelog_lists_the_current_version():
+    assert f"## [{__version__}]" in (ROOT / "CHANGELOG.md").read_text("utf-8")

@@ -12,7 +12,7 @@ Entscheidungen (17.12.2026):
   - Technisch: `visuai-atelier` für Repository und Docker-Image, `visuai_atelier` als Python-Paket.
   - Der Name lässt Raum für eine spätere Video-Erweiterung.
 - Docker-Container auf dem N100.
-- Oberfläche hinter Authelia.
+- Oberfläche mit eigener Anmeldung, Authelia davor.
 - Referenzbilder für reAPI über einen öffentlichen Übergabeordner `webtemp` auf der NAS.
 - Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
 - Preis und Guthaben fragt die App direkt am reAPI-MCP-Endpunkt ab (`estimate_cost`, `get_balance`), keine eigene Preistabelle (siehe Abschnitt 11).
@@ -24,7 +24,7 @@ Entscheidungen (17.12.2026):
 - Seitenverhältnis und Auflösung per Auswahl statt Eintippen.
 - Standardwerte und benannte Presets, die gespeichert bleiben.
 - Ergebnisse landen in einem Eingangsordner, werden in der Oberfläche benannt und in den Projektordner gelegt.
-- Schlicht und ruhig, keine Animationen.
+- Ruhig: Hover und kurze Übergänge, keine verspielten Effekte.
 - Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
 
 ## 2. Der entscheidende Punkt: Referenzbilder brauchen eine öffentliche Adresse
@@ -40,7 +40,7 @@ Entscheidungen (17.12.2026):
 
 - Läuft dauerhaft, es muss nichts gestartet werden.
 - Erreichbar über eine eigene Subdomain hinter NPMplus (HTTPS).
-- Die Oberfläche ist nur nach Anmeldung über Authelia erreichbar.
+- Die Oberfläche ist nur nach Anmeldung erreichbar (eigene Anmeldung, davor Authelia).
 - Nur der Übergabeordner `/webtemp/` ist ohne Anmeldung erreichbar, und auch dort nur einzelne Dateien über ihren genauen Link.
 - Der Arbeitsordner liegt auf der NAS. Windows bindet ihn als Netzlaufwerk ein, damit sind die Dateien direkt im Explorer und in DaVinci sichtbar.
 - Desktop-Symbol: Die Seite in Edge oder Chrome als App installieren. Sie bekommt dann ein eigenes Fenster und ein Symbol auf dem Desktop.
@@ -325,7 +325,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 ### Regeln
 
 - Token: mindestens 128 Bit Zufall (z. B. `secrets.token_urlsafe(32)`), pro Auftrag neu.
-- Lebensdauer in den Einstellungen festlegbar, Standard 60 Minuten.
+- Lebensdauer in .env (`WEBTEMP_TTL_MINUTES`), Standard 60 Minuten.
 - Der Pfad `/webtemp/` liefert nur genau die angefragte Datei per GET aus:
   - kein Verzeichnis-Listing, ohne Token kommt nur 404
   - keine Uploads über diesen Pfad
@@ -427,13 +427,13 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 14. Technik (Vorschlag)
 
 - Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
-- Konfiguration über `.env`: `REAPI_API_KEY`, `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Der reAPI-Schlüssel und die Adressen stehen in den Einstellungen der App. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
-- Die Anmeldung übernimmt Authelia. Die App braucht kein eigenes Passwort.
+- Eigene Anmeldung (vorerst ein Benutzer, Sitzungen 30 Tage); Authelia bleibt davor.
 - Docker-Image mit docker-compose (Volume auf den NAS-Ordner). Für Entwicklung und Test zusätzlich lokal startbar.
 - Web-Manifest, damit die Seite als App installiert werden kann.
-- Dunkel und ruhig, ohne Animationen und Maus-Effekte.
+- Dunkel und ruhig: Hover und kurze Übergänge, nichts Verspieltes.
 
 ## 15. Reihenfolge beim Bau
 

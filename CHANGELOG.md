@@ -4,6 +4,23 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.9.0] - 2026-12-18
+
+New look, own login, reAPI settings in the app. `.env` needs attention: `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` are taken over into the app at the first start. Delete them from `.env` afterwards; the app no longer reads them. `docker-compose.yml`: the comment at the port changed, nothing to carry over.
+
+### Added
+
+- **Sign-in.** The first start logs a setup code (`docker compose logs atelier`); `/setup` takes it and creates the user. Passwords have at least 10 characters. Sessions last 30 days from last use. **Sign out everywhere** is on the settings page. After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest failure leaves the window. Each failure logs `login failed ip=… user="…"`.
+- `python -m visuai_atelier.users reset-password <name>` sets a new password and ends all sessions.
+- **Settings → reAPI**: key, base and MCP address, **Test connection**, **Remove key**. Removing the key is refused while a job runs.
+- Logo and favicons.
+- Fonts (Bricolage Grotesque, Plus Jakarta Sans, JetBrains Mono) are served by the app; the browser loads nothing from other servers.
+
+### Changed
+
+- New look: colours, hover and short transitions, a top bar with project and language chips, a tab bar on phones, and a **Jobs | Costs** switch.
+- `python -m visuai_atelier.reapi.mcp` reads the key and addresses from the database.
+
 ## [0.8.0] - 2026-12-18
 
 Start page and gallery. No changes to `.env` or `docker-compose.yml` are needed.
