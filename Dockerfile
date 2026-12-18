@@ -10,8 +10,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir . && rm -rf /app/src
 
-# Unprivileged by default; docker-compose sets the user to PUID:PGID so that
-# files on the NAS get the right owner.
+# Unprivileged user; docker-compose.yml replaces it with PUID:PGID.
 USER 10001:10001
 EXPOSE 3060
 

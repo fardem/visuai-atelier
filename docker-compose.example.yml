@@ -1,7 +1,5 @@
-# Example compose file. Copy it once and adjust the copy:
-#   cp docker-compose.example.yml docker-compose.yml
-# docker-compose.yml is yours: git ignores it, so `git pull` never changes it.
-# When this example changes, CHANGELOG.md says what to carry over.
+# Copy once and edit the copy: cp docker-compose.example.yml docker-compose.yml
+# git ignores docker-compose.yml; CHANGELOG.md names changes of this example to carry over.
 services:
   atelier:
     build: .
@@ -10,29 +8,25 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # Who may set X-Forwarded-For (for the real client IP in the access log):
-      # the private ranges Docker picks its networks from.
+      # Set in .env; without it the private ranges Docker picks its networks from.
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
-    # Run as the owner of the NAS files.
+    # PUID and PGID from .env: owner of new files on the NAS.
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      # Left the port on the server: http://<server-ip>:3060.
-      # The app has its own login; Authelia in front is still recommended.
-      # Use "127.0.0.1:3060:3060" if only the proxy on this server should reach it.
+      # Server port on the left: http://<server-ip>:3060. With "127.0.0.1:3060:3060" only a proxy on this
+      # server reaches the app. The app has its own login; Authelia in front is recommended.
       - "3060:3060"
     volumes:
-      # Relative host paths count from this file's folder; absolute paths work too.
       # NAS share with the projects (BASE_DIR inside the container).
       - "${HOST_BASE_DIR:?set HOST_BASE_DIR in .env}:/atelier/base"
       # Local disk for the database and thumbnails (DATA_DIR inside the container).
       - "${HOST_DATA_DIR:?set HOST_DATA_DIR in .env}:/atelier/data"
-    # For NPMplus: remove "# " in front of the next two lines and of the
-    # "networks:" block at the end. NPMplus then forwards to visuai-atelier:3060;
-    # the port above keeps working.
+    # For NPMplus: remove "# " in front of the next two lines and of the "networks:" block at the end;
+    # NPMplus then forwards to visuai-atelier:3060, and the port above keeps working.
     # networks:
     #   - npm_external-net
 
 # networks:
 #   npm_external-net:
-#     # add this if the network is already existing!
+#     # created by NPMplus, so compose only joins it
 #     external: true

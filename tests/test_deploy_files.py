@@ -36,7 +36,7 @@ def test_env_example_host_paths_are_relative(name):
 
 
 PROXY_LINES = {"networks:", "  - npm_external-net", "  npm_external-net:",
-               "    # add this if the network is already existing!", "    external: true"}
+               "    # created by NPMplus, so compose only joins it", "    external: true"}
 
 
 def compose(with_proxy_network: bool = False) -> dict:
