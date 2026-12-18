@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from visuai_atelier import __version__
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
@@ -429,7 +430,7 @@ def test_pages_ask_in_a_dialog_with_the_focus_on_cancel(web):
     assert dialog, "no question dialog"
     assert '<button type="button" class="confirm-no" autofocus>Cancel</button>' in dialog.group(1)
     assert '<button type="button" class="confirm-yes">Delete</button>' in dialog.group(1)
-    assert '<script src="/static/confirm.js" defer></script>' in page
+    assert f'<script src="/static/confirm.js?v={__version__}" defer></script>' in page
     script = (Path(__file__).parents[1] / "src/visuai_atelier/web/static/confirm.js").read_text()
     assert "showModal" in script and "data-confirm" in script
     assert "window.confirm" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/files.js").read_text()

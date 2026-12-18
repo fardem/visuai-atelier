@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#15171a">
   <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
-  <link rel="icon" type="image/png" href="/static/icon-192.png">
+  <link rel="stylesheet" href="{{ static('app.css') }}">
+  <link rel="manifest" href="{{ static('manifest.webmanifest') }}" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" href="{{ static('icon-192.png') }}">
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
-  <script src="/static/htmx.min.js" defer></script>
+  <script src="{{ static('htmx.min.js') }}" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -62,6 +62,6 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
-  <script src="/static/confirm.js" defer></script>
+  <script src="{{ static('confirm.js') }}" defer></script>
 </body>
 </html>

@@ -23,6 +23,14 @@ def usd(credits: int, digits: int = 3) -> str:
 
 
 TEMPLATES.env.filters["usd"] = usd
+
+
+def static_url(path: str) -> str:
+    """URL of a file in static/, with the version: after an update a caching proxy (e.g. NPMplus) sees a new URL."""
+    return f"/static/{path}?v={__version__}"
+
+
+TEMPLATES.env.globals["static"] = static_url
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
 

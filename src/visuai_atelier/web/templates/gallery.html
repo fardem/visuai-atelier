@@ -108,5 +108,5 @@
 {% else %}
 <p class="muted">{{ t('gallery.empty') }}</p>
 {% endif %}
-{% if can_manage %}<script src="/static/files.js" defer></script>{% endif %}
+{% if can_manage %}<script src="{{ static('files.js') }}" defer></script>{% endif %}
 {% endblock %}

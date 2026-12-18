@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import SecretStr
 
+from visuai_atelier import __version__
 from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
@@ -776,7 +777,7 @@ def test_reference_order_hint_translated(web, lang, expected):
 
 def test_generate_page_loads_reference_script_outside_swapped_part(web):
     page = web.client.get("/projects/Film/generate").text
-    script = page.index('<script src="/static/references.js" defer></script>')
+    script = page.index(f'<script src="/static/references.js?v={__version__}" defer></script>')
     main_start = page.index('<div id="generate-main">')
     assert script > main_start and page.count('id="generate-main"') == 1
     # the script sits after the swapped part, so an htmx swap never loads it twice
