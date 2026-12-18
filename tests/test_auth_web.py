@@ -246,6 +246,35 @@ def test_password_change_refuses_bad_new_passwords(client, password, password2, 
     assert client.app.state.users.authenticate(TEST_USER, TEST_PASSWORD) is not None
 
 
+def change_password(client, current):
+    data = {"current": current, "password": NEW_PASSWORD, "password2": NEW_PASSWORD}
+    return location(client.post("/account/password", data=data, follow_redirects=False))
+
+
+def test_wrong_current_password_is_a_failed_attempt(client, caplog):
+    assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
+    assert len(client.app.state.login_throttle._failures["testclient"]) == 1
+    assert [r.getMessage() for r in caplog.records if "failed" in r.getMessage()] == \
+        [f'password change failed ip=testclient user="{TEST_USER}"']
+
+
+def test_password_form_is_throttled(client):
+    for _ in range(10):
+        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
+    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled"
+    users = client.app.state.users
+    assert users.authenticate(TEST_USER, TEST_PASSWORD) is not None
+    assert users.authenticate(TEST_USER, NEW_PASSWORD) is None
+
+
+def test_password_form_and_login_share_the_counter(client):
+    for _ in range(5):
+        assert login(client, password="wrong-wrong-1").status_code == 400
+        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
+    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled"
+    assert login(client).status_code == 429
+
+
 def test_logout_all_ends_every_session(client):
     with closing(sign_in(TestClient(client.app))) as other:  # a second device
         token = client.cookies[COOKIE_NAME]

@@ -210,5 +210,6 @@
   "setup.submit": "Create account",
   "setup.error.code": "The setup code is wrong. The current code is in the server log.",
   "account.error.password_wrong": "The current password is wrong.",
-  "account.error.password_mismatch": "The two passwords do not match."
+  "account.error.password_mismatch": "The two passwords do not match.",
+  "account.error.throttled": "Too many attempts. Please try again later."
 }

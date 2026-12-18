@@ -172,9 +172,9 @@ async def auth_middleware(request: Request, call_next):
     return response
 
 
-def _failed_attempt(request: Request, ip: str, username: str) -> None:
+def _failed_attempt(request: Request, ip: str, username: str, action: str = "login") -> None:
     request.app.state.login_throttle.record_failure(ip)
-    logger.warning('login failed ip=%s user="%s"', _log_value(ip), _log_value(username))
+    logger.warning('%s failed ip=%s user="%s"', action, _log_value(ip), _log_value(username))
 
 
 def _minutes(wait: timedelta) -> int:
@@ -297,8 +297,12 @@ def change_password(
 ) -> RedirectResponse:
     users: UserStore = request.app.state.users
     user = request.state.user
+    ip = client_ip(request)
+    if request.app.state.login_throttle.wait_for(ip) is not None:  # shared with login and setup
+        return _account_error("account.error.throttled")
     confirmed = users.authenticate(user.username, current)
     if confirmed is None or confirmed.id != user.id:
+        _failed_attempt(request, ip, user.username, "password change")
         return _account_error("account.error.password_wrong")
     if password != password2:
         return _account_error("account.error.password_mismatch")
