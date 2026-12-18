@@ -3,6 +3,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from pydantic import SecretStr
 from visuai_atelier import __version__
 from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
+from visuai_atelier.models.catalog import model_key_for
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.client import ReapiError, TaskState
 from visuai_atelier.reapi.mcp import McpError
@@ -153,9 +155,146 @@ def test_generate_reused_token_with_changed_form_refused(web):
     assert len(web.reapi.submits) == 2
 
 
-def test_generate_htmx_request_gets_hx_redirect(web):
-    response = web.client.post("/projects/Film/generate", data=form(), headers={"HX-Request": "true"})
-    assert response.headers["HX-Redirect"].startswith("/jobs/")
+def htmx_submit(web, **overrides):
+    return web.client.post("/projects/Film/generate", data=form(**overrides), headers={"HX-Request": "true"})
+
+
+def test_htmx_submit_stays_on_the_page(web):
+    r = htmx_submit(web)
+    assert r.status_code == 204
+    assert "HX-Redirect" not in r.headers
+    event = json.loads(r.headers["HX-Trigger"])["job-started"]
+    assert event["url"] == f"/jobs/{event['id']}" and event["token"] != "tok-1"
+    assert re.fullmatch(r"[0-9a-f]{32}", event["token"])
+    assert wait_final(web.app, event["id"])["status"] == "completed"
+
+
+def test_same_token_twice_makes_one_job(web):
+    first = json.loads(htmx_submit(web).headers["HX-Trigger"])["job-started"]
+    second = htmx_submit(web)
+    assert second.status_code == 204
+    assert json.loads(second.headers["HX-Trigger"])["job-started"]["id"] == first["id"]
+    wait_final(web.app, first["id"])
+    with web.app.state.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
+    assert len(web.reapi.submits) == 1
+
+
+def test_plain_submit_still_redirects(web):
+    r = web.client.post("/projects/Film/generate", data=form(), follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/jobs/")
+
+
+def test_htmx_submit_error_returns_the_page(web):
+    r = htmx_submit(web, count="x")
+    assert r.status_code == 400 and 'id="generate-main"' in r.text and "HX-Trigger" not in r.headers
+
+
+def make_job(web, **overrides) -> str:
+    values = {"project": "Film", "family": "gpt-image-2.6", "variant": "sunburst", "channel": "standard",
+              "prompt": "F1 at the harbour", "references": [], "aspect": "16:9", "tier": "Full HD",
+              "options": {"quality": "max", "complexity": "high"}, "count": 1}
+    values.update(overrides)
+    return web.app.state.jobs.create_job(JobRequest(**values), uuid.uuid4().hex)
+
+
+def test_last_job_line(web):
+    assert web.client.get("/projects/Film/last-job").text.strip() == ""
+    job_id = make_job(web)  # stays queued: nothing runs it
+    web.clock.advance(minutes=4, seconds=10)
+    line = web.client.get("/projects/Film/last-job").text
+    assert f'href="/jobs/{job_id}"' in line
+    assert "Queued" in line and "4 min ago" in line
+    assert 'hx-trigger="every 2s"' in line and 'hx-swap="outerHTML"' in line
+    assert 'hx-get="/projects/Film/last-job"' in line
+
+
+def test_last_job_line_finished_stops_polling_and_counts_inbox(web):
+    job_id = json.loads(htmx_submit(web).headers["HX-Trigger"])["job-started"]["id"]
+    wait_final(web.app, job_id)
+    line = web.client.get("/projects/Film/last-job").text
+    assert "Done" in line and "every 2s" not in line
+    assert "1 in the inbox" in line
+
+
+def test_last_job_line_shows_the_newest_job_of_the_project(web):
+    make_job(web)
+    web.clock.advance(minutes=1)
+    newest = make_job(web, prompt="newer")
+    create_project(web.settings, "Other")
+    web.clock.advance(minutes=1)
+    web.app.state.jobs.create_job(JobRequest(**{**make_job_kwargs(), "project": "Other"}), uuid.uuid4().hex)
+    assert f'href="/jobs/{newest}"' in web.client.get("/projects/Film/last-job").text
+
+
+def make_job_kwargs() -> dict:
+    return {"project": "Film", "family": "gpt-image-2.6", "variant": "sunburst", "channel": "standard",
+            "prompt": "x", "references": [], "aspect": "16:9", "tier": "Full HD", "count": 1}
+
+
+def test_generate_page_loads_the_last_job_line(web):
+    page = web.client.get("/projects/Film/generate").text
+    assert 'hx-get="/projects/Film/last-job"' in page and "job-started from:body" in page
+
+
+def test_from_job_prefills_the_form(web):
+    job_id = make_job(web, prompt="Prefilled prompt", aspect="1:1", tier="2K", count=2,
+                      references=["References/sheet.png"], options={"quality": "high", "complexity": "low"})
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert f'data-from-job="{job_id}"' in page
+    assert "Prefilled prompt</textarea>" in page
+    assert re.search(r'<option value="gpt-image-2.6:sunburst" selected', page)
+    assert re.search(r'<option value="1:1" selected', page)
+    assert re.search(r'<option value="2K"[^>]* selected', page)
+    assert 'name="count" value="2"' in page
+    assert 'name="references" value="References/sheet.png"' in page
+
+
+def test_from_job_drops_missing_references(web):
+    (web.project / "References" / "gone.png").write_bytes(png_bytes())
+    job_id = make_job(web, references=["References/sheet.png", "References/gone.png"])
+    (web.project / "References" / "gone.png").unlink()
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert 'name="references" value="References/sheet.png"' in page
+    assert 'name="references" value="References/gone.png"' not in page
+    assert "References/gone.png" in page and "Left out" in page
+
+
+def test_from_job_with_a_model_that_is_gone_shows_a_valid_choice(web):
+    job_id = make_job(web)
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET family = 'gone', variant = '', aspect = '3:7', tier = 'Huge'")
+    page = web.client.get(f"/projects/Film/generate?from={job_id}")
+    assert page.status_code == 200
+    assert re.search(r'<option value="gpt-image-2.6:sunburst" selected', page.text)
+
+
+def test_from_job_of_another_project_is_404(web):
+    create_project(web.settings, "Other")
+    job_id = web.app.state.jobs.create_job(JobRequest(**{**make_job_kwargs(), "project": "Other"}), "tok-other")
+    assert web.client.get(f"/projects/Film/generate?from={job_id}").status_code == 404
+
+
+def test_from_unknown_job_is_404(web):
+    assert web.client.get("/projects/Film/generate?from=nope").status_code == 404
+
+
+def test_price_line_shows_size(web):
+    text = web.client.post("/projects/Film/estimate", data=form(count="2")).text
+    assert "≈ 10 credits" in text and "$0.010" in text
+    assert "2 × 1920 × 1080" in text
+
+
+def test_price_line_unknown_has_no_size(web):
+    web.mcp.credits = None
+    text = web.client.post("/projects/Film/estimate", data=form()).text
+    assert "Price unknown" in text and "×" not in text
+
+
+def test_model_key_for():
+    assert model_key_for("gpt-image-2.6", "sunburst") == ("openai", "gpt-image-2.6:sunburst")
+    assert model_key_for("nano-banana-3", "") == ("google", "nano-banana-3")
+    assert model_key_for("gone", "") is None
 
 
 def test_generate_stores_job_and_result(web):

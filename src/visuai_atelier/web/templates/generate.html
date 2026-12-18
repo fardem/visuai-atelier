@@ -3,11 +3,13 @@
 {% block content %}
 <div id="generate-main">
 <h1>{{ t('generate.title') }} <span class="muted">· {{ project }}</span></h1>
+<div id="last-job" hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="load, job-started from:body" hx-swap="innerHTML"></div>
+{% if missing_from_job %}<p class="muted" role="status">{{ t('generate.from_job_missing', paths=missing_from_job | join(', ')) }}</p>{% endif %}
 {% if not can_generate %}<p class="error">{{ t('generate.no_key') }}</p>{% endif %}
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
 
-<form class="generate" method="post" action="/projects/{{ project | urlencode }}/generate"
+<form class="generate"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
       hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-disinherit="*">
   <input type="hidden" name="client_token" value="{{ client_token }}">

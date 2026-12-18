@@ -1,22 +1,23 @@
 """Generate page, price, reference upload, job status, costs and balance."""
 
 import asyncio
+import json
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import UserError
 from ..fileops import place_without_overwrite
-from ..jobs import FINAL, FormAlreadySent, JobRequest, partly_failed
+from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
 from ..library import library_folders, recent_library, reference_library
 from ..models import GenerationSpec, get_adapter
 from ..models import catalog
-from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, resolve_choice
+from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..reapi.mcp import McpError
 from .deps import current_language, render
@@ -117,6 +118,8 @@ def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
     choice = shown_choice(values)
     if not any(option.tier == values["tier"] for option in tiers(values["aspect"])):
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
+    if values["count"].isdigit():
+        values["count"] = str(min(max(int(values["count"]), 1), choice.capabilities.max_count))
     return {
         "choice": choice,
         "providers": catalog.PROVIDERS,
@@ -135,6 +138,8 @@ def generate_page(
     error: str | None = None,
     error_key: str | None = None,
     error_params: dict[str, object] | None = None,
+    from_job: str | None = None,
+    missing_from_job: list[str] | None = None,
 ) -> HTMLResponse:
     project = project_or_404(request, name)
     if values is None:
@@ -160,12 +165,68 @@ def generate_page(
         error=error,
         error_key=error_key,
         error_params=error_params or {},
+        from_job=from_job,
+        missing_from_job=missing_from_job or [],
     )
 
 
+def values_from_job(job: dict[str, Any]) -> dict[str, str]:
+    """Form values of a stored job; a model the catalog no longer has is left empty and resolves to the default."""
+    provider, model = model_key_for(job["family"], job["variant"]) or ("", "")
+    values = DEFAULTS | {"provider": provider, "model": model, "channel": job["channel"], "aspect": job["aspect"],
+                         "tier": job["tier"], "count": str(job["count"])}
+    values.update({str(key): str(value) for key, value in job["options"].items()})
+    values["prompt"] = job["prompt"]
+    return values
+
+
 @router.get("/projects/{name}/generate", response_class=HTMLResponse)
-def generate_form(request: Request, name: str) -> HTMLResponse:
-    return generate_page(request, name)
+def generate_form(request: Request, name: str, from_job: str | None = Query(None, alias="from")) -> HTMLResponse:
+    if from_job is None:
+        return generate_page(request, name)
+    project = project_or_404(request, name)
+    job = request.app.state.jobs.get_job(from_job)
+    if job is None or job["project"] != name:
+        raise not_found()
+    present, missing = [], []
+    for path in job["references"]:
+        try:
+            JobService._reference_file(project, path)
+            present.append(path)
+        except UserError:
+            missing.append(path)
+    return generate_page(request, name, values=values_from_job(job), references=present, from_job=from_job,
+                         missing_from_job=missing)
+
+
+def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
+    """Translation key and number for the age of a job."""
+    seconds = max(int((now - then).total_seconds()), 0)
+    if seconds < 60:
+        return "last_job.age_now", 0
+    if seconds < 3600:
+        return "last_job.age_minutes", seconds // 60
+    if seconds < 86400:
+        return "last_job.age_hours", seconds // 3600
+    return "last_job.age_days", seconds // 86400
+
+
+@router.get("/projects/{name}/last-job", response_class=HTMLResponse)
+def last_job(request: Request, name: str) -> HTMLResponse:
+    """Status line of the project's newest job; empty without one."""
+    project_or_404(request, name)
+    with request.app.state.db.connect() as conn:
+        job = conn.execute(
+            """SELECT id, status, created_at,
+                      (SELECT COUNT(*) FROM results WHERE job_id = jobs.id AND status = 'inbox') AS inbox
+               FROM jobs WHERE project = ? ORDER BY created_at DESC LIMIT 1""",
+            (name,),
+        ).fetchone()
+    if job is None:
+        return HTMLResponse("")
+    age_key, age_number = age_parts(request.app.state.clock(), datetime.fromisoformat(job["created_at"]))
+    return render(request, "_last_job.html", project=name, job=dict(job), running=job["status"] in ACTIVE,
+                  age_key=age_key, age_number=age_number)
 
 
 @router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
@@ -198,6 +259,7 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
     values, references = await read_generation_form(request)
     credits = None
+    size = None
     mcp = request.app.state.mcp
     if mcp is not None:
         values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
@@ -220,9 +282,10 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
                 model = payload.pop("model")
                 prices.append(await run_in_threadpool(mcp.estimate_cost, model, payload))
             credits = None if any(price is None for price in prices) else sum(prices)
+            size = (req.count, spec.target.width, spec.target.height)
         except (ValueError, McpError):
             credits = None
-    return render(request, "_price.html", credits=credits)
+    return render(request, "_price.html", credits=credits, size=size)
 
 
 @router.post("/projects/{name}/generate", response_model=None)
@@ -250,7 +313,8 @@ async def submit_generation(request: Request, name: str) -> Response:
     request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
     target = f"/jobs/{job_id}"
     if request.headers.get("hx-request"):
-        return Response(status_code=200, headers={"HX-Redirect": target})
+        event = {"job-started": {"id": job_id, "url": target, "token": uuid.uuid4().hex}}
+        return Response(status_code=204, headers={"HX-Trigger": json.dumps(event)})
     return RedirectResponse(target, status_code=303)
 
 

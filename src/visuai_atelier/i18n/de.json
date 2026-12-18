@@ -252,5 +252,11 @@
   "details.references": "Referenzen",
   "details.use_reference": "Als Referenz nutzen",
   "details.repeat": "Nochmal mit diesen Einstellungen",
-  "details.job": "Auftrag öffnen"
+  "details.job": "Auftrag öffnen",
+  "last_job.age_now": "gerade eben",
+  "last_job.age_minutes": "vor {n} Min",
+  "last_job.age_hours": "vor {n} Std",
+  "last_job.age_days": "vor {n} Tg",
+  "last_job.inbox": "{count} im Eingang",
+  "generate.from_job_missing": "Weggelassen, nicht mehr im Projekt: {paths}"
 }

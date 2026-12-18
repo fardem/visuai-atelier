@@ -1,3 +1,4 @@
-{% if credits is not none %}<span>{{ t('generate.price') }}: {{ credits }} {{ t('credits') }} ({{ credits | usd(3) }})</span>
+{% if credits is not none %}<span>≈ {{ credits }} {{ t('credits') }} · {{ credits | usd(3) }}</span>
+{% if size %}<span class="muted">{{ size[0] }} × {{ size[1] }} × {{ size[2] }}</span>{% endif %}
 <input type="hidden" name="estimated_credits" value="{{ credits }}">{% else %}<span class="muted">{{ t('generate.price_unknown') }}</span>
 <input type="hidden" name="estimated_credits" value="">{% endif %}

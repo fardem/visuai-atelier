@@ -252,5 +252,11 @@
   "details.references": "References",
   "details.use_reference": "Use as reference",
   "details.repeat": "Repeat with these settings",
-  "details.job": "Open job"
+  "details.job": "Open job",
+  "last_job.age_now": "just now",
+  "last_job.age_minutes": "{n} min ago",
+  "last_job.age_hours": "{n} h ago",
+  "last_job.age_days": "{n} d ago",
+  "last_job.inbox": "{count} in the inbox",
+  "generate.from_job_missing": "Left out, no longer in the project: {paths}"
 }

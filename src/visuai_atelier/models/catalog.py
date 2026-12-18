@@ -81,6 +81,15 @@ def model_by_key(key: str) -> CatalogModel:
     return found[1]
 
 
+def model_key_for(family: str, variant: str) -> tuple[str, str] | None:
+    """(provider key, model key) of a stored family and variant; None for a model the catalog no longer has."""
+    for provider in PROVIDERS:
+        for model in provider.models:
+            if model.family == family and model.variant == variant:
+                return provider.key, model.key
+    return None
+
+
 def resolve_choice(provider: str, model: str, channel: str) -> Choice:
     """A valid choice close to the given one, for showing the form.
 

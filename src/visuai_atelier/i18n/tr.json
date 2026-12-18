@@ -252,5 +252,11 @@
   "details.references": "Referanslar",
   "details.use_reference": "Referans olarak kullan",
   "details.repeat": "Bu ayarlarla tekrarla",
-  "details.job": "İşi aç"
+  "details.job": "İşi aç",
+  "last_job.age_now": "az önce",
+  "last_job.age_minutes": "{n} dk önce",
+  "last_job.age_hours": "{n} sa önce",
+  "last_job.age_days": "{n} gün önce",
+  "last_job.inbox": "gelen kutusunda {count}",
+  "generate.from_job_missing": "Çıkarıldı, projede artık yok: {paths}"
 }
