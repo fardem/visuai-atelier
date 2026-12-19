@@ -564,6 +564,49 @@
   /* ---- Library: view, filter, folder, sort, page size, pages ---- */
 
   // The server answers with the whole library for one page; a later request makes an earlier answer void.
+  // htmx.swap keeps the focus only on elements with an id; chip, radio and page button are found again by role.
+  function libraryFocus(shelf) {
+    var active = document.activeElement;
+    if (!active || active.id || !shelf.contains(active)) {
+      return null;
+    }
+    var chip = active.closest("[data-chip]");
+    if (chip) {
+      return {
+        chip: chip.getAttribute("data-chip"),
+        open: chip.querySelector(":scope > .chip-button").getAttribute("aria-expanded") === "true",
+        radio: active.type === "radio" ? active.name : null,
+      };
+    }
+    if (active.type === "radio") {
+      return { radio: active.name };
+    }
+    if (active.hasAttribute("data-page")) {
+      return { step: Array.prototype.indexOf.call(shelf.querySelectorAll(".pager-step"), active) };
+    }
+    return null;
+  }
+
+  function restoreLibraryFocus(shelf, state) {
+    var target;
+    if (state.chip) {
+      var button = shelf.querySelector('[data-chip="' + state.chip + '"] > .chip-button');
+      if (button && state.open) {
+        button.click(); // ui.js opens the panel and keeps track of it
+      }
+      target = state.radio && button ? button.parentNode.querySelector('input[name="' + state.radio + '"]:checked') : null;
+      target = target || button;
+    } else if (state.radio) {
+      target = shelf.querySelector('input[name="' + state.radio + '"]:checked');
+    } else {
+      var step = state.step === -1 ? null : shelf.querySelectorAll(".pager-step")[state.step];
+      target = step && !step.disabled ? step : shelf.querySelector('.pager [aria-current="page"]');
+    }
+    if (target) {
+      target.focus();
+    }
+  }
+
   function loadLibrary(page) {
     var shelf = library();
     if (!shelf) {
@@ -592,7 +635,11 @@
       })
       .then(function (html) {
         if (seq === librarySeq && library()) {
+          var focus = libraryFocus(library());
           htmx.swap(library(), html, { swapStyle: "outerHTML" }); // keeps focus and caret of #library-search
+          if (focus && library()) {
+            restoreLibraryFocus(library(), focus);
+          }
           refresh(false);
         }
       })

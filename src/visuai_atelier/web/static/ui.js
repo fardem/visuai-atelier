@@ -266,7 +266,7 @@
   }
 
   // The input event lets htmx ask for a new file name.
-  function choose(value) {
+  function chooseEntry(value) {
     var field = combo.field;
     closeCombo();
     field.value = value;
@@ -295,7 +295,7 @@
   document.addEventListener("click", function (event) {
     var item = combo && event.target.closest ? event.target.closest(".combo-panel [role=option]") : null;
     if (item && combo.panel.contains(item)) {
-      choose(item.getAttribute("data-value"));
+      chooseEntry(item.getAttribute("data-value"));
     } else if (event.target.matches && event.target.matches("input[data-combobox]") && !combo) {
       showCombo(event.target, false);
     }
@@ -339,7 +339,7 @@
     } else if (event.key === "Enter" && combo.active !== -1) {
       event.preventDefault();
       event.stopPropagation();
-      choose(combo.panel.querySelectorAll("[role=option]")[combo.active].getAttribute("data-value"));
+      chooseEntry(combo.panel.querySelectorAll("[role=option]")[combo.active].getAttribute("data-value"));
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
