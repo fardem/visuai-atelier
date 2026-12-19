@@ -88,7 +88,10 @@
 
   function notSelectedText(count) {
     var max = maximum();
-    return max === 0 ? fill(texts.notSelectedNoReferences, { count: count })
+    if (max === 0) {
+      return fill(texts.notSelectedNoReferences, { count: count });
+    }
+    return max === 1 ? fill(texts.notSelectedOne, { count: count })
       : fill(texts.notSelected, { count: count, max: max });
   }
 

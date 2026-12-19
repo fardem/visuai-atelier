@@ -106,7 +106,7 @@ def test_qwen2_21_9_without_reference_asks_16_9():
 def test_qwen2_two_references_refused():
     with pytest.raises(UserError) as exc:
         get_adapter("qwen-image-2").build_payloads(spec("qwen-image-2", reference_urls=URLS))
-    assert exc.value.key == "error.too_many_references"
+    assert exc.value.key == "error.too_many_references_one"
 
 
 def test_qwen2_count_one_task_each():

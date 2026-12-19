@@ -270,6 +270,13 @@ def test_checked_options_refuses_references_for_a_model_without_references():
     assert error.value.key == "error.no_references"
 
 
+def test_checked_options_names_a_limit_of_one_reference_in_the_singular():
+    caps = Capabilities(max_references=1, max_prompt_chars=100, max_count=1, settings=())
+    with pytest.raises(UserError) as error:
+        checked_options(caps, spec(reference_urls=("https://a.example/r1.png", "https://a.example/r2.png")))
+    assert error.value.key == "error.too_many_references_one"
+
+
 def test_stored_gpt26_job_builds_the_same_payload():
     [payload] = get_adapter("gpt-image-2.6").build_payloads(
         spec(variant="flare", count=2, options={"quality": "max", "complexity": "high"}))

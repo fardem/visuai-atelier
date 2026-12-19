@@ -51,8 +51,8 @@ def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:
     if spec.reference_urls and caps.max_references == 0:
         raise UserError("this model takes no reference images", "error.no_references")
     if len(spec.reference_urls) > caps.max_references:
-        raise UserError(f"at most {caps.max_references} reference images", "error.too_many_references",
-                        max=caps.max_references)
+        key = "error.too_many_references_one" if caps.max_references == 1 else "error.too_many_references"
+        raise UserError(f"at most {caps.max_references} reference images", key, max=caps.max_references)
     if not 1 <= spec.count <= caps.max_count:
         raise UserError(f"count must be 1 to {caps.max_count}", "error.count", max=caps.max_count)
     settings = {setting.name: setting for setting in caps.settings}

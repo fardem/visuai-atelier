@@ -1713,6 +1713,40 @@ def test_model_without_references_shows_its_own_texts(web, monkeypatch):
     assert re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1) == t("en", "generate.no_references")
 
 
+def test_model_with_one_reference_uses_the_singular(web):
+    fields = model_fields(web, provider="alibaba", model="qwen-image-2")
+    row = re.search(r'<div id="model-row"[^>]*>', fields, re.S).group(0)
+    assert 'data-max-references="1"' in row
+    assert (re.search(r'data-limit-text="([^"]*)"', row).group(1)
+            == "At most 1 reference. Remove it to choose another.")
+    assert (re.search(r'data-over-references-text="([^"]*)"', row).group(1)
+            == "This model takes at most 1 reference. Remove {extra}.")
+    assert "up to 1 reference · up to 10 images · prompt up to 800 characters" in fields
+    (web.project / "References" / "second.png").write_bytes(png_bytes())
+    response = web.client.post("/projects/Film/generate", data=form(
+        provider="alibaba", model="qwen-image-2", channel="standard", quality="", complexity="",
+        references=["References/sheet.png", "References/second.png"]))
+    assert response.status_code == 400
+    page = response.text
+    assert "Choose at most 1 reference." in page
+    assert (re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1)
+            == "At most 1 reference. Remove it to choose another.")
+    texts = json.loads(re.search(r'<script type="application/json" id="generate-texts">(.*?)</script>', page,
+                                 re.S).group(1))
+    assert texts["notSelectedOne"] == "{count} not selected: this model takes at most 1 reference."
+    assert "1 references" not in page
+    assert web.reapi.submits == []
+
+
+@pytest.mark.parametrize("lang,info,error", [
+    ("de", "bis 1 Referenz · bis 10 Bilder", "Höchstens 1 Referenz auswählen."),
+    ("tr", "en fazla 1 referans · en fazla 10 görsel", "En fazla 1 referans seçin.")])
+def test_one_reference_texts_translated(web, lang, info, error):
+    web.client.post("/language", data={"lang": lang})
+    assert info in model_fields(web, provider="alibaba", model="qwen-image-2")
+    assert Translator().t(lang, "error.too_many_references_one") == error
+
+
 def test_no_reference_model_page_has_its_not_selected_text(web, monkeypatch):
     use_no_reference_model(monkeypatch)
     page = web.client.post("/projects/Film/generate", data=form(provider="test", model="test-norefs",
