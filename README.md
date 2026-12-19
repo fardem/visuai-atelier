@@ -51,6 +51,10 @@ Each result leaves three files in the project:
 
 The Library has two tabs: References lists the images in `References/` and `Images/`, Recent the 60 newest of `References/`, `Images/` and `Inbox/`. Filter and Folder narrow the list.
 
+- Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. Images from `References/` stand before those from `Images/`.
+- Per page: 25, 50 (default) or 100, with pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
+- A chosen reference stays in the row when its tile is on another page.
+
 - A click on an image adds it to the reference row; a second click removes it.
 - Upload, the `+` tile (Choose files) and files dragged from the file manager onto the card or the Library go into `References/` and join the row.
 - PNG, JPEG and WebP only, checked by content. If one file is not an image or the upload is larger than `UPLOAD_MAX_MB` in total, nothing is stored and a message names the reason.
@@ -92,11 +96,11 @@ The gallery manages the image files of a project, also from outside the home net
 
 - The folder tree also links to Inbox and Trash.
 - The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
-- Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small. Sort and View are kept.
+- Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small; Per page: 25, 50 or 100, counted across the sections. Sort, View and Per page are kept.
 - Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
 - Upload (button, or drop files anywhere on the page) puts images into the open folder, with the rules of the [Library upload](#library-and-large-view).
 - New folder creates one folder in the open folder. Folder names follow the rules for project names.
-- Ticked images (Select all works per section) open the selection bar: Move to, Use as reference, Delete.
+- Ticked images (Select all works per section, on the shown page) open the selection bar: Move to, Use as reference, Delete.
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
 - Rename keeps the extension.
 - Delete asks first. The images go into the project's trash, and the notice offers Undo.
@@ -296,7 +300,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.12.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.12.1"}` with the running version.
 
 ### First user and forgotten password
 
@@ -439,7 +443,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.12.0"`.
+   The answer contains `"version":"0.12.1"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -467,7 +471,7 @@ cp .env-0.8.0 .env
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 

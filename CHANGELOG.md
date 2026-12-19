@@ -4,6 +4,26 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.12.1] - 2026-12-19
+
+Wide screens, pages and sorting in the Library and the Gallery. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- Library: **Sort** (Newest first, Oldest first, Name A–Z, Name Z–A) and **Per page** (25, 50, 100). Pages below the tiles with "1–50 of 120". Sort is kept as `ui.library_sort`. Recent stays newest first and hides Sort.
+- Gallery: **Per page** next to View, and pages below the images. A section names its total on every page; Select all ticks the images of the page.
+- **Per page** is one setting for the Library and the Gallery (`ui.page_size`, default 50).
+- Route `GET /projects/{name}/library` with `view`, `folder`, `q`, `sort`, `page`, `size`.
+
+### Changed
+
+- Pages use up to 2560 px of width instead of 1400 px. Settings stay at 1400 px.
+- Generate from 1100 px: the job card takes 45 % of the width (at least 600 px), the prompt at least 40 % of the window height. Chosen references are 96 px instead of 56 px.
+- Library tiles are at least 190 px wide instead of 138 px. Names in the Library and the Gallery stand on one line and end in "…"; the full name shows on hover.
+- Images in Library and Gallery tiles sit in a 4:3 frame instead of a square one.
+- Filter, Folder and the pages of the Library, and the Gallery filter, are answered by the server: only one page of tiles is sent.
+- Settings: two columns, each a stack of cards. Left: reAPI, Account, Folder template. Right: Server, Test public link. Recent public access below, full width.
+
 ## [0.12.0] - 2026-12-18
 
 Nine models from Alibaba and Kuaishou. No changes to `.env` or `docker-compose.yml` are needed. The steps from 0.8.0 to this version are in `README.md`, [Upgrading from 0.8](README.md#upgrading-from-08).
