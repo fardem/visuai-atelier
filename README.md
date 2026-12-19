@@ -445,7 +445,29 @@ At the first start the database is migrated from version 3 to 5. Migrations only
 
 `.env` and `docker-compose.yml` need no other change. The comment "The app has no login of its own" in an old `docker-compose.yml` is outdated and has no effect. The Alibaba and Kuaishou models need no setting; they appear in the model chip.
 
-Back to 0.8.0: stop the app with `docker compose stop` and run `git checkout` with the commit from step 1. Replace `data` with `data-0.8.0` and `.env` with `.env-0.8.0`. Start with `docker compose up -d --build`. Jobs since the upgrade are then missing from the database; their images stay on the share.
+Back to 0.8.0 (`<commit>` is the commit from step 1; as root, leave out `sudo`):
+
+```bash
+docker compose stop
+```
+
+```bash
+git checkout <commit>
+```
+
+```bash
+sudo rm -rf data && sudo cp -a data-0.8.0 data
+```
+
+```bash
+cp .env-0.8.0 .env
+```
+
+```bash
+docker compose up -d --build
+```
+
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
