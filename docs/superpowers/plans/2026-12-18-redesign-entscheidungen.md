@@ -73,6 +73,23 @@ falls die Entscheidung falsch war.
 | R-Z | Die README nennt die Großansicht „Large view“ wie `en.json`. Die Einstellungsseite wird ganz aufgenommen, mit den Pfaden aus Docker (`/atelier/base`, `/atelier/data`). Alle Screenshots stammen aus einem Datenstand. | eine weitere Aufnahmerunde |
 | R-AA | Die Korrekturrunde nimmt jeden Befund der Prüfung, auch die kleinen. Das Häkchen, das auf dem Handy in der kleinen Galerieansicht den Umbenennen-Knopf überdeckte, wird in einem eigenen Commit behoben. | eine etwas größere Runde |
 
+### 0.12.0 Modelle (Alibaba, Kuaishou)
+
+| Nr. | Entscheidung | Kosten, falls falsch |
+|---|---|---|
+| M1 | Die Upgrade-Anleitung von 0.8 steht als Abschnitt „Upgrading from 0.8“ in der README, auf Englisch. | eine deutsche Fassung fehlt |
+| M2 | Nach sauberem Review und 1511 grünen Tests wird `main` auf den Branch vorgespult und gepusht, weil der Server aus `main` baut. | ein Revert |
+| M3 | Der Hinweis in der Bibliothek erscheint auch bei Modellen ohne Referenzen (`generate.js`: `note.hidden = !full`). | eine Zeile |
+| M4 | Eigene Texte für „nicht gewählt“ bei Modellen ohne Referenzen und Einzahl-Texte bei Modellen mit genau einer Referenz (Qwen Image 2). | einige Schlüssel mehr |
+| M5 | Doku und Upgrade-Anleitung (Aufgaben 7 und 8) in einem Durchgang mit einem Review. | ein größeres Review |
+| M6 | Bei Z-Image mit gewählten Referenzen bleiben beide Hinweise stehen, in der Bibliothek und in der Referenzzeile. | ein doppelter Satz auf dem Handy |
+| M7 | Einstellungswerte bleiben beim Modellwechsel erhalten. Qwen Image 2.1 zeigt nach Qwen Image 3.0 Pro deshalb „off“. | einmal von Hand umstellen |
+| M8 | Die Prompt-Verbesserung der Alibaba-Modelle heißt intern `prompt_extend`, die Oberfläche nennt sie weiter „Prompt enhancement“. Sonst kam „off“ zu MiniMax H3, das „off“ mit Referenzen ablehnt. | ein Schlüssel mehr |
+| M9 | Die Referenzzeile zeigt bei Modellen ohne Referenzen „This model takes no reference images.“ | eine kleine Verzweigung |
+| M10 | Kling: Kantenlänge ab 300 px und Seitenverhältnis 2:5 bis 5:2 der Referenzen werden nicht vorab geprüft. reAPI lehnt solche Aufträge mit eigener Meldung ab. | ein gescheiterter Auftrag |
+| M11 | Der Rückweg auf 0.8.0 hat fertige Befehle und löscht `data` vor dem Zurückkopieren, wegen `atelier.db-wal` und `atelier.db-shm`. | vier Zeilen mehr |
+| M12 | Gespeicherte Werte unter dem alten Namen `prompt_enhancement` werden nicht umbenannt. Nur Testdaten vor 0.12.0 hatten ihn. | ein Testauftrag scheitert mit `error.option` |
+
 ## Offen gelassen
 
 Die Schlussprüfung hat jede zurückgestellte Kleinigkeit der drei Stufen einzeln bewertet. Was „vor dem Abschluss beheben“
@@ -94,3 +111,8 @@ hieß, ist behoben. Offen bleibt:
   Abschnitts; `render()` liest die Projektliste bei jedem Fragment; `save_result` reserviert den Namen nicht; ein
   verworfenes Eingangsbild lässt sein Original in `_original/` und sein JSON in `_meta/` zurück; Hostnamen, die auf
   private Adressen zeigen, passieren die Prüfung der reAPI-Adresse.
+- **0.12.0:** Türkischer Text `generate.reference_limit_one` („onu çıkarın“) von Muttersprachler prüfen lassen.
+  Testlücken: Qwen Image 2.1 mit mehr als 10 Referenzen, Varianten `pro` bei Qwen 2.1 und 2, Referenzgrenzen im
+  Wan-Test. Kleinigkeiten im Code: flache Kopie der Qwen-2.1-Aufträge (`image_urls` geteilt), Platzhalter `0` in der
+  Z-Image-Basisklasse, `30 * 1024 * 1024` in `kling.py` statt `30 * MB`, feste Anbieterlisten in zwei Tests, doppelte
+  Anbieter-ID `test` in `tests/fake_models.py`.
