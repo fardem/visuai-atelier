@@ -349,7 +349,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 |---|---|---|
 | 2.7, 16:9 `2k` | 2048×1152 | 25 |
 | 2.7, 16:9 `1k`, 2 Referenzen | 1280×720 | 25 |
-| 2.7, `size: "1920*1080"`, mit 1 Referenz, `"1024*768"` | genau so groß | je 25 |
+| 2.7, `size: "1920*1080"` / mit 1 Referenz / `"1024*768"` | genau so groß | je 25 |
 | 2.7, `size: "3840*2160"` | abgelehnt: Fehler 80003 „exceeds the limit for t2i … 4194304 (2K)“ | 0 |
 | 2.7 Pro, 16:9 + `resolution: "4k"` | 2048×1152 | 62 |
 | 2.7 Pro, `size: "3840*2160"` | 3840×2160 | 62 |
@@ -377,7 +377,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 - Größe im Atelier: Pro exakte Pixel mit Kante bis 2560; 4K UHD geht als 2560×1440 hinaus und wird hochgerechnet. Z-Image nur Seitenverhältnis; 21:9 geht als 16:9 hinaus und wird zugeschnitten.
 - Grenze für „hochgerechnet“: Pro 6.553.600 Pixel, Z-Image 921.600 (1280×720).
 - Prompt-Verbesserung bei Pro (`prompt_extend`, Vorgabe aus).
-- Bei beiden zeigt die Bibliothek „Dieses Modell nimmt keine Referenzbilder.“ statt des Referenzlimits. Gewählte Referenzen sperren „Generieren“ wie ein überschrittenes Limit; das Atelier entfernt keine.
+- Bei beiden zeigt die Bibliothek „Dieses Modell nimmt keine Referenzbilder.“ statt des Referenzlimits. Die Referenzzeile zeigt denselben Satz statt des Hinweises zur Auswahl. Gewählte Referenzen sperren „Generieren“ wie ein überschrittenes Limit; das Atelier entfernt keine.
 
 ### Kling Image 4 (Kuaishou)
 

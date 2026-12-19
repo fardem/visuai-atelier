@@ -9,7 +9,7 @@ from ..errors import UserError
 from . import Capabilities, GenerationSpec, checked_options
 from .sizes import smallest_tier
 
-# Largest pixel counts of the 2k and 4k level, measured on 18.12.2026
+# 2k up to 2048×2048 pixels, else 4k; 16:9 2k measured 2720×1536 on 18.12.2026
 KLING_LEVEL_PIXELS = {"2k": 4_194_304, "4k": 16_777_216}
 
 

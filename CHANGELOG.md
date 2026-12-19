@@ -13,7 +13,7 @@ Nine models from Alibaba and Kuaishou. No changes to `.env` or `docker-compose.y
 - Provider Alibaba: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2.1, Qwen Image 2, Wan 2.7 Image Pro, Wan 2.7 Image, Z-Image Pro and Z-Image, one channel each. Limits per model are in `README.md` (Models), values and test jobs in `docs/concept.md` §7.
 - Provider Kuaishou: Kling Image 4, one channel. WebP references are handed over as PNG.
 - Setting Thinking mode (on, off) for Wan 2.7 Image and Image Pro. Setting Prompt enhancement for Qwen Image 3.0, 3.0 Pro and 2.1 and Z-Image Pro.
-- Z-Image and Z-Image Pro take no reference images. The Library shows "This model takes no reference images."; chosen references block Generate until they are removed.
+- Z-Image and Z-Image Pro take no reference images. The Library and the reference row show "This model takes no reference images."; chosen references block Generate until they are removed.
 
 ### Changed
 
