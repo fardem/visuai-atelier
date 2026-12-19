@@ -9,7 +9,7 @@ from PIL import Image, UnidentifiedImageError
 from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
-from .gallery import SUBFOLDER_DEPTH, is_image_name, list_folder
+from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, sorted_images
 from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
 
 RECENT_LIMIT = 60
@@ -60,9 +60,10 @@ def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
     return sorted(found, key=lambda image: image.mtime, reverse=True)
 
 
-def reference_library(settings: Settings, project: Path) -> list[LibraryImage]:
-    """Images of the references and images folders, references first, newest first within each."""
-    return _scan(settings, project, settings.folder_references) + _scan(settings, project, settings.folder_images)
+def reference_library(settings: Settings, project: Path, sort: str = SORTS[0]) -> list[LibraryImage]:
+    """Images of the references and images folders, references first, sorted within each."""
+    return (sorted_images(_scan(settings, project, settings.folder_references), sort)
+            + sorted_images(_scan(settings, project, settings.folder_images), sort))
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT) -> list[LibraryImage]:
@@ -70,6 +71,13 @@ def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT)
     images = [image for top in (settings.folder_references, settings.folder_images, settings.folder_inbox)
               for image in _scan(settings, project, top)]
     return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
+
+
+def filter_library(images: list[LibraryImage], folder: str, query: str) -> list[LibraryImage]:
+    """Images of one folder (all for ""), whose name or folder contains the query, without case."""
+    needle = query.strip().casefold()
+    return [image for image in images
+            if (not folder or image.folder == folder) and needle in f"{image.name} {image.folder}".casefold()]
 
 
 def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:

@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -14,12 +15,14 @@ from starlette.concurrency import run_in_threadpool
 from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
+from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
-from ..library import library_folders, recent_library, reference_library
+from ..library import filter_library, library_folders, recent_library, reference_library
 from ..models import GenerationSpec, get_adapter
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
+from ..paging import PAGE_SIZES, page_of, page_size
 from ..projects import NotFound, project_dir
 from ..reapi.mcp import McpError
 from .deps import TEMPLATES, age_parts, current_language, json_error, render, wants_json
@@ -135,6 +138,37 @@ def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
     }
 
 
+LIBRARY_VIEWS = ("refs", "recent")  # first = default
+
+
+def library_context(request: Request, name: str, project: Path, view: str, folder: str, query: str,
+                    number: object) -> dict[str, Any]:
+    """What _library.html needs for one page of one view; unknown values fall back to the first."""
+    settings = request.app.state.settings
+    db = request.app.state.db
+    sort = db.get_setting("ui.library_sort")
+    sort = sort if sort in SORTS else SORTS[0]
+    view = view if view in LIBRARY_VIEWS else LIBRARY_VIEWS[0]
+    refs = reference_library(settings, project, sort)
+    recent = recent_library(settings, project)
+    folders = library_folders(refs)
+    folder = folder if folder in dict(folders) else ""
+    found = filter_library(refs if view == "refs" else recent, folder, query)
+    page = page_of(len(found), number, page_size(db.get_setting("ui.page_size")))
+    return {
+        "library_view": view,
+        "library_images": found[page.start:page.end],
+        "library_counts": {"refs": len(refs), "recent": len(recent)},
+        "library_folders": folders,
+        "library_folder": folder,
+        "library_query": query,
+        "library_sort": sort,
+        "sorts": SORTS,
+        "library_page": page,
+        "page_sizes": PAGE_SIZES,
+    }
+
+
 def generate_page(
     request: Request,
     name: str,
@@ -154,7 +188,6 @@ def generate_page(
         values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
     fields = model_fields_context(dict(values))
-    library_refs = reference_library(request.app.state.settings, project)
     return render(
         request,
         "generate.html",
@@ -162,9 +195,7 @@ def generate_page(
         project=name,
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
-        library_refs=library_refs,
-        library_recent=recent_library(request.app.state.settings, project),
-        library_folders=library_folders(library_refs),
+        **library_context(request, name, project, "refs", "", "", 1),
         references_folder=request.app.state.settings.folder_references,
         max_references=fields["choice"].capabilities.max_references,
         can_generate=request.app.state.jobs.client is not None,
@@ -204,6 +235,21 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
             missing.append(path)
     return generate_page(request, name, values=values_from_job(job), references=present, from_job=from_job,
                          missing_from_job=missing)
+
+
+@router.get("/projects/{name}/library", response_class=HTMLResponse)
+def library_part(request: Request, name: str, view: str = "", folder: str = "", q: str = "", sort: str = "",
+                 page: str = "1", size: str = "") -> HTMLResponse:
+    """The library alone, for generate.js, which also writes the limit note; a valid sort or size is kept."""
+    project = project_or_404(request, name)
+    db = request.app.state.db
+    if sort in SORTS:
+        db.set_setting("ui.library_sort", sort)
+    if size.isdecimal() and int(size) in PAGE_SIZES:
+        db.set_setting("ui.page_size", int(size))
+    return render(request, "_library.html", project=name, selected_references=[],
+                  references_folder=request.app.state.settings.folder_references,
+                  **library_context(request, name, project, view, folder, q, page))
 
 
 @router.get("/projects/{name}/last-job", response_class=HTMLResponse)

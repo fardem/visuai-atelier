@@ -2,7 +2,7 @@ import os
 
 from PIL import Image
 
-from visuai_atelier.library import LibraryImage, library_folders, recent_library, reference_library
+from visuai_atelier.library import LibraryImage, filter_library, library_folders, recent_library, reference_library
 from visuai_atelier.projects import create_project
 
 
@@ -75,3 +75,27 @@ def test_library_folders_counts():
               LibraryImage("References/a.png", "a.png", "References", 2),
               LibraryImage("References/Characters/d.png", "d.png", "References/Characters", 1)]
     assert library_folders(images) == [("References/Characters", 2), ("References", 1)]
+
+
+def test_reference_library_sorts_within_each_group(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/b.png", 300)
+    add(project, "References/a.png", 100)
+    add(project, "Images/c.png", 200)
+    assert [i.rel_path for i in reference_library(settings, project, "name")] == [
+        "References/a.png", "References/b.png", "Images/c.png"]
+    assert [i.rel_path for i in reference_library(settings, project, "oldest")] == [
+        "References/a.png", "References/b.png", "Images/c.png"]
+    assert [i.rel_path for i in reference_library(settings, project, "name_desc")] == [
+        "References/b.png", "References/a.png", "Images/c.png"]
+
+
+def test_filter_library_by_folder_and_text():
+    images = [LibraryImage("References/a.png", "a.png", "References", 1),
+              LibraryImage("Images/Shots/frame.png", "frame.png", "Images/Shots", 2),
+              LibraryImage("Images/Shots/Sub/x.png", "x.png", "Images/Shots/Sub", 3)]
+    assert filter_library(images, "Images/Shots", "") == [images[1]]
+    assert filter_library(images, "", "SHOTS") == images[1:]
+    assert filter_library(images, "", "  A.PNG ") == [images[0]]
+    assert filter_library(images, "References", "frame") == []
+    assert filter_library(images, "", "") == images

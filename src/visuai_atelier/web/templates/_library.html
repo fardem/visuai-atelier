@@ -1,4 +1,5 @@
 {% from "_icons.html" import icon_upload, icon_expand, icon_search %}
+{% from "_pager.html" import pager with context %}
 {% macro library_tile(image, group) %}{% set number = selected_references.index(image.rel_path) + 1 if image.rel_path in selected_references else '' %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
 <label class="tile pick" data-path="{{ image.rel_path }}" data-folder="{{ image.folder }}" data-name="{{ image.name }}" title="{{ image.rel_path }}">
   <input type="checkbox" class="ref-pick" value="{{ image.rel_path }}"{% if number %} checked{% endif %}>
@@ -8,21 +9,42 @@
   <span class="tile-tools"><a class="icon" href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="{{ group }}" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ image.rel_path | urlencode }}"{% if not image.in_inbox %} data-delete="/projects/{{ project | urlencode }}/images/delete" data-restore="/projects/{{ project | urlencode }}/trash/restore"{% endif %} title="{{ t('library.enlarge') }}" aria-label="{{ t('library.enlarge') }}">{{ icon_expand() }}</a></span>
 </label>
 {% endmacro %}
-<aside class="library card" aria-label="{{ t('library.title') }}">
+{% set sort_key = 'gallery.sort_' ~ library_sort %}
+<aside class="library card" aria-label="{{ t('library.title') }}" data-url="/projects/{{ project | urlencode }}/library" data-page="{{ library_page.number }}">
   <div class="library-head">
     <div class="seg">
-      <label><input type="radio" name="library-view" value="refs" checked>{{ t('library.references') }} <span class="mono">{{ library_refs | length }}</span></label>
-      <label><input type="radio" name="library-view" value="recent">{{ t('library.recent') }} <span class="mono">{{ library_recent | length }}</span></label>
+      <label><input type="radio" name="library-view" value="refs"{% if library_view == 'refs' %} checked{% endif %}>{{ t('library.references') }} <span class="mono">{{ library_counts.refs }}</span></label>
+      <label><input type="radio" name="library-view" value="recent"{% if library_view == 'recent' %} checked{% endif %}>{{ t('library.recent') }} <span class="mono">{{ library_counts.recent }}</span></label>
     </div>
-    <label class="library-search">{{ icon_search() }}<input type="search" placeholder="{{ t('library.search') }}" aria-label="{{ t('library.search') }}" autocomplete="off"></label>
+    <label class="library-search">{{ icon_search() }}<input type="search" id="library-search" name="q" value="{{ library_query }}" placeholder="{{ t('library.search') }}" aria-label="{{ t('library.search') }}" autocomplete="off"></label>
     <div class="chip folder-chip" data-chip="library-folder">
       <button type="button" class="chip-button" aria-expanded="false" aria-controls="folder-panel">
         <span class="chip-label">{{ t('library.folder') }}</span>
-        <span class="chip-value">{{ t('library.all') }}</span>
+        <span class="chip-value">{{ library_folder or t('library.all') }}</span>
       </button>
       <div class="chip-panel is-end" id="folder-panel" hidden>
-        <label><input type="radio" name="library-folder" value="" data-label="{{ t('library.all') }}" checked>{{ t('library.all') }}</label>
-        {% for folder, count in library_folders %}<label><input type="radio" name="library-folder" value="{{ folder }}" data-label="{{ folder }}">{{ folder }}<small>{{ count }}</small></label>
+        <label><input type="radio" name="library-folder" value="" data-label="{{ t('library.all') }}"{% if not library_folder %} checked{% endif %}>{{ t('library.all') }}</label>
+        {% for folder, count in library_folders %}<label><input type="radio" name="library-folder" value="{{ folder }}" data-label="{{ folder }}"{% if folder == library_folder %} checked{% endif %}>{{ folder }}<small>{{ count }}</small></label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="chip sort-chip" data-chip="library-sort"{% if library_view == 'recent' %} hidden{% endif %}>
+      <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-sort-panel">
+        <span class="chip-label">{{ t('gallery.sort') }}</span>
+        <span class="chip-value">{{ t(sort_key) }}</span>
+      </button>
+      <div class="chip-panel is-end" id="library-sort-panel" hidden>
+        {% for s in sorts %}{% set key = 'gallery.sort_' ~ s %}<label><input type="radio" name="library-sort" value="{{ s }}" data-label="{{ t(key) }}"{% if s == library_sort %} checked{% endif %}>{{ t(key) }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="chip size-chip" data-chip="library-size">
+      <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-size-panel">
+        <span class="chip-label">{{ t('paging.size') }}</span>
+        <span class="chip-value">{{ library_page.size }}</span>
+      </button>
+      <div class="chip-panel is-end" id="library-size-panel" hidden>
+        {% for n in page_sizes %}<label><input type="radio" name="library-size" value="{{ n }}" data-label="{{ n }}"{% if n == library_page.size %} checked{% endif %}>{{ n }}</label>
         {% endfor %}
       </div>
     </div>
@@ -31,13 +53,14 @@
       <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
     </form>
   </div>
-  <p class="library-full" hidden>{% if max_references == 1 %}{{ t('generate.reference_limit_one') }}{% elif max_references %}{{ t('generate.reference_limit', max=max_references) }}{% else %}{{ t('generate.no_references') }}{% endif %}</p>
-  <div class="library-grid" data-library="refs">
-    {% for image in library_refs %}{{ library_tile(image, 'refs') }}{% else %}<p class="library-empty">{{ t('library.empty') }}</p>{% endfor %}
+  <p class="library-full" hidden>{% if max_references is defined %}{% if max_references == 1 %}{{ t('generate.reference_limit_one') }}{% elif max_references %}{{ t('generate.reference_limit', max=max_references) }}{% else %}{{ t('generate.no_references') }}{% endif %}{% endif %}</p>
+  {% if not library_counts[library_view] %}<p class="library-empty">{{ t('library.empty') }}</p>
+  {% elif not library_images %}<p class="library-none">{{ t('library.no_match') }}</p>
+  {% else %}
+  <div class="library-grid">
+    {% for image in library_images %}{{ library_tile(image, library_view) }}{% endfor %}
   </div>
-  <div class="library-grid" data-library="recent" hidden>
-    {% for image in library_recent %}{{ library_tile(image, 'recent') }}{% else %}<p class="library-empty">{{ t('library.empty') }}</p>{% endfor %}
-  </div>
-  <p class="library-none" hidden>{{ t('library.no_match') }}</p>
+  {{ pager(library_page) }}
+  {% endif %}
   <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
 </aside>

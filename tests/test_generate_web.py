@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -1388,6 +1389,16 @@ def test_count_grid_stops_at_the_model_maximum(web, monkeypatch):
     assert checked(page, "count") == "2"
 
 
+def library_part(web, **params) -> str:
+    response = web.client.get("/projects/Film/library", params=params)
+    assert response.status_code == 200
+    return response.text
+
+
+def library_paths(html: str) -> list[str]:
+    return re.findall(r'<label class="tile pick" data-path="([^"]*)"', html)
+
+
 def test_library_tabs_and_tiles(web):
     (web.project / "Images" / "Shots").mkdir()
     (web.project / "Images" / "Shots" / "frame.png").write_bytes(png_bytes())
@@ -1396,13 +1407,110 @@ def test_library_tabs_and_tiles(web):
     seg = re.search(r'<div class="seg"[^>]*>(.*?)</div>', library, re.S).group(1)
     assert re.search(r'References\s*<span class="mono">2</span>', seg)
     assert re.search(r'Recent\s*<span class="mono">2</span>', seg)
-    refs = library[library.index('data-library="refs"'):library.index('data-library="recent"')]
-    tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', refs).group(0)
+    assert checked(library, "library-view") == "refs"
+    tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', library).group(0)
     assert 'data-folder="References"' in tile and 'data-name="sheet.png"' in tile
-    assert 'data-path="Images/Shots/frame.png"' in library[library.index('data-library="recent"'):]
-    assert library.count('class="ref-badge"') == 4 and library.count("data-lightbox=") == 4
-    assert re.search(r'<input type="search"', library) and 'type="file" name="files" multiple' in library
+    assert library_paths(library) == ["References/sheet.png", "Images/Shots/frame.png"]
+    assert library.count('class="ref-badge"') == 2 and library.count("data-lightbox=") == 2
+    assert re.search(r'<input type="search" id="library-search" name="q" value=""', library)
+    assert 'type="file" name="files" multiple' in library
     assert radio_values(library, "library-folder") == ["", "References", "Images/Shots"]
+    assert radio_values(library, "library-sort") == ["newest", "oldest", "name", "name_desc"]
+    assert radio_values(library, "library-size") == ["25", "50", "100"]
+    assert checked(library, "library-sort") == "newest" and checked(library, "library-size") == "50"
+    recent = library_part(web, view="recent")
+    assert checked(recent, "library-view") == "recent"
+    assert set(library_paths(recent)) == {"References/sheet.png", "Images/Shots/frame.png"}
+
+
+# --- library pages, sorting and filter ------------------------------------------------------------
+
+
+def test_library_route_returns_only_the_library(web):
+    html = library_part(web)
+    assert html.lstrip().startswith('<aside class="library card"') and html.rstrip().endswith("</aside>")
+    assert 'data-url="/projects/Film/library"' in html and 'data-page="1"' in html
+    assert library_paths(html) == ["References/sheet.png"]
+    assert "<html" not in html
+
+
+def test_library_route_needs_a_known_project(web):
+    assert web.client.get("/projects/Nope/library").status_code == 404
+
+
+def add_references(web, count: int, start: float = 1000.0) -> None:
+    for index in range(count):
+        path = web.project / "References" / f"r{index:02d}.png"
+        path.write_bytes(png_bytes())
+        os.utime(path, (start + index, start + index))
+
+
+def test_library_pages_with_the_chosen_size(web):
+    add_references(web, 30)
+    first = library_part(web, size="25")
+    assert len(library_paths(first)) == 25 and "1–25 of 31" in first
+    assert '<button type="button" data-page="2">2</button>' in first
+    second = library_part(web, page="2")
+    assert len(library_paths(second)) == 6 and "26–31 of 31" in second and 'data-page="2"' in second
+    assert web.app.state.db.get_setting("ui.page_size") == 25
+    assert checked(second, "library-size") == "25"
+    assert len(library_paths(library_part(web, page="99"))) == 6
+
+
+def test_library_sorts_and_keeps_the_sort(web):
+    for name, mtime in (("b.png", 300), ("a.png", 100), ("c.png", 200)):
+        path = web.project / "References" / name
+        path.write_bytes(png_bytes())
+        os.utime(path, (mtime, mtime))
+    os.utime(web.project / "References" / "sheet.png", (50, 50))
+    assert library_paths(library_part(web, sort="name")) == [
+        "References/a.png", "References/b.png", "References/c.png", "References/sheet.png"]
+    assert web.app.state.db.get_setting("ui.library_sort") == "name"
+    html = library_part(web)
+    assert checked(html, "library-sort") == "name" and library_paths(html)[0] == "References/a.png"
+    assert library_paths(library_part(web, sort="oldest"))[0] == "References/sheet.png"
+
+
+def test_library_recent_ignores_the_sort(web):
+    for name, mtime in (("b.png", 300), ("a.png", 100)):
+        path = web.project / "Images" / name
+        path.write_bytes(png_bytes())
+        os.utime(path, (mtime, mtime))
+    os.utime(web.project / "References" / "sheet.png", (50, 50))
+    html = library_part(web, view="recent", sort="name")
+    assert library_paths(html) == ["Images/b.png", "Images/a.png", "References/sheet.png"]
+    assert re.search(r'<div class="chip sort-chip" data-chip="library-sort" hidden>', html)
+    assert not re.search(r'data-chip="library-sort" hidden', library_part(web, view="refs"))
+
+
+def test_library_filter_folder_and_no_match(web):
+    (web.project / "Images" / "Shots").mkdir()
+    (web.project / "Images" / "Shots" / "frame.png").write_bytes(png_bytes())
+    found = library_part(web, q="FRAME")
+    assert library_paths(found) == ["Images/Shots/frame.png"]
+    assert 'id="library-search" name="q" value="FRAME"' in found
+    assert library_paths(library_part(web, q="shots")) == ["Images/Shots/frame.png"]
+    in_folder = library_part(web, folder="Images/Shots")
+    assert library_paths(in_folder) == ["Images/Shots/frame.png"] and checked(in_folder, "library-folder") == "Images/Shots"
+    unknown = library_part(web, folder="Nope")
+    assert checked(unknown, "library-folder") == "" and len(library_paths(unknown)) == 2
+    none = library_part(web, q="zzz")
+    assert library_paths(none) == [] and '<p class="library-none">' in none and "library-empty" not in none
+
+
+def test_library_empty_view_says_so(web):
+    (web.project / "References" / "sheet.png").unlink()
+    html = library_part(web)
+    assert '<p class="library-empty">' in html and "library-none" not in html
+
+
+def test_library_ignores_nonsense_parameters(web):
+    html = library_part(web, view="x", page="abc", size="7", sort="x", folder="../..")
+    assert checked(html, "library-view") == "refs" and checked(html, "library-sort") == "newest"
+    assert checked(html, "library-size") == "50" and checked(html, "library-folder") == ""
+    assert library_paths(html) == ["References/sheet.png"]
+    assert web.app.state.db.get_setting("ui.page_size") is None
+    assert web.app.state.db.get_setting("ui.library_sort") is None
 
 
 def test_selected_references_render_in_order(web):

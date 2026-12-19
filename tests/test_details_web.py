@@ -67,7 +67,8 @@ def test_lightbox_dialog_is_on_every_page(client, path):
 def test_library_tiles_open_the_lightbox(web):
     page = web.client.get("/projects/Film/generate").text
     library = page[page.index('<aside class="library'):page.index("</aside>")]
-    links = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', library)
+    recent = web.client.get("/projects/Film/library", params={"view": "recent"}).text
+    links = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', library + recent)
     assert len(links) == 2  # sheet.png under References and under Recent
     for link in links:
         assert 'href="/files/Film/References/sheet.png"' in link
@@ -78,8 +79,7 @@ def test_library_tiles_open_the_lightbox(web):
 
 def test_library_inbox_images_cannot_be_deleted_from_the_lightbox(web):
     wait_final(web.app, generate(web))
-    page = web.client.get("/projects/Film/generate").text
-    recent = page[page.index('data-library="recent"'):page.index("</aside>")]
+    recent = web.client.get("/projects/Film/library", params={"view": "recent"}).text
     link = re.search(r'<a [^>]*href="/files/Film/Inbox/[^"]*"[^>]*>', recent).group(0)
     assert "data-lightbox=" in link and "data-delete" not in link
 

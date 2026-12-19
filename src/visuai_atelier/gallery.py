@@ -6,10 +6,12 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Protocol
 
 from PIL import Image, ImageOps
 
@@ -92,7 +94,12 @@ def natural_key(name: str) -> tuple[tuple[int, int | str], ...]:
     return tuple((1, int(part)) if part.isdigit() else (0, part) for part in re.split(r"(\d+)", name.casefold()))
 
 
-def _sorted_images(images: list[ImageEntry], sort: str) -> list[ImageEntry]:
+class Sortable(Protocol):
+    name: str
+    mtime: float
+
+
+def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
     if sort == "oldest":
         return sorted(images, key=lambda image: (image.mtime, natural_key(image.name)))
     if sort in ("name", "name_desc"):
@@ -128,7 +135,7 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
                                          mtime=stat.st_mtime))
         if images:
             sub = current[len(top.rel) + 1:] if top.rel else current
-            sections.append(Section(rel=current, sub=sub, images=_sorted_images(images, sort)))
+            sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort)))
     # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
     sections.sort(key=lambda section: (section.rel != top.rel, tuple(map(natural_key, section.rel.split("/")))))
     return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
