@@ -264,7 +264,8 @@ def test_trash_tiles_open_the_lightbox(web):
     assert 'data-lightbox="trash"' in inbox and "data-delete" not in inbox
     assert '<a href="/projects/Film/inbox">from Inbox</a>' in inbox
     panel = web.client.get("/projects/Film/details", params={"path": f"{DAY}/Inbox/{JOB[:8]}_1.png", "from": "trash"})
-    assert f"<dd>{JOB[:8]}_1.png</dd>" in panel.text and "<dd>Inbox</dd>" in panel.text
+    assert f'<span class="details-name-text">{JOB[:8]}_1.png</span>' in panel.text and "<dd>Inbox</dd>" in panel.text
+    assert "data-rename-open" not in panel.text
     assert f'href="/jobs/{JOB}"' in panel.text  # the meta file stayed in the meta folder
     assert "/discard" not in panel.text and "/save" not in panel.text
 

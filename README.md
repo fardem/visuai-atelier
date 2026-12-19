@@ -67,6 +67,7 @@ The Large view opens from every image tile: ⤢ (Show large) on a Library image,
 The actions depend on the page:
 
 - Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
+- Rename (pencil next to the name): for images in `References/`, `Images/` and their subfolders. The extension stays.
 - Inbox: the same actions without Delete, plus the Keep form and Discard in the details. After Keep or Discard the next image opens.
 - Trash: no Use as reference, no Repeat with these settings and no Delete.
 
@@ -84,7 +85,7 @@ The actions depend on the page:
 
 ![Inbox page](docs/screenshots/inbox.webp)
 
-- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to `Images`; a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
+- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to `Images`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
 - Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
 - Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
 
@@ -104,6 +105,7 @@ The gallery manages the image files of a project, also from outside the home net
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
 - Rename keeps the extension.
 - Delete asks first. The images go into the project's trash, and the notice offers Undo.
+- After Rename, Delete, Move and Undo the gallery shows the same filter and page.
 
 A generated image takes its JSON from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`) and the old one notes the target (`moved_to`). Costs, job history and `_original/` stay with the project where the image was made. If the JSON or the database cannot follow, the move is undone.
 

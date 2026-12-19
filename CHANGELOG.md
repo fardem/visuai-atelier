@@ -14,6 +14,8 @@ Wide screens, pages and sorting in the Library and the Gallery. No changes to `.
 - Gallery: **Per page** next to View, and pages below the images. A section names its total on every page; Select all ticks the images of the page.
 - **Per page** is one setting for the Library and the Gallery (`ui.page_size`, default 50).
 - Route `GET /projects/{name}/library` with `view`, `folder`, `q`, `sort`, `page`, `size`.
+- Large view: Rename (pencil next to the name) for images in the gallery folders, the Library and on a job page. A chosen reference keeps its place in the row under the new name.
+- Inbox, Keep: a click into Folder lists all folders; typing narrows the list, ↑ ↓ and Enter choose one.
 
 ### Changed
 
@@ -22,6 +24,7 @@ Wide screens, pages and sorting in the Library and the Gallery. No changes to `.
 - Library tiles are at least 190 px wide instead of 138 px. Names in the Library and the Gallery stand on one line and end in "…"; the full name shows on hover.
 - Images in Library and Gallery tiles sit in a 4:3 frame instead of a square one.
 - Filter, Folder and the pages of the Library, and the Gallery filter, are answered by the server: only one page of tiles is sent.
+- The Gallery filter is part of the address (`q`). Rename, Delete, Move and Undo return to the same filter and page.
 - Settings: two columns, each a stack of cards. Left: reAPI, Account, Folder template. Right: Server, Test public link. Recent public access below, full width.
 
 ## [0.12.0] - 2026-12-18
