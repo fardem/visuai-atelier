@@ -1177,7 +1177,7 @@
     }
   });
 
-  function endDrag() {
+  function endSplitDrag() {
     if (splitDrag) {
       splitDrag.classList.remove("is-dragging");
       splitDrag = null;
@@ -1185,8 +1185,8 @@
     }
   }
 
-  document.addEventListener("pointerup", endDrag);
-  document.addEventListener("pointercancel", endDrag);
+  document.addEventListener("pointerup", endSplitDrag);
+  document.addEventListener("pointercancel", endSplitDrag);
 
   document.addEventListener("dblclick", function (event) {
     if (event.target.closest && event.target.closest(".split-handle")) {

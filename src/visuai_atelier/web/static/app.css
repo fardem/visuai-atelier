@@ -2806,7 +2806,7 @@ body.ref-dragging * {
     width: 4px;
     height: 32px;
     margin-top: -16px;
-    border-radius: 2px;
+    border-radius: var(--radius-2xs);
     background: var(--border-strong);
     transition: background-color var(--dur) var(--ease), top var(--dur) var(--ease), height var(--dur) var(--ease),
       margin var(--dur) var(--ease);
