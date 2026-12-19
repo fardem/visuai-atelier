@@ -65,7 +65,7 @@
       {% if notice.done == 'delete' and notice.undo %}
       <form class="undo" method="post" action="{{ project_url }}/trash/restore">
         {% for id in notice.undo %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
-        <input type="hidden" name="next" value="{{ here }}">
+        <input type="hidden" name="next" value="{{ here }}{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}">
         <button type="submit" class="btn">{{ t('undo') }}</button>
       </form>
       {% endif %}
@@ -81,7 +81,7 @@
     {% if view.sections or can_manage %}
     <div class="gallery-tools">
       {% if view.sections %}
-      <form class="gallery-search" method="get" action="{{ gallery_url }}" role="search" hx-get="{{ gallery_url }}" hx-trigger="input delay:300ms, submit" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML" hx-select-oob="#sort-panel,#density-panel,#size-panel" hx-push-url="true" hx-sync="this:replace">
+      <form class="gallery-search" method="get" action="{{ gallery_url }}" role="search" hx-get="{{ gallery_url }}" hx-trigger="input delay:300ms, submit" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML" hx-select-oob="#sort-panel,#density-panel,#size-panel" hx-replace-url="true" hx-sync="this:replace">
         {{ icon_search() }}<input type="hidden" name="path" value="{{ view.rel }}">
         <input type="search" id="gallery-search" name="q" value="{{ query }}" placeholder="{{ t('gallery.search') }}" aria-label="{{ t('gallery.search') }}" autocomplete="off">
       </form>

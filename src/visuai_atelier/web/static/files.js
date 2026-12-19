@@ -162,13 +162,17 @@
     showSelection(); // the browser may have kept ticks on Back
   }
 
-  // The gallery shows a restored image only after loading the page again.
+  // The gallery shows a restored image only after loading the page again, with the same filter and page.
   document.addEventListener("lightbox:restored", function (event) {
-    var query = new URLSearchParams({
-      path: new URLSearchParams(window.location.search).get("path") || "",
-      done: "restore",
-      count: String(event.detail.count || 1),
+    var current = new URLSearchParams(window.location.search);
+    var query = new URLSearchParams({ path: current.get("path") || "" });
+    ["q", "page"].forEach(function (key) {
+      if (current.get(key)) {
+        query.set(key, current.get(key));
+      }
     });
+    query.set("done", "restore");
+    query.set("count", String(event.detail.count || 1));
     window.location.assign(window.location.pathname + "?" + query.toString());
   });
 

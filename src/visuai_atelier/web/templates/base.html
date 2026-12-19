@@ -11,7 +11,8 @@
   <link rel="icon" href="{{ static('favicon.ico') }}" sizes="32x32">
   <link rel="icon" href="{{ static('favicon.svg') }}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{{ static('apple-touch-icon.png') }}">
-  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
+  {# Back loads a page fresh: a body restored from htmx's history cache would run the page scripts a second time. #}
+  <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
 </head>

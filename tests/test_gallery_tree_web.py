@@ -1,5 +1,6 @@
 """Gallery grouped by folder, sorting, and actions across folders."""
 
+import json
 import re
 
 import pytest
@@ -310,9 +311,10 @@ def test_gallery_search_swaps_only_the_results(web):
     form = re.search(r'<form class="gallery-search"[^>]*>', page).group(0)
     for attribute in ('method="get"', 'action="/projects/Film/gallery"', 'hx-get="/projects/Film/gallery"',
                       'hx-select="#gallery-results"', 'hx-target="#gallery-results"', 'hx-swap="outerHTML"',
-                      'hx-select-oob="#sort-panel,#density-panel,#size-panel"', 'hx-push-url="true"',
+                      'hx-select-oob="#sort-panel,#density-panel,#size-panel"', 'hx-replace-url="true"',
                       'hx-sync="this:replace"'):
         assert attribute in form, attribute
+    assert "hx-push-url" not in form
     assert '<input type="hidden" name="path" value="References">' in page
     assert page.index('<div id="gallery-results">') < page.index('class="folder-section"')
 
@@ -335,3 +337,9 @@ def test_gallery_ignores_nonsense_paging(web):
     page = web.client.get("/projects/Film/gallery?path=References&page=abc&size=7").text
     assert tiles(page) == ["References/a.png"] and "1–1 of 1" in page
     assert web.client.app.state.db.get_setting("ui.page_size") is None
+
+
+def test_back_loads_a_page_fresh_instead_of_from_the_htmx_cache(web):
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    config = json.loads(re.search(r"<meta name=\"htmx-config\" content='([^']*)'>", page).group(1))
+    assert config["historyCacheSize"] == 0 and config["refreshOnHistoryMiss"] is True
