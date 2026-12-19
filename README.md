@@ -38,8 +38,9 @@ The screenshot at the top shows this page.
 - The price comes from reAPI's free `estimate_cost`. "Price unknown" means reAPI could not price the job.
 - Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
+- From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
-Prompt, references, chip values and the Library folder are kept per project in this browser.
+Prompt, references, chip values and the Library folder are kept per project in this browser, the width of the card for all projects.
 
 Each result leaves three files in the project:
 
@@ -54,6 +55,7 @@ The Library has two tabs: References lists the images in `References/` and `Imag
 - Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. Images from `References/` stand before those from `Images/`.
 - Per page: 25, 50 (default) or 100, with pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
 - A chosen reference stays in the row when its tile is on another page.
+- Tiles show the name without its extension; the extension stands next to the folder. After an upload the Library shows page 1.
 
 - A click on an image adds it to the reference row; a second click removes it.
 - Upload, the `+` tile (Choose files) and files dragged from the file manager onto the card or the Library go into `References/` and join the row.
@@ -105,7 +107,8 @@ The gallery manages the image files of a project, also from outside the home net
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
 - Rename keeps the extension.
 - Delete asks first. The images go into the project's trash, and the notice offers Undo.
-- After Rename, Delete, Move and Undo the gallery shows the same filter and page.
+- After Rename, Delete, Move and Undo the gallery shows the same filter and page, also when an action is refused.
+- Tiles show the name and, at the end of the line, the extension.
 
 A generated image takes its JSON from `_meta/` along. Moved into another project, the JSON is copied there (`moved_from`) and the old one notes the target (`moved_to`). Costs, job history and `_original/` stay with the project where the image was made. If the JSON or the database cannot follow, the move is undone.
 
@@ -302,7 +305,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.12.1"}` with the running version.
+   The answer is `{"status":"ok","version":"0.12.2"}` with the running version.
 
 ### First user and forgotten password
 
@@ -445,7 +448,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.12.1"`.
+   The answer contains `"version":"0.12.2"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -473,7 +476,7 @@ cp .env-0.8.0 .env
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.2 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
