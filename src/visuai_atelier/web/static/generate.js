@@ -996,6 +996,19 @@
     }
   });
 
+  // A renamed reference keeps its place in the row under the new path.
+  document.addEventListener("lightbox:renamed", function (event) {
+    if (!form()) {
+      return;
+    }
+    var tile = tileFor(event.detail.old);
+    if (tile) {
+      tile.replaceWith(newTile(event.detail.path));
+      refresh(true);
+    }
+    reloadLibrary();
+  });
+
   /* ---- Chip rows swapped by htmx: open panel and focus stay ---- */
 
   function chipState() {

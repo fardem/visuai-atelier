@@ -36,12 +36,15 @@
     }, selectInstead);
   });
 
-  document.addEventListener("lightbox:restored", function () {
+  function reloadStatus() {
     var section = document.getElementById("job-status");
     if (section && window.htmx) {
       // ui.js shows a failed request; the catch keeps the rejected promise out of the console
       window.htmx.ajax("GET", section.getAttribute("data-status"), { target: section, swap: "outerHTML" })
         .catch(function () {});
     }
-  });
+  }
+
+  document.addEventListener("lightbox:restored", reloadStatus);
+  document.addEventListener("lightbox:renamed", reloadStatus);
 })();

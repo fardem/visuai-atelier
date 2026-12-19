@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon_rename %}
 {% set meta = info.meta %}
 <div class="details">
   {% if keep %}
@@ -8,7 +9,21 @@
   </div>
   {% endif %}
   <dl>
-    <dt>{{ t('details.name') }}</dt><dd>{{ info.name }}</dd>
+    <dt>{{ t('details.name') }}</dt>
+    <dd class="details-name">
+      <span class="details-name-text">{{ info.name }}</span>
+      {% if can_rename %}
+      <button type="button" class="icon" data-rename-open title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}">{{ icon_rename() }}</button>
+      <form class="rename-inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename" hidden>
+        <input type="hidden" name="path" value="{{ info.folder }}">
+        <input type="hidden" name="name" value="{{ info.name }}">
+        <input name="new_name" value="{{ info.name.rpartition('.')[0] }}" required maxlength="64" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
+        <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
+        <button type="button" class="btn" data-rename-cancel>{{ t('dialog.cancel') }}</button>
+        <p class="rename-error" hidden></p>
+      </form>
+      {% endif %}
+    </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
     <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }} · {{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>

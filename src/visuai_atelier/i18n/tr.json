@@ -338,6 +338,8 @@
   "lightbox.delete_failed": "Görsel silinemedi.",
   "lightbox.restored": "Geri yüklendi: {name}.",
   "lightbox.restore_failed": "Görsel geri yüklenemedi.",
+  "lightbox.renamed": "Yeniden adlandırıldı: {name}.",
+  "lightbox.rename_failed": "Görsel yeniden adlandırılamadı.",
   "error.session_ended": "Oturumunuz kapandı. Hiçbir şey değiştirilmedi. Lütfen yeniden giriş yapın.",
   "error.request_failed": "İstek başarısız: sunucu {status} hatasıyla yanıt verdi.",
   "error.no_connection": "İstek başarısız: sunucuya bağlantı yok.",

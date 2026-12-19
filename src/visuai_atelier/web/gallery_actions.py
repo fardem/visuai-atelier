@@ -266,11 +266,13 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refusal(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
+    if wants_json(request):
+        return JSONResponse({"name": renamed, "path": f"{rel}/{renamed}" if rel else renamed})
     return back_to_gallery(name, rel, done="rename", item=renamed)
 
 

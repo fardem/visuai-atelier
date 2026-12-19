@@ -3825,6 +3825,36 @@ body:has(.selection-bar:not([hidden])) .toasts {
   white-space: pre-wrap;
 }
 
+.details-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.details-name .icon {
+  flex: none;
+  margin: -4px 0;
+}
+
+.rename-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+}
+
+.rename-inline input:not([type="hidden"]) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.rename-error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--status-danger);
+}
+
 .details-refs {
   display: flex;
   flex-wrap: wrap;

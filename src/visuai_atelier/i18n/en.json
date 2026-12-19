@@ -338,6 +338,8 @@
   "lightbox.delete_failed": "The image could not be deleted.",
   "lightbox.restored": "Restored: {name}.",
   "lightbox.restore_failed": "The image could not be restored.",
+  "lightbox.renamed": "Renamed: {name}.",
+  "lightbox.rename_failed": "The image could not be renamed.",
   "error.session_ended": "You are signed out. Nothing was changed. Sign in again.",
   "error.request_failed": "Request failed: the server answered with error {status}.",
   "error.no_connection": "Request failed: no connection to the server.",

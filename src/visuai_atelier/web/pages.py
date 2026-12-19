@@ -296,7 +296,13 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     except NotFound:
         raise not_found() from None
     keep = save_form(state.settings, state.db, project) if origin == "inbox" and info.result_status == "inbox" else None
-    return render(request, "_details.html", project=name, info=info, keep=keep,
+    can_rename = not in_trash
+    if can_rename:
+        try:
+            managed_folder(state.settings, project, info.folder)
+        except (NotFound, UserError):  # the inbox and hidden folders
+            can_rename = False
+    return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
                   use_reference=not in_trash,
                   repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

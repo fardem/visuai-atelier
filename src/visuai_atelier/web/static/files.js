@@ -172,6 +172,14 @@
     window.location.assign(window.location.pathname + "?" + query.toString());
   });
 
+  // The new name may move the image to another place in the sort order or out of the filter.
+  document.addEventListener("lightbox:renamed", function () {
+    if (window.htmx && document.getElementById("gallery-results")) {
+      window.htmx.ajax("GET", window.location.href,
+        { select: "#gallery-results", target: "#gallery-results", swap: "outerHTML" }).catch(function () {});
+    }
+  });
+
   /* ---- Tiles dragged onto a folder of the tree ---- */
 
   var dragged = null; // the tile being dragged; its drag carries no files
