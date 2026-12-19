@@ -373,3 +373,14 @@ def test_discard_several_with_an_unknown_id_discards_nothing(client, db, project
         assert client.post("/projects/Film/inbox/discard", data={"ids": ids}).status_code in (400, 404)
     assert client.post("/projects/Nope/inbox/discard", data={"ids": [first]}).status_code == 404
     assert get_result(db, first)["status"] == "inbox"
+
+
+def test_keep_folder_field_opens_its_own_list(client, db, project):
+    add_result(db, project)
+    path = f"Inbox/{JOB[:8]}_1.png"
+    for page, folders in ((client.get("/projects/Film/inbox").text, "folders"),
+                          (client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text,
+                           "details-folders")):
+        field = re.search(r'<input name="target"[^>]*>', page).group(0)
+        assert f'data-combobox="{folders}"' in field and " list=" not in field
+        assert f'<datalist id="{folders}">' in page and '<option value="References">' in page

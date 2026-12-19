@@ -1,4 +1,5 @@
-// Chips ([data-chip] with .chip-button and .chip-panel) and messages (window.atelierToast, #toasts).
+// Chips ([data-chip] with .chip-button and .chip-panel), fields with a list (data-combobox) and messages
+// (window.atelierToast, #toasts).
 // A chip's value is its radios named by data-chip, else by the first radio: Down/Up on the closed
 // chip switch it, and the chosen radio's data-label goes into .chip-value.
 (function () {
@@ -213,6 +214,140 @@
       close(chip, true);
     }
   });
+
+  /* ---- Field with a list (input[data-combobox] names a datalist): all entries on click, filtered while typing ---- */
+
+  var combo = null; // the open list: { field, panel, active }
+  var choosing = false;
+
+  // Removed after this event: other click handlers (inbox.js) still find the clicked entry inside its form.
+  function closeCombo() {
+    if (combo) {
+      var panel = combo.panel;
+      combo.field.setAttribute("aria-expanded", "false");
+      panel.hidden = true;
+      setTimeout(function () {
+        panel.remove();
+      }, 0);
+      combo = null;
+    }
+  }
+
+  function showCombo(field, filtered) {
+    var source = document.getElementById(field.getAttribute("data-combobox"));
+    var needle = filtered ? field.value.trim().toLowerCase() : "";
+    var values = Array.prototype.map.call(source ? source.options : [], function (option) {
+      return option.value;
+    }).filter(function (value) {
+      return value.toLowerCase().indexOf(needle) !== -1;
+    });
+    if (!combo || combo.field !== field) {
+      closeCombo();
+      var panel = document.createElement("div");
+      panel.className = "chip-panel combo-panel";
+      panel.setAttribute("role", "listbox");
+      field.insertAdjacentElement("afterend", panel);
+      field.setAttribute("aria-expanded", "true");
+      combo = { field: field, panel: panel, active: -1 };
+    }
+    combo.panel.textContent = "";
+    combo.active = -1;
+    values.forEach(function (value) {
+      var item = document.createElement("button");
+      item.type = "button";
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      item.setAttribute("data-value", value);
+      item.setAttribute("aria-selected", String(value === field.value));
+      item.textContent = value;
+      combo.panel.appendChild(item);
+    });
+    combo.panel.hidden = values.length === 0;
+  }
+
+  // The input event lets htmx ask for a new file name.
+  function chooseEntry(value) {
+    var field = combo.field;
+    closeCombo();
+    field.value = value;
+    choosing = true;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    choosing = false;
+  }
+
+  function markActive(at) {
+    var items = combo.panel.querySelectorAll("[role=option]");
+    combo.active = items.length ? (at + items.length) % items.length : -1;
+    Array.prototype.forEach.call(items, function (item, index) {
+      item.classList.toggle("is-active", index === combo.active);
+      if (index === combo.active) {
+        item.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
+  document.addEventListener("focusin", function (event) {
+    if (event.target.matches && event.target.matches("input[data-combobox]")) {
+      showCombo(event.target, false);
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var item = combo && event.target.closest ? event.target.closest(".combo-panel [role=option]") : null;
+    if (item && combo.panel.contains(item)) {
+      chooseEntry(item.getAttribute("data-value"));
+    } else if (event.target.matches && event.target.matches("input[data-combobox]") && !combo) {
+      showCombo(event.target, false);
+    }
+  });
+
+  // the field keeps the focus while an entry is clicked
+  document.addEventListener("mousedown", function (event) {
+    if (combo && combo.panel.contains(event.target)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener("focusout", function (event) {
+    if (combo && event.target === combo.field) {
+      closeCombo();
+    }
+  });
+
+  document.addEventListener("input", function (event) {
+    if (!choosing && event.target.matches && event.target.matches("input[data-combobox]")) {
+      showCombo(event.target, true);
+    }
+  });
+
+  // Capture phase: Esc closes only the list, not the Keep panel (inbox.js) or the lightbox.
+  document.addEventListener("keydown", function (event) {
+    var field = event.target;
+    if (!field.matches || !field.matches("input[data-combobox]")) {
+      return;
+    }
+    if (!combo || combo.field !== field) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        showCombo(field, false);
+      }
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      markActive(combo.active + (event.key === "ArrowDown" ? 1 : combo.active === -1 ? 0 : -1));
+    } else if (event.key === "Enter" && combo.active !== -1) {
+      event.preventDefault();
+      event.stopPropagation();
+      chooseEntry(combo.panel.querySelectorAll("[role=option]")[combo.active].getAttribute("data-value"));
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCombo();
+    } else if (event.key === "Tab" || event.key === "Enter") {
+      closeCombo();
+    }
+  }, true);
 
   /* ---- Messages ---- */
 

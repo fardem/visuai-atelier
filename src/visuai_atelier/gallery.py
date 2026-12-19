@@ -6,13 +6,16 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Protocol
 
 from PIL import Image, ImageOps
 
+from .paging import Page
 from .projects import RESERVED_PREFIXES, NotFound, resolve_inside
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -78,6 +81,7 @@ class Section:
     rel: str  # folder relative to the project
     sub: str  # folder relative to the viewed folder ("" = the viewed folder itself)
     images: list[ImageEntry]
+    total: int  # images of the section after the filter, on all pages
 
 
 @dataclass(frozen=True)
@@ -92,7 +96,12 @@ def natural_key(name: str) -> tuple[tuple[int, int | str], ...]:
     return tuple((1, int(part)) if part.isdigit() else (0, part) for part in re.split(r"(\d+)", name.casefold()))
 
 
-def _sorted_images(images: list[ImageEntry], sort: str) -> list[ImageEntry]:
+class Sortable(Protocol):
+    name: str
+    mtime: float
+
+
+def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
     if sort == "oldest":
         return sorted(images, key=lambda image: (image.mtime, natural_key(image.name)))
     if sort in ("name", "name_desc"):
@@ -128,10 +137,35 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
                                          mtime=stat.st_mtime))
         if images:
             sub = current[len(top.rel) + 1:] if top.rel else current
-            sections.append(Section(rel=current, sub=sub, images=_sorted_images(images, sort)))
+            sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort), total=len(images)))
     # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
     sections.sort(key=lambda section: (section.rel != top.rel, tuple(map(natural_key, section.rel.split("/")))))
     return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
+
+
+def filter_sections(sections: list[Section], query: str) -> list[Section]:
+    """Images whose name contains the query, without case; sections without such images are left out."""
+    needle = query.strip().casefold()
+    if not needle:
+        return sections
+    found = []
+    for section in sections:
+        images = [image for image in section.images if needle in image.name.casefold()]
+        if images:
+            found.append(Section(rel=section.rel, sub=section.sub, images=images, total=len(images)))
+    return found
+
+
+def page_sections(sections: list[Section], page: Page) -> list[Section]:
+    """The images of one page, counted across all sections; each section keeps its total."""
+    shown, offset = [], 0
+    for section in sections:
+        start, end = max(page.start - offset, 0), min(page.end - offset, len(section.images))
+        if start < end:
+            shown.append(Section(rel=section.rel, sub=section.sub, images=section.images[start:end],
+                                 total=section.total))
+        offset += len(section.images)
+    return shown
 
 
 TREE_DEPTH = 6  # folder levels below the project that the folder tree shows

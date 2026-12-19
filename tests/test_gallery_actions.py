@@ -559,3 +559,42 @@ def test_delete_texts_translated(web, lang, button, confirm, done):
 def test_question_dialog_translated(web, lang, cancel):
     web.client.post("/language", data={"lang": lang})
     assert f'<button type="button" class="confirm-no" autofocus>{cancel}</button>' in web.client.get("/").text
+
+
+# --- filter and page of the gallery after an action ----------------------------------------
+
+
+def referer(path, extra=""):
+    return {"referer": f"http://testserver/projects/Film/gallery?path={path}{extra}"}
+
+
+def test_actions_keep_filter_and_page_of_the_gallery(web):
+    for name in ("a.png", "b.png", "c.png"):
+        image(web.project / "References" / name)
+    image(web.project / "Images" / "x.png")
+    view = referer("References", "&q=png&page=2")
+    renamed = rename(web, "a.png", "d", path="References", headers=view, follow_redirects=False)
+    deleted = delete(web, ["b.png"], headers=view, follow_redirects=False)
+    moved = move(web, ["c.png"], headers=view, follow_redirects=False)
+    for response in (renamed, deleted, moved):
+        assert response.status_code == 303
+        assert "path=References&q=png&page=2&done=" in response.headers["location"]
+    other = rename(web, "x.png", "y", headers=referer("References", "&q=png&page=2"), follow_redirects=False)
+    assert "q=" not in other.headers["location"] and "page=" not in other.headers["location"]
+
+
+def test_actions_ignore_a_referer_from_another_origin(web):
+    image(web.project / "Images" / "a.png")
+    headers = {"referer": "http://elsewhere/projects/Film/gallery?path=Images&q=a&page=2"}
+    response = rename(web, "a.png", "b", headers=headers, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/gallery?path=Images&done=rename&item=b.png"
+
+
+def test_undo_returns_to_the_same_page(web):
+    for number in range(27):
+        image(web.project / "References" / f"{number:02}.png")
+    image(web.project / "References" / "a.png")
+    web.client.get("/projects/Film/gallery?path=References&size=25")
+    location = delete(web, ["a.png"], headers=referer("References", "&page=2"), follow_redirects=False).headers["location"]
+    page = web.client.get(location).text
+    assert '<input type="hidden" name="next" value="/projects/Film/gallery?path=References&amp;page=2">' in page

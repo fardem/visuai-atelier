@@ -4,7 +4,8 @@
 {% from "_icons.html" import icon_download, icon_trash, icon_rename, icon_upload, icon_plus, icon_search, icon_inbox, icon_close %}
 {% set project_url = '/projects/' ~ (project | urlencode) %}
 {% set gallery_url = project_url ~ '/gallery' %}
-{% set here = gallery_url ~ '?path=' ~ (view.rel | urlencode) %}
+{% set here = gallery_url ~ '?path=' ~ (view.rel | urlencode) ~ (('&q=' ~ (query | urlencode)) if query else '') %}
+{% from "_pager.html" import pager with context %}
 <div class="gallery">
   <nav class="folder-tree" aria-label="{{ t('gallery.folders') }}">
     <ul>
@@ -64,7 +65,7 @@
       {% if notice.done == 'delete' and notice.undo %}
       <form class="undo" method="post" action="{{ project_url }}/trash/restore">
         {% for id in notice.undo %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
-        <input type="hidden" name="next" value="{{ here }}">
+        <input type="hidden" name="next" value="{{ here }}{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}">
         <button type="submit" class="btn">{{ t('undo') }}</button>
       </form>
       {% endif %}
@@ -80,7 +81,10 @@
     {% if view.sections or can_manage %}
     <div class="gallery-tools">
       {% if view.sections %}
-      <label class="gallery-search">{{ icon_search() }}<input type="search" placeholder="{{ t('gallery.search') }}" aria-label="{{ t('gallery.search') }}" autocomplete="off"></label>
+      <form class="gallery-search" method="get" action="{{ gallery_url }}" role="search" hx-get="{{ gallery_url }}" hx-trigger="input delay:300ms, submit" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML" hx-select-oob="#sort-panel,#density-panel,#size-panel" hx-replace-url="true" hx-sync="this:replace">
+        {{ icon_search() }}<input type="hidden" name="path" value="{{ view.rel }}">
+        <input type="search" id="gallery-search" name="q" value="{{ query }}" placeholder="{{ t('gallery.search') }}" aria-label="{{ t('gallery.search') }}" autocomplete="off">
+      </form>
       <div class="chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="sort-panel">
           <span class="chip-label">{{ t('gallery.sort') }}</span>
@@ -101,6 +105,16 @@
           {% endfor %}
         </div>
       </div>
+      <div class="chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="size-panel">
+          <span class="chip-label">{{ t('paging.size') }}</span>
+          <span class="chip-value">{{ page.size }}</span>
+        </button>
+        <div class="chip-panel is-end" id="size-panel" hidden>
+          {% for n in page_sizes %}<a href="{{ here }}&amp;size={{ n }}"{% if n == page.size %} aria-current="true"{% endif %}>{{ n }}</a>
+          {% endfor %}
+        </div>
+      </div>
       {% endif %}
       {% if can_manage %}
       <div class="gallery-actions">
@@ -118,9 +132,10 @@
     <p class="muted">{{ t('files.inbox_hint') }} <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}</a></p>
     {% endif %}
 
-    {% for section in view.sections %}
+    <div id="gallery-results">
+    {% for section in sections %}
     <details class="folder-section" data-rel="{{ section.rel }}" open>
-      <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted section-count">({{ section.images | length }})</span></summary>
+      <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted section-count">({{ section.total }})</span></summary>
       {% if can_manage %}<label class="select-all" hidden><input type="checkbox" class="select-section"> {{ t('files.select_all') }}</label>{% endif %}
       <div class="grid gallery-grid is-{{ density }}">
         {% for image in section.images %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
@@ -142,14 +157,16 @@
               {% endif %}
             </div>
           </div>
-          <figcaption class="name">{{ image.name }}</figcaption>
+          <figcaption class="name" title="{{ image.name }}">{{ image.name }}</figcaption>
         </figure>
         {% endfor %}
       </div>
     </details>
     {% endfor %}
     <p class="muted gallery-empty"{% if view.sections %} hidden{% endif %}>{{ t('gallery.empty') }}</p>
-    {% if view.sections %}<p class="gallery-none muted" hidden>{{ t('gallery.no_match') }}</p>{% endif %}
+    {% if view.sections %}<p class="gallery-none muted"{% if sections %} hidden{% endif %}>{{ t('gallery.no_match') }}</p>{% endif %}
+    {% if sections %}{{ pager(page, here ~ '&page=') }}{% endif %}
+    </div>
   </div>
 </div>
 

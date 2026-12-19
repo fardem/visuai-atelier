@@ -11,10 +11,11 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, target_folders
-from ..gallery import SORTS, folder_tree, is_image_name, list_tree, thumbnail
+from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, list_tree, page_sections, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, save_form
 from ..library import image_details
+from ..paging import PAGE_SIZES, page_of, page_size
 from ..projects import (
     InvalidName,
     NotFound,
@@ -196,7 +197,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
 
 
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
-                     error: UserError | None = None) -> HTMLResponse:
+                     error: UserError | None = None, query: str = "", number: object = 1) -> HTMLResponse:
     settings = request.app.state.settings
     db = request.app.state.db
     project = project_or_404(request, name)
@@ -211,6 +212,9 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view = list_tree(project, rel, sort, skip=skip)
     except NotFound:
         raise not_found() from None
+    found = filter_sections(view.sections, query)
+    page = page_of(sum(len(section.images) for section in found), number,
+                   page_size(db.get_setting("ui.page_size")))
     segments = view.rel.split("/") if view.rel else []
     crumbs = [(segment, "/".join(segments[:index + 1])) for index, segment in enumerate(segments)]
     subfolders = [sub for sub in view.subfolders if view.rel or not is_inbox(settings, sub)]
@@ -237,6 +241,10 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         sorts=SORTS,
         density=density,
         densities=DENSITIES,
+        sections=page_sections(found, page),
+        query=query,
+        page=page,
+        page_sizes=PAGE_SIZES,
         in_inbox=in_inbox,
         project_inbox_count=count_inbox(db, name),
         trash_folder=settings.folder_trash,
@@ -248,12 +256,15 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 
 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
-def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "") -> HTMLResponse:
+def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "", size: str = "",
+                 q: str = "", page: str = "1") -> HTMLResponse:
     if sort in SORTS:
         request.app.state.db.set_setting("ui.gallery_sort", sort)
     if density in DENSITIES:
         request.app.state.db.set_setting("ui.gallery_density", density)
-    return gallery_response(request, name, path)
+    if size.isdecimal() and int(size) in PAGE_SIZES:
+        request.app.state.db.set_setting("ui.page_size", int(size))
+    return gallery_response(request, name, path, query=q, number=page)
 
 
 @router.get("/files/{name}/{path:path}")
@@ -285,7 +296,13 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     except NotFound:
         raise not_found() from None
     keep = save_form(state.settings, state.db, project) if origin == "inbox" and info.result_status == "inbox" else None
-    return render(request, "_details.html", project=name, info=info, keep=keep,
+    can_rename = not in_trash
+    if can_rename:
+        try:
+            managed_folder(state.settings, project, info.folder)
+        except (NotFound, UserError):  # the inbox and hidden folders
+            can_rename = False
+    return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
                   use_reference=not in_trash,
                   repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

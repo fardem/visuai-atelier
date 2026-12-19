@@ -11,6 +11,7 @@
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
+  var LIBRARY_DELAY_MS = 300; // the library filter asks the server this long after the last keystroke
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -20,6 +21,8 @@
   var pendingFocus = null;
   var dropTimer = null;
   var innerDrag = false;
+  var librarySeq = 0;
+  var libraryTimer = null;
 
   /* ---- Lookups ---- */
 
@@ -558,36 +561,98 @@
     }
   });
 
-  /* ---- Library: view, filter, folder ---- */
+  /* ---- Library: view, filter, folder, sort, page size, pages ---- */
 
-  function applyFilter() {
+  // The server answers with the whole library for one page; a later request makes an earlier answer void.
+  // htmx.swap keeps the focus only on elements with an id; chip, radio and page button are found again by role.
+  function libraryFocus(shelf) {
+    var active = document.activeElement;
+    if (!active || active.id || !shelf.contains(active)) {
+      return null;
+    }
+    var chip = active.closest("[data-chip]");
+    if (chip) {
+      return {
+        chip: chip.getAttribute("data-chip"),
+        open: chip.querySelector(":scope > .chip-button").getAttribute("aria-expanded") === "true",
+        radio: active.type === "radio" ? active.name : null,
+      };
+    }
+    if (active.type === "radio") {
+      return { radio: active.name };
+    }
+    if (active.hasAttribute("data-page")) {
+      return { step: Array.prototype.indexOf.call(shelf.querySelectorAll(".pager-step"), active) };
+    }
+    return null;
+  }
+
+  function restoreLibraryFocus(shelf, state) {
+    var target;
+    if (state.chip) {
+      var button = shelf.querySelector('[data-chip="' + state.chip + '"] > .chip-button');
+      if (button && state.open) {
+        button.click(); // ui.js opens the panel and keeps track of it
+      }
+      target = state.radio && button ? button.parentNode.querySelector('input[name="' + state.radio + '"]:checked') : null;
+      target = target || button;
+    } else if (state.radio) {
+      target = shelf.querySelector('input[name="' + state.radio + '"]:checked');
+    } else {
+      var step = state.step === -1 ? null : shelf.querySelectorAll(".pager-step")[state.step];
+      target = step && !step.disabled ? step : shelf.querySelector('.pager [aria-current="page"]');
+    }
+    if (target) {
+      target.focus();
+    }
+  }
+
+  function loadLibrary(page) {
     var shelf = library();
     if (!shelf) {
-      return;
+      return Promise.resolve();
     }
-    var view = checkedValue("library-view") || "refs";
-    var folder = checkedValue("library-folder");
-    var search = shelf.querySelector('input[type="search"]');
-    var query = search ? search.value.trim().toLowerCase() : "";
-    var shown = 0;
-    var total = 0;
-    Array.prototype.forEach.call(shelf.querySelectorAll("[data-library]"), function (grid) {
-      var active = grid.getAttribute("data-library") === view;
-      grid.hidden = !active;
-      Array.prototype.forEach.call(grid.querySelectorAll(".tile[data-path]"), function (tile) {
-        var text = (tile.getAttribute("data-name") + " " + tile.getAttribute("data-folder")).toLowerCase();
-        var match = (!folder || tile.getAttribute("data-folder") === folder) && text.indexOf(query) !== -1;
-        tile.hidden = !match;
-        if (active) {
-          total += 1;
-          shown += match ? 1 : 0;
+    librarySeq += 1;
+    var seq = librarySeq;
+    var search = document.getElementById("library-search");
+    var query = new URLSearchParams({
+      view: checkedValue("library-view"),
+      folder: checkedValue("library-folder"),
+      q: search ? search.value : "",
+      sort: checkedValue("library-sort"),
+      size: checkedValue("library-size"),
+      page: String(page || 1),
+    });
+    var region = document.getElementById("toasts");
+    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
+      .then(function (response) {
+        if (!response.ok) {
+          throw region ? region.getAttribute("data-request-failed").replace("{status}", String(response.status)) : "";
+        }
+        return response.text();
+      }, function () {
+        throw region ? region.getAttribute("data-no-connection") : "";
+      })
+      .then(function (html) {
+        if (seq === librarySeq && library()) {
+          var focus = libraryFocus(library());
+          htmx.swap(library(), html, { swapStyle: "outerHTML" }); // keeps focus and caret of #library-search
+          if (focus && library()) {
+            restoreLibraryFocus(library(), focus);
+          }
+          refresh(false);
+        }
+      })
+      .catch(function (text) {
+        if (seq === librarySeq && text) {
+          toast(String(text), { error: true });
         }
       });
-    });
-    var none = shelf.querySelector(".library-none");
-    if (none) {
-      none.hidden = total === 0 || shown > 0;
-    }
+  }
+
+  function reloadLibrary() {
+    var shelf = library();
+    return loadLibrary(shelf ? parseInt(shelf.getAttribute("data-page"), 10) || 1 : 1);
   }
 
   // The change event lets ui.js write the chip's value.
@@ -601,41 +666,10 @@
     }
   }
 
-  function libraryState() {
-    var search = library() ? library().querySelector('input[type="search"]') : null;
-    return { view: checkedValue("library-view"), folder: checkedValue("library-folder"), query: search ? search.value : "" };
-  }
-
-  function restoreLibrary(state) {
-    var shelf = library();
-    if (!shelf) {
-      return;
-    }
-    var view = shelf.querySelector('input[name="library-view"][value="' + state.view + '"]');
-    if (view) {
-      view.checked = true;
-    }
-    var search = shelf.querySelector('input[type="search"]');
-    if (search) {
-      search.value = state.query;
-    }
-    setFolder(state.folder);
-    applyFilter();
-  }
-
-  function reloadLibrary() {
-    var state = libraryState();
-    return htmx.ajax("GET", window.location.pathname, { select: "aside.library", target: "aside.library", swap: "outerHTML" })
-      .then(function () {
-        restoreLibrary(state);
-        refresh(false);
-      });
-  }
-
   document.addEventListener("change", function (event) {
     var name = event.target.name;
-    if (name === "library-view" || name === "library-folder") {
-      applyFilter();
+    if (name === "library-view" || name === "library-folder" || name === "library-sort" || name === "library-size") {
+      loadLibrary(1);
       scheduleSave();
     } else if (event.target.id === "library-files") {
       upload(event.target.files);
@@ -645,9 +679,19 @@
     }
   });
 
+  // Each keystroke makes a running request void, so a slow answer cannot replace newer text.
   document.addEventListener("input", function (event) {
-    if (event.target.type === "search" && library() && library().contains(event.target)) {
-      applyFilter();
+    if (event.target.id === "library-search") {
+      librarySeq += 1;
+      clearTimeout(libraryTimer);
+      libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest("aside.library [data-page]") : null;
+    if (button && !button.disabled) {
+      loadLibrary(parseInt(button.getAttribute("data-page"), 10));
     }
   });
 
@@ -999,6 +1043,19 @@
     }
   });
 
+  // A renamed reference keeps its place in the row under the new path.
+  document.addEventListener("lightbox:renamed", function (event) {
+    if (!form()) {
+      return;
+    }
+    var tile = tileFor(event.detail.old);
+    if (tile) {
+      tile.replaceWith(newTile(event.detail.path));
+      refresh(true);
+    }
+    reloadLibrary();
+  });
+
   /* ---- Chip rows swapped by htmx: open panel and focus stay ---- */
 
   function chipState() {
@@ -1046,7 +1103,6 @@
       grow(field);
     }
     verifyTiles();
-    applyFilter();
     refresh(false);
   }
 

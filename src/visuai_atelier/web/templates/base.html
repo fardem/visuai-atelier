@@ -11,7 +11,8 @@
   <link rel="icon" href="{{ static('favicon.ico') }}" sizes="32x32">
   <link rel="icon" href="{{ static('favicon.svg') }}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{{ static('apple-touch-icon.png') }}">
-  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
+  {# Back loads a page fresh: a body restored from htmx's history cache would run the page scripts a second time. #}
+  <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
 </head>
@@ -70,10 +71,10 @@
       </form>
     </div>
   </header>
-  <main class="content">
+  <main class="content{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}
   </main>
-  <footer class="footer muted">Visu.AI Atelier v{{ version }}</footer>
+  <footer class="footer muted{{ self.main_class() }}">Visu.AI Atelier v{{ version }}</footer>
   <nav class="tabbar" aria-label="{{ t('nav.label') }}">
     <a class="tab" href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ icon_projects() }}<span>{{ t('nav.projects') }}</span></a>
     {% if current_project %}
@@ -111,7 +112,7 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
-  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}">
+  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}" data-rename-failed="{{ t('lightbox.rename_failed') }}">
     <div class="lightbox-bar">
       <span class="lightbox-count mono" aria-live="polite"></span>
       <a class="icon lightbox-download" download title="{{ t('lightbox.download') }}" aria-label="{{ t('lightbox.download') }}">{{ icon_download() }}</a>

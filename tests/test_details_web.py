@@ -67,7 +67,8 @@ def test_lightbox_dialog_is_on_every_page(client, path):
 def test_library_tiles_open_the_lightbox(web):
     page = web.client.get("/projects/Film/generate").text
     library = page[page.index('<aside class="library'):page.index("</aside>")]
-    links = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', library)
+    recent = web.client.get("/projects/Film/library", params={"view": "recent"}).text
+    links = re.findall(r'<a [^>]*data-lightbox="[^"]*"[^>]*>', library + recent)
     assert len(links) == 2  # sheet.png under References and under Recent
     for link in links:
         assert 'href="/files/Film/References/sheet.png"' in link
@@ -78,8 +79,7 @@ def test_library_tiles_open_the_lightbox(web):
 
 def test_library_inbox_images_cannot_be_deleted_from_the_lightbox(web):
     wait_final(web.app, generate(web))
-    page = web.client.get("/projects/Film/generate").text
-    recent = page[page.index('data-library="recent"'):page.index("</aside>")]
+    recent = web.client.get("/projects/Film/library", params={"view": "recent"}).text
     link = re.search(r'<a [^>]*href="/files/Film/Inbox/[^"]*"[^>]*>', recent).group(0)
     assert "data-lightbox=" in link and "data-delete" not in link
 
@@ -219,7 +219,7 @@ def test_details_actions_depend_on_the_place(places):
         assert actions(response.text) == expected, (path, place)
     trash_panel = client.get("/projects/Film/details", params={"path": places.trashed, "from": "trash"}).text
     assert "Deleted at dawn" in trash_panel  # its description, read from the trash
-    assert "<dd>F1_v2.png</dd>" in trash_panel and "<dd>Images</dd>" in trash_panel  # where it came from
+    assert '<span class="details-name-text">F1_v2.png</span>' in trash_panel and "<dd>Images</dd>" in trash_panel  # where it came from
     for place in (None, "gallery", "inbox", "job"):
         params = {"path": places.trashed} | ({"from": place} if place else {})
         assert client.get("/projects/Film/details", params=params).status_code == 404, place
@@ -268,3 +268,44 @@ def test_details_name_the_format_from_the_content_and_the_file_size(web):
 ])
 def test_file_size_counts_like_windows_explorer(size, lang, text):
     assert file_size(size, lang) == text
+
+
+# --- rename in the large view ------------------------------------------------------------
+
+
+def test_details_offer_rename_in_a_managed_folder(web):
+    panel = web.client.get("/projects/Film/details", params={"path": "References/sheet.png"}).text
+    assert re.search(r'<button type="button" class="icon" data-rename-open title="Rename" aria-label="Rename"', panel)
+    form = re.search(r'<form class="rename-inline" method="post" action="/projects/Film/gallery/rename"[^>]*>', panel)
+    assert form and " hidden" in form.group(0)
+    assert '<input type="hidden" name="path" value="References">' in panel
+    assert '<input type="hidden" name="name" value="sheet.png">' in panel
+    assert re.search(r'<input name="new_name" value="sheet" required maxlength="64"', panel)
+    assert '<p class="rename-error" hidden></p>' in panel
+
+
+def test_details_offer_no_rename_in_the_inbox_or_the_trash(places):
+    client = places.web.client
+    assert "data-rename-open" in client.get("/projects/Film/details", params={"path": places.saved}).text
+    for params in ({"path": places.inbox, "from": "inbox"}, {"path": places.inbox},
+                   {"path": places.trashed, "from": "trash"}):
+        assert "data-rename-open" not in client.get("/projects/Film/details", params=params).text, params
+
+
+def test_rename_answers_json_for_the_large_view(web):
+    response = web.client.post("/projects/Film/gallery/rename", headers=JSON,
+                               data={"path": "References", "name": "sheet.png", "new_name": "Hero.png"})
+    assert response.status_code == 200
+    assert response.json() == {"name": "Hero.png", "path": "References/Hero.png"}
+    assert (web.project / "References" / "Hero.png").is_file()
+
+
+def test_rename_refusals_answer_json(web):
+    (web.project / "References" / "taken.png").write_bytes(png_bytes())
+    taken = web.client.post("/projects/Film/gallery/rename", headers=JSON,
+                            data={"path": "References", "name": "sheet.png", "new_name": "TAKEN"})
+    assert taken.status_code == 409 and "TAKEN.png" in taken.json()["error"]
+    invalid = web.client.post("/projects/Film/gallery/rename", headers=JSON,
+                              data={"path": "References", "name": "sheet.png", "new_name": "a/b"})
+    assert invalid.status_code == 400 and invalid.json()["error"]
+    assert (web.project / "References" / "sheet.png").is_file()

@@ -1,7 +1,7 @@
 """File management in the gallery: new folder, upload, move, rename, delete. Every action is a POST."""
 
 import logging
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -110,9 +110,20 @@ def delete_selection(settings, db, project: str, rel: str, names: list[str], now
     return total
 
 
-def back_to_gallery(name: str, path: str, **notice: object) -> RedirectResponse:
-    """303 to the same gallery folder; the notice travels in the query."""
-    query = urlencode({"path": path, **notice}, doseq=True, quote_via=quote)
+def gallery_view(request: Request, name: str, path: str) -> dict[str, str]:
+    """Filter and page of the gallery page the form was sent from, if that page shows the same folder."""
+    parts = urlsplit(request.headers.get("referer", ""))
+    if parts.netloc != request.url.netloc or unquote(parts.path) != f"/projects/{name}/gallery":
+        return {}
+    params = parse_qs(parts.query)
+    if params.get("path", [""])[0].strip("/") != path:
+        return {}
+    return {key: params[key][0] for key in ("q", "page") if params.get(key, [""])[0]}
+
+
+def back_to_gallery(name: str, path: str, view: dict[str, str] | None = None, **notice: object) -> RedirectResponse:
+    """303 to the same gallery folder, with filter and page from `view`; the notice travels in the query."""
+    query = urlencode({"path": path, **(view or {}), **notice}, doseq=True, quote_via=quote)
     return RedirectResponse(f"/projects/{quote(name, safe='')}/gallery?{query}", status_code=303)
 
 
@@ -193,7 +204,7 @@ async def move(request: Request, name: str) -> Response:
                                  "to_path": target_rel}
     if more:
         notice["more"] = more
-    return back_to_gallery(name, rel, **notice)
+    return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
 @router.post("/projects/{name}/gallery/delete", response_model=None)
@@ -221,7 +232,7 @@ async def delete(request: Request, name: str) -> Response:
         notice["more"] = more
     if len(report.trash_ids) <= UNDO_IDS:
         notice["undo"] = report.trash_ids
-    return back_to_gallery(name, rel, **notice)
+    return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
 @router.post("/projects/{name}/images/delete", response_model=None)
@@ -245,7 +256,8 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
         raise not_found()
     if wants_json(request):
         return JSONResponse({"undo": report.trash_ids})
-    return back_to_gallery(name, folder, done="delete", count=len(report.deleted), undo=report.trash_ids)
+    return back_to_gallery(name, folder, gallery_view(request, name, folder), done="delete", count=len(report.deleted),
+                           undo=report.trash_ids)
 
 
 def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
@@ -266,12 +278,14 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refusal(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
-    return back_to_gallery(name, rel, done="rename", item=renamed)
+    if wants_json(request):
+        return JSONResponse({"name": renamed, "path": f"{rel}/{renamed}" if rel else renamed})
+    return back_to_gallery(name, rel, gallery_view(request, name, rel), done="rename", item=renamed)
 
 
 @router.get("/gallery/targets", response_class=HTMLResponse)

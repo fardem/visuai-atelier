@@ -1,0 +1,23 @@
+{% from "_icons.html" import icon_previous, icon_next %}
+{# With url: links url ~ number. Without: buttons with data-page for a script. #}
+{% macro step(page, number, label, icon, url) %}
+{% if number < 1 or number > page.pages %}{% if url %}<span class="pager-step" aria-label="{{ label }}" aria-disabled="true">{{ icon() }}</span>{% else %}<button type="button" class="pager-step" aria-label="{{ label }}" title="{{ label }}" disabled>{{ icon() }}</button>{% endif %}
+{% elif url %}<a class="pager-step" href="{{ url }}{{ number }}" aria-label="{{ label }}" title="{{ label }}">{{ icon() }}</a>
+{% else %}<button type="button" class="pager-step" aria-label="{{ label }}" title="{{ label }}" data-page="{{ number }}">{{ icon() }}</button>{% endif %}
+{% endmacro %}
+{% macro pager(page, url=None) %}
+<nav class="pager" aria-label="{{ t('paging.label') }}">
+  <span class="pager-range mono">{{ t('paging.range', start=page.first, end=page.last, total=page.total) }}</span>
+  {% if page.pages > 1 %}
+  <span class="pager-pages">
+    {{ step(page, page.number - 1, t('paging.previous'), icon_previous, url) }}
+    {% for number in page_numbers(page) %}
+    {% if number is none %}<span class="pager-gap">…</span>
+    {% elif url %}<a href="{{ url }}{{ number }}"{% if number == page.number %} aria-current="page"{% endif %}>{{ number }}</a>
+    {% else %}<button type="button" data-page="{{ number }}"{% if number == page.number %} aria-current="page"{% endif %}>{{ number }}</button>{% endif %}
+    {% endfor %}
+    {{ step(page, page.number + 1, t('paging.next'), icon_next, url) }}
+  </span>
+  {% endif %}
+</nav>
+{% endmacro %}

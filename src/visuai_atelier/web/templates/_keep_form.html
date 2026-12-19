@@ -1,4 +1,4 @@
-{# Needs result_id, keep (inbox.SaveForm), folders_list (id of a datalist) and discard_form (id of a discard form, or ""). #}
+{# Needs result_id, keep (inbox.SaveForm), folders_list (id of a datalist; ui.js shows it as the folder list) and discard_form (id of a discard form, or ""). #}
 <form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ result_id }}">
   <div class="keep-row">
     <label class="keep-id">{{ t('inbox.asset_id') }}
@@ -7,7 +7,7 @@
              hx-trigger="input changed delay:300ms, keep:refresh" hx-target="next .filename" hx-swap="innerHTML">
     </label>
     <label class="keep-target">{{ t('inbox.target') }}
-      <input name="target" value="{{ keep.target }}" list="{{ folders_list }}" required autocomplete="off" spellcheck="false"
+      <input name="target" value="{{ keep.target }}" data-combobox="{{ folders_list }}" required autocomplete="off" spellcheck="false"
              hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
              hx-trigger="input changed delay:300ms" hx-target="next .filename" hx-swap="innerHTML">
     </label>

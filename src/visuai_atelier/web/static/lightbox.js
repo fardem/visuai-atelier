@@ -1,6 +1,7 @@
 // Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
 // data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
-// Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count).
+// Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
+// lightbox:renamed (old, path, src).
 (function () {
   "use strict";
 
@@ -200,6 +201,78 @@
       });
   }
 
+  /* ---- Rename (form.rename-inline in the details) ---- */
+
+  // As Python's quote() and Jinja's urlencode write a file name into a URL.
+  function quoteName(name) {
+    return encodeURIComponent(name).replace(/[!'()*]/g, function (character) {
+      return "%" + character.charCodeAt(0).toString(16).toUpperCase();
+    });
+  }
+
+  function showRename(open) {
+    var form = details.querySelector(".rename-inline");
+    if (!form) {
+      return;
+    }
+    var field = form.elements.new_name;
+    form.hidden = !open;
+    details.querySelector(".details-name-text").hidden = open;
+    details.querySelector("[data-rename-open]").hidden = open;
+    form.querySelector(".rename-error").hidden = true;
+    if (open) {
+      field.focus();
+      field.select();
+    } else {
+      field.value = field.defaultValue;
+      details.querySelector("[data-rename-open]").focus();
+    }
+  }
+
+  function rename(form) {
+    var member = current;
+    var shown = src;
+    var folder = form.elements.path.value;
+    var old = (folder ? folder + "/" : "") + form.elements.name.value;
+    post(form.action, new FormData(form), dialog.getAttribute("data-rename-failed")).then(function (answer) {
+      var error = form.querySelector(".rename-error");
+      if (answer.error) {
+        error.textContent = answer.error;
+        error.hidden = false;
+        return;
+      }
+      var fresh = shown.slice(0, shown.lastIndexOf("/") + 1) + quoteName(answer.name);
+      var url = new URL(member.getAttribute("data-details"), window.location.href);
+      url.searchParams.set("path", answer.path);
+      member.setAttribute("data-src", fresh);
+      member.setAttribute("href", fresh);
+      member.setAttribute("data-details", url.pathname + url.search);
+      if (dialog.open && src === shown) {
+        src = fresh;
+        image.src = fresh;
+        download.href = fresh + "?download=1";
+        loadDetails(member.getAttribute("data-details"));
+      }
+      toast(dialog.getAttribute("data-renamed").replace("{name}", answer.name));
+      document.dispatchEvent(new CustomEvent("lightbox:renamed", { detail: { old: old, path: answer.path, src: fresh } }));
+    });
+  }
+
+  details.addEventListener("click", function (event) {
+    if (event.target.closest("[data-rename-open]")) {
+      showRename(true);
+    } else if (event.target.closest("[data-rename-cancel]")) {
+      showRename(false);
+    }
+  });
+
+  details.addEventListener("submit", function (event) {
+    if (event.target.classList.contains("rename-inline")) {
+      event.preventDefault();
+      rename(event.target);
+    }
+  });
+
   /* ---- Events ---- */
 
   document.addEventListener("click", function (event) {
@@ -241,7 +314,11 @@
     if (!dialog.open) {
       return;
     }
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && event.target.closest(".rename-inline")) {
+      event.preventDefault(); // Esc leaves the name field, not the lightbox
+      event.stopPropagation();
+      showRename(false);
+    } else if (event.key === "Escape") {
       event.stopPropagation(); // the dialog closes itself
     } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.altKey && !event.ctrlKey &&
                !event.metaKey && !event.shiftKey && !event.target.closest("input, textarea, select")) {
