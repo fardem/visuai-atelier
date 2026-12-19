@@ -1,4 +1,4 @@
-// Gallery: folder tree, search, selection bar (#move-form), tiles dragged onto a tree folder, images dropped
+// Gallery: folder tree, selection bar (#move-form), tiles dragged onto a tree folder, images dropped
 // from the file manager (uploaded into the shown folder), dialogs New folder and Rename; deleting asks in confirm.js.
 (function () {
   "use strict";
@@ -45,37 +45,6 @@
     }
   });
 
-  /* ---- Search ---- */
-
-  var search = gallery.querySelector(".gallery-search input");
-  var none = gallery.querySelector(".gallery-none");
-
-  // Hidden tiles carry the hidden attribute, so the lightbox steps over them.
-  function filter() {
-    var query = search.value.trim().toLowerCase();
-    var found = false;
-    each(gallery.querySelectorAll(".folder-section"), function (section) {
-      var shown = 0;
-      each(section.querySelectorAll(".tile"), function (tile) {
-        tile.hidden = query !== "" && tile.getAttribute("data-name").toLowerCase().indexOf(query) === -1;
-        shown += tile.hidden ? 0 : 1;
-      });
-      section.hidden = shown === 0;
-      found = found || shown > 0;
-    });
-    none.hidden = found || !gallery.querySelector(".folder-section"); // without images the empty text stands
-  }
-
-  if (search) {
-    search.addEventListener("input", function () {
-      filter();
-      showSelection();
-    });
-    if (search.value) {
-      filter(); // the browser kept the text on Back
-    }
-  }
-
   /* ---- Counts after a delete in the lightbox ---- */
 
   function add(element, step) {
@@ -92,10 +61,9 @@
         return;
       }
       if (element.classList.contains("folder-section")) {
-        var left = element.querySelectorAll(".tile").length;
-        if (left) {
-          element.querySelector(".section-count").textContent = "(" + left + ")";
-        } else {
+        var count = element.querySelector(".section-count");
+        count.textContent = "(" + (parseInt(count.textContent.replace(/\D/g, ""), 10) - 1) + ")";
+        if (!element.querySelector(".tile")) {
           element.remove();
         }
       } else {
@@ -106,9 +74,6 @@
       add(count, 1);
     });
     gallery.querySelector(".gallery-empty").hidden = !!gallery.querySelector(".folder-section");
-    if (search) {
-      filter();
-    }
   });
 
   /* ---- Selection ---- */
@@ -124,13 +89,6 @@
     });
   }
 
-  // The boxes of a folder section that the search leaves visible.
-  function shownBoxes(section) {
-    return boxes(section).filter(function (box) {
-      return !box.closest("[hidden]");
-    });
-  }
-
   function showSelection() {
     if (!bar) {
       return;
@@ -140,29 +98,39 @@
     gallery.classList.toggle("is-selecting", count > 0);
     bar.querySelector(".selection-count").textContent = bar.getAttribute("data-count").replace("{count}", count);
     each(gallery.querySelectorAll("input.select-section"), function (all) {
-      var own = shownBoxes(all.closest(".folder-section"));
+      var own = boxes(all.closest(".folder-section"));
       all.checked = own.length > 0 && own.every(function (box) {
         return box.checked;
       });
     });
   }
 
-  // "Select all" per folder section: ticks the images of that section that the search shows.
-  each(gallery.querySelectorAll("input.select-section"), function (all) {
-    all.parentNode.hidden = false;
-    all.addEventListener("change", function () {
-      each(shownBoxes(all.closest(".folder-section")), function (box) {
-        box.checked = all.checked;
-      });
-      showSelection();
+  // "Select all" per folder section ticks the images of that section on this page.
+  function showSelectAll() {
+    each(gallery.querySelectorAll("input.select-section"), function (all) {
+      all.parentNode.hidden = false;
     });
-  });
+  }
 
   gallery.addEventListener("change", function (event) {
-    if (event.target.matches('input[name="names"]')) {
+    if (event.target.matches("input.select-section")) {
+      each(boxes(event.target.closest(".folder-section")), function (box) {
+        box.checked = event.target.checked;
+      });
+      showSelection();
+    } else if (event.target.matches('input[name="names"]')) {
       showSelection();
     }
   });
+
+  // The filter replaces #gallery-results: its ticks are gone.
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (event.target.id === "gallery-results" || event.target.closest("#gallery-results")) {
+      showSelectAll();
+      showSelection();
+    }
+  });
+  showSelectAll();
 
   // While something is selected, a click on a tile selects it instead of opening the lightbox
   // (this listener runs before the one of lightbox.js on the document).

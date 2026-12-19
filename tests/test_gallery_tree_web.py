@@ -255,3 +255,83 @@ def test_restore_notice_after_undo(web):
     image(web.project / "References" / "r.png")
     page = web.client.get("/projects/Film/gallery?path=References&done=restore&count=3").text
     assert "Restored: 3." in page
+
+
+# --- pages and filter -------------------------------------------------------------------
+
+
+def tiles(page):
+    return re.findall(r'<figure class="tile managed"[^>]*data-path="([^"]*)"', page)
+
+
+def test_gallery_pages_with_the_chosen_size(web):
+    for index in range(30):
+        image(web.project / "References" / f"r{index:02d}.png")
+    first = web.client.get("/projects/Film/gallery?path=References&sort=name&size=25").text
+    assert len(tiles(first)) == 25 and "1–25 of 30" in first
+    assert '<a href="/projects/Film/gallery?path=References&amp;page=2">2</a>' in first
+    assert re.search(r'<a href="/projects/Film/gallery\?path=References&amp;size=25" aria-current="true">', first)
+    assert web.client.app.state.db.get_setting("ui.page_size") == 25
+    second = web.client.get("/projects/Film/gallery?path=References&page=2").text
+    assert tiles(second) == [f"References/r{index:02d}.png" for index in range(25, 30)]
+    assert tiles(web.client.get("/projects/Film/gallery?path=References&page=99").text) == tiles(second)
+
+
+def test_section_keeps_its_total_across_pages(web):
+    for index in range(20):
+        image(web.project / "References" / f"r{index:02d}.png")
+    for index in range(10):
+        image(web.project / "References" / "Characters" / f"c{index:02d}.png")
+    web.client.get("/projects/Film/gallery?size=25&sort=name")
+    for number, shown in ((1, 5), (2, 5)):
+        page = web.client.get(f"/projects/Film/gallery?path=References&page={number}").text
+        assert re.search(r'data-rel="References/Characters" open>\s*<summary><span class="section-title">[^<]*</span> '
+                         r'<span class="muted section-count">\(10\)</span>', page)
+        assert len([path for path in tiles(page) if path.startswith("References/Characters/")]) == shown
+
+
+def test_gallery_filters_on_the_server(web):
+    for name in ("cat.png", "Cactus.png", "dog.png"):
+        image(web.project / "References" / name)
+    page = web.client.get("/projects/Film/gallery?path=References&q=CA&sort=name").text
+    assert tiles(page) == ["References/Cactus.png", "References/cat.png"]
+    assert 'id="gallery-search" name="q" value="CA"' in page
+    assert '<a href="/projects/Film/gallery?path=References&amp;q=CA&amp;sort=name" aria-current="true">' in page
+    assert '<a href="/projects/Film/gallery?path=References&amp;q=CA&amp;size=25">' in page
+    assert '<p class="gallery-none muted" hidden>' in page
+    none = web.client.get("/projects/Film/gallery?path=References&q=zzz").text
+    assert tiles(none) == [] and '<p class="gallery-none muted">' in none
+    assert '<p class="muted gallery-empty" hidden>' in none
+
+
+def test_gallery_search_swaps_only_the_results(web):
+    image(web.project / "References" / "a.png")
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    form = re.search(r'<form class="gallery-search"[^>]*>', page).group(0)
+    for attribute in ('method="get"', 'action="/projects/Film/gallery"', 'hx-get="/projects/Film/gallery"',
+                      'hx-select="#gallery-results"', 'hx-target="#gallery-results"', 'hx-swap="outerHTML"',
+                      'hx-select-oob="#sort-panel,#density-panel,#size-panel"', 'hx-push-url="true"',
+                      'hx-sync="this:replace"'):
+        assert attribute in form, attribute
+    assert '<input type="hidden" name="path" value="References">' in page
+    assert page.index('<div id="gallery-results">') < page.index('class="folder-section"')
+
+
+def test_gallery_names_carry_their_full_name(web):
+    image(web.project / "References" / "oey_08_Start_v1_APPROVE.png")
+    page = web.client.get("/projects/Film/gallery?path=References").text
+    assert '<figcaption class="name" title="oey_08_Start_v1_APPROVE.png">' in page
+
+
+def test_page_size_is_shared_with_the_library(web):
+    for index in range(30):
+        image(web.project / "References" / f"r{index:02d}.png")
+    web.client.get("/projects/Film/library?size=25")
+    assert len(tiles(web.client.get("/projects/Film/gallery?path=References").text)) == 25
+
+
+def test_gallery_ignores_nonsense_paging(web):
+    image(web.project / "References" / "a.png")
+    page = web.client.get("/projects/Film/gallery?path=References&page=abc&size=7").text
+    assert tiles(page) == ["References/a.png"] and "1–1 of 1" in page
+    assert web.client.app.state.db.get_setting("ui.page_size") is None

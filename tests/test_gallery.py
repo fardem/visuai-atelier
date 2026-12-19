@@ -384,3 +384,34 @@ def test_folder_tree_stops_at_six_levels(tmp_path):
     nodes = folder_tree(project, frozenset())
     assert [node.depth for node in nodes] == [0, 1, 2, 3, 4, 5, 6]
     assert nodes[-1].rel == "1/2/3/4/5/6"
+
+
+def entries(folder, *names):
+    return [gallery.ImageEntry(name=n, rel_path=f"{folder}/{n}", size_bytes=1, mtime=1.0) for n in names]
+
+
+def test_filter_sections_by_name_without_case():
+    sections = [gallery.Section("References", "References", entries("References", "Cat.png", "dog.png"), 2),
+                gallery.Section("Images", "Images", entries("Images", "bird.png"), 1)]
+    [found] = gallery.filter_sections(sections, " CAT ")
+    assert (found.rel, [i.name for i in found.images], found.total) == ("References", ["Cat.png"], 1)
+    assert gallery.filter_sections(sections, "") == sections
+    assert gallery.filter_sections(sections, "zzz") == []
+
+
+def test_page_sections_cuts_across_sections_and_keeps_totals():
+    from visuai_atelier.paging import page_of
+    sections = [gallery.Section("A", "A", entries("A", *[f"a{i}.png" for i in range(20)]), 20),
+                gallery.Section("B", "B", entries("B", *[f"b{i}.png" for i in range(10)]), 10)]
+    first = gallery.page_sections(sections, page_of(30, 1, 25))
+    assert [(s.rel, len(s.images), s.total) for s in first] == [("A", 20, 20), ("B", 5, 10)]
+    second = gallery.page_sections(sections, page_of(30, 2, 25))
+    assert [(s.rel, len(s.images), s.total) for s in second] == [("B", 5, 10)]
+    assert [i.name for i in second[0].images] == [f"b{i}.png" for i in range(5, 10)]
+
+
+def test_list_tree_sets_each_section_total(project):
+    for name in ("a.png", "b.png"):
+        Image.new("RGB", (4, 4)).save(project / "References" / name)
+    [section] = gallery.list_tree(project, "References", "name").sections
+    assert section.total == 2
