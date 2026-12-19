@@ -893,3 +893,9 @@ def test_restore_never_makes_a_folder_the_gallery_may_not_change(settings, db, p
     assert not (project / "_evil").exists() and not (project / "Inbox" / "new").exists()
     assert listing(other) == sorted(entry.name for entry in other.iterdir()) and not (other / "a.png").exists()
     assert (project / DAY / "Images" / "a.png").is_file()
+
+
+def test_rename_to_the_same_long_name_is_no_change(settings, db, project):
+    long = "u" * 61 + ".webp"  # uploads keep 60 characters of a stem; "-2" can follow
+    image(project / "Images" / long)
+    assert rename_image(settings, db, "Film", "Images", long, long) == long

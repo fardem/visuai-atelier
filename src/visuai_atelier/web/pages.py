@@ -29,7 +29,7 @@ from ..projects import (
     resolve_inside,
 )
 from .auth import safe_next
-from .deps import age_parts, current_project, render
+from .deps import age_parts, current_project, decimal, render
 
 router = APIRouter()
 
@@ -174,7 +174,7 @@ DENSITIES = ("large", "small")  # first = default
 
 
 def _int(value: str | None) -> int:
-    return int(value) if value and value.isdecimal() and len(value) <= 9 else 0
+    return decimal(value, 9) or 0
 
 
 def _notice(request: Request) -> dict[str, Any] | None:

@@ -361,8 +361,8 @@
   });
 
   // htmx may replace the tiles while the lightbox is open (job page polling, library reload):
-  // the shown element, counter and arrows follow the new ones.
-  document.addEventListener("htmx:afterSwap", function (event) {
+  // the shown element, counter and arrows follow the new ones. htmx.swap() fires no afterSwap.
+  document.addEventListener("htmx:afterSettle", function (event) {
     if (!dialog.open || details.contains(event.target)) {
       return;
     }

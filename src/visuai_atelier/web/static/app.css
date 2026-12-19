@@ -2776,7 +2776,7 @@ body.ref-dragging * {
 }
 
 /* two columns from 1100 px; the card stays in view while the library scrolls, if the window is tall enough.
-   generate.js sets --card-width when the line between them is dragged. */
+   generate.js sets --card-width when the line between them is dragged; 600px equals CARD_MIN_PX there. */
 @media (min-width: 1100px) {
   .generate-grid {
     grid-template-columns: minmax(0, var(--card-width, max(600px, 45%))) minmax(0, 1fr);
@@ -2808,8 +2808,7 @@ body.ref-dragging * {
     margin-top: -16px;
     border-radius: var(--radius-2xs);
     background: var(--border-strong);
-    transition: background-color var(--dur) var(--ease), top var(--dur) var(--ease), height var(--dur) var(--ease),
-      margin var(--dur) var(--ease);
+    transition: background-color var(--dur) var(--ease);
   }
 
   .split-handle:is(:hover, :focus-visible, .is-dragging)::after {

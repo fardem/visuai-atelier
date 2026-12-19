@@ -312,7 +312,7 @@
   "generate.refs_empty": "Bilder in der Bibliothek auswählen oder Bilddateien hierher ziehen.",
   "generate.refs_hint": "In der Bibliothek auswählen oder Dateien hierher ziehen",
   "generate.drop": "Loslassen lädt nach {folder}/",
-  "generate.split": "Breite der Bibliothek",
+  "generate.split": "Trennlinie zwischen Prompt und Bibliothek",
   "generate.split_hint": "Ziehen ändert die Breite. Doppelklick: Standardbreite.",
   "generate.uploading": "Wird hochgeladen …",
   "generate.uploaded": "{count} nach {folder}/ hochgeladen.",

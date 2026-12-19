@@ -312,7 +312,7 @@
   "generate.refs_empty": "Kütüphaneden görsel seçin veya görsel dosyalarını buraya sürükleyin.",
   "generate.refs_hint": "Kütüphaneden seçin veya dosyaları buraya sürükleyin",
   "generate.drop": "Bırakınca {folder}/ klasörüne yüklenir",
-  "generate.split": "Kütüphanenin genişliği",
+  "generate.split": "Prompt ile Kütüphane arasındaki ayırıcı",
   "generate.split_hint": "Genişliği değiştirmek için sürükleyin. Çift tıklama: varsayılan genişlik.",
   "generate.uploading": "Yükleniyor …",
   "generate.uploaded": "{count} dosya {folder}/ klasörüne yüklendi.",

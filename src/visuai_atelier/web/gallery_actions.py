@@ -111,18 +111,20 @@ def delete_selection(settings, db, project: str, rel: str, names: list[str], now
 
 
 def gallery_view(request: Request, name: str, path: str) -> dict[str, str]:
-    """Filter and page of the gallery page the form was sent from, if that page shows the same folder."""
+    """Folder, filter and page of the gallery page the form was sent from, if that page shows `path`: the
+    folder itself or one above it, whose page lists the images of its subfolders too."""
     parts = urlsplit(request.headers.get("referer", ""))
     if parts.netloc != request.url.netloc or unquote(parts.path) != f"/projects/{name}/gallery":
         return {}
     params = parse_qs(parts.query)
-    if params.get("path", [""])[0].strip("/") != path:
+    shown = params.get("path", [""])[0].strip("/")
+    if shown and path != shown and not path.startswith(shown + "/"):
         return {}
-    return {key: params[key][0] for key in ("q", "page") if params.get(key, [""])[0]}
+    return {"path": shown} | {key: params[key][0] for key in ("q", "page") if params.get(key, [""])[0]}
 
 
 def back_to_gallery(name: str, path: str, view: dict[str, str] | None = None, **notice: object) -> RedirectResponse:
-    """303 to the same gallery folder, with filter and page from `view`; the notice travels in the query."""
+    """303 to the gallery folder `path`, or to folder, filter and page of `view`; the notice travels in the query."""
     query = urlencode({"path": path, **(view or {}), **notice}, doseq=True, quote_via=quote)
     return RedirectResponse(f"/projects/{quote(name, safe='')}/gallery?{query}", status_code=303)
 
@@ -267,9 +269,10 @@ def _refusal(request: Request, name: str, folder: str, status: int, error: UserE
 
 
 def _refused(request: Request, name: str, folder: str, status: int, error: UserError) -> HTMLResponse:
-    """The gallery page with the error, in the filter and page the form was sent from."""
+    """The gallery page with the error, in the folder, filter and page the form was sent from."""
     view = gallery_view(request, name, folder)
-    return gallery_response(request, name, folder, status, error, query=view.get("q", ""), number=view.get("page", 1))
+    return gallery_response(request, name, view.get("path", folder), status, error, query=view.get("q", ""),
+                            number=view.get("page", 1))
 
 
 @router.post("/projects/{name}/gallery/rename", response_model=None)

@@ -25,7 +25,7 @@ from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir
 from ..reapi.mcp import McpError
-from .deps import TEMPLATES, age_parts, current_language, json_error, render, wants_json
+from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, wants_json
 from .gallery_actions import file_system_error
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
@@ -116,7 +116,7 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
         # Only this model's settings; fields of other models in the form are ignored.
         options={setting.name: values[setting.name] for setting in settings if values.get(setting.name)},
         count=count,
-        estimated_credits=int(estimate) if estimate.isdigit() else None,
+        estimated_credits=decimal(estimate, 9),
     )
 
 
@@ -127,7 +127,7 @@ def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
         values["tier"] = pick_tier(values["aspect"], values["tier"])
     except UserError:
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
-    count = int(values["count"]) if values["count"].isdecimal() and len(values["count"]) <= 3 else 1
+    count = decimal(values["count"], 3) or 1
     values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
     return {
         "choice": choice,

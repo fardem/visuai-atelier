@@ -388,3 +388,8 @@ def test_keep_folder_field_opens_its_own_list(client, db, project):
         assert re.search(rf'<div class="keep-target">\s*<label for="({folders}-\w+)">Folder</label>\s*'
                          rf'<input id="\1" name="target"', page)
         assert 'role="combobox" aria-autocomplete="list" aria-expanded="false"' in field
+
+
+def test_inbox_notice_ignores_a_count_too_long(client, project):
+    response = client.get("/projects/Film/inbox", params={"done": "save", "count": "9" * 5000})
+    assert response.status_code == 200

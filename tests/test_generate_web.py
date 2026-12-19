@@ -1411,7 +1411,7 @@ def test_library_tabs_and_tiles(web):
     tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', library).group(0)
     assert 'data-folder="References"' in tile and 'data-name="sheet.png"' in tile
     assert ('<span class="tile-caption"><span class="tile-name">frame</span>'
-            '<span class="tile-folder">Images/Shots · png</span></span>') in library
+            '<span class="tile-folder"><span class="visually-hidden">, </span>Images/Shots · png</span></span>') in library
     assert library_paths(library) == ["References/sheet.png", "Images/Shots/frame.png"]
     assert library.count('class="ref-badge"') == 2 and library.count("data-lightbox=") == 2
     assert re.search(r'<input type="search" id="library-search" name="q" value=""', library)
@@ -2138,5 +2138,11 @@ def test_generate_page_has_a_handle_for_the_library_width(web):
     page = web.client.get("/projects/Film/generate").text
     main = page[page.index('<div id="generate-main">'):page.index('<aside class="library')]
     assert re.search(r'<div class="split-handle" role="separator" aria-orientation="vertical" tabindex="0" '
-                     r'aria-label="Width of the Library" title="Drag to change the width\. Double-click: default width\."'
+                     r'aria-label="Divider between Prompt and Library" title="Drag to change the width\. Double-click: default width\."'
                      r' aria-valuemin="0" aria-valuemax="100"></div>', main)
+
+
+def test_generate_ignores_an_estimate_that_is_not_a_number(web):
+    for estimate in ("\u00b2", "9" * 5000):
+        job = wait_final(web.app, generate(web, estimated_credits=estimate))
+        assert job["estimated_credits"] is None

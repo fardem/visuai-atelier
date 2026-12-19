@@ -316,14 +316,16 @@ def test_gallery_search_swaps_only_the_results(web):
         assert attribute in form, attribute
     assert "hx-push-url" not in form
     assert '<input type="hidden" name="path" value="References">' in page
-    assert page.index('<div id="gallery-results">') < page.index('class="folder-section"')
+    assert page.index('<div id="gallery-results" ') < page.index('class="folder-section"')
 
 
 def test_gallery_names_carry_their_full_name(web):
     image(web.project / "References" / "oey_08_Start_v1_APPROVE.png")
     page = web.client.get("/projects/Film/gallery?path=References").text
     assert ('<figcaption class="tile-caption" title="oey_08_Start_v1_APPROVE.png">'
-            '<span class="tile-name">oey_08_Start_v1_APPROVE</span><span class="tile-ext">png</span></figcaption>') in page
+            '<span class="tile-name">oey_08_Start_v1_APPROVE</span>'
+            '<span class="tile-ext"><span class="visually-hidden">.</span>png</span></figcaption>') in page
+    assert 'data-rename="oey_08_Start_v1_APPROVE.png" data-folder="References" data-max="60"' in page  # 64 with ".png"
 
 
 def test_page_size_is_shared_with_the_library(web):

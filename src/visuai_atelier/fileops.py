@@ -486,6 +486,8 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
     if new_stem.casefold().endswith(f".{extension.casefold()}"):
         new_stem = new_stem[: -len(extension) - 1]
     new_name = f"{new_stem}.{extension}"
+    if new_name == name:
+        return name
     if len(new_name) > MAX_NAME_LENGTH:
         raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
     try:
@@ -493,8 +495,6 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         validate_name(new_name)
     except InvalidName as exc:
         raise UserError(str(exc), "error.file_name") from exc
-    if new_name == name:
-        return name
     if any(entry.name.casefold() == new_name.casefold() and entry.name != name for entry in folder.iterdir()):
         raise UserError("a file with this name exists", "error.name_exists", name=new_name)
     source, dest = folder / name, folder / new_name

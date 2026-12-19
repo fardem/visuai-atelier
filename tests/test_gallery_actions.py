@@ -615,3 +615,16 @@ def test_refusals_keep_filter_and_page_of_the_gallery(web):
     assert response.status_code == 409
     assert 'id="gallery-search" name="q" value="png"' in response.text
     assert '&amp;page=2" aria-current="page">2</a>' in response.text
+    # the page answers a POST; gallery scripts load the shown page again from this address
+    assert '<div id="gallery-results" data-url="/projects/Film/gallery?path=References&amp;q=png&amp;page=2">' in response.text
+
+
+def test_actions_on_a_subfolder_section_return_to_the_shown_folder(web):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "Faces" / "f.png")
+    view = referer("References", "&q=png&page=1")
+    renamed = rename(web, "f.png", "g", path="References/Faces", headers=view, follow_redirects=False)
+    assert renamed.headers["location"] == "/projects/Film/gallery?path=References&q=png&page=1&done=rename&item=g.png"
+    refused = rename(web, "g.png", "../x", path="References/Faces", headers=view)
+    assert refused.status_code == 400 and 'id="gallery-search" name="q" value="png"' in refused.text
+    assert "<title>" in refused.text and "References / Faces" not in refused.text.split("<h1", 1)[1].split("</h1>", 1)[0]

@@ -5,7 +5,7 @@
 
   var HEIGHT_KEY = "atelier.promptHeight";
   var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
-  var CARD_MIN_PX = 440;
+  var CARD_MIN_PX = 600; // as the default width in app.css; narrower, the model chip cuts the model name
   var LIBRARY_MIN_PX = 420; // two columns of library tiles
   var DRAFT_PREFIX = "atelier.draft.";
   var SAVE_MS = 300; // the draft is written at most this often
@@ -751,7 +751,7 @@
         var paths = result.body.paths;
         if (!result.ok || !Array.isArray(paths)) {
           toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library, on page 1 with Newest first
+          // the files placed before the refusal stay and join the library; it shows page 1 again
           return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
         }
         var skipped = paths.filter(function (path) {
@@ -1104,9 +1104,9 @@
     (radio || button).focus();
   });
 
-  /* ---- Width of the Library: the line between the job card and the library (.split-handle) ---- */
+  /* ---- Divider between the job card and the library (.split-handle) ---- */
 
-  var splitDrag = null;
+  var splitDrag = null; // the pointer that drags the divider and its distance to the card edge
 
   function cardShare() {
     var grid = document.querySelector(".generate-grid");
@@ -1114,10 +1114,15 @@
     return grid && main ? main.offsetWidth / grid.clientWidth * 100 : 0;
   }
 
+  // Position and limits in percent of the row, as setCardShare clamps them.
   function showShare() {
     var handle = document.querySelector(".split-handle");
-    if (handle) {
+    var grid = document.querySelector(".generate-grid");
+    var width = grid ? grid.clientWidth : 0;
+    if (handle && width) {
       handle.setAttribute("aria-valuenow", String(Math.round(cardShare())));
+      handle.setAttribute("aria-valuemin", String(Math.round(CARD_MIN_PX / width * 100)));
+      handle.setAttribute("aria-valuemax", String(Math.round(Math.max(CARD_MIN_PX, width - LIBRARY_MIN_PX) / width * 100)));
     }
   }
 
@@ -1160,28 +1165,38 @@
 
   document.addEventListener("pointerdown", function (event) {
     var handle = event.target.closest ? event.target.closest(".split-handle") : null;
-    if (!handle || event.button !== 0) {
+    if (!handle || event.button !== 0 || splitDrag) {
       return;
     }
     event.preventDefault(); // no text selection while dragging
     handle.setPointerCapture(event.pointerId);
     handle.classList.add("is-dragging");
-    splitDrag = handle;
+    splitDrag = { handle: handle, pointer: event.pointerId, startX: event.clientX, moved: false,
+      offset: event.clientX - document.getElementById("generate-main").getBoundingClientRect().right };
   });
 
   document.addEventListener("pointermove", function (event) {
     var grid = document.querySelector(".generate-grid");
-    if (splitDrag && grid) {
+    if (!splitDrag || event.pointerId !== splitDrag.pointer || !grid) {
+      return;
+    }
+    if (event.clientX !== splitDrag.startX) {
+      splitDrag.moved = true;
+    }
+    if (splitDrag.moved) {
       var box = grid.getBoundingClientRect();
-      setCardShare((event.clientX - box.left) / box.width * 100);
+      setCardShare((event.clientX - splitDrag.offset - box.left) / box.width * 100);
     }
   });
 
-  function endSplitDrag() {
-    if (splitDrag) {
-      splitDrag.classList.remove("is-dragging");
+  // A click without a move keeps the width of app.css.
+  function endSplitDrag(event) {
+    if (splitDrag && event.pointerId === splitDrag.pointer) {
+      splitDrag.handle.classList.remove("is-dragging");
+      if (splitDrag.moved) {
+        saveShare(cardShare()); // the share after clamping
+      }
       splitDrag = null;
-      saveShare(cardShare()); // the share after clamping
     }
   }
 

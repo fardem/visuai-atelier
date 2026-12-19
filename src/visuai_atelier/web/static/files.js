@@ -116,21 +116,33 @@
   });
 
   // The shown page again, after a delete or rename in the lightbox: images move up from the next page, the
-  // counts and the pages are the server's. Ticks stay.
+  // counts and the pages are the server's. The answer of an older reload is dropped.
+  var reloads = 0;
+
   function reloadResults() {
-    if (!window.htmx || !document.getElementById("gallery-results")) {
+    var results = document.getElementById("gallery-results");
+    if (!window.htmx || !results) {
       return;
     }
-    var keep = ticked().map(function (box) {
-      return box.value;
+    var reload = ++reloads;
+    var region = document.getElementById("toasts");
+    fetch(results.getAttribute("data-url")).then(function (response) {
+      if (!response.ok) {
+        throw region.getAttribute("data-request-failed").replace("{status}", String(response.status));
+      }
+      return response.text();
+    }, function () {
+      throw region.getAttribute("data-no-connection");
+    }).then(function (html) {
+      var current = document.getElementById("gallery-results");
+      if (reload === reloads && current) {
+        window.htmx.swap(current, html, { swapStyle: "outerHTML" }, { select: "#gallery-results" });
+      }
+    }, function (text) {
+      if (reload === reloads && text) {
+        toast(text);
+      }
     });
-    window.htmx.ajax("GET", window.location.href,
-      { select: "#gallery-results", target: "#gallery-results", swap: "outerHTML" }).then(function () {
-      boxes().forEach(function (box) {
-        box.checked = keep.indexOf(box.value) !== -1;
-      });
-      showSelection();
-    }, function () {});
   }
 
   // The filter replaces #gallery-results: its ticks are gone.
@@ -174,16 +186,10 @@
 
   // The gallery shows a restored image only after loading the page again, with the same filter and page.
   document.addEventListener("lightbox:restored", function (event) {
-    var current = new URLSearchParams(window.location.search);
-    var query = new URLSearchParams({ path: current.get("path") || "" });
-    ["q", "page"].forEach(function (key) {
-      if (current.get(key)) {
-        query.set(key, current.get(key));
-      }
-    });
-    query.set("done", "restore");
-    query.set("count", String(event.detail.count || 1));
-    window.location.assign(window.location.pathname + "?" + query.toString());
+    var results = document.getElementById("gallery-results");
+    if (results) {
+      window.location.assign(results.getAttribute("data-url") + "&done=restore&count=" + (event.detail.count || 1));
+    }
   });
 
   // The new name may move the image to another place in the sort order or out of the filter.
@@ -344,7 +350,9 @@
       var name = opener.getAttribute("data-rename");
       dialog.querySelector('input[name="path"]').value = opener.getAttribute("data-folder");
       dialog.querySelector('input[name="name"]').value = name;
-      dialog.querySelector('input[name="new_name"]').value = name.replace(/\.[^.]+$/, "");
+      var newName = dialog.querySelector('input[name="new_name"]');
+      newName.value = name.replace(/\.[^.]+$/, "");
+      newName.maxLength = Number(opener.getAttribute("data-max"));
     }
     dialog.showModal();
     var field = dialog.querySelector('input:not([type="hidden"])');

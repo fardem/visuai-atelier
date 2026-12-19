@@ -288,3 +288,8 @@ def test_restored_inbox_result_links_the_inbox_page(web):
     response = web.client.post("/projects/Film/trash/restore", data={"ids": ["2"]}, follow_redirects=False)
     assert response.headers["location"] == "/projects/Film/inbox?done=restore&count=1"
     assert "Restored: 1." in web.client.get(response.headers["location"]).text
+
+
+def test_restore_refuses_ids_too_long(web):
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": "9" * 5000}, follow_redirects=False)
+    assert response.status_code == 404

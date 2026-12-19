@@ -12,7 +12,7 @@ from ..errors import UserError
 from ..fileops import discard_trashed, is_inbox, list_trash, restore_several, restore_trashed
 from ..projects import NotFound
 from .auth import safe_next
-from .deps import json_error, render, wants_json
+from .deps import decimal, json_error, render, wants_json
 from .gallery_actions import file_system_error
 from .pages import not_found, project_or_404
 
@@ -67,7 +67,7 @@ async def restore_ids(request: Request, name: str) -> Response:
     next_url = form.get("next")
     state = request.app.state
     try:
-        if not ids or not all(value.isdecimal() for value in ids):
+        if not ids or any(decimal(value, 9) is None for value in ids):
             raise NotFound(",".join(ids))
         restored = await run_in_threadpool(restore_several, state.settings, state.db, name, [int(v) for v in ids])
     except NotFound:
