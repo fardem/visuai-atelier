@@ -347,13 +347,21 @@ def test_rename_to_same_name_changes_nothing(settings, db, project):
     assert listing(project / "Images") == ["f1.png"]
 
 
-@pytest.mark.parametrize("stem", ["_x", "a/b", "CON", "", "x" * 64])
+@pytest.mark.parametrize("stem", ["_x", "a/b", "CON", ""])
 def test_rename_refuses_invalid_names(settings, db, project, stem):
     image(project / "Images" / "a.png")
     with pytest.raises(UserError) as exc:
         rename_image(settings, db, "Film", "Images", "a.png", stem)
     assert exc.value.key == "error.file_name"
     assert listing(project / "Images") == ["a.png"]
+
+
+def test_rename_names_the_length_left_for_the_name(settings, db, project):
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", "x" * 60) == "x" * 60 + ".png"
+    with pytest.raises(UserError) as exc:
+        rename_image(settings, db, "Film", "Images", "x" * 60 + ".png", "y" * 61)
+    assert exc.value.key == "error.file_name_length" and exc.value.params == {"max": 60}
 
 
 @pytest.mark.parametrize("name", ["gone.png", "../a.png", "notes.txt"])

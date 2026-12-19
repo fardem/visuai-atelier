@@ -183,6 +183,11 @@ class Database:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return json.loads(row["value"]) if row else default
 
+    def keep_setting(self, key: str, value: Any) -> None:
+        """set_setting, skipped when the setting holds `value` already."""
+        if self.get_setting(key) != value:
+            self.set_setting(key, value)
+
     def set_setting(self, key: str, value: Any) -> None:
         with self.connect() as conn:
             conn.execute(

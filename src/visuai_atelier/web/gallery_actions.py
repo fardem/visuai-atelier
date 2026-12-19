@@ -136,9 +136,9 @@ async def new_folder(request: Request, name: str, path: str = Form(""), folder_n
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refused(request, name, rel, 500, file_system_error(exc))
     return back_to_gallery(name, rel, done="folder", item=folder_name)
 
 
@@ -152,18 +152,18 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refused(request, name, rel, _status(exc), exc)
     limit = settings.upload_max_mb * 1024 * 1024
     refusal = length_refusal(request, limit)
     if refusal is not None:
         status, error = refusal
-        return gallery_response(request, name, rel, status, error)
+        return _refused(request, name, rel, status, error)
     try:
         staged = await stage_uploads(request, folder, limit)
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refused(request, name, rel, 500, file_system_error(exc))
     try:
         for index, (temp, filename, extension) in enumerate(staged):
             await run_in_threadpool(place_without_overwrite, temp, folder,
@@ -171,7 +171,7 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     except OSError as exc:
         for temp, _, _ in staged[index:]:
             temp.unlink(missing_ok=True)
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         request.app.state.overview.forget(name)
     return back_to_gallery(name, rel, done="upload", count=len(staged))
@@ -192,9 +192,9 @@ async def move(request: Request, name: str) -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
         state.overview.forget(target_project)
@@ -220,9 +220,9 @@ async def delete(request: Request, name: str) -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return gallery_response(request, name, rel, _status(exc), exc)
+        return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return gallery_response(request, name, rel, 500, file_system_error(exc))
+        return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
     notice: dict[str, object] = {"done": "delete", "count": len(report.deleted),
@@ -263,7 +263,13 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
 def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
     if wants_json(request):
         return json_error(request, status, error.key, **error.params)
-    return gallery_response(request, name, folder, status, error)
+    return _refused(request, name, folder, status, error)
+
+
+def _refused(request: Request, name: str, folder: str, status: int, error: UserError) -> HTMLResponse:
+    """The gallery page with the error, in the filter and page the form was sent from."""
+    view = gallery_view(request, name, folder)
+    return gallery_response(request, name, folder, status, error, query=view.get("q", ""), number=view.get("page", 1))
 
 
 @router.post("/projects/{name}/gallery/rename", response_model=None)
@@ -276,6 +282,8 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
         renamed = await run_in_threadpool(rename_image, state.settings, state.db, name, rel, file_name,
                                           new_name.strip())
     except NotFound:
+        if wants_json(request):
+            return json_error(request, 404, "error.image_gone")
         raise not_found() from None
     except UserError as exc:
         return _refusal(request, name, rel, _status(exc), exc)
@@ -285,6 +293,8 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
         state.overview.forget(name)
     if wants_json(request):
         return JSONResponse({"name": renamed, "path": f"{rel}/{renamed}" if rel else renamed})
+    if renamed == file_name:
+        return back_to_gallery(name, rel, gallery_view(request, name, rel))
     return back_to_gallery(name, rel, gallery_view(request, name, rel), done="rename", item=renamed)
 
 

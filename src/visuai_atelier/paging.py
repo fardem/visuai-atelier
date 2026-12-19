@@ -4,20 +4,26 @@ from dataclasses import dataclass
 
 PAGE_SIZES = (25, 50, 100)
 DEFAULT_PAGE_SIZE = 50
+MAX_DIGITS = 6  # int() refuses strings of more than 4300 digits; no list has a million pages
 
 
 def _number(value: object) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    if isinstance(value, str) and value.isdecimal():
+    if isinstance(value, str) and value.isdecimal() and len(value) <= MAX_DIGITS:
         return int(value)
     return None
 
 
+def chosen_size(value: object) -> int | None:
+    """The page size `value` names, None if it names none of PAGE_SIZES."""
+    size = _number(value)
+    return size if size in PAGE_SIZES else None
+
+
 def page_size(value: object) -> int:
     """One of PAGE_SIZES, else DEFAULT_PAGE_SIZE."""
-    size = _number(value)
-    return size if size in PAGE_SIZES else DEFAULT_PAGE_SIZE
+    return chosen_size(value) or DEFAULT_PAGE_SIZE
 
 
 @dataclass(frozen=True)

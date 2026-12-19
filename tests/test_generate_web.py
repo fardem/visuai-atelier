@@ -2113,3 +2113,20 @@ def test_partly_failed_job_translated(web, lang, text):
     assert "80006" in page and "content blocked" in page and "req_7" in page
     if lang != "en":
         assert "images failed" not in page
+
+
+def test_library_and_model_fields_ignore_numbers_too_long_or_not_decimal(web):
+    long = "9" * 5000
+    html = library_part(web, page=long, size=long)
+    assert library_paths(html) == ["References/sheet.png"]
+    for count in (long, "\u00b2"):
+        assert web.client.get("/projects/Film/model-fields", params={"count": count}).status_code == 200
+
+
+def test_library_stores_sort_and_size_only_when_they_change(web, monkeypatch):
+    writes = []
+    original = web.app.state.db.set_setting
+    monkeypatch.setattr(web.app.state.db, "set_setting", lambda key, value: writes.append(key) or original(key, value))
+    for _ in range(3):
+        library_part(web, sort="name", size="25")
+    assert sorted(writes) == ["ui.library_sort", "ui.page_size"]

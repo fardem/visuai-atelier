@@ -210,6 +210,8 @@
   "error.same_folder": "The images are already in this folder.",
   "error.name_exists": "{name} already exists in this folder.",
   "error.file_name": "This file name is not allowed.",
+  "error.file_name_length": "The name may have at most {max} characters.",
+  "error.image_gone": "This image is no longer in the folder.",
   "error.file_system": "The file system refused the change, for example because of missing write permission. Nothing was overwritten.",
   "error.upload_length": "The browser did not send the size of the upload. Please try again.",
   "generate.reference_limit": "At most {max} references. Remove one to choose another.",

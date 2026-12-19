@@ -2,7 +2,9 @@ import os
 
 from PIL import Image
 
-from visuai_atelier.library import LibraryImage, filter_library, library_folders, recent_library, reference_library
+from visuai_atelier import library
+from visuai_atelier.library import (LibraryImage, filter_library, library_folders, library_lists, recent_library,
+                                    reference_library)
 from visuai_atelier.projects import create_project
 
 
@@ -99,3 +101,18 @@ def test_filter_library_by_folder_and_text():
     assert filter_library(images, "", "  A.PNG ") == [images[0]]
     assert filter_library(images, "References", "frame") == []
     assert filter_library(images, "", "") == images
+
+
+def test_library_lists_scan_each_folder_once(settings, monkeypatch):
+    project = create_project(settings, "Film")
+    add(project, "References/r.png", 300)
+    add(project, "Images/i.png", 200)
+    add(project, "Inbox/n.png", 100)
+    scanned = []
+    original = library._scan
+    monkeypatch.setattr(library, "_scan", lambda *args: scanned.append(args[2]) or original(*args))
+    refs, recent = library_lists(settings, project, "name")
+    assert sorted(scanned) == sorted([settings.folder_references, settings.folder_images, settings.folder_inbox])
+    monkeypatch.undo()
+    assert refs == reference_library(settings, project, "name")
+    assert recent == recent_library(settings, project)

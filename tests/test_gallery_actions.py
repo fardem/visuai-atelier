@@ -598,3 +598,20 @@ def test_undo_returns_to_the_same_page(web):
     location = delete(web, ["a.png"], headers=referer("References", "&page=2"), follow_redirects=False).headers["location"]
     page = web.client.get(location).text
     assert '<input type="hidden" name="next" value="/projects/Film/gallery?path=References&amp;page=2">' in page
+
+
+def test_rename_to_the_same_name_reports_nothing(web):
+    image(web.project / "Images" / "a.png")
+    response = rename(web, "a.png", "a.png", follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/gallery?path=Images"
+    assert listing(web.project / "Images") == ["a.png"]
+
+
+def test_refusals_keep_filter_and_page_of_the_gallery(web):
+    for number in range(27):
+        image(web.project / "References" / f"{number:02}.png")
+    web.client.get("/projects/Film/gallery?path=References&size=25")
+    response = rename(web, "00.png", "01", path="References", headers=referer("References", "&q=png&page=2"))
+    assert response.status_code == 409
+    assert 'id="gallery-search" name="q" value="png"' in response.text
+    assert '&amp;page=2" aria-current="page">2</a>' in response.text

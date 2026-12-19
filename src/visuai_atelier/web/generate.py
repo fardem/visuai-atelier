@@ -17,12 +17,12 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
-from ..library import filter_library, library_folders, recent_library, reference_library
+from ..library import filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
 from ..models.sizes import aspects, find_size, pick_tier, tiers
-from ..paging import PAGE_SIZES, page_of, page_size
+from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir
 from ..reapi.mcp import McpError
 from .deps import TEMPLATES, age_parts, current_language, json_error, render, wants_json
@@ -127,7 +127,7 @@ def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
         values["tier"] = pick_tier(values["aspect"], values["tier"])
     except UserError:
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
-    count = int(values["count"]) if values["count"].isdigit() else 1
+    count = int(values["count"]) if values["count"].isdecimal() and len(values["count"]) <= 3 else 1
     values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
     return {
         "choice": choice,
@@ -149,8 +149,7 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
     sort = db.get_setting("ui.library_sort")
     sort = sort if sort in SORTS else SORTS[0]
     view = view if view in LIBRARY_VIEWS else LIBRARY_VIEWS[0]
-    refs = reference_library(settings, project, sort)
-    recent = recent_library(settings, project)
+    refs, recent = library_lists(settings, project, sort)
     folders = library_folders(refs)
     folder = folder if folder in dict(folders) else ""
     found = filter_library(refs if view == "refs" else recent, folder, query)
@@ -244,9 +243,9 @@ def library_part(request: Request, name: str, view: str = "", folder: str = "", 
     project = project_or_404(request, name)
     db = request.app.state.db
     if sort in SORTS:
-        db.set_setting("ui.library_sort", sort)
-    if size.isdecimal() and int(size) in PAGE_SIZES:
-        db.set_setting("ui.page_size", int(size))
+        db.keep_setting("ui.library_sort", sort)
+    if (chosen := chosen_size(size)) is not None:
+        db.keep_setting("ui.page_size", chosen)
     return render(request, "_library.html", project=name, selected_references=[],
                   references_folder=request.app.state.settings.folder_references,
                   **library_context(request, name, project, view, folder, q, page))

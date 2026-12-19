@@ -280,7 +280,7 @@ def test_details_offer_rename_in_a_managed_folder(web):
     assert form and " hidden" in form.group(0)
     assert '<input type="hidden" name="path" value="References">' in panel
     assert '<input type="hidden" name="name" value="sheet.png">' in panel
-    assert re.search(r'<input name="new_name" value="sheet" required maxlength="64"', panel)
+    assert re.search(r'<input name="new_name" value="sheet" required maxlength="60"', panel)  # 64 with ".png"
     assert '<p class="rename-error" hidden></p>' in panel
 
 
@@ -309,3 +309,11 @@ def test_rename_refusals_answer_json(web):
                               data={"path": "References", "name": "sheet.png", "new_name": "a/b"})
     assert invalid.status_code == 400 and invalid.json()["error"]
     assert (web.project / "References" / "sheet.png").is_file()
+
+
+def test_rename_names_the_length_limit_and_a_missing_image(web):
+    rename = {"path": "References", "name": "sheet.png", "new_name": "x" * 61}
+    long = web.client.post("/projects/Film/gallery/rename", headers=JSON, data=rename)
+    assert long.status_code == 400 and long.json() == {"error": "The name may have at most 60 characters."}
+    gone = web.client.post("/projects/Film/gallery/rename", headers=JSON, data=rename | {"name": "gone.png"})
+    assert gone.status_code == 404 and gone.json() == {"error": "This image is no longer in the folder."}

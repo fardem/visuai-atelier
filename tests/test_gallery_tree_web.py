@@ -343,3 +343,12 @@ def test_back_loads_a_page_fresh_instead_of_from_the_htmx_cache(web):
     page = web.client.get("/projects/Film/gallery?path=References").text
     config = json.loads(re.search(r"<meta name=\"htmx-config\" content='([^']*)'>", page).group(1))
     assert config["historyCacheSize"] == 0 and config["refreshOnHistoryMiss"] is True
+
+
+def test_gallery_ignores_numbers_too_long_or_not_decimal(web):
+    image(web.project / "References" / "a.png")
+    long = "9" * 5000
+    page = web.client.get(f"/projects/Film/gallery?path=References&page={long}&size={long}")
+    assert page.status_code == 200 and tiles(page.text) == ["References/a.png"]
+    notice = web.client.get(f"/projects/Film/gallery?path=References&done=upload&count={long}&more=%C2%B2")
+    assert notice.status_code == 200
