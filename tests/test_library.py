@@ -3,11 +3,8 @@ import os
 from PIL import Image
 
 from visuai_atelier import library
-import pytest
-
-from visuai_atelier.errors import UserError
-from visuai_atelier.library import (LibraryImage, filter_library, library_folders, library_lists, parse_library_folders,
-                                    recent_library, reference_library)
+from visuai_atelier.library import (LibraryImage, clean_library_folders, filter_library, library_folder_names,
+                                    library_folders, library_lists, recent_library, reference_library)
 from visuai_atelier.projects import create_project
 
 
@@ -82,17 +79,28 @@ def test_library_shows_the_chosen_folders_in_their_order(settings):
     assert recent == recent_library(settings, project, folders=chosen)
 
 
-def test_parse_library_folders_skips_blank_and_repeated_lines():
-    assert parse_library_folders(" Assets \n\nassets\nReferences/\n", "Inbox") == ["Assets", "References"]
-    assert parse_library_folders("", "Inbox") == []
+def test_clean_library_folders_drops_repeats_and_unusable_names():
+    names = ["Assets", "assets", "", " ", "Inbox", "inbox", "_meta", "Assets/Props", "a:b", "References"]
+    assert clean_library_folders(names, "Inbox") == ["Assets", "References"]
 
 
-@pytest.mark.parametrize("line", ["inbox", "_meta", "Assets/Props", "a:b"])
-def test_parse_library_folders_refuses(line):
-    with pytest.raises(UserError) as refused:
-        parse_library_folders(f"Assets\n{line}", "Inbox")
-    assert refused.value.key == "template.error.line"
-    assert refused.value.params == {"line": 2, "path": line}
+def test_library_folder_names_lists_the_folders_of_all_projects(settings):
+    clip = create_project(settings, "Clip")
+    film = create_project(settings, "Film")
+    (clip / "Assets").mkdir()
+    (film / "assets").mkdir()
+    (clip / "Props").mkdir()
+    (film / "Take 10").mkdir()
+    (film / "Take 9").mkdir()
+    assert library_folder_names(settings, []) == ["References", "Images", "Assets", "Props", "Take 9", "Take 10"]
+
+
+def test_library_folder_names_puts_the_chosen_first(settings):
+    project = create_project(settings, "Film")
+    (project / "Props").mkdir()
+    (project / "Assets").mkdir()
+    assert library_folder_names(settings, ["props", "Gone", "References"]) == [
+        "Props", "Gone", "References", "Images", "Assets"]
 
 
 def test_reference_library_depth(settings):

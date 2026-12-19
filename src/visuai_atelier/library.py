@@ -9,9 +9,9 @@ from PIL import Image, UnidentifiedImageError
 from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
-from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, sorted_images
-from .errors import UserError
-from .projects import RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside, validate_name
+from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, natural_key, sorted_images
+from .projects import (RESERVED_PREFIXES, InvalidName, NotFound, list_projects, project_dir, resolve_inside,
+                       validate_name)
 
 RECENT_LIMIT = 60
 LIBRARY_FOLDERS_SETTING = "ui.library_folders"
@@ -62,24 +62,37 @@ def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
     return sorted(found, key=lambda image: image.mtime, reverse=True)
 
 
-def parse_library_folders(text: str, inbox: str) -> list[str]:
-    """Folder names for the Library, one per line; blank and repeated lines are dropped (SMB ignores case).
-    UserError names the first line that is no folder name or is the inbox."""
-    names: list[str] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        name = line.strip().strip("/")
-        if not name:
-            continue
+def clean_library_folders(names: list[str], inbox: str) -> list[str]:
+    """The folder names in their order, without repeats (SMB ignores case), the inbox and names a folder cannot have."""
+    usable: list[str] = []
+    for name in names:
         try:
-            usable = validate_name(name).casefold() != inbox.casefold()
+            valid = validate_name(name).casefold() != inbox.casefold()
         except InvalidName:
-            usable = False
-        if not usable:
-            raise UserError(f"library folders line {number} is not usable", "template.error.line", line=number,
-                            path=line.strip())
-        if name.casefold() not in (known.casefold() for known in names):
-            names.append(name)
-    return names
+            valid = False
+        if valid and name.casefold() not in {kept.casefold() for kept in usable}:
+            usable.append(name)
+    return usable
+
+
+def library_folder_names(settings: Settings, chosen: list[str]) -> list[str]:
+    """`chosen` in its order, then the other folders of all projects: References, Images, the rest by name. A
+    chosen name takes the spelling of the projects; one that no project has stays, so it can be unticked."""
+    found = {settings.folder_references.casefold(): settings.folder_references,
+             settings.folder_images.casefold(): settings.folder_images}
+    others: list[str] = []
+    for name in list_projects(settings):
+        try:
+            subfolders = list_folder(project_dir(settings, name), "").subfolders
+        except NotFound:
+            continue
+        for sub in subfolders:
+            if sub.casefold() not in found and not is_inbox(settings, sub):
+                found[sub.casefold()] = sub
+                others.append(sub)
+    first = [found.get(name.casefold(), name) for name in chosen]
+    rest = [settings.folder_references, settings.folder_images, *sorted(others, key=natural_key)]
+    return first + [name for name in rest if name.casefold() not in {kept.casefold() for kept in first}]
 
 
 def chosen_folders(db: Database) -> list[str]:

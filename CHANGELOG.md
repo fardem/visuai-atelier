@@ -10,7 +10,7 @@ The Library shows every folder of the project, or the folders chosen on the Sett
 
 ### Added
 
-- Settings: Library on Generate sets which folders the Library shows and in which order, one folder per line, for example `Assets` and `References`. Empty: all folders.
+- Settings: Library on Generate lists the folders of all projects. The ticked folders appear in the Library, in the order of the list; a folder moves by dragging or with ↑ and ↓. None ticked: all folders.
 
 ### Changed
 

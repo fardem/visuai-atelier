@@ -50,7 +50,7 @@ Each result leaves three files in the project:
 
 ### Library and Large view
 
-The Library has two tabs. References lists the images of the folders set under Library on Generate on the [Settings](#settings) page, in that order. Without a setting it lists every folder that the gallery shows, except `Inbox/`: `References/` first, then `Images/`, then the other folders by name. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Filter and Folder narrow the list.
+The Library has two tabs. References lists the images of the folders ticked under Library on Generate on the [Settings](#settings) page, in that order. With none ticked it lists every folder that the gallery shows, except `Inbox/`: `References/` first, then `Images/`, then the other folders by name. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Filter and Folder narrow the list.
 
 - Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. Images from `References/` stand before those from `Images/`.
 - Per page: 25, 50 (default) or 100, with pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
@@ -146,7 +146,7 @@ Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 
 - reAPI: New key empty keeps the current key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point to a private or local address.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Folder template: one path per line, for example `References/Characters` or `Assets/Props`, not in `Inbox/`. A leading `References/` or `Images/` stands for `FOLDER_REFERENCES` and `FOLDER_IMAGES`. New projects get these folders.
-- Library on Generate: one folder of the project per line, for example `Assets` and `References`. The Library shows only these folders, in this order, in every project; a project without one of them skips it. Empty: all folders.
+- Library on Generate: lists the folders of all projects. The ticked folders appear in the Library, in the order of the list, in every project; a project without one of them skips it. A folder moves by dragging or with ↑ and ↓. None ticked: all folders.
 - Test public link: see [First test](#first-test).
 - Server: the values from `.env`, read-only. Changes apply after a restart.
 - Recent public access: the last 50 requests to `/webtemp`.

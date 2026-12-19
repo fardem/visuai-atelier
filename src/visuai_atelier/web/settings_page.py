@@ -9,7 +9,8 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__
 from ..config import Settings
 from ..errors import UserError
-from ..library import LIBRARY_FOLDERS_SETTING, chosen_folders, parse_library_folders, recent_library
+from ..library import (LIBRARY_FOLDERS_SETTING, chosen_folders, clean_library_folders, library_folder_names,
+                       recent_library)
 from ..projects import FOLDER_TEMPLATE_SETTING, folder_template, parse_folder_template
 from ..reapi.mcp import McpError
 from ..reapi.services import ReapiFactory, apply_reapi_config, close_quietly
@@ -71,14 +72,13 @@ def settings_page_response(
     reapi_form: dict[str, str] | None = None,
     url_errors: dict[str, str] | None = None,
     template_text: str | None = None,
-    library_text: str | None = None,
     **extra: Any,
 ) -> HTMLResponse:
-    """The whole page; `reapi_form`, `template_text` and `library_text` hold what the user typed, shown again after
-    a refusal."""
+    """The whole page; `reapi_form` and `template_text` hold what the user typed, shown again after a refusal."""
     state = request.app.state
     settings = state.settings
     project = current_project(request)
+    chosen = chosen_folders(state.db)  # first in library_folder_names, so they are the ticked rows
     images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
     with state.db.connect() as conn:
         access = [dict(row) for row in conn.execute(
@@ -101,7 +101,7 @@ def settings_page_response(
         min_password_length=MIN_PASSWORD_LENGTH,
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
-        library_text="\n".join(chosen_folders(state.db)) if library_text is None else library_text,
+        library_rows=[(name, index < len(chosen)) for index, name in enumerate(library_folder_names(settings, chosen))],
         library_saved=request.query_params.get("library") == "saved",
         references_folder=settings.folder_references,
         images_folder=settings.folder_images,
@@ -222,12 +222,9 @@ def save_folder_template(request: Request, folders: str = Form("")) -> HTMLRespo
     return RedirectResponse("/settings?template=saved#folder-template", status_code=303)
 
 
-@router.post("/settings/library-folders", response_model=None)
-def save_library_folders(request: Request, folders: str = Form("")) -> HTMLResponse | RedirectResponse:
-    try:
-        names = parse_library_folders(folders, request.app.state.settings.folder_inbox)
-    except UserError as exc:
-        return settings_page_response(request, 400, library_text=folders, library_error=exc)
+@router.post("/settings/library-folders")
+def save_library_folders(request: Request, folders: list[str] = Form([])) -> RedirectResponse:
+    names = clean_library_folders(folders, request.app.state.settings.folder_inbox)
     request.app.state.db.set_setting(LIBRARY_FOLDERS_SETTING, names)
     return RedirectResponse("/settings?library=saved#library-folders", status_code=303)
 
