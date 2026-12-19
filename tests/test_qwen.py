@@ -1,8 +1,9 @@
 import pytest
 
 from visuai_atelier.errors import UserError
+from visuai_atelier.i18n import Translator
 from visuai_atelier.models import GenerationSpec, get_adapter
-from visuai_atelier.models.qwen import PROMPT_ENHANCEMENT_OFF, PROMPT_ENHANCEMENT_ON
+from visuai_atelier.models.qwen import PROMPT_EXTEND_OFF, PROMPT_EXTEND_ON
 from visuai_atelier.models.sizes import find_size
 
 URLS = ("https://atelier.example.com/webtemp/t/ref-01.png", "https://atelier.example.com/webtemp/t/ref-02.png")
@@ -43,9 +44,9 @@ def test_qwen3_without_references_has_no_image_urls():
     assert payloads[0]["model"] == "qwen-image-3.0"
 
 
-def test_qwen3_prompt_enhancement_on():
+def test_qwen3_prompt_extend_on():
     payloads = get_adapter("qwen-image-3.0").build_payloads(
-        spec("qwen-image-3.0", options={"prompt_enhancement": "on"}))
+        spec("qwen-image-3.0", options={"prompt_extend": "on"}))
     assert payloads[0]["prompt_extend"] is True
 
 
@@ -85,7 +86,7 @@ def test_qwen21_keeps_21_9():
 
 def test_qwen21_enhancement_off():
     payloads = get_adapter("qwen-image-2.1").build_payloads(
-        spec("qwen-image-2.1", options={"prompt_enhancement": "off"}))
+        spec("qwen-image-2.1", options={"prompt_extend": "off"}))
     assert payloads[0]["enhance_prompt"] is False
 
 
@@ -114,9 +115,9 @@ def test_qwen2_count_one_task_each():
 
 
 @pytest.mark.parametrize("family,variant,expected", [
-    ("qwen-image-3.0", "", (3, 20_000, 6, (PROMPT_ENHANCEMENT_OFF,), 6_553_600, 10 * 1024 * 1024, None)),
-    ("qwen-image-3.0", "pro", (3, 20_000, 6, (PROMPT_ENHANCEMENT_OFF,), 6_553_600, 10 * 1024 * 1024, None)),
-    ("qwen-image-2.1", "", (10, 5_000, 10, (PROMPT_ENHANCEMENT_ON,), 4_227_072, 30 * 1024 * 1024, 25_000_000)),
+    ("qwen-image-3.0", "", (3, 20_000, 6, (PROMPT_EXTEND_OFF,), 6_553_600, 10 * 1024 * 1024, None)),
+    ("qwen-image-3.0", "pro", (3, 20_000, 6, (PROMPT_EXTEND_OFF,), 6_553_600, 10 * 1024 * 1024, None)),
+    ("qwen-image-2.1", "", (10, 5_000, 10, (PROMPT_EXTEND_ON,), 4_227_072, 30 * 1024 * 1024, 25_000_000)),
     ("qwen-image-2", "", (1, 800, 10, (), 2_073_600, 10 * 1024 * 1024, None)),
 ])
 def test_qwen_capabilities(family, variant, expected):
@@ -127,8 +128,14 @@ def test_qwen_capabilities(family, variant, expected):
     assert adapter.reference_formats is None
 
 
-def test_qwen_enhancement_settings():
-    assert (PROMPT_ENHANCEMENT_OFF.name, PROMPT_ENHANCEMENT_OFF.values, PROMPT_ENHANCEMENT_OFF.default,
-            PROMPT_ENHANCEMENT_OFF.hint) == ("prompt_enhancement", ("on", "off"), "off",
-                                             "generate.prompt_enhancement_hint_plain")
-    assert PROMPT_ENHANCEMENT_ON.default == "on"
+def test_qwen_prompt_extend_settings():
+    assert (PROMPT_EXTEND_OFF.name, PROMPT_EXTEND_OFF.values, PROMPT_EXTEND_OFF.default,
+            PROMPT_EXTEND_OFF.hint) == ("prompt_extend", ("on", "off"), "off",
+                                        "generate.prompt_enhancement_hint_plain")
+    assert PROMPT_EXTEND_ON.default == "on"
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_prompt_extend_has_the_prompt_enhancement_label(lang):
+    t = Translator().t
+    assert t(lang, "generate.prompt_extend") == t(lang, "generate.prompt_enhancement")

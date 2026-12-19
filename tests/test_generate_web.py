@@ -1950,6 +1950,21 @@ def test_minimax_enhancement_off_with_references_has_no_price(web):
     assert web.mcp.estimates == []
 
 
+def test_alibaba_prompt_enhancement_off_does_not_reach_minimax(web):
+    # The model switch sends the old model's setting values along; MiniMax refuses "off" with references.
+    qwen = model_fields(web, provider="alibaba", model="qwen-image-3.0", channel="")
+    assert checked(qwen, "prompt_extend") == "off"
+    assert "Prompt enhancement" in qwen
+    minimax = model_fields(web, provider="minimax", model="minimax-h3-image", channel="", prompt_extend="off")
+    assert checked(minimax, "prompt_enhancement") == "on"
+    response = web.client.post("/projects/Film/estimate", data=form(
+        provider="minimax", model="minimax-h3-image", channel="standard", prompt_extend="off",
+        references=["References/sheet.png"]))
+    assert "Price unknown" not in response.text
+    [(_, payload)] = web.mcp.estimates
+    assert payload["disable_prompt_enhanced"] is False
+
+
 def test_minimax_job_sends_one_task(web):
     web.reapi.states = [TaskState("completed", [f"{CDN}/0.png", f"{CDN}/1.png"], 10)]
     job = wait_final(web.app, generate(web, provider="minimax", model="minimax-h3-image:highspeed",

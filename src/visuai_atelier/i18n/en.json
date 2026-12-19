@@ -76,6 +76,7 @@
   "generate.prompt_enhancement": "Prompt enhancement",
   "generate.prompt_enhancement_hint": "“off” keeps your prompt word for word; only without reference images.",
   "generate.prompt_enhancement_hint_plain": "“off” keeps your prompt word for word.",
+  "generate.prompt_extend": "Prompt enhancement",
   "generate.thinking_mode": "Thinking mode",
   "generate.thinking_hint": "Only without reference images.",
   "generate.count": "Images",

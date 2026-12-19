@@ -76,6 +76,7 @@
   "generate.prompt_enhancement": "Prompt iyileştirme",
   "generate.prompt_enhancement_hint": "“off” promptu aynen kullanır; yalnızca referans görsel olmadan.",
   "generate.prompt_enhancement_hint_plain": "“off” promptu aynen kullanır.",
+  "generate.prompt_extend": "Prompt iyileştirme",
   "generate.thinking_mode": "Düşünme modu",
   "generate.thinking_hint": "Yalnızca referans görsel olmadan etkilidir.",
   "generate.count": "Görsel",

@@ -8,7 +8,7 @@ from typing import Any
 
 from ..errors import UserError
 from . import Capabilities, GenerationSpec, Setting, checked_options
-from .qwen import PROMPT_ENHANCEMENT_OFF
+from .qwen import PROMPT_EXTEND_OFF
 from .sizes import closest_ratio, fit_edges
 
 Z_IMAGE_RATIOS = ("1:1", "4:3", "3:4", "16:9", "9:16")
@@ -61,7 +61,7 @@ class ZImageProAdapter(_ZImageAdapter):
     family = "z-image-pro"
     max_prompt_chars = 32_000
     max_pixels = 6_553_600
-    settings = (PROMPT_ENHANCEMENT_OFF,)
+    settings = (PROMPT_EXTEND_OFF,)
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
@@ -72,6 +72,6 @@ class ZImageProAdapter(_ZImageAdapter):
             "prompt": spec.prompt,
             "width": width,
             "height": height,
-            "prompt_extend": options["prompt_enhancement"] == "on",
+            "prompt_extend": options["prompt_extend"] == "on",
         }
         return [dict(payload) for _ in range(spec.count)]

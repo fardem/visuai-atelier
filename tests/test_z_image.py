@@ -2,7 +2,7 @@ import pytest
 
 from visuai_atelier.errors import UserError
 from visuai_atelier.models import GenerationSpec, get_adapter
-from visuai_atelier.models.qwen import PROMPT_ENHANCEMENT_OFF
+from visuai_atelier.models.qwen import PROMPT_EXTEND_OFF
 from visuai_atelier.models.sizes import find_size
 
 URL = "https://atelier.example.com/webtemp/t/ref-01.png"
@@ -46,9 +46,9 @@ def test_z_image_pro_4k_capped():
     assert (payloads[0]["width"], payloads[0]["height"]) == (2560, 1440)
 
 
-def test_z_image_pro_prompt_enhancement_on():
+def test_z_image_pro_prompt_extend_on():
     payloads = get_adapter("z-image-pro").build_payloads(
-        spec("z-image-pro", options={"prompt_enhancement": "on"}))
+        spec("z-image-pro", options={"prompt_extend": "on"}))
     assert payloads[0]["prompt_extend"] is True
 
 
@@ -72,4 +72,4 @@ def test_z_image_capabilities():
     assert (plain.max_references, plain.max_prompt_chars, plain.max_count, plain.settings, plain.max_pixels) == (
         0, 1_000, 10, (), 921_600)
     assert (pro.max_references, pro.max_prompt_chars, pro.max_count, pro.settings, pro.max_pixels) == (
-        0, 32_000, 10, (PROMPT_ENHANCEMENT_OFF,), 6_553_600)
+        0, 32_000, 10, (PROMPT_EXTEND_OFF,), 6_553_600)

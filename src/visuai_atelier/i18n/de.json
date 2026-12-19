@@ -76,6 +76,7 @@
   "generate.prompt_enhancement": "Prompt-Verbesserung",
   "generate.prompt_enhancement_hint": "„off“ übernimmt den Prompt wörtlich; nur ohne Referenzbilder.",
   "generate.prompt_enhancement_hint_plain": "„off“ übernimmt den Prompt wörtlich.",
+  "generate.prompt_extend": "Prompt-Verbesserung",
   "generate.thinking_mode": "Denkmodus",
   "generate.thinking_hint": "Wirkt nur ohne Referenzbilder.",
   "generate.count": "Bilder",

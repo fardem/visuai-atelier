@@ -10,10 +10,10 @@ from ..errors import UserError
 from . import Capabilities, GenerationSpec, Setting, checked_options
 from .sizes import closest_ratio, fit_edges, fit_pixel_range, smallest_tier
 
-PROMPT_ENHANCEMENT_OFF = Setting("prompt_enhancement", ("on", "off"), "off",
-                                 hint="generate.prompt_enhancement_hint_plain")
-PROMPT_ENHANCEMENT_ON = Setting("prompt_enhancement", ("on", "off"), "on",
-                                hint="generate.prompt_enhancement_hint_plain")
+# Not named prompt_enhancement like MiniMax's setting: a value carries over on a model change, and MiniMax
+# refuses "off" with reference images.
+PROMPT_EXTEND_OFF = Setting("prompt_extend", ("on", "off"), "off", hint="generate.prompt_enhancement_hint_plain")
+PROMPT_EXTEND_ON = Setting("prompt_extend", ("on", "off"), "on", hint="generate.prompt_enhancement_hint_plain")
 
 QWEN3_MAX_EDGE = 2560
 QWEN3_MIN_PIXELS = 262_144
@@ -57,7 +57,7 @@ class Qwen3Adapter(_QwenAdapter):
     max_prompt_chars = 20_000
     max_count = 6
     max_pixels = QWEN3_MAX_PIXELS
-    settings = (PROMPT_ENHANCEMENT_OFF,)
+    settings = (PROMPT_EXTEND_OFF,)
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
@@ -69,7 +69,7 @@ class Qwen3Adapter(_QwenAdapter):
             "prompt": spec.prompt,
             "size": f"{width}*{height}",
             "n": spec.count,
-            "prompt_extend": options["prompt_enhancement"] == "on",
+            "prompt_extend": options["prompt_extend"] == "on",
         }
         if spec.reference_urls:
             payload["image_urls"] = list(spec.reference_urls)
@@ -84,7 +84,7 @@ class Qwen21Adapter(_QwenAdapter):
     max_pixels = 4_227_072
     max_reference_bytes = 30 * 1024 * 1024
     max_reference_pixels = 25_000_000
-    settings = (PROMPT_ENHANCEMENT_ON,)
+    settings = (PROMPT_EXTEND_ON,)
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
@@ -95,7 +95,7 @@ class Qwen21Adapter(_QwenAdapter):
             "aspect_ratio": spec.target.aspect,
             "resolution": smallest_tier(spec.target, QWEN21_LEVEL_PIXELS),
             "output_format": "png",  # the Atelier stores PNG; avoids a second lossy step
-            "enhance_prompt": options["prompt_enhancement"] == "on",
+            "enhance_prompt": options["prompt_extend"] == "on",
         }
         if spec.reference_urls:
             payload["image_urls"] = list(spec.reference_urls)
