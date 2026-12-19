@@ -295,6 +295,34 @@ def test_invalid_folder_template_names_the_line(client):
     assert client.app.state.db.get_setting("ui.folder_template") is None
 
 
+def library_field(page: str) -> str:
+    return re.search(r'<textarea name="folders" id="library-folders-list"[^>]*>(.*?)</textarea>', page, re.S).group(1)
+
+
+def test_library_folders_card_is_empty_without_a_choice(client):
+    page = client.get("/settings").text
+    assert library_field(page) == ""
+    assert 'action="/settings/library-folders"' in page
+
+
+def test_save_library_folders(client):
+    response = client.post("/settings/library-folders", data={"folders": "Assets\r\n\r\nassets\r\nReferences\r\n"},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert client.app.state.db.get_setting("ui.library_folders") == ["Assets", "References"]
+    page = client.get(response.headers["location"]).text
+    assert "Library folders saved." in page
+    assert library_field(page) == "Assets\nReferences"
+
+
+def test_invalid_library_folders_name_the_line(client):
+    response = client.post("/settings/library-folders", data={"folders": "Assets\nInbox\n"})
+    assert response.status_code == 400
+    assert "Line 2: “Inbox” is not allowed." in response.text
+    assert library_field(response.text) == "Assets\nInbox\n"
+    assert client.app.state.db.get_setting("ui.library_folders") is None
+
+
 def test_folder_template_card_follows_the_configured_folders(tmp_path, clock):
     with signed_in(create_app(make_settings(tmp_path, folder_images="Bilder"), clock)) as client:
         shown = template_field(client.get("/settings").text)

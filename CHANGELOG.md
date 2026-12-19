@@ -6,12 +6,17 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.12.3] - 2026-12-19
 
-The Library shows every folder of the project. No changes to `.env` or `docker-compose.yml` are needed.
+The Library shows every folder of the project, or the folders chosen on the Settings page. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- Settings: Library on Generate sets which folders the Library shows and in which order, one folder per line, for example `Assets` and `References`. Empty: all folders.
 
 ### Changed
 
-- Generate: the Library lists the images of every folder that the gallery shows, also folders made outside the Atelier, for example on the share. `References/` comes first, then `Images/`, then the other folders by name. `Inbox/` stays under Recent only. Before, the Library read only `References/` and `Images/`.
-- The image count of a project on the Projects page counts the same folders.
+- Generate: without that setting the Library lists the images of every folder that the gallery shows, also folders made outside the Atelier, for example on the share. `References/` comes first, then `Images/`, then the other folders by name. `Inbox/` stays under Recent only. Before, the Library read only `References/` and `Images/`.
+- The Folder template accepts paths in any folder of the project, for example `Assets/Characters`; only `Inbox/` is refused.
+- The image count of a project on the Projects page counts every folder but `Inbox/`, whatever the Library shows.
 
 ### Fixed
 

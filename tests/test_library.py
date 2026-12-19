@@ -3,8 +3,11 @@ import os
 from PIL import Image
 
 from visuai_atelier import library
-from visuai_atelier.library import (LibraryImage, filter_library, library_folders, library_lists, recent_library,
-                                    reference_library)
+import pytest
+
+from visuai_atelier.errors import UserError
+from visuai_atelier.library import (LibraryImage, filter_library, library_folders, library_lists, parse_library_folders,
+                                    recent_library, reference_library)
 from visuai_atelier.projects import create_project
 
 
@@ -61,6 +64,35 @@ def test_recent_library_reads_every_top_folder(settings):
     add(project, "Inbox/r.png", 200)
     add(project, "Assets/c.png", 300)
     assert [i.rel_path for i in recent_library(settings, project)] == ["Assets/c.png", "Inbox/r.png", "References/a.png"]
+
+
+def test_library_shows_the_chosen_folders_in_their_order(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Images/b.png", 200)
+    add(project, "Assets/c.png", 300)
+    add(project, "Inbox/r.png", 400)
+    chosen = ["assets", "References", "Missing"]
+    assert [i.rel_path for i in reference_library(settings, project, folders=chosen)] == [
+        "Assets/c.png", "References/a.png"]
+    assert [i.rel_path for i in recent_library(settings, project, folders=chosen)] == [
+        "Inbox/r.png", "Assets/c.png", "References/a.png"]
+    refs, recent = library_lists(settings, project, folders=chosen)
+    assert refs == reference_library(settings, project, folders=chosen)
+    assert recent == recent_library(settings, project, folders=chosen)
+
+
+def test_parse_library_folders_skips_blank_and_repeated_lines():
+    assert parse_library_folders(" Assets \n\nassets\nReferences/\n", "Inbox") == ["Assets", "References"]
+    assert parse_library_folders("", "Inbox") == []
+
+
+@pytest.mark.parametrize("line", ["inbox", "_meta", "Assets/Props", "a:b"])
+def test_parse_library_folders_refuses(line):
+    with pytest.raises(UserError) as refused:
+        parse_library_folders(f"Assets\n{line}", "Inbox")
+    assert refused.value.key == "template.error.line"
+    assert refused.value.params == {"line": 2, "path": line}
 
 
 def test_reference_library_depth(settings):
