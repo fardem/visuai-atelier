@@ -4,6 +4,9 @@
   "use strict";
 
   var HEIGHT_KEY = "atelier.promptHeight";
+  var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
+  var CARD_MIN_PX = 440;
+  var LIBRARY_MIN_PX = 420; // two columns of library tiles
   var DRAFT_PREFIX = "atelier.draft.";
   var SAVE_MS = 300; // the draft is written at most this often
   var PROMPT_LINES = 12; // the prompt grows up to this many lines, then scrolls
@@ -1094,6 +1097,115 @@
     (radio || button).focus();
   });
 
+  /* ---- Width of the Library: the line between the job card and the library (.split-handle) ---- */
+
+  var splitDrag = null;
+
+  function cardShare() {
+    var grid = document.querySelector(".generate-grid");
+    var main = document.getElementById("generate-main");
+    return grid && main ? main.offsetWidth / grid.clientWidth * 100 : 0;
+  }
+
+  function showShare() {
+    var handle = document.querySelector(".split-handle");
+    if (handle) {
+      handle.setAttribute("aria-valuenow", String(Math.round(cardShare())));
+    }
+  }
+
+  // null goes back to the width of app.css
+  function setCardShare(share) {
+    var grid = document.querySelector(".generate-grid");
+    if (!grid) {
+      return;
+    }
+    if (share === null) {
+      grid.style.removeProperty("--card-width");
+    } else {
+      grid.style.setProperty("--card-width",
+        "clamp(" + CARD_MIN_PX + "px, " + share.toFixed(1) + "%, calc(100% - " + LIBRARY_MIN_PX + "px))");
+    }
+    showShare();
+  }
+
+  function saveShare(share) {
+    try {
+      if (share === null) {
+        window.localStorage.removeItem(WIDTH_KEY);
+      } else {
+        window.localStorage.setItem(WIDTH_KEY, share.toFixed(1));
+      }
+    } catch (error) {
+      // private mode: the width is simply not remembered
+    }
+  }
+
+  function restoreShare() {
+    var share = NaN;
+    try {
+      share = parseFloat(window.localStorage.getItem(WIDTH_KEY));
+    } catch (error) {
+      // private mode
+    }
+    setCardShare(isNaN(share) ? null : share);
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var handle = event.target.closest ? event.target.closest(".split-handle") : null;
+    if (!handle || event.button !== 0) {
+      return;
+    }
+    event.preventDefault(); // no text selection while dragging
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("is-dragging");
+    splitDrag = handle;
+  });
+
+  document.addEventListener("pointermove", function (event) {
+    var grid = document.querySelector(".generate-grid");
+    if (splitDrag && grid) {
+      var box = grid.getBoundingClientRect();
+      setCardShare((event.clientX - box.left) / box.width * 100);
+    }
+  });
+
+  function endDrag() {
+    if (splitDrag) {
+      splitDrag.classList.remove("is-dragging");
+      splitDrag = null;
+      saveShare(cardShare()); // the share after clamping
+    }
+  }
+
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+
+  document.addEventListener("dblclick", function (event) {
+    if (event.target.closest && event.target.closest(".split-handle")) {
+      setCardShare(null);
+      saveShare(null);
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!event.target.classList || !event.target.classList.contains("split-handle")) {
+      return;
+    }
+    var step = { ArrowLeft: -2, ArrowRight: 2 }[event.key];
+    if (step) {
+      event.preventDefault();
+      setCardShare(cardShare() + (event.shiftKey ? step * 5 : step));
+      saveShare(cardShare());
+    }
+  });
+
+  document.addEventListener("focusin", function (event) {
+    if (event.target.classList && event.target.classList.contains("split-handle")) {
+      showShare();
+    }
+  });
+
   /* ---- Start ---- */
 
   function init() {
@@ -1112,6 +1224,7 @@
     if (form()) {
       init();
       restore();
+      restoreShare();
     }
   });
 

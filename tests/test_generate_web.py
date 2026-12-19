@@ -2132,3 +2132,11 @@ def test_library_stores_sort_and_size_only_when_they_change(web, monkeypatch):
     for _ in range(3):
         library_part(web, sort="name", size="25")
     assert sorted(writes) == ["ui.library_sort", "ui.page_size"]
+
+
+def test_generate_page_has_a_handle_for_the_library_width(web):
+    page = web.client.get("/projects/Film/generate").text
+    main = page[page.index('<div id="generate-main">'):page.index('<aside class="library')]
+    assert re.search(r'<div class="split-handle" role="separator" aria-orientation="vertical" tabindex="0" '
+                     r'aria-label="Width of the Library" title="Drag to change the width\. Double-click: default width\."'
+                     r' aria-valuemin="0" aria-valuemax="100"></div>', main)

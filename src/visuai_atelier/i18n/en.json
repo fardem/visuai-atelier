@@ -312,6 +312,8 @@
   "generate.refs_empty": "Select images in the Library or drag image files here.",
   "generate.refs_hint": "Select in the Library or drag files here",
   "generate.drop": "Drop to upload to {folder}/",
+  "generate.split": "Width of the Library",
+  "generate.split_hint": "Drag to change the width. Double-click: default width.",
   "generate.uploading": "Uploading …",
   "generate.uploaded": "{count} uploaded to {folder}/.",
   "generate.not_selected": "{count} not selected: this model takes at most {max} references.",
