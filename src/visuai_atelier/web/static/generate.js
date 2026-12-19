@@ -563,7 +563,6 @@
 
   /* ---- Library: view, filter, folder, sort, page size, pages ---- */
 
-  // The server answers with the whole library for one page; a later request makes an earlier answer void.
   // htmx.swap keeps the focus only on elements with an id; chip, radio and page button are found again by role.
   function libraryFocus(shelf) {
     var active = document.activeElement;
@@ -607,6 +606,7 @@
     }
   }
 
+  // The server answers with the whole library for one page; a later request makes an earlier answer void.
   function loadLibrary(page) {
     var shelf = library();
     if (!shelf) {

@@ -83,8 +83,9 @@
     details.textContent = "";
     if (url && window.htmx) {
       // ui.js shows a failed request; the catch keeps the rejected promise out of the console
-      window.htmx.ajax("GET", url, { source: details, target: details, swap: "innerHTML" }).catch(function () {});
+      return window.htmx.ajax("GET", url, { source: details, target: details, swap: "innerHTML" }).catch(function () {});
     }
+    return Promise.resolve();
   }
 
   function show(member, at, total) {
@@ -250,8 +251,15 @@
       if (dialog.open && src === shown) {
         src = fresh;
         image.src = fresh;
+        image.alt = answer.name;
         download.href = fresh + "?download=1";
-        loadDetails(member.getAttribute("data-details"));
+        // the new details replace the focused name field
+        loadDetails(member.getAttribute("data-details")).then(function () {
+          var pencil = details.querySelector("[data-rename-open]");
+          if (pencil && dialog.open && src === fresh) {
+            pencil.focus();
+          }
+        });
       }
       toast(dialog.getAttribute("data-renamed").replace("{name}", answer.name));
       document.dispatchEvent(new CustomEvent("lightbox:renamed", { detail: { old: old, path: answer.path, src: fresh } }));

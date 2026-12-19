@@ -755,9 +755,9 @@ button.danger:not(.icon):hover {
   overflow-wrap: anywhere;
 }
 
-.combo-panel .is-active {
-  color: var(--text-primary);
-  background: var(--bg-hover);
+/* the ring also marks the chosen folder, which keeps the colours of the selected entry */
+.combo-panel [role="option"].is-active {
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
 }
 
 /* panel aligned to the right edge of its chip, or opening upwards (phone tab bar) */
