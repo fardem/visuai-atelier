@@ -67,7 +67,7 @@ The Large view opens from every image tile: ⤢ (Show large) on a Library image,
 The actions depend on the page:
 
 - Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
-- Rename (pencil next to the name): for images in `References/`, `Images/` and their subfolders. The extension stays.
+- Rename (pencil next to the name): for images in the folders of the gallery, not in the Inbox or the Trash. The extension stays.
 - Inbox: the same actions without Delete, plus the Keep form and Discard in the details. After Keep or Discard the next image opens.
 - Trash: no Use as reference, no Repeat with these settings and no Delete.
 
