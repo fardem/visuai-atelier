@@ -923,6 +923,11 @@ button.danger:not(.icon):hover {
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
+/* 16:9 fills 75 % of a 4:3 frame, 56 % of a square one */
+:is(.library, .gallery-grid) .tile img {
+  aspect-ratio: 4 / 3;
+}
+
 .tile-image {
   position: relative;
 }
@@ -1499,16 +1504,21 @@ a.brand:hover {
 }
 
 .content {
-  max-width: 1400px;
+  max-width: 2560px;
   margin: 0 auto;
   padding: 1.5rem max(1.5rem, env(safe-area-inset-right, 0px)) 1.5rem max(1.5rem, env(safe-area-inset-left, 0px));
 }
 
 .footer {
-  max-width: 1400px;
+  max-width: 2560px;
   margin: 0 auto;
   padding: 1rem max(1.5rem, env(safe-area-inset-right, 0px)) 1.5rem max(1.5rem, env(safe-area-inset-left, 0px));
   font: 400 12px/1.5 var(--font-mono);
+}
+
+/* forms read badly across a wide screen */
+:is(.content, .footer).is-narrow {
+  max-width: 1400px;
 }
 
 /* Phone tab bar: shown only under 640 px (section 8) */
@@ -2125,8 +2135,8 @@ label.check {
 .ref-add {
   position: relative;
   flex: none;
-  width: 56px;
-  height: 56px;
+  width: 96px;
+  height: 96px;
   border-radius: var(--radius-md);
 }
 
@@ -2573,14 +2583,13 @@ body.ref-dragging * {
 
 .library-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 0.6rem;
   padding: 0.75rem;
 }
 
 .library-empty {
-  grid-column: 1 / -1;
-  margin: 1.5rem 0;
+  margin: 1.5rem 0.75rem;
   text-align: center;
   color: var(--text-muted);
 }
@@ -2642,10 +2651,87 @@ body.ref-dragging * {
   transform: none;
 }
 
+/* ---- Pages: range left, page buttons right (Library and Gallery) ---- */
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.library .pager {
+  padding: 0 0.75rem 0.75rem;
+}
+
+.gallery-main .pager {
+  margin-top: 1rem;
+}
+
+.pager-range {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pager-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pager-pages > :is(a, button, .pager-step) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 0;
+  height: 30px;
+  padding: 0 0.5rem;
+  font: 500 12.5px/1 var(--font-mono);
+  color: var(--text-secondary);
+  text-decoration: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.pager-pages > :is(a, button:not(:disabled)):hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.pager-pages > [aria-current="page"],
+.pager-pages > [aria-current="page"]:hover {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.pager-pages > :is(button:disabled, span.pager-step) {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.45;
+}
+
+.pager-step svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pager-gap {
+  padding: 0 0.2rem;
+  color: var(--text-muted);
+}
+
 /* two columns from 1100 px; the card stays in view while the library scrolls, if the window is tall enough */
 @media (min-width: 1100px) {
   .generate-grid {
-    grid-template-columns: minmax(0, 660px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, max(600px, 45%)) minmax(0, 1fr);
   }
 }
 
@@ -2654,6 +2740,10 @@ body.ref-dragging * {
     position: sticky;
     top: 1rem;
     z-index: 2;
+  }
+
+  .job-body textarea {
+    min-height: 40vh;
   }
 }
 
@@ -3354,12 +3444,15 @@ tr.total > th {
   gap: 0.5rem;
 }
 
-.gallery-grid.is-small .tile > figcaption {
-  padding: 0.3rem 0.45rem 0.35rem;
+.gallery-grid .tile > figcaption {
   overflow: hidden;
-  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.gallery-grid.is-small .tile > figcaption {
+  padding: 0.3rem 0.45rem 0.35rem;
+  font-size: 11.5px;
 }
 
 .gallery-grid.is-small .tile-tools .icon {
@@ -3551,13 +3644,26 @@ body:has(.selection-bar:not([hidden])) .toasts {
   font-size: 13px;
 }
 
-/* Settings: cards in two columns where they fit; forms as label | field rows */
+/* Settings: two columns from 1100 px, each a stack of cards; forms as label | field rows */
 
 .settings {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
+}
+
+@media (min-width: 1100px) {
+  .settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.settings-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .settings > .wide {

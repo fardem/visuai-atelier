@@ -245,7 +245,7 @@ def test_server_card_has_no_reapi_rows(client):
 
 def test_cards_in_order(client):
     page = client.get("/settings").text
-    titles = ["reAPI", "Account", "Folder template", "Test public link", "Server", "Recent public access"]
+    titles = ["reAPI", "Account", "Folder template", "Server", "Test public link", "Recent public access"]
     positions = [page.index(f"<h2>{title}</h2>") for title in titles]
     assert positions == sorted(positions)
 

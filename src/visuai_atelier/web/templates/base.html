@@ -70,10 +70,10 @@
       </form>
     </div>
   </header>
-  <main class="content">
+  <main class="content{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}
   </main>
-  <footer class="footer muted">Visu.AI Atelier v{{ version }}</footer>
+  <footer class="footer muted{{ self.main_class() }}">Visu.AI Atelier v{{ version }}</footer>
   <nav class="tabbar" aria-label="{{ t('nav.label') }}">
     <a class="tab" href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ icon_projects() }}<span>{{ t('nav.projects') }}</span></a>
     {% if current_project %}

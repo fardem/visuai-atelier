@@ -224,3 +224,21 @@ def test_setup_page_shows_logo_and_glow(settings, clock):
         html = fresh.get("/setup").text
     assert static_url("logo.svg") in html and static_url("glow.svg") in html
     assert 'class="btn btn-primary"' in html
+
+
+def test_settings_page_is_narrow_and_others_are_wide(web_film):
+    settings = web_film.get("/settings").text
+    assert '<main class="content is-narrow">' in settings and '<footer class="footer muted is-narrow">' in settings
+    generate = web_film.get("/projects/Film/generate").text
+    assert '<main class="content">' in generate and '<footer class="footer muted">' in generate
+
+
+def test_settings_cards_stand_in_two_columns(web_film):
+    page = web_film.get("/settings").text
+    parts = page.split('<div class="settings-column">')
+    assert len(parts) == 3
+    left, right = parts[1], parts[2][:parts[2].index('id="access-log"')]
+    card = r'<section class="card" id="([^"]+)"'
+    assert re.findall(card, left) == ["reapi", "account", "folder-template"]
+    assert re.findall(card, right) == ["server", "handover-test"]
+    assert '<section class="card wide" id="access-log">' in parts[2]
