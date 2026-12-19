@@ -739,6 +739,27 @@ button.danger:not(.icon):hover {
   animation: fade-in var(--dur) var(--ease);
 }
 
+/* the list of a field with data-combobox (ui.js), aligned to the field's right edge */
+:has(> input[data-combobox]) {
+  position: relative;
+}
+
+.combo-panel {
+  right: 0;
+  left: auto;
+  max-height: min(40vh, 18rem);
+}
+
+.combo-panel [role="option"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.combo-panel .is-active {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
 /* panel aligned to the right edge of its chip, or opening upwards (phone tab bar) */
 .chip-panel.is-end {
   right: 0;
