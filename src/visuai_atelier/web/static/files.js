@@ -53,27 +53,19 @@
     }
   }
 
-  // lightbox.js has removed the tile already; Undo loads the page again (lightbox:restored below).
+  // lightbox.js has removed the tile already; the shown page comes again from the server (reloadResults
+  // below), Undo loads the whole page again (lightbox:restored).
   document.addEventListener("lightbox:deleted", function (event) {
     var folder = event.detail.path.split("/").slice(0, -1).join("/");
-    each(gallery.querySelectorAll("[data-rel]"), function (element) {
-      if (element.getAttribute("data-rel") !== folder) {
-        return;
-      }
-      if (element.classList.contains("folder-section")) {
-        var count = element.querySelector(".section-count");
-        count.textContent = "(" + (parseInt(count.textContent.replace(/\D/g, ""), 10) - 1) + ")";
-        if (!element.querySelector(".tile")) {
-          element.remove();
-        }
-      } else {
+    each(gallery.querySelectorAll("[data-rel]:not(.folder-section)"), function (element) {
+      if (element.getAttribute("data-rel") === folder) {
         add(element.querySelector(".tree-count, small"), -1);
       }
     });
     each(gallery.querySelectorAll(".trash-count"), function (count) {
       add(count, 1);
     });
-    gallery.querySelector(".gallery-empty").hidden = !!gallery.querySelector(".folder-section");
+    reloadResults();
   });
 
   /* ---- Selection ---- */
@@ -122,6 +114,24 @@
       showSelection();
     }
   });
+
+  // The shown page again, after a delete or rename in the lightbox: images move up from the next page, the
+  // counts and the pages are the server's. Ticks stay.
+  function reloadResults() {
+    if (!window.htmx || !document.getElementById("gallery-results")) {
+      return;
+    }
+    var keep = ticked().map(function (box) {
+      return box.value;
+    });
+    window.htmx.ajax("GET", window.location.href,
+      { select: "#gallery-results", target: "#gallery-results", swap: "outerHTML" }).then(function () {
+      boxes().forEach(function (box) {
+        box.checked = keep.indexOf(box.value) !== -1;
+      });
+      showSelection();
+    }, function () {});
+  }
 
   // The filter replaces #gallery-results: its ticks are gone.
   document.addEventListener("htmx:afterSettle", function (event) {
@@ -177,12 +187,7 @@
   });
 
   // The new name may move the image to another place in the sort order or out of the filter.
-  document.addEventListener("lightbox:renamed", function () {
-    if (window.htmx && document.getElementById("gallery-results")) {
-      window.htmx.ajax("GET", window.location.href,
-        { select: "#gallery-results", target: "#gallery-results", swap: "outerHTML" }).catch(function () {});
-    }
-  });
+  document.addEventListener("lightbox:renamed", reloadResults);
 
   /* ---- Tiles dragged onto a folder of the tree ---- */
 

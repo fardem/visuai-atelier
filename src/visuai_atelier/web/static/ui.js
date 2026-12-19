@@ -225,6 +225,8 @@
     if (combo) {
       var panel = combo.panel;
       combo.field.setAttribute("aria-expanded", "false");
+      combo.field.removeAttribute("aria-controls");
+      combo.field.removeAttribute("aria-activedescendant");
       panel.hidden = true;
       setTimeout(function () {
         panel.remove();
@@ -245,17 +247,20 @@
       closeCombo();
       var panel = document.createElement("div");
       panel.className = "chip-panel combo-panel";
+      panel.id = field.id + "-list";
       panel.setAttribute("role", "listbox");
       field.insertAdjacentElement("afterend", panel);
-      field.setAttribute("aria-expanded", "true");
+      field.setAttribute("aria-controls", panel.id);
       combo = { field: field, panel: panel, active: -1 };
     }
     combo.panel.textContent = "";
     combo.active = -1;
-    values.forEach(function (value) {
+    field.removeAttribute("aria-activedescendant");
+    values.forEach(function (value, index) {
       var item = document.createElement("button");
       item.type = "button";
       item.tabIndex = -1;
+      item.id = combo.panel.id + "-" + index;
       item.setAttribute("role", "option");
       item.setAttribute("data-value", value);
       item.setAttribute("aria-selected", String(value === field.value));
@@ -263,6 +268,7 @@
       combo.panel.appendChild(item);
     });
     combo.panel.hidden = values.length === 0;
+    field.setAttribute("aria-expanded", String(!combo.panel.hidden));
   }
 
   // The input event lets htmx ask for a new file name.
@@ -282,6 +288,7 @@
       item.classList.toggle("is-active", index === combo.active);
       if (index === combo.active) {
         item.scrollIntoView({ block: "nearest" });
+        combo.field.setAttribute("aria-activedescendant", item.id);
       }
     });
   }

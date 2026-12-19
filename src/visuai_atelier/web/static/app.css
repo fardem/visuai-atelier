@@ -739,8 +739,8 @@ button.danger:not(.icon):hover {
   animation: fade-in var(--dur) var(--ease);
 }
 
-/* the list of a field with data-combobox (ui.js), aligned to the field's right edge */
-:has(> input[data-combobox]) {
+/* the list of the Keep folder field (data-combobox, ui.js), aligned to the field's right edge */
+.keep-target {
   position: relative;
 }
 
@@ -2753,6 +2753,14 @@ body.ref-dragging * {
   opacity: 0.45;
 }
 
+/* without a mouse, the size of the other touch targets */
+@media (hover: none) {
+  .pager-pages > :is(a, button, .pager-step) {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
 .pager-step svg {
   width: 15px;
   height: 15px;
@@ -3243,7 +3251,7 @@ tr.total > th {
   margin: 0;
 }
 
-.keep-form label {
+.keep-form :is(label, .keep-target) {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;

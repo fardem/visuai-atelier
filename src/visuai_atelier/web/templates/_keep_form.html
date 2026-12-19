@@ -6,11 +6,12 @@
              hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
              hx-trigger="input changed delay:300ms, keep:refresh" hx-target="next .filename" hx-swap="innerHTML">
     </label>
-    <label class="keep-target">{{ t('inbox.target') }}
-      <input name="target" value="{{ keep.target }}" data-combobox="{{ folders_list }}" required autocomplete="off" spellcheck="false"
+    <div class="keep-target">
+      <label for="{{ folders_list }}-{{ result_id }}">{{ t('inbox.target') }}</label>
+      <input id="{{ folders_list }}-{{ result_id }}" name="target" value="{{ keep.target }}" data-combobox="{{ folders_list }}" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" spellcheck="false"
              hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
              hx-trigger="input changed delay:300ms" hx-target="next .filename" hx-swap="innerHTML">
-    </label>
+    </div>
   </div>
   <label>{{ t('inbox.filename') }}
     <span class="filename">{% with filename=keep.filename %}{% include "_filename.html" %}{% endwith %}</span>

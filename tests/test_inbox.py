@@ -381,6 +381,10 @@ def test_keep_folder_field_opens_its_own_list(client, db, project):
     for page, folders in ((client.get("/projects/Film/inbox").text, "folders"),
                           (client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text,
                            "details-folders")):
-        field = re.search(r'<input name="target"[^>]*>', page).group(0)
+        field = re.search(r'<input [^>]*name="target"[^>]*>', page).group(0)
         assert f'data-combobox="{folders}"' in field and " list=" not in field
         assert f'<datalist id="{folders}">' in page and '<option value="References">' in page
+        # a label around the field would take the list's entries into the field's name
+        assert re.search(rf'<div class="keep-target">\s*<label for="({folders}-\w+)">Folder</label>\s*'
+                         rf'<input id="\1" name="target"', page)
+        assert 'role="combobox" aria-autocomplete="list" aria-expanded="false"' in field

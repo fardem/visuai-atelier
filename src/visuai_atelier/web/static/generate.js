@@ -583,6 +583,9 @@
     if (active.type === "radio") {
       return { radio: active.name };
     }
+    if (active.classList.contains("ref-pick")) {
+      return { pick: active.value };
+    }
     if (active.hasAttribute("data-page")) {
       return { step: Array.prototype.indexOf.call(shelf.querySelectorAll(".pager-step"), active) };
     }
@@ -600,6 +603,10 @@
       target = target || button;
     } else if (state.radio) {
       target = shelf.querySelector('input[name="' + state.radio + '"]:checked');
+    } else if (state.pick) {
+      target = Array.prototype.filter.call(shelf.querySelectorAll("input.ref-pick"), function (pick) {
+        return pick.value === state.pick;
+      })[0];
     } else {
       var step = state.step === -1 ? null : shelf.querySelectorAll(".pager-step")[state.step];
       target = step && !step.disabled ? step : shelf.querySelector('.pager [aria-current="page"]');
@@ -744,8 +751,8 @@
         var paths = result.body.paths;
         if (!result.ok || !Array.isArray(paths)) {
           toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library
-          return Array.isArray(paths) && paths.length ? reloadLibrary() : null;
+          // the files placed before the refusal stay and join the library, on page 1 with Newest first
+          return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
         }
         var skipped = paths.filter(function (path) {
           return !addReference(path);
@@ -753,7 +760,7 @@
         refresh(true);
         var text = fill(texts.uploaded, { count: paths.length });
         toast(skipped ? text + " " + notSelectedText(skipped) : text);
-        return reloadLibrary();
+        return loadLibrary(1);
       })
       .catch(function () {
         toast(texts.uploadFailed, { error: true });
