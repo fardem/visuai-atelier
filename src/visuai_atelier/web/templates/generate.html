@@ -25,13 +25,13 @@
       <p id="prompt-over" class="job-note" hidden></p>
       <span id="prompt-count" class="mono">{{ values.prompt | length }} / {{ caps.max_prompt_chars | grouped }}</span>
     </div>
-    <div class="ref-strip{% if not selected_references %} is-empty{% endif %}">
+    <div class="ref-strip{% if not selected_references %} is-empty{% endif %}{% if not max_references %} no-references{% endif %}">
       <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
         {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
         {% endfor %}
       </div>
       <label class="ref-add" for="library-files" title="{{ t('generate.choose_files') }}">{{ icon_plus() }}<span>{{ t('generate.choose_files') }}</span></label>
-      <p class="ref-hint"><span class="if-empty">{{ t('generate.refs_empty') }}</span><span class="if-filled">{{ t('generate.refs_hint') }}</span></p>
+      <p class="ref-hint"><span class="if-empty">{{ t('generate.refs_empty') }}</span><span class="if-filled">{{ t('generate.refs_hint') }}</span><span class="if-none">{{ t('generate.no_references') }}</span></p>
       <span id="reference-count" class="mono">{{ selected_references | length }}/{{ max_references }}</span>
       <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
     </div>

@@ -221,6 +221,7 @@
     var strip = current.closest(".ref-strip");
     if (strip) {
       strip.classList.toggle("is-empty", list.length === 0);
+      strip.classList.toggle("no-references", max === 0);
     }
     showClear();
     checkLimits();

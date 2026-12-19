@@ -2104,13 +2104,21 @@ label.check {
 .ref-strip.is-empty #reference-count,
 .ref-strip .if-empty,
 .ref-strip.is-empty .if-filled,
+.ref-strip .if-none,
 .ref-missing,
 .drop-note {
   display: none;
 }
 
-.ref-strip.is-empty .if-empty {
+.ref-strip.is-empty .if-empty,
+.ref-strip.no-references .if-none {
   display: inline;
+}
+
+/* after .ref-strip.is-empty .if-empty: same specificity */
+.ref-strip.no-references .if-empty,
+.ref-strip.no-references .if-filled {
+  display: none;
 }
 
 .ref-tile,

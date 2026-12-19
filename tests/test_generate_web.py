@@ -1747,6 +1747,22 @@ def test_one_reference_texts_translated(web, lang, info, error):
     assert Translator().t(lang, "error.too_many_references_one") == error
 
 
+def test_reference_row_hint_names_a_model_without_references(web):
+    def strip_classes(page: str) -> list[str]:
+        return re.search(r'<div class="(ref-strip[^"]*)">', page).group(1).split()
+
+    page = web.client.get("/projects/Film/generate").text
+    assert "no-references" not in strip_classes(page)
+    web.app.state.db.set_setting("ui.last_generation", {"provider": "alibaba", "model": "z-image",
+                                                        "channel": "standard"})
+    page = web.client.get("/projects/Film/generate").text
+    assert "no-references" in strip_classes(page)
+    hint = re.search(r'<p class="ref-hint">(.*?)</p>', page, re.S).group(1)
+    assert '<span class="if-none">This model takes no reference images.</span>' in hint
+    script = (Path(__file__).parents[1] / "src/visuai_atelier/web/static/generate.js").read_text()
+    assert 'strip.classList.toggle("no-references", max === 0)' in script
+
+
 def test_no_reference_model_page_has_its_not_selected_text(web, monkeypatch):
     use_no_reference_model(monkeypatch)
     page = web.client.post("/projects/Film/generate", data=form(provider="test", model="test-norefs",
