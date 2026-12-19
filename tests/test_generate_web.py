@@ -1410,6 +1410,8 @@ def test_library_tabs_and_tiles(web):
     assert checked(library, "library-view") == "refs"
     tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', library).group(0)
     assert 'data-folder="References"' in tile and 'data-name="sheet.png"' in tile
+    assert ('<span class="tile-caption"><span class="tile-name">frame</span>'
+            '<span class="tile-folder">Images/Shots · png</span></span>') in library
     assert library_paths(library) == ["References/sheet.png", "Images/Shots/frame.png"]
     assert library.count('class="ref-badge"') == 2 and library.count("data-lightbox=") == 2
     assert re.search(r'<input type="search" id="library-search" name="q" value=""', library)

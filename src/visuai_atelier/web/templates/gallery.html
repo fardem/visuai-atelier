@@ -157,7 +157,7 @@
               {% endif %}
             </div>
           </div>
-          <figcaption class="name" title="{{ image.name }}">{{ image.name }}</figcaption>
+          {% set stem, _, extension = image.name.rpartition('.') %}<figcaption class="tile-caption" title="{{ image.name }}"><span class="tile-name">{{ stem }}</span><span class="tile-ext">{{ extension }}</span></figcaption>
         </figure>
         {% endfor %}
       </div>

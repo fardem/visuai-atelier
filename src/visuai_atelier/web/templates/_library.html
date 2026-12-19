@@ -5,7 +5,7 @@
   <input type="checkbox" class="ref-pick" value="{{ image.rel_path }}"{% if number %} checked{% endif %}>
   <span class="ref-badge">{{ number }}</span>
   <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="">
-  <span class="tile-caption"><span class="tile-name">{{ image.name }}</span><span class="tile-folder">{{ image.folder }}</span></span>
+  {% set stem, _, extension = image.name.rpartition('.') %}<span class="tile-caption"><span class="tile-name">{{ stem }}</span><span class="tile-folder">{{ image.folder }} · {{ extension }}</span></span>
   <span class="tile-tools"><a class="icon" href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="{{ group }}" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ image.rel_path | urlencode }}"{% if not image.in_inbox %} data-delete="/projects/{{ project | urlencode }}/images/delete" data-restore="/projects/{{ project | urlencode }}/trash/restore"{% endif %} title="{{ t('library.enlarge') }}" aria-label="{{ t('library.enlarge') }}">{{ icon_expand() }}</a></span>
 </label>
 {% endmacro %}

@@ -944,9 +944,9 @@ button.danger:not(.icon):hover {
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
-/* 16:9 fills 75 % of a 4:3 frame, 56 % of a square one */
+/* the format of a film still; other formats show whole inside the frame */
 :is(.library, .gallery-grid) .tile img {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 9;
 }
 
 .tile-image {
@@ -2604,7 +2604,7 @@ body.ref-dragging * {
 
 .library-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); /* five columns in a 1920 px window */
   gap: 0.6rem;
   padding: 0.75rem;
 }
@@ -2643,13 +2643,27 @@ body.ref-dragging * {
 }
 
 .tile-name {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 
-.tile-folder {
-  font: 500 10.5px/1.4 var(--font-mono);
+.tile-folder,
+.tile-ext {
+  font: 500 9.5px/1.4 var(--font-mono);
   color: var(--text-muted);
+}
+
+/* Gallery: the extension at the end of the name's line */
+.tile > figcaption.tile-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.35rem 0.5rem 0.45rem;
+}
+
+.tile-ext {
+  flex: none;
+  margin-left: auto;
 }
 
 .library .tile-tools .icon {
@@ -3465,15 +3479,8 @@ tr.total > th {
   gap: 0.5rem;
 }
 
-.gallery-grid .tile > figcaption {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .gallery-grid.is-small .tile > figcaption {
   padding: 0.3rem 0.45rem 0.35rem;
-  font-size: 11.5px;
 }
 
 .gallery-grid.is-small .tile-tools .icon {
