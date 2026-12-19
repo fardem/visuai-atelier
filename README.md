@@ -394,16 +394,24 @@ docker compose up -d --build
 
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 5. Migrations only go forward: going back to 0.8.0 needs the copy from step 1.
+At the first start the database is migrated from version 3 to 5. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
-1. Stop the app and copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`):
+1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
    ```bash
    docker compose stop
    ```
 
    ```bash
+   git rev-parse --short HEAD
+   ```
+
+   ```bash
    sudo cp -a data data-0.8.0
+   ```
+
+   ```bash
+   cp .env .env-0.8.0
    ```
 
 2. Update and start:
@@ -417,7 +425,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    ```
 
 3. Create the first user with the setup code from the log: see [First user and forgotten password](#first-user-and-forgotten-password). Authelia stays in front; the app's own sign-in follows. The Authelia rule for `/webtemp/` stays as it is.
-4. At this start the app takes `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` over from `.env` ([reAPI key](#reapi-key)). Open Settings → reAPI and click Test connection; it shows the credit balance. Delete the three lines from `.env`, then restart:
+4. At the start in step 2 the app takes `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` over from `.env` ([reAPI key](#reapi-key)). Open Settings → reAPI and click Test connection; it shows the credit balance. Delete the three lines from `.env`, then restart:
 
    ```bash
    docker compose up -d
@@ -433,9 +441,11 @@ At the first start the database is migrated from version 3 to 5. Migrations only
 
    The answer contains `"version":"0.12.0"`.
 
-6. Close the installed app (Edge, Chrome) once and open it again. Browser tabs load the new files without a forced reload.
+6. Close the installed app (Edge, Chrome) once and open it again.
 
 `.env` and `docker-compose.yml` need no other change. The comment "The app has no login of its own" in an old `docker-compose.yml` is outdated and has no effect. The Alibaba and Kuaishou models need no setting; they appear in the model chip.
+
+Back to 0.8.0: stop the app with `docker compose stop` and run `git checkout` with the commit from step 1. Replace `data` with `data-0.8.0` and `.env` with `.env-0.8.0`. Start with `docker compose up -d --build`. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
