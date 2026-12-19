@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from .. import __version__
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
+from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -50,6 +51,7 @@ def static_url(path: str) -> str:
 
 
 TEMPLATES.env.globals["static"] = static_url
+TEMPLATES.env.globals["page_numbers"] = page_numbers
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
 
