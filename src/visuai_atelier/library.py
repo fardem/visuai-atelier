@@ -60,15 +60,26 @@ def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
     return sorted(found, key=lambda image: image.mtime, reverse=True)
 
 
+def _top_folders(settings: Settings, project: Path) -> list[str]:
+    """References, Images, then the other visible folders of the project by name, as in the gallery; not the inbox."""
+    first = [settings.folder_references, settings.folder_images]
+    known = {top.casefold() for top in first}
+    try:
+        others = list_folder(project, "").subfolders
+    except NotFound:
+        others = []
+    return first + [sub for sub in others if sub.casefold() not in known and not is_inbox(settings, sub)]
+
+
 def reference_library(settings: Settings, project: Path, sort: str = SORTS[0]) -> list[LibraryImage]:
-    """Images of the references and images folders, references first, sorted within each."""
-    return (sorted_images(_scan(settings, project, settings.folder_references), sort)
-            + sorted_images(_scan(settings, project, settings.folder_images), sort))
+    """Images of the top folders in their order, sorted within each."""
+    return [image for top in _top_folders(settings, project)
+            for image in sorted_images(_scan(settings, project, top), sort)]
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT) -> list[LibraryImage]:
-    """The newest images of the references, images and inbox folders."""
-    images = [image for top in (settings.folder_references, settings.folder_images, settings.folder_inbox)
+    """The newest images of the top folders and the inbox."""
+    images = [image for top in (*_top_folders(settings, project), settings.folder_inbox)
               for image in _scan(settings, project, top)]
     return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
 
@@ -76,11 +87,11 @@ def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT)
 def library_lists(settings: Settings, project: Path, sort: str = SORTS[0],
                   limit: int = RECENT_LIMIT) -> tuple[list[LibraryImage], list[LibraryImage]]:
     """reference_library and recent_library from one scan of each folder."""
-    references = _scan(settings, project, settings.folder_references)
-    images = _scan(settings, project, settings.folder_images)
+    tops = [_scan(settings, project, top) for top in _top_folders(settings, project)]
     inbox = _scan(settings, project, settings.folder_inbox)
-    recent = sorted(references + images + inbox, key=lambda image: image.mtime, reverse=True)[:limit]
-    return sorted_images(references, sort) + sorted_images(images, sort), recent
+    recent = sorted([image for images in tops for image in images] + inbox, key=lambda image: image.mtime,
+                    reverse=True)[:limit]
+    return [image for images in tops for image in sorted_images(images, sort)], recent
 
 
 def filter_library(images: list[LibraryImage], folder: str, query: str) -> list[LibraryImage]:

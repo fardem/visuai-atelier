@@ -40,6 +40,29 @@ def test_reference_library_skips_hidden_and_inbox(settings):
     assert [i.rel_path for i in reference_library(settings, project)] == ["References/a.png"]
 
 
+def test_reference_library_reads_every_top_folder_but_the_inbox(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Images/b.png", 100)
+    add(project, "Assets/c.png", 300)
+    add(project, "Assets/Props/d.png", 400)
+    add(project, "Take 10/e.png", 100)
+    add(project, "Take 9/f.png", 100)
+    add(project, "inbox/g.png", 100)  # any letter case, as on SMB
+    add(project, "_meta/h.png", 100)
+    add(project, "loose.png", 100)
+    assert [i.rel_path for i in reference_library(settings, project)] == [
+        "References/a.png", "Images/b.png", "Assets/Props/d.png", "Assets/c.png", "Take 9/f.png", "Take 10/e.png"]
+
+
+def test_recent_library_reads_every_top_folder(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Inbox/r.png", 200)
+    add(project, "Assets/c.png", 300)
+    assert [i.rel_path for i in recent_library(settings, project)] == ["Assets/c.png", "Inbox/r.png", "References/a.png"]
+
+
 def test_reference_library_depth(settings):
     project = create_project(settings, "Film")
     add(project, "References/a/b/c/ok.png", 100)
@@ -108,11 +131,13 @@ def test_library_lists_scan_each_folder_once(settings, monkeypatch):
     add(project, "References/r.png", 300)
     add(project, "Images/i.png", 200)
     add(project, "Inbox/n.png", 100)
+    add(project, "Assets/a.png", 50)
     scanned = []
     original = library._scan
     monkeypatch.setattr(library, "_scan", lambda *args: scanned.append(args[2]) or original(*args))
     refs, recent = library_lists(settings, project, "name")
-    assert sorted(scanned) == sorted([settings.folder_references, settings.folder_images, settings.folder_inbox])
+    assert sorted(scanned) == sorted([settings.folder_references, settings.folder_images, "Assets",
+                                      settings.folder_inbox])
     monkeypatch.undo()
     assert refs == reference_library(settings, project, "name")
     assert recent == recent_library(settings, project)

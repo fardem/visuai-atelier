@@ -50,7 +50,7 @@ Each result leaves three files in the project:
 
 ### Library and Large view
 
-The Library has two tabs: References lists the images in `References/` and `Images/`, Recent the 60 newest of `References/`, `Images/` and `Inbox/`. Filter and Folder narrow the list.
+The Library has two tabs. References lists the images of every folder that the gallery shows, except `Inbox/`: `References/` first, then `Images/`, then the other folders by name. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Filter and Folder narrow the list.
 
 - Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. Images from `References/` stand before those from `Images/`.
 - Per page: 25, 50 (default) or 100, with pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
@@ -305,7 +305,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.12.2"}` with the running version.
+   The answer is `{"status":"ok","version":"0.12.3"}` with the running version.
 
 ### First user and forgotten password
 
@@ -448,7 +448,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.12.2"`.
+   The answer contains `"version":"0.12.3"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -476,7 +476,7 @@ cp .env-0.8.0 .env
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.2 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.3 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 

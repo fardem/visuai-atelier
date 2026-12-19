@@ -17,7 +17,7 @@ PREVIEW_COUNT = 4
 @dataclass(frozen=True)
 class ProjectSummary:
     name: str
-    image_count: int  # in the references and images folders, as in the library
+    image_count: int  # in the folders of the library (library.reference_library)
     inbox_count: int
     previews: list[str]  # the newest images, project-relative
     last_activity: float | None  # Unix time of the newest image or job

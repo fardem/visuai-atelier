@@ -4,6 +4,19 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.12.3] - 2026-12-19
+
+The Library shows every folder of the project. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Changed
+
+- Generate: the Library lists the images of every folder that the gallery shows, also folders made outside the Atelier, for example on the share. `References/` comes first, then `Images/`, then the other folders by name. `Inbox/` stays under Recent only. Before, the Library read only `References/` and `Images/`.
+- The image count of a project on the Projects page counts the same folders.
+
+### Fixed
+
+- A folder name with a superscript digit after a number, for example "Take 2²", gave error 500 in the gallery.
+
 ## [0.12.2] - 2026-12-19
 
 Smaller tiles, an adjustable width on Generate and fixes. No changes to `.env` or `docker-compose.yml` are needed.
