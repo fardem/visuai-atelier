@@ -143,13 +143,15 @@ Costs shows the credits reAPI charged for the project's jobs: Today (UTC), Last 
 
 ![Settings page](docs/screenshots/settings.webp)
 
+The page has three groups: Connection and account, Folders, Public links and server.
+
 - reAPI: New key empty keeps the current key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point to a private or local address.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Folder template: one path per line, for example `References/Characters` or `Assets/Props`, not in `Inbox/`. A leading `References/` or `Images/` stands for `FOLDER_REFERENCES` and `FOLDER_IMAGES`. New projects get these folders.
 - Library on Generate: lists the folders of all projects. The ticked folders appear in the Library, in the order of the list, in every project; a project without one of them skips it. A folder moves by dragging or with ↑ and ↓. None ticked: all folders.
-- Test public link: see [First test](#first-test).
 - Server: the values from `.env`, read-only. Changes apply after a restart.
-- Recent public access: the last 50 requests to `/webtemp`.
+- Test public link: see [First test](#first-test).
+- Recent public access: the newest 10 requests to `/webtemp`. Show all lists the last 50.
 
 ### Sign-in
 
@@ -306,7 +308,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.12.3"}` with the running version.
+   The answer is `{"status":"ok","version":"0.12.4"}` with the running version.
 
 ### First user and forgotten password
 
@@ -449,7 +451,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.12.3"`.
+   The answer contains `"version":"0.12.4"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -477,7 +479,7 @@ cp .env-0.8.0 .env
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.3 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.4 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 

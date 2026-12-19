@@ -246,8 +246,46 @@ def test_server_card_has_no_reapi_rows(client):
 def test_cards_in_order(client):
     page = client.get("/settings").text
     titles = ["reAPI", "Account", "Folder template", "Server", "Test public link", "Recent public access"]
-    positions = [page.index(f"<h2>{title}</h2>") for title in titles]
+    positions = [page.index(f"<h3>{title}</h3>") for title in titles]
     assert positions == sorted(positions)
+
+
+def test_server_values_stand_in_two_tables(client):
+    page = client.get("/settings").text
+    card = page[page.index('<section class="card wide" id="server">'):]
+    card = card[:card.index("</section>")]
+    tables = re.findall(r'<table class="values">(.*?)</table>', card, re.S)
+    names = [re.findall(r"<th>([A-Z_]+)</th>", table) for table in tables]
+    assert len(names) == 2 and len(names[0]) - len(names[1]) in (0, 1)
+    assert names[0][0] == "VERSION" and names[1][-1] == "UPLOAD_MAX_MB"
+
+
+def add_access(client, count):
+    with client.app.state.db.connect() as conn:
+        for number in range(count):
+            conn.execute("INSERT INTO webtemp_access (ts, ip, status) VALUES (?, '203.0.113.9', 200)",
+                         (f"2026-12-19T10:{number:02d}:00",))
+
+
+def access_rows(page: str) -> int:
+    card = page[page.index('id="access-log"'):]
+    return card[:card.index("</section>")].count("<td>2026-12-19 10:")
+
+
+def test_access_log_shows_the_newest_ten(client):
+    add_access(client, 12)
+    page = client.get("/settings").text
+    assert access_rows(page) == 10 and "<td>2026-12-19 10:11:00</td>" in page
+    assert '<a class="btn" href="/settings?access=all#access-log">Show all 12</a>' in page
+    every = client.get("/settings?access=all").text
+    assert access_rows(every) == 12
+    assert '<a class="btn" href="/settings#access-log">Show the newest 10</a>' in every
+
+
+def test_access_log_without_more_rows_has_no_button(client):
+    add_access(client, 10)
+    page = client.get("/settings").text
+    assert access_rows(page) == 10 and "Show all" not in page
 
 
 def test_account_messages(client):

@@ -4,6 +4,20 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.12.4] - 2026-12-19
+
+A tidier Settings page. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Changed
+
+- Settings: the cards stand in three groups with a heading each: Connection and account (reAPI, Account), Folders (Folder template, Library on Generate), Public links and server. Two cards in a row have the same height.
+- Settings: the Server values stand in two columns.
+- Settings: Recent public access shows the newest 10 requests; Show all lists the last 50.
+
+### Fixed
+
+- Settings: a long file name in Test public link made the Image field wider than the card, and on a phone the whole page scrolled sideways. The closed field now ends with "…"; the open list shows the full names.
+
 ## [0.12.3] - 2026-12-19
 
 The Library shows every folder of the project, or the folders chosen on the Settings page. No changes to `.env` or `docker-compose.yml` are needed.

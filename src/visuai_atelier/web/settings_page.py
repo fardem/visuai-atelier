@@ -39,6 +39,7 @@ ACCOUNT_ERRORS = frozenset({
 })
 REAPI_DEFAULTS = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
 ACCESS_LOG_ROWS = 50
+ACCESS_LOG_SHORT = 10  # rows shown until "Show all"
 TEST_IMAGE_LIMIT = 500
 
 
@@ -109,6 +110,8 @@ def settings_page_response(
         ttl_minutes=settings.webtemp_ttl_minutes,
         images=images,
         access=access,
+        access_short=ACCESS_LOG_SHORT,
+        access_all=request.query_params.get("access") == "all",
         **extra,
     )
 
