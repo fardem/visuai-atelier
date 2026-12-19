@@ -1410,6 +1410,8 @@ def test_library_tabs_and_tiles(web):
     assert checked(library, "library-view") == "refs"
     tile = re.search(r'<label class="tile pick"[^>]*data-path="References/sheet.png"[^>]*>', library).group(0)
     assert 'data-folder="References"' in tile and 'data-name="sheet.png"' in tile
+    assert ('<span class="tile-caption"><span class="tile-name">frame</span>'
+            '<span class="tile-folder"><span class="visually-hidden">, </span>Images/Shots · png</span></span>') in library
     assert library_paths(library) == ["References/sheet.png", "Images/Shots/frame.png"]
     assert library.count('class="ref-badge"') == 2 and library.count("data-lightbox=") == 2
     assert re.search(r'<input type="search" id="library-search" name="q" value=""', library)
@@ -2113,3 +2115,34 @@ def test_partly_failed_job_translated(web, lang, text):
     assert "80006" in page and "content blocked" in page and "req_7" in page
     if lang != "en":
         assert "images failed" not in page
+
+
+def test_library_and_model_fields_ignore_numbers_too_long_or_not_decimal(web):
+    long = "9" * 5000
+    html = library_part(web, page=long, size=long)
+    assert library_paths(html) == ["References/sheet.png"]
+    for count in (long, "\u00b2"):
+        assert web.client.get("/projects/Film/model-fields", params={"count": count}).status_code == 200
+
+
+def test_library_stores_sort_and_size_only_when_they_change(web, monkeypatch):
+    writes = []
+    original = web.app.state.db.set_setting
+    monkeypatch.setattr(web.app.state.db, "set_setting", lambda key, value: writes.append(key) or original(key, value))
+    for _ in range(3):
+        library_part(web, sort="name", size="25")
+    assert sorted(writes) == ["ui.library_sort", "ui.page_size"]
+
+
+def test_generate_page_has_a_handle_for_the_library_width(web):
+    page = web.client.get("/projects/Film/generate").text
+    main = page[page.index('<div id="generate-main">'):page.index('<aside class="library')]
+    assert re.search(r'<div class="split-handle" role="separator" aria-orientation="vertical" tabindex="0" '
+                     r'aria-label="Divider between Prompt and Library" title="Drag to change the width\. Double-click: default width\."'
+                     r' aria-valuemin="0" aria-valuemax="100"></div>', main)
+
+
+def test_generate_ignores_an_estimate_that_is_not_a_number(web):
+    for estimate in ("\u00b2", "9" * 5000):
+        job = wait_final(web.app, generate(web, estimated_credits=estimate))
+        assert job["estimated_credits"] is None

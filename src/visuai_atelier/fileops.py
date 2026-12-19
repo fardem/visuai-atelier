@@ -18,7 +18,8 @@ from .db import Database
 from .errors import UserError
 from .gallery import is_image_name
 from .meta import free_meta_path, write_meta
-from .projects import RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside, validate_name
+from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside,
+                       validate_name)
 
 NAME_ATTEMPTS = 100
 logger = logging.getLogger("visuai_atelier.files")
@@ -467,6 +468,11 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
     return report
 
 
+def rename_limit(name: str) -> int:
+    """Characters left for the new name of `name`, whose extension stays."""
+    return MAX_NAME_LENGTH - len(name.rsplit(".", 1)[-1]) - 1
+
+
 def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
     """Rename an image in a gallery folder, keeping its extension; returns the new file name.
 
@@ -480,13 +486,15 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
     if new_stem.casefold().endswith(f".{extension.casefold()}"):
         new_stem = new_stem[: -len(extension) - 1]
     new_name = f"{new_stem}.{extension}"
+    if new_name == name:
+        return name
+    if len(new_name) > MAX_NAME_LENGTH:
+        raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
     try:
         validate_name(new_stem)
         validate_name(new_name)
     except InvalidName as exc:
         raise UserError(str(exc), "error.file_name") from exc
-    if new_name == name:
-        return name
     if any(entry.name.casefold() == new_name.casefold() and entry.name != name for entry in folder.iterdir()):
         raise UserError("a file with this name exists", "error.name_exists", name=new_name)
     source, dest = folder / name, folder / new_name

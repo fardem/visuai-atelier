@@ -10,12 +10,12 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
-from ..fileops import count_trash, is_inbox, managed_folder, target_folders
+from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, list_tree, page_sections, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, save_form
 from ..library import image_details
-from ..paging import PAGE_SIZES, page_of, page_size
+from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import (
     InvalidName,
     NotFound,
@@ -29,7 +29,7 @@ from ..projects import (
     resolve_inside,
 )
 from .auth import safe_next
-from .deps import age_parts, current_project, render
+from .deps import age_parts, current_project, decimal, render
 
 router = APIRouter()
 
@@ -174,7 +174,7 @@ DENSITIES = ("large", "small")  # first = default
 
 
 def _int(value: str | None) -> int:
-    return int(value) if value and value.isdigit() else 0
+    return decimal(value, 9) or 0
 
 
 def _notice(request: Request) -> dict[str, Any] | None:
@@ -258,12 +258,13 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
 def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "", size: str = "",
                  q: str = "", page: str = "1") -> HTMLResponse:
+    db = request.app.state.db
     if sort in SORTS:
-        request.app.state.db.set_setting("ui.gallery_sort", sort)
+        db.keep_setting("ui.gallery_sort", sort)
     if density in DENSITIES:
-        request.app.state.db.set_setting("ui.gallery_density", density)
-    if size.isdecimal() and int(size) in PAGE_SIZES:
-        request.app.state.db.set_setting("ui.page_size", int(size))
+        db.keep_setting("ui.gallery_density", density)
+    if (chosen := chosen_size(size)) is not None:
+        db.keep_setting("ui.page_size", chosen)
     return gallery_response(request, name, path, query=q, number=page)
 
 
@@ -303,6 +304,6 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
         except (NotFound, UserError):  # the inbox and hidden folders
             can_rename = False
     return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
-                  use_reference=not in_trash,
+                  rename_max=rename_limit(info.name), use_reference=not in_trash,
                   repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

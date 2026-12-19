@@ -68,3 +68,9 @@ def test_pager_with_one_page_shows_only_the_range():
 
 def test_pager_marks_left_out_pages():
     assert '<span class="pager-gap">…</span>' in render_pager(page_of(500, 5, 50))
+
+
+def test_numbers_too_long_count_as_missing():
+    assert page_size("1" * 5000) == DEFAULT_PAGE_SIZE
+    assert page_of(10, "9" * 5000, 25).number == 1
+    assert page_of(10, "\u00b2", 25).number == 1

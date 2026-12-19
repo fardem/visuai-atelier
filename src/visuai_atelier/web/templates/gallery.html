@@ -132,7 +132,7 @@
     <p class="muted">{{ t('files.inbox_hint') }} <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}</a></p>
     {% endif %}
 
-    <div id="gallery-results">
+    <div id="gallery-results" data-url="{{ here }}{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}">
     {% for section in sections %}
     <details class="folder-section" data-rel="{{ section.rel }}" open>
       <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted section-count">({{ section.total }})</span></summary>
@@ -146,7 +146,7 @@
               <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">
             </a>
             <div class="tile-tools">
-              {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
+              {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" data-max="{{ rename_limit(image.name) }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
               <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ image.name }}">{{ icon_download() }}</a>
               {% if can_manage %}
               <form class="delete" method="post" action="{{ gallery_url }}/delete" data-confirm="{{ t('files.delete_confirm', name=image.name) }}" data-confirm-yes="{{ t('files.delete') }}">
@@ -157,7 +157,7 @@
               {% endif %}
             </div>
           </div>
-          <figcaption class="name" title="{{ image.name }}">{{ image.name }}</figcaption>
+          {% set stem, _, extension = image.name.rpartition('.') %}<figcaption class="tile-caption" title="{{ image.name }}"><span class="tile-name">{{ stem }}</span><span class="tile-ext"><span class="visually-hidden">.</span>{{ extension }}</span></figcaption>
         </figure>
         {% endfor %}
       </div>

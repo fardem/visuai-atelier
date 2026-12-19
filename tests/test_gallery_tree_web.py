@@ -316,13 +316,16 @@ def test_gallery_search_swaps_only_the_results(web):
         assert attribute in form, attribute
     assert "hx-push-url" not in form
     assert '<input type="hidden" name="path" value="References">' in page
-    assert page.index('<div id="gallery-results">') < page.index('class="folder-section"')
+    assert page.index('<div id="gallery-results" ') < page.index('class="folder-section"')
 
 
 def test_gallery_names_carry_their_full_name(web):
     image(web.project / "References" / "oey_08_Start_v1_APPROVE.png")
     page = web.client.get("/projects/Film/gallery?path=References").text
-    assert '<figcaption class="name" title="oey_08_Start_v1_APPROVE.png">' in page
+    assert ('<figcaption class="tile-caption" title="oey_08_Start_v1_APPROVE.png">'
+            '<span class="tile-name">oey_08_Start_v1_APPROVE</span>'
+            '<span class="tile-ext"><span class="visually-hidden">.</span>png</span></figcaption>') in page
+    assert 'data-rename="oey_08_Start_v1_APPROVE.png" data-folder="References" data-max="60"' in page  # 64 with ".png"
 
 
 def test_page_size_is_shared_with_the_library(web):
@@ -343,3 +346,12 @@ def test_back_loads_a_page_fresh_instead_of_from_the_htmx_cache(web):
     page = web.client.get("/projects/Film/gallery?path=References").text
     config = json.loads(re.search(r"<meta name=\"htmx-config\" content='([^']*)'>", page).group(1))
     assert config["historyCacheSize"] == 0 and config["refreshOnHistoryMiss"] is True
+
+
+def test_gallery_ignores_numbers_too_long_or_not_decimal(web):
+    image(web.project / "References" / "a.png")
+    long = "9" * 5000
+    page = web.client.get(f"/projects/Film/gallery?path=References&page={long}&size={long}")
+    assert page.status_code == 200 and tiles(page.text) == ["References/a.png"]
+    notice = web.client.get(f"/projects/Film/gallery?path=References&done=upload&count={long}&more=%C2%B2")
+    assert notice.status_code == 200

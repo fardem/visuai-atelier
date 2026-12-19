@@ -4,6 +4,32 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.12.2] - 2026-12-19
+
+Smaller tiles, an adjustable width on Generate and fixes. No changes to `.env` or `docker-compose.yml` are needed.
+
+### Added
+
+- Generate: from 1100 px window width the line between the job card and the Library can be dragged. The card stays at least 600 px wide, the Library at least two columns. The browser keeps the width. A double click restores the default; ← and → move the line by 2 %, with Shift by 10 %.
+
+### Changed
+
+- Library and Gallery tiles show the image in a 16:9 frame instead of 4:3. The name stands in 11 px without its extension; the extension stands next to the folder (Library) or at the end of the line (Gallery). In a 1920 px window the Library shows five tiles per row instead of four.
+- A delete or rename in the Large view loads the shown Gallery page again: images of the next page move up, counts and pages follow.
+- After an upload the Library shows page 1.
+- Rename names the limit for a long name, for example "at most 60 characters" for a PNG, and in the Large view an image that is gone. The rename field of the Gallery stops at this limit. Renaming to the same name reports nothing.
+- A refused Rename, Delete, Move or Upload in the Gallery keeps the shown folder, the filter and the page.
+- Keep: the Folder field is announced as a list with its active entry; its label no longer contains the list.
+- Pager buttons are 40 px high on touch screens.
+- The Library reads each folder once per request and stores Sort and Per page only when they change.
+
+### Fixed
+
+- Numbers of more than 4300 digits in the address or a form gave error 500, as did a credit estimate such as "²".
+- Undo in the Large view after a refused action in the Gallery gave error 405.
+- After the Library loaded again, the counter and arrows of an open Large view pointed to the old tiles.
+- Two quick Enters in the rename field of the Large view sent two requests.
+
 ## [0.12.1] - 2026-12-19
 
 Wide screens, pages and sorting in the Library and the Gallery. No changes to `.env` or `docker-compose.yml` are needed.

@@ -73,6 +73,16 @@ def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT)
     return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
 
 
+def library_lists(settings: Settings, project: Path, sort: str = SORTS[0],
+                  limit: int = RECENT_LIMIT) -> tuple[list[LibraryImage], list[LibraryImage]]:
+    """reference_library and recent_library from one scan of each folder."""
+    references = _scan(settings, project, settings.folder_references)
+    images = _scan(settings, project, settings.folder_images)
+    inbox = _scan(settings, project, settings.folder_inbox)
+    recent = sorted(references + images + inbox, key=lambda image: image.mtime, reverse=True)[:limit]
+    return sorted_images(references, sort) + sorted_images(images, sort), recent
+
+
 def filter_library(images: list[LibraryImage], folder: str, query: str) -> list[LibraryImage]:
     """Images of one folder (all for ""), whose name or folder contains the query, without case."""
     needle = query.strip().casefold()

@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..inbox import discard_result, get_result, save_form, save_result, suggestion, validate_asset_id
-from .deps import age_parts, json_error, render, wants_json
+from .deps import age_parts, decimal, json_error, render, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
 
@@ -68,7 +68,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
     count = query.get("count", "")
     return {
         "done": query["done"],
-        "count": int(count) if count.isdecimal() else 0,
+        "count": decimal(count, 9) or 0,
         "item": query.get("item", ""),
         "undo": [value for value in query.getlist("undo") if value.isdecimal()],
     }

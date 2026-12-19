@@ -17,7 +17,7 @@
       <form class="rename-inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename" hidden>
         <input type="hidden" name="path" value="{{ info.folder }}">
         <input type="hidden" name="name" value="{{ info.name }}">
-        <input name="new_name" value="{{ info.name.rpartition('.')[0] }}" required maxlength="64" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
+        <input name="new_name" value="{{ info.name.rpartition('.')[0] }}" required maxlength="{{ rename_max }}" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
         <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
         <button type="button" class="btn" data-rename-cancel>{{ t('dialog.cancel') }}</button>
         <p class="rename-error" hidden></p>

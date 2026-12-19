@@ -235,11 +235,21 @@
     var shown = src;
     var folder = form.elements.path.value;
     var old = (folder ? folder + "/" : "") + form.elements.name.value;
+    var save = form.querySelector('button[type="submit"]');
+    if (save.disabled) {
+      return; // the first Enter is still on its way
+    }
+    save.disabled = true;
     post(form.action, new FormData(form), dialog.getAttribute("data-rename-failed")).then(function (answer) {
       var error = form.querySelector(".rename-error");
+      save.disabled = false;
       if (answer.error) {
         error.textContent = answer.error;
         error.hidden = false;
+        return;
+      }
+      if (answer.path === old) {
+        showRename(false);
         return;
       }
       var fresh = shown.slice(0, shown.lastIndexOf("/") + 1) + quoteName(answer.name);
@@ -351,8 +361,8 @@
   });
 
   // htmx may replace the tiles while the lightbox is open (job page polling, library reload):
-  // the shown element, counter and arrows follow the new ones.
-  document.addEventListener("htmx:afterSwap", function (event) {
+  // the shown element, counter and arrows follow the new ones. htmx.swap() fires no afterSwap.
+  document.addEventListener("htmx:afterSettle", function (event) {
     if (!dialog.open || details.contains(event.target)) {
       return;
     }

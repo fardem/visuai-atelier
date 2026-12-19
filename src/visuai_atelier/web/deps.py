@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
 from .. import __version__
+from ..fileops import rename_limit
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
 from ..paging import page_numbers
@@ -52,6 +53,7 @@ def static_url(path: str) -> str:
 
 TEMPLATES.env.globals["static"] = static_url
 TEMPLATES.env.globals["page_numbers"] = page_numbers
+TEMPLATES.env.globals["rename_limit"] = rename_limit
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
 
@@ -132,6 +134,11 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "user": getattr(request.state, "user", None),
     }
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
+
+
+def decimal(value: str | None, digits: int) -> int | None:
+    """`value` as a number if it is 1 to `digits` decimal digits, else None; int() refuses more than 4300."""
+    return int(value) if value and value.isdecimal() and len(value) <= digits else None
 
 
 def wants_json(request: Request) -> bool:

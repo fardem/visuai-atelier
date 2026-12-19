@@ -4,6 +4,9 @@
   "use strict";
 
   var HEIGHT_KEY = "atelier.promptHeight";
+  var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
+  var CARD_MIN_PX = 600; // as the default width in app.css; narrower, the model chip cuts the model name
+  var LIBRARY_MIN_PX = 420; // two columns of library tiles
   var DRAFT_PREFIX = "atelier.draft.";
   var SAVE_MS = 300; // the draft is written at most this often
   var PROMPT_LINES = 12; // the prompt grows up to this many lines, then scrolls
@@ -580,6 +583,9 @@
     if (active.type === "radio") {
       return { radio: active.name };
     }
+    if (active.classList.contains("ref-pick")) {
+      return { pick: active.value };
+    }
     if (active.hasAttribute("data-page")) {
       return { step: Array.prototype.indexOf.call(shelf.querySelectorAll(".pager-step"), active) };
     }
@@ -597,6 +603,10 @@
       target = target || button;
     } else if (state.radio) {
       target = shelf.querySelector('input[name="' + state.radio + '"]:checked');
+    } else if (state.pick) {
+      target = Array.prototype.filter.call(shelf.querySelectorAll("input.ref-pick"), function (pick) {
+        return pick.value === state.pick;
+      })[0];
     } else {
       var step = state.step === -1 ? null : shelf.querySelectorAll(".pager-step")[state.step];
       target = step && !step.disabled ? step : shelf.querySelector('.pager [aria-current="page"]');
@@ -741,8 +751,8 @@
         var paths = result.body.paths;
         if (!result.ok || !Array.isArray(paths)) {
           toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library
-          return Array.isArray(paths) && paths.length ? reloadLibrary() : null;
+          // the files placed before the refusal stay and join the library; it shows page 1 again
+          return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
         }
         var skipped = paths.filter(function (path) {
           return !addReference(path);
@@ -750,7 +760,7 @@
         refresh(true);
         var text = fill(texts.uploaded, { count: paths.length });
         toast(skipped ? text + " " + notSelectedText(skipped) : text);
-        return reloadLibrary();
+        return loadLibrary(1);
       })
       .catch(function () {
         toast(texts.uploadFailed, { error: true });
@@ -1094,6 +1104,130 @@
     (radio || button).focus();
   });
 
+  /* ---- Divider between the job card and the library (.split-handle) ---- */
+
+  var splitDrag = null; // the pointer that drags the divider and its distance to the card edge
+
+  function cardShare() {
+    var grid = document.querySelector(".generate-grid");
+    var main = document.getElementById("generate-main");
+    return grid && main ? main.offsetWidth / grid.clientWidth * 100 : 0;
+  }
+
+  // Position and limits in percent of the row, as setCardShare clamps them.
+  function showShare() {
+    var handle = document.querySelector(".split-handle");
+    var grid = document.querySelector(".generate-grid");
+    var width = grid ? grid.clientWidth : 0;
+    if (handle && width) {
+      handle.setAttribute("aria-valuenow", String(Math.round(cardShare())));
+      handle.setAttribute("aria-valuemin", String(Math.round(CARD_MIN_PX / width * 100)));
+      handle.setAttribute("aria-valuemax", String(Math.round(Math.max(CARD_MIN_PX, width - LIBRARY_MIN_PX) / width * 100)));
+    }
+  }
+
+  // null goes back to the width of app.css
+  function setCardShare(share) {
+    var grid = document.querySelector(".generate-grid");
+    if (!grid) {
+      return;
+    }
+    if (share === null) {
+      grid.style.removeProperty("--card-width");
+    } else {
+      grid.style.setProperty("--card-width",
+        "clamp(" + CARD_MIN_PX + "px, " + share.toFixed(1) + "%, calc(100% - " + LIBRARY_MIN_PX + "px))");
+    }
+    showShare();
+  }
+
+  function saveShare(share) {
+    try {
+      if (share === null) {
+        window.localStorage.removeItem(WIDTH_KEY);
+      } else {
+        window.localStorage.setItem(WIDTH_KEY, share.toFixed(1));
+      }
+    } catch (error) {
+      // private mode: the width is simply not remembered
+    }
+  }
+
+  function restoreShare() {
+    var share = NaN;
+    try {
+      share = parseFloat(window.localStorage.getItem(WIDTH_KEY));
+    } catch (error) {
+      // private mode
+    }
+    setCardShare(isNaN(share) ? null : share);
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var handle = event.target.closest ? event.target.closest(".split-handle") : null;
+    if (!handle || event.button !== 0 || splitDrag) {
+      return;
+    }
+    event.preventDefault(); // no text selection while dragging
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("is-dragging");
+    splitDrag = { handle: handle, pointer: event.pointerId, startX: event.clientX, moved: false,
+      offset: event.clientX - document.getElementById("generate-main").getBoundingClientRect().right };
+  });
+
+  document.addEventListener("pointermove", function (event) {
+    var grid = document.querySelector(".generate-grid");
+    if (!splitDrag || event.pointerId !== splitDrag.pointer || !grid) {
+      return;
+    }
+    if (event.clientX !== splitDrag.startX) {
+      splitDrag.moved = true;
+    }
+    if (splitDrag.moved) {
+      var box = grid.getBoundingClientRect();
+      setCardShare((event.clientX - splitDrag.offset - box.left) / box.width * 100);
+    }
+  });
+
+  // A click without a move keeps the width of app.css.
+  function endSplitDrag(event) {
+    if (splitDrag && event.pointerId === splitDrag.pointer) {
+      splitDrag.handle.classList.remove("is-dragging");
+      if (splitDrag.moved) {
+        saveShare(cardShare()); // the share after clamping
+      }
+      splitDrag = null;
+    }
+  }
+
+  document.addEventListener("pointerup", endSplitDrag);
+  document.addEventListener("pointercancel", endSplitDrag);
+
+  document.addEventListener("dblclick", function (event) {
+    if (event.target.closest && event.target.closest(".split-handle")) {
+      setCardShare(null);
+      saveShare(null);
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!event.target.classList || !event.target.classList.contains("split-handle")) {
+      return;
+    }
+    var step = { ArrowLeft: -2, ArrowRight: 2 }[event.key];
+    if (step) {
+      event.preventDefault();
+      setCardShare(cardShare() + (event.shiftKey ? step * 5 : step));
+      saveShare(cardShare());
+    }
+  });
+
+  document.addEventListener("focusin", function (event) {
+    if (event.target.classList && event.target.classList.contains("split-handle")) {
+      showShare();
+    }
+  });
+
   /* ---- Start ---- */
 
   function init() {
@@ -1112,6 +1246,7 @@
     if (form()) {
       init();
       restore();
+      restoreShare();
     }
   });
 
