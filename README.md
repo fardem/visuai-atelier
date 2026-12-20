@@ -147,6 +147,7 @@ The page has three groups: Connection and account, Folders, Public links and ser
 
 - reAPI: New key empty keeps the current key. Test connection shows the credit balance. Remove key is refused while a job runs. Both addresses must use `https://` and must not point to a private or local address.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
+- Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Folder template: one path per line, for example `References/Characters` or `Assets/Props`, not in `Inbox/`. A leading `References/` or `Images/` stands for `FOLDER_REFERENCES` and `FOLDER_IMAGES`. New projects get these folders.
 - Library on Generate: lists the folders of all projects. The ticked folders appear in the Library, in the order of the list, in every project; a project without one of them skips it. A folder moves by dragging or with ↑ and ↓. None ticked: all folders.
 - Server: the values from `.env`, read-only. Changes apply after a restart.
@@ -157,10 +158,12 @@ The page has three groups: Connection and account, Folders, Public links and ser
 
 ![Sign-in page](docs/screenshots/sign-in.webp)
 
-- Without a session only `/login`, `/setup`, `/healthz`, `/favicon.ico`, `/static/*` and `/webtemp/*` answer.
+- Without a session only `/login`, `/login/code`, `/setup`, `/healthz`, `/favicon.ico`, `/static/*` and `/webtemp/*` answer.
 - A session lasts 30 days from its last use.
-- After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest of these failures is 15 minutes old. Wrong setup codes and wrong current passwords on the Settings page count too.
-- Each failure writes one log line, for example for CrowdSec: `login failed ip=203.0.113.9 user="admin"`. The password form writes `password change failed ip=… user="…"`.
+- With two-factor sign-in on, the password leads to six boxes for the code from the app. The last digit signs in; pasting fills all boxes. Each code works once. After 5 wrong codes or 5 minutes the password is asked again. Use a recovery code takes one of the recovery codes instead; each works once.
+- After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest of these failures is 15 minutes old. An IPv6 address counts with its whole /64 network. Wrong setup codes, wrong codes from the app and wrong current passwords on the Settings page count too.
+- Each failure writes one log line, for example for CrowdSec: `login failed ip=203.0.113.9 user="admin"`. A wrong code from the app writes `login code failed ip=… user="…"`, the Settings page `password change failed` or `two-factor change failed`.
+- Each sign-in needs 64 MiB of memory for a moment (scrypt); at most two run at once.
 
 The first user and a forgotten password: see [Installation](#first-user-and-forgotten-password).
 
@@ -308,7 +311,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.12.4"}` with the running version.
+   The answer is `{"status":"ok","version":"0.13.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -327,6 +330,12 @@ All following commands run in this folder. Relative paths in `.env` count from h
 
    ```bash
    docker compose exec -it atelier python -m visuai_atelier.users reset-password <name>
+   ```
+
+4. Two-factor sign-in without the phone and without recovery codes: switch it off on the command line, then sign in with the password:
+
+   ```bash
+   docker compose exec -it atelier python -m visuai_atelier.users disable-2fa <name>
    ```
 
 ### reAPI key
@@ -406,7 +415,7 @@ docker compose up -d --build
 
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 5. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 6. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
@@ -451,7 +460,7 @@ At the first start the database is migrated from version 3 to 5. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.12.4"`.
+   The answer contains `"version":"0.13.0"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -479,7 +488,7 @@ cp .env-0.8.0 .env
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.12.4 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.13.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 

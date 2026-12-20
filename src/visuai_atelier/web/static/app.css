@@ -1724,8 +1724,10 @@ body.auth {
   gap: 0.5rem;
 }
 
+/* Without a width each box counts with the default input width, and the page grid of body.auth grows to fit. */
 .otp-digit {
   flex: 1 1 0;
+  width: 2.75rem;
   min-width: 0;
   height: 3rem;
   padding: 0;
@@ -3952,6 +3954,7 @@ form.inline.is-wide select {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   gap: 0.35rem 1rem;
+  max-width: 50rem; /* at most five columns: two rows of five codes */
   margin: 0 0 0.75rem;
   padding: 0;
   list-style: none;

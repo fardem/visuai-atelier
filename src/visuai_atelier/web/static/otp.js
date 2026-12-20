@@ -34,7 +34,8 @@
   if (label) {
     label.htmlFor = boxes[0].id;
   }
-  field.required = false;
+  field.required = false;  // checked in the submit handler; the browser cannot point at a hidden field
+  field.removeAttribute("pattern");
   field.hidden = true;
   field.after(group);
 
