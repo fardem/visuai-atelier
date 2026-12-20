@@ -1,9 +1,11 @@
+import re
 import threading
 import time
+from datetime import timedelta
 
 import pytest
 
-from visuai_atelier import users
+from visuai_atelier import totp, users
 from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.users import (
@@ -215,3 +217,112 @@ def test_reset_command_refuses_mismatch_short_unknown(cli, capsys, name, first, 
     assert captured.err and first not in captured.err + captured.out
     assert cli.authenticate("faruk", PW) is not None
 
+
+# --- two-factor sign-in ---------------------------------------------------------------
+
+RECOVERY = re.compile(r"[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}")
+
+
+def app_code(secret, clock, steps=0):
+    return totp.code_at(secret, totp.step_of(clock()) + steps)
+
+
+@pytest.fixture
+def two_factor_user(store, clock):
+    """A user with two-factor sign-in on; returns (user, secret, recovery codes)."""
+    user = store.create_user("faruk", PW)
+    secret = store.start_two_factor(user.id)
+    codes = store.enable_two_factor(user.id, app_code(secret, clock))
+    return user, secret, codes
+
+
+def test_two_factor_setup_and_enable(store, clock):
+    user = store.create_user("faruk", PW)
+    assert store.two_factor(user.id) == users.TwoFactor(None, None, 0) and not store.has_two_factor(user.id)
+    secret = store.start_two_factor(user.id)
+    assert store.two_factor(user.id).pending == secret and not store.has_two_factor(user.id)
+    assert store.enable_two_factor(user.id, "000000" if app_code(secret, clock) != "000000" else "111111") is None
+    assert not store.has_two_factor(user.id)
+    codes = store.enable_two_factor(user.id, app_code(secret, clock))
+    assert len(codes) == 10 == len(set(codes)) and all(RECOVERY.fullmatch(code) for code in codes)
+    assert store.two_factor(user.id) == users.TwoFactor(clock().isoformat(), None, 10)
+    assert store.has_two_factor(user.id) and store.two_factor(user.id).enabled
+
+
+def test_enable_without_setup_is_refused(store, clock):
+    user = store.create_user("faruk", PW)
+    assert store.enable_two_factor(user.id, "123456") is None
+
+
+def test_new_setup_replaces_the_pending_key(store, clock):
+    user = store.create_user("faruk", PW)
+    first = store.start_two_factor(user.id)
+    second = store.start_two_factor(user.id)
+    assert first != second
+    assert store.enable_two_factor(user.id, app_code(first, clock)) is None or app_code(first, clock) == app_code(second, clock)
+    store.cancel_two_factor_setup(user.id)
+    assert store.two_factor(user.id).pending is None
+    assert store.enable_two_factor(user.id, app_code(second, clock)) is None
+
+
+def test_app_code_works_once(store, clock, two_factor_user):
+    user, secret, _ = two_factor_user
+    assert not store.check_second_factor(user.id, app_code(secret, clock))  # used to switch it on
+    clock.advance(seconds=30)
+    assert store.check_second_factor(user.id, app_code(secret, clock))
+    assert not store.check_second_factor(user.id, app_code(secret, clock))
+
+
+def test_older_step_is_refused_after_a_newer_one(store, clock, two_factor_user):
+    user, secret, _ = two_factor_user
+    clock.advance(seconds=60)
+    assert store.check_second_factor(user.id, app_code(secret, clock, steps=1))
+    assert not store.check_second_factor(user.id, app_code(secret, clock))
+
+
+def test_recovery_code_works_once(store, two_factor_user):
+    user, _, codes = two_factor_user
+    assert store.check_second_factor(user.id, codes[0])
+    assert store.two_factor(user.id).recovery_left == 9
+    assert not store.check_second_factor(user.id, codes[0])
+    assert store.check_second_factor(user.id, f" {codes[1].replace('-', '').lower()} ")
+    assert not store.check_second_factor(user.id, "ABCD-EFGH") and not store.check_second_factor(user.id, "")
+
+
+def test_recovery_codes_are_not_stored(store, db, two_factor_user):
+    _, _, codes = two_factor_user
+    with db.connect() as conn:
+        stored = [row["code_hash"] for row in conn.execute("SELECT code_hash FROM recovery_codes")]
+    assert len(stored) == 10 and not any(code.replace("-", "") in value for value in stored for code in codes)
+
+
+def test_new_recovery_codes_replace_the_old_ones(store, two_factor_user):
+    user, _, old = two_factor_user
+    new = store.new_recovery_codes(user.id)
+    assert len(new) == 10 and not set(new) & set(old)
+    assert not store.check_second_factor(user.id, old[0]) and store.check_second_factor(user.id, new[0])
+
+
+def test_disable_two_factor(store, clock, two_factor_user):
+    user, secret, codes = two_factor_user
+    store.disable_two_factor(user.id)
+    assert store.two_factor(user.id) == users.TwoFactor(None, None, 0) and not store.has_two_factor(user.id)
+    clock.advance(seconds=30)
+    assert not store.check_second_factor(user.id, app_code(secret, clock))
+    assert not store.check_second_factor(user.id, codes[0])
+
+
+def test_second_factor_without_two_factor_is_refused(store):
+    user = store.create_user("faruk", PW)
+    assert not store.check_second_factor(user.id, "123456")
+
+
+def test_disable_2fa_command(cli, clock, capsys):
+    user = cli.create_user("faruk", PW)
+    secret = cli.start_two_factor(user.id)
+    cli.enable_two_factor(user.id, app_code(secret, clock))
+    assert main(["disable-2fa", "faruk"]) == 0
+    assert "two-factor sign-in of faruk switched off" in capsys.readouterr().out
+    assert not cli.has_two_factor(user.id)
+    assert main(["disable-2fa", "ghost"]) == 1
+    assert "unknown user: ghost" in capsys.readouterr().err

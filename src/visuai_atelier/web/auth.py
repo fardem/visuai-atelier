@@ -10,7 +10,6 @@ import hmac
 import ipaddress
 import logging
 import math
-import secrets
 import threading
 import unicodedata
 from collections import deque
@@ -23,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..clock import Clock
 from ..errors import UserError
-from ..users import MIN_PASSWORD_LENGTH, SESSION_LIFETIME, SessionCheck, UserStore
+from ..users import MIN_PASSWORD_LENGTH, SESSION_LIFETIME, SessionCheck, UserStore, normalize_code, readable_code
 from .deps import json_error, render, wants_json
 
 logger = logging.getLogger("visuai_atelier.auth")
@@ -32,7 +31,6 @@ router = APIRouter()
 COOKIE_NAME = "atelier_session"
 PUBLIC_PATHS = frozenset({"/login", "/setup", "/healthz", "/favicon.ico"})
 PUBLIC_PREFIXES = ("/static/", "/webtemp/")
-SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I: read from a log, typed by hand
 LOG_NAME_LENGTH = 64
 
 
@@ -107,18 +105,12 @@ def safe_next(value: str | None) -> str:
 
 
 def new_setup_code() -> str:
-    """Eight random characters, shown as XXXX-XXXX."""
-    raw = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(8))
-    return f"{raw[:4]}-{raw[4:]}"
-
-
-def _normalize_code(value: str) -> bytes:
-    return value.replace(" ", "").replace("-", "").upper().encode()
+    return readable_code()
 
 
 def setup_code_matches(entered: str, code: str) -> bool:
     """Compare in constant time; spaces, hyphens and case do not matter."""
-    return hmac.compare_digest(_normalize_code(entered), _normalize_code(code))
+    return hmac.compare_digest(normalize_code(entered).encode(), normalize_code(code).encode())
 
 
 def _log_value(value: str) -> str:

@@ -1,7 +1,8 @@
-"""App users and login sessions.
+"""App users, login sessions and the two-factor sign-in.
 
-Passwords are hashed with scrypt; of a session token only its SHA-256 is stored, so a copy of the database
-cannot be used to log in. `python -m visuai_atelier.users reset-password <name>` sets a new password.
+Passwords are hashed with scrypt; of a session token and a recovery code only the SHA-256 is stored, so a copy
+of the database cannot be used to log in. `python -m visuai_atelier.users reset-password <name>` sets a new
+password, `disable-2fa <name>` switches the two-factor sign-in off.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import totp
 from .clock import Clock
 from .config import load_settings
 from .db import Database
@@ -25,6 +27,8 @@ from .errors import UserError
 
 MIN_PASSWORD_LENGTH = 10
 MAX_USERNAME_LENGTH = 64
+RECOVERY_CODES = 10
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I: setup and recovery codes are typed by hand
 SESSION_LIFETIME = timedelta(days=30)
 TOUCH_EVERY = timedelta(minutes=5)
 
@@ -66,6 +70,17 @@ def needs_rehash(stored: str) -> bool:
     return stored.split("$")[:4] != ["scrypt", str(SCRYPT_N), str(_SCRYPT_R), str(_SCRYPT_P)]
 
 
+def readable_code() -> str:
+    """Eight random characters of CODE_ALPHABET, shown as XXXX-XXXX."""
+    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def normalize_code(value: str) -> str:
+    """Spaces, hyphens and case do not matter in a readable code."""
+    return value.replace(" ", "").replace("-", "").upper()
+
+
 # Checked for unknown names so that the response time does not reveal which names exist.
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
@@ -80,6 +95,17 @@ class User:
 class SessionCheck:
     user: User
     renewed: bool
+
+
+@dataclass(frozen=True)
+class TwoFactor:
+    enabled_at: str | None
+    pending: str | None  # the key of a setup that is not confirmed yet
+    recovery_left: int
+
+    @property
+    def enabled(self) -> bool:
+        return self.enabled_at is not None
 
 
 def _hash_token(token: str) -> str:
@@ -210,12 +236,86 @@ class UserStore:
         with self.db.connect() as conn:
             return conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now.isoformat(),)).rowcount
 
+    def two_factor(self, user_id: int) -> TwoFactor:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT totp_enabled_at, totp_pending FROM users WHERE id = ?", (user_id,)).fetchone()
+            left = conn.execute("SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?", (user_id,)).fetchone()[0]
+        return TwoFactor(row["totp_enabled_at"], row["totp_pending"], left)
+
+    def has_two_factor(self, user_id: int) -> bool:
+        return self.two_factor(user_id).enabled
+
+    def start_two_factor(self, user_id: int) -> str:
+        """A new key, kept as pending until enable_two_factor confirms it."""
+        secret = totp.new_secret()
+        with self.db.connect() as conn:
+            conn.execute("UPDATE users SET totp_pending = ? WHERE id = ?", (secret, user_id))
+        return secret
+
+    def cancel_two_factor_setup(self, user_id: int) -> None:
+        with self.db.connect() as conn:
+            conn.execute("UPDATE users SET totp_pending = NULL WHERE id = ?", (user_id,))
+
+    def enable_two_factor(self, user_id: int, code: str) -> list[str] | None:
+        """Switch on with the pending key if `code` matches it; returns the new recovery codes."""
+        with self.db.connect() as conn:
+            pending = conn.execute("SELECT totp_pending FROM users WHERE id = ?", (user_id,)).fetchone()[0]
+        step = totp.matching_step(pending, code, self.clock(), after_step=0) if pending else None
+        if step is None:
+            return None
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ?, "
+                "totp_enabled_at = ? WHERE id = ?",
+                (step, self.clock().isoformat(), user_id),
+            )
+        return self.new_recovery_codes(user_id)
+
+    def new_recovery_codes(self, user_id: int) -> list[str]:
+        """RECOVERY_CODES new codes; the earlier ones stop working."""
+        codes = [readable_code() for _ in range(RECOVERY_CODES)]
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+            conn.executemany(
+                "INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)",
+                [(user_id, _hash_token(normalize_code(code))) for code in codes],
+            )
+        return codes
+
+    def disable_two_factor(self, user_id: int) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = 0, totp_enabled_at = NULL "
+                "WHERE id = ?",
+                (user_id,),
+            )
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+
+    def check_second_factor(self, user_id: int, code: str) -> bool:
+        """True for a code from the app not used before, or for a recovery code, which is used up by this."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT totp_secret, totp_last_step FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None or row["totp_secret"] is None:
+                return False
+            step = totp.matching_step(row["totp_secret"], code, self.clock(), row["totp_last_step"])
+            if step is not None:
+                # the condition makes two requests with the same code count once
+                return conn.execute(
+                    "UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?", (step, user_id, step)
+                ).rowcount == 1
+            return conn.execute(
+                "DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?",
+                (user_id, _hash_token(normalize_code(code))),
+            ).rowcount == 1
+
 
 def main(argv: list[str] | None = None, ask: Callable[[str], str] = getpass.getpass) -> int:
     parser = argparse.ArgumentParser(prog="python -m visuai_atelier.users")
     sub = parser.add_subparsers(dest="command", required=True)
     reset = sub.add_parser("reset-password", help="set a new password and end all sessions of a user")
     reset.add_argument("username")
+    disable = sub.add_parser("disable-2fa", help="switch off the two-factor sign-in of a user")
+    disable.add_argument("username")
     args = parser.parse_args(argv)
 
     from .clock import utcnow
@@ -227,6 +327,10 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = getpass.getp
     if user is None:
         print(f"unknown user: {args.username}", file=sys.stderr)
         return 1
+    if args.command == "disable-2fa":
+        store.disable_two_factor(user.id)
+        print(f"two-factor sign-in of {user.username} switched off")
+        return 0
     password = ask("New password: ")
     if password != ask("Repeat new password: "):
         print("the passwords do not match", file=sys.stderr)
