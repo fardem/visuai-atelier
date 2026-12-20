@@ -1,11 +1,13 @@
 """The Atelier's own login: the middleware that enforces it, login and first-run setup, account routes.
 
 Without a session only the login, the setup, the health check, the favicon, static files and the hand-over
-under /webtemp (reAPI fetches references there) are reachable. Failed attempts are throttled per client IP;
-there is deliberately no counter per username, so nobody who reaches /login can lock the owner out.
+under /webtemp (reAPI fetches references there) are reachable. Failed attempts are throttled per client IP, an
+IPv6 client per /64 network; there is deliberately no counter per username, so nobody who reaches /login can
+lock the owner out.
 """
 
 import hmac
+import ipaddress
 import logging
 import math
 import secrets
@@ -34,8 +36,21 @@ SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I: read from a 
 LOG_NAME_LENGTH = 64
 
 
+def throttle_key(ip: str) -> str:
+    """The unit the throttle counts: an IPv4 address, or the /64 network of an IPv6 address."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{address}/64", strict=False))  # one connection owns a whole /64
+
+
 class LoginThrottle:
-    """At most `limit` failed attempts per client IP within a sliding `window`."""
+    """At most `limit` failed attempts per `throttle_key` of the client IP within a sliding `window`."""
 
     def __init__(self, clock: Clock, limit: int = 10, window: timedelta = timedelta(minutes=15)) -> None:
         self.clock = clock
@@ -45,15 +60,15 @@ class LoginThrottle:
         self._lock = threading.Lock()
         self._swept_at = clock()
 
-    def _recent(self, ip: str, now: datetime) -> deque[datetime] | None:
-        """The failures of `ip` inside the window; drops the entry once none are left."""
-        failures = self._failures.get(ip)
+    def _recent(self, key: str, now: datetime) -> deque[datetime] | None:
+        """The failures of `key` inside the window; drops the entry once none are left."""
+        failures = self._failures.get(key)
         if failures is None:
             return None
         while failures and failures[0] <= now - self.window:
             failures.popleft()
         if not failures:
-            del self._failures[ip]
+            del self._failures[key]
             return None
         return failures
 
@@ -61,20 +76,21 @@ class LoginThrottle:
         """How long `ip` must wait before the next attempt; None if it may try at once."""
         with self._lock:
             now = self.clock()
-            failures = self._recent(ip, now)
+            failures = self._recent(throttle_key(ip), now)
             if failures is None or len(failures) < self.limit:
                 return None
             return failures[-self.limit] + self.window - now
 
     def record_failure(self, ip: str) -> None:
+        key = throttle_key(ip)
         with self._lock:
             now = self.clock()
             if now - self._swept_at >= self.window:  # addresses that never came back
                 for other in list(self._failures):
                     self._recent(other, now)
                 self._swept_at = now
-            self._recent(ip, now)
-            self._failures.setdefault(ip, deque()).append(now)
+            self._recent(key, now)
+            self._failures.setdefault(key, deque()).append(now)
 
 
 def safe_next(value: str | None) -> str:
