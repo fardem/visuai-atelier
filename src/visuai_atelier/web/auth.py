@@ -265,7 +265,7 @@ async def auth_middleware(request: Request, call_next):
     return response
 
 
-def _failed_attempt(request: Request, ip: str, username: str, action: str = "login") -> None:
+def record_failed_attempt(request: Request, ip: str, username: str, action: str = "login") -> None:
     request.app.state.login_throttle.record_failure(ip)
     logger.warning('%s failed ip=%s user="%s"', action, _log_value(ip), _log_value(username))
 
@@ -323,7 +323,7 @@ def login(
     users: UserStore = request.app.state.users
     user = users.authenticate(username, password)
     if user is None:
-        _failed_attempt(request, ip, username)
+        record_failed_attempt(request, ip, username)
         return _login_page(request, 400, target, username, "login.error.invalid")
     if users.has_two_factor(user.id):
         token = request.app.state.pending_logins.start(user.id, user.username, target)
@@ -378,7 +378,7 @@ def login_code(request: Request, code: str = Form(""), recovery: str = Form(""))
     if wait is not None:
         return _code_page(request, recovery == "1", 429, "login.error.throttled", minutes=_minutes(wait))
     if not request.app.state.users.check_second_factor(pending.user_id, code):
-        _failed_attempt(request, ip, pending.username, "login code")
+        record_failed_attempt(request, ip, pending.username, "login code")
         if not request.app.state.pending_logins.fail(token):
             return _back_to_login(request, "attempts")
         return _code_page(request, recovery == "1", 400, "login.error.code_invalid")
@@ -421,7 +421,7 @@ def setup(
         return _setup_page(request, 429, username, "login.error.throttled", minutes=_minutes(wait))
     expected = request.app.state.setup_code
     if not expected or not setup_code_matches(code, expected):
-        _failed_attempt(request, ip, username)
+        record_failed_attempt(request, ip, username)
         return _setup_page(request, 400, username, "setup.error.code")
     if password != password2:
         return _setup_page(request, 400, username, "account.error.password_mismatch")
@@ -458,7 +458,7 @@ def change_password(
         return _account_error("account.error.throttled")
     confirmed = users.authenticate(user.username, current)
     if confirmed is None or confirmed.id != user.id:
-        _failed_attempt(request, ip, user.username, "password change")
+        record_failed_attempt(request, ip, user.username, "password change")
         return _account_error("account.error.password_wrong")
     if password != password2:
         return _account_error("account.error.password_mismatch")

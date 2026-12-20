@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from visuai_atelier import totp
 from visuai_atelier.main import create_app
 from visuai_atelier.web.auth import COOKIE_NAME, PENDING_COOKIE
 
-from .conftest import TEST_PASSWORD, TEST_USER
+from .conftest import TEST_PASSWORD, TEST_USER, sign_in
 
 
 def app_code(secret, clock, steps=0):
@@ -151,3 +152,114 @@ def test_code_failures_count_in_the_login_throttle(two_factor, clock):
         client.post("/login", data={"username": TEST_USER, "password": "wrong-password-1"})
     throttled = send_code(client, app_code(secret, clock))
     assert throttled.status_code == 429 and "Too many attempts" in throttled.text
+
+
+# --- Settings card --------------------------------------------------------------------
+
+RECOVERY = re.compile(r"\b[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b")
+
+
+def user_id(client):
+    return client.app.state.users.find_user(TEST_USER).id
+
+
+def start(client):
+    assert location(client.post("/account/two-factor/start", follow_redirects=False)) == "/settings#two-factor"
+    return client.app.state.users.two_factor(user_id(client)).pending
+
+
+def enable(client, clock, secret, current=TEST_PASSWORD, code=None):
+    return client.post(
+        "/account/two-factor/enable",
+        data={"code": code or app_code(secret, clock), "current": current},
+        follow_redirects=False,
+    )
+
+
+def card(page) -> str:
+    return page.text.split('id="two-factor"', 1)[1].split("</section>", 1)[0]
+
+
+def test_settings_offers_the_setup(client):
+    assert 'action="/account/two-factor/start"' in card(client.get("/settings"))
+
+
+def test_setup_shows_qr_code_and_key(client):
+    secret = start(client)
+    page = card(client.get("/settings"))
+    assert 'class="qr"' in page and " ".join(secret[i : i + 4] for i in range(0, 32, 4)) in page
+    assert 'action="/account/two-factor/enable"' in page and 'formaction="/account/two-factor/cancel"' in page
+
+
+def test_cancel_drops_the_setup(client):
+    start(client)
+    assert location(client.post("/account/two-factor/cancel", follow_redirects=False)) == "/settings#two-factor"
+    assert client.app.state.users.two_factor(user_id(client)).pending is None
+
+
+def test_enable_needs_password_and_code(client, clock):
+    secret = start(client)
+    refused = enable(client, clock, secret, current="wrong-password-1")
+    assert location(refused) == "/settings?two_factor_error=account.error.password_wrong#two-factor"
+    refused = enable(client, clock, secret, code=wrong(secret, clock))
+    assert location(refused) == "/settings?two_factor_error=two_factor.error.code#two-factor"
+    assert "The code does not match" in card(client.get("/settings?two_factor_error=two_factor.error.code"))
+    assert not client.app.state.users.has_two_factor(user_id(client))
+    page = enable(client, clock, secret)
+    assert page.status_code == 200 and "Two-factor sign-in is on" in page.text
+    assert len(set(RECOVERY.findall(card(page)))) == 10
+    assert client.app.state.users.has_two_factor(user_id(client))
+
+
+def test_enable_without_setup_is_refused(client, clock):
+    refused = enable(client, clock, totp.new_secret(), code="123456")
+    assert location(refused) == "/settings?two_factor_error=two_factor.error.no_setup#two-factor"
+
+
+def test_enable_ends_other_sessions(settings, clock, client):
+    with TestClient(client.app) as other:
+        sign_in(other)
+        enable(client, clock, start(client))
+        assert location(other.get("/", follow_redirects=False)).startswith("/login")
+    assert client.get("/", follow_redirects=False).status_code == 200
+
+
+def test_recovery_codes_are_shown_only_once(client, clock):
+    enable(client, clock, start(client))
+    page = card(client.get("/settings"))
+    assert not RECOVERY.findall(page)
+    assert "On since 2026-12-17. Recovery codes left: 10." in page
+
+
+def test_new_recovery_codes_need_the_password(client, clock):
+    first = RECOVERY.findall(card(enable(client, clock, start(client))))
+    refused = client.post("/account/two-factor/recovery-codes", data={"current": "wrong-password-1"}, follow_redirects=False)
+    assert location(refused) == "/settings?two_factor_error=account.error.password_wrong#two-factor"
+    page = client.post("/account/two-factor/recovery-codes", data={"current": TEST_PASSWORD})
+    new = RECOVERY.findall(card(page))
+    assert page.status_code == 200 and len(set(new)) == 10 and not set(new) & set(first)
+    assert not client.app.state.users.check_second_factor(user_id(client), first[0])
+
+
+def test_disable_needs_the_password(client, clock):
+    enable(client, clock, start(client))
+    refused = client.post("/account/two-factor/disable", data={"current": "wrong-password-1"}, follow_redirects=False)
+    assert location(refused) == "/settings?two_factor_error=account.error.password_wrong#two-factor"
+    done = client.post("/account/two-factor/disable", data={"current": TEST_PASSWORD}, follow_redirects=False)
+    assert location(done) == "/settings?two_factor=off#two-factor"
+    assert not client.app.state.users.has_two_factor(user_id(client))
+    assert "Two-factor sign-in is off." in card(client.get("/settings?two_factor=off"))
+
+
+def test_two_factor_forms_are_throttled(client, caplog):
+    caplog.set_level(logging.WARNING)
+    for _ in range(10):
+        client.post("/account/two-factor/disable", data={"current": "wrong-password-1"})
+    assert f'two-factor change failed ip=testclient user="{TEST_USER}"' in [r.getMessage() for r in caplog.records]
+    refused = client.post("/account/two-factor/disable", data={"current": TEST_PASSWORD}, follow_redirects=False)
+    assert location(refused) == "/settings?two_factor_error=account.error.throttled#two-factor"
+
+
+def test_unknown_two_factor_messages_are_ignored(client):
+    page = card(client.get("/settings?two_factor_error=nonsense&two_factor=nonsense"))
+    assert 'class="error"' not in page and 'class="notice' not in page

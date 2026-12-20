@@ -3884,6 +3884,81 @@ form.inline.is-wide select {
   padding-top: 0.25rem;
 }
 
+/* Two-factor sign-in: the QR code dark on light, as scanners expect; the key and the recovery codes in mono */
+.two-factor-setup {
+  display: grid;
+  gap: 1rem 1.5rem;
+  align-items: start;
+}
+
+@media (min-width: 700px) {
+  .two-factor-setup {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+}
+
+.qr-frame {
+  width: 11rem;
+  padding: 0.5rem;
+  background: var(--text-primary);
+  border-radius: var(--radius-sm);
+}
+
+.qr {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.qr-modules {
+  stroke: var(--accent-ink);
+}
+
+.form-grid > .form-span {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.totp-key {
+  font: 500 14px/1.5 var(--font-mono);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+#two-factor form.inline > p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
+.recovery-codes {
+  margin-bottom: 1rem;
+  padding: 0.9rem 1rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-ring);
+  border-radius: var(--radius-md);
+}
+
+.recovery-codes h4 {
+  margin: 0 0 0.35rem;
+  font-size: 15px;
+}
+
+.recovery-codes .muted {
+  margin: 0 0 0.75rem;
+}
+
+.recovery-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.35rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  user-select: all;
+}
+
 .template-form {
   display: flex;
   flex-direction: column;

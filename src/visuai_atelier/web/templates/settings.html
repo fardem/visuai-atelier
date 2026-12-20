@@ -68,6 +68,52 @@
   </form>
 </section>
 
+<section class="card wide" id="two-factor">
+  <h3>{{ t('settings.two_factor.title') }}</h3>
+  {% if two_factor_notice %}<p class="notice is-ok" role="status">{{ t(two_factor_notice) }}</p>{% endif %}
+  {% if two_factor_error %}<p class="error" role="alert">{{ t(two_factor_error) }}</p>{% endif %}
+  {% if recovery_codes %}
+  <div class="recovery-codes">
+    <h4>{{ t('settings.two_factor.codes_title') }}</h4>
+    <p class="muted">{{ t('settings.two_factor.codes_hint') }}</p>
+    <ol class="recovery-list mono" id="recovery-list">{% for code in recovery_codes %}<li>{{ code }}</li>{% endfor %}</ol>
+    <button type="button" class="btn" data-copy="recovery-list" data-copied="{{ t('settings.two_factor.copied') }}" hidden>{{ t('settings.two_factor.copy') }}</button>
+  </div>
+  {% endif %}
+  {% if two_factor.enabled %}
+  <p>{{ t('settings.two_factor.on', date=two_factor.enabled_at[:10], n=two_factor.recovery_left) }}</p>
+  <form method="post" action="/account/two-factor/disable" class="inline">
+    <label>{{ t('settings.account.current') }}
+      <input type="password" name="current" autocomplete="current-password" required>
+    </label>
+    <button type="submit" class="btn" formaction="/account/two-factor/recovery-codes">{{ t('settings.two_factor.new_codes') }}</button>
+    <button type="submit" class="btn btn-danger">{{ t('settings.two_factor.disable') }}</button>
+  </form>
+  {% elif two_factor.pending %}
+  <div class="two-factor-setup">
+    <div class="qr-frame" role="img" aria-label="{{ t('settings.two_factor.qr') }}">{{ two_factor_qr }}</div>
+    <form method="post" action="/account/two-factor/enable" class="form-grid">
+      <p class="muted form-span">{{ t('settings.two_factor.scan') }}</p>
+      <span class="form-label">{{ t('settings.two_factor.key') }}</span>
+      <code class="totp-key">{{ two_factor_key }}</code>
+      <label class="form-label" for="totp-code">{{ t('settings.two_factor.code') }}</label>
+      <input name="code" id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false" required>
+      <label class="form-label" for="totp-current">{{ t('settings.account.current') }}</label>
+      <input type="password" name="current" id="totp-current" autocomplete="current-password" required>
+      <div class="form-actions form-wide">
+        <button type="submit" class="btn btn-primary">{{ t('settings.two_factor.enable') }}</button>
+        <button type="submit" class="btn" formaction="/account/two-factor/cancel" formnovalidate>{{ t('settings.two_factor.cancel') }}</button>
+      </div>
+    </form>
+  </div>
+  {% else %}
+  <form method="post" action="/account/two-factor/start" class="inline">
+    <p class="muted">{{ t('settings.two_factor.off') }}</p>
+    <button type="submit" class="btn btn-primary">{{ t('settings.two_factor.start') }}</button>
+  </form>
+  {% endif %}
+</section>
+
 <h2 class="settings-group">{{ t('settings.group.folders') }}</h2>
 <section class="card" id="folder-template">
   <h3>{{ t('settings.template.title') }}</h3>
