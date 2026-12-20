@@ -233,12 +233,12 @@ def test_settings_page_is_narrow_and_others_are_wide(web_film):
     assert '<main class="content">' in generate and '<footer class="footer muted">' in generate
 
 
-def test_settings_cards_stand_in_two_columns(web_film):
+def test_settings_cards_stand_in_groups(web_film):
     page = web_film.get("/settings").text
-    parts = page.split('<div class="settings-column">')
-    assert len(parts) == 3
-    left, right = parts[1], parts[2][:parts[2].index('id="access-log"')]
-    card = r'<section class="card" id="([^"]+)"'
-    assert re.findall(card, left) == ["reapi", "account", "folder-template", "library-folders"]
-    assert re.findall(card, right) == ["server", "handover-test"]
-    assert '<section class="card wide" id="access-log">' in parts[2]
+    settings = page[page.index('<div class="settings">'):]
+    found = re.findall(r'<h2 class="settings-group">([^<]+)</h2>|<section class="card( wide)?" id="([^"]+)">', settings)
+    assert [heading or card + wide for heading, wide, card in found] == [
+        "Connection and account", "reapi", "account",
+        "Folders", "folder-template", "library-folders",
+        "Public links and server", "server wide", "handover-test wide", "access-log wide"]
+    assert "settings-column" not in page

@@ -5,10 +5,10 @@
 {% block content %}
 <h1>{{ t('nav.settings') }}</h1>
 <div class="settings">
-<div class="settings-column">
 
+<h2 class="settings-group">{{ t('settings.group.connection') }}</h2>
 <section class="card" id="reapi">
-  <h2>{{ t('settings.reapi.title') }}</h2>
+  <h3>{{ t('settings.reapi.title') }}</h3>
   {% if env_leftovers %}<p class="notice">{{ t('settings.reapi.env_leftovers', names=env_leftovers | join(', ')) }}</p>{% endif %}
   {% if active_jobs == 1 %}<p class="notice">{{ t('settings.reapi.job_running') }}</p>
   {% elif active_jobs %}<p class="notice">{{ t('settings.reapi.jobs_running', n=active_jobs) }}</p>{% endif %}
@@ -46,7 +46,7 @@
 </section>
 
 <section class="card" id="account">
-  <h2>{{ t('settings.account.title') }}</h2>
+  <h3>{{ t('settings.account.title') }}</h3>
   {% if account_saved %}<p class="notice is-ok" role="status">{{ t('settings.account.saved') }}</p>{% endif %}
   {% if account_error %}<p class="error" role="alert">{{ t(account_error, min=min_password_length) }}</p>{% endif %}
   <form id="logout-all" method="post" action="/account/logout-all" data-confirm="{{ t('settings.account.logout_all_confirm') }}" data-confirm-yes="{{ t('settings.account.logout_all') }}"></form>
@@ -68,8 +68,9 @@
   </form>
 </section>
 
+<h2 class="settings-group">{{ t('settings.group.folders') }}</h2>
 <section class="card" id="folder-template">
-  <h2>{{ t('settings.template.title') }}</h2>
+  <h3>{{ t('settings.template.title') }}</h3>
   {% if template_saved %}<p class="notice is-ok" role="status">{{ t('settings.template.saved') }}</p>{% endif %}
   <form method="post" action="/settings/folder-template" class="template-form">
     <label class="form-label" for="folders">{{ t('settings.template.label') }}</label>
@@ -83,7 +84,7 @@
 </section>
 
 <section class="card" id="library-folders">
-  <h2>{{ t('settings.library.title') }}</h2>
+  <h3>{{ t('settings.library.title') }}</h3>
   {% if library_saved %}<p class="notice is-ok" role="status">{{ t('settings.library.saved') }}</p>{% endif %}
   <form method="post" action="/settings/library-folders" class="template-form">
     <ol class="folder-order" aria-describedby="library-folders-hint">
@@ -97,24 +98,26 @@
   </form>
 </section>
 
-</div>
-<div class="settings-column">
-
-<section class="card" id="server">
-  <h2>{{ t('settings.server.title') }}</h2>
+<h2 class="settings-group">{{ t('settings.group.public') }}</h2>
+<section class="card wide" id="server">
+  <h3>{{ t('settings.server.title') }}</h3>
   <p class="muted">{{ t('settings.server.hint') }}</p>
-  <table class="values">
-    {% for name, value in server_rows %}
-    <tr><th>{{ name }}</th><td class="mono">{{ value }}</td></tr>
+  <div class="values-columns">
+    {% for column in server_rows | slice(2) %}
+    <table class="values">
+      {% for name, value in column %}
+      <tr><th>{{ name }}</th><td class="mono">{{ value }}</td></tr>
+      {% endfor %}
+    </table>
     {% endfor %}
-  </table>
+  </div>
 </section>
 
-<section class="card" id="handover-test">
-  <h2>{{ t('settings.test.title') }}</h2>
+<section class="card wide" id="handover-test">
+  <h3>{{ t('settings.test.title') }}</h3>
   <p class="muted">{{ t('settings.test.hint', minutes=ttl_minutes) }}</p>
   {% if images %}
-  <form class="inline" method="post" action="/settings/webtemp-test">
+  <form class="inline is-wide" method="post" action="/settings/webtemp-test">
     <label>{{ t('settings.test.image') }}
       <select name="path">
         {% for path in images %}<option value="{{ path }}"{% if path == selected_path %} selected{% endif %}>{{ path }}</option>{% endfor %}
@@ -132,10 +135,8 @@
   {% endif %}
 </section>
 
-</div>
-
 <section class="card wide" id="access-log">
-  <h2>{{ t('settings.access.title') }}</h2>
+  <h3>{{ t('settings.access.title') }}</h3>
   {% if access %}
   <table class="access-log">
     <tr>
@@ -143,7 +144,7 @@
       <th>{{ t('settings.access.token') }}</th><th>{{ t('settings.access.file') }}</th>
       <th>{{ t('settings.access.status') }}</th><th>{{ t('settings.access.agent') }}</th>
     </tr>
-    {% for row in access %}
+    {% for row in (access if access_all else access[:access_short]) %}
     <tr>
       <td>{{ row.ts[:19] | replace('T', ' ') }}</td><td>{{ row.ip or '' }}</td>
       <td>{{ (row.token_prefix ~ '…') if row.token_prefix else '—' }}</td><td>{{ row.filename or '—' }}</td>
@@ -151,6 +152,10 @@
     </tr>
     {% endfor %}
   </table>
+  {% if access | length > access_short %}
+  {% if access_all %}<a class="btn" href="/settings#access-log">{{ t('settings.access.fewer', count=access_short) }}</a>
+  {% else %}<a class="btn" href="/settings?access=all#access-log">{{ t('settings.access.all', count=access | length) }}</a>{% endif %}
+  {% endif %}
   {% else %}
   <p class="muted">{{ t('settings.access.empty') }}</p>
   {% endif %}
