@@ -1,0 +1,153 @@
+import logging
+
+import pytest
+from fastapi.testclient import TestClient
+
+from visuai_atelier import totp
+from visuai_atelier.main import create_app
+from visuai_atelier.web.auth import COOKIE_NAME, PENDING_COOKIE
+
+from .conftest import TEST_PASSWORD, TEST_USER
+
+
+def app_code(secret, clock, steps=0):
+    return totp.code_at(secret, totp.step_of(clock()) + steps)
+
+
+def wrong(secret, clock):
+    right = {app_code(secret, clock, steps) for steps in (-1, 0, 1)}
+    return next(code for code in ("000000", "111111", "222222", "333333") if code not in right)
+
+
+def location(response) -> str:
+    assert response.status_code == 303, (response.status_code, response.text[:300])
+    return response.headers["location"]
+
+
+def login(client, next_url="/"):
+    return client.post(
+        "/login", data={"username": TEST_USER, "password": TEST_PASSWORD, "next": next_url}, follow_redirects=False
+    )
+
+
+def send_code(client, code, **extra):
+    return client.post("/login/code", data={"code": code, **extra}, follow_redirects=False)
+
+
+@pytest.fixture
+def two_factor(settings, clock):
+    """A client without a session; TEST_USER has two-factor sign-in on. Returns (client, secret, recovery codes)."""
+    app = create_app(settings, clock)
+    users = app.state.users
+    user = users.create_user(TEST_USER, TEST_PASSWORD)
+    secret = users.start_two_factor(user.id)
+    codes = users.enable_two_factor(user.id, app_code(secret, clock))
+    clock.advance(seconds=30)  # the step used to switch it on counts as used
+    with TestClient(app) as client:
+        yield client, secret, codes
+
+
+def test_password_leads_to_the_code_page_without_a_session(two_factor):
+    client, _, _ = two_factor
+    response = login(client)
+    assert location(response) == "/login/code"
+    cookies = response.headers.get_list("set-cookie")
+    assert not any(value.startswith(f"{COOKIE_NAME}=") for value in cookies)
+    pending = next(value for value in cookies if value.startswith(f"{PENDING_COOKIE}="))
+    assert "Path=/login" in pending and "HttpOnly" in pending and "Max-Age=300" in pending
+    assert location(client.get("/", follow_redirects=False)) == "/login?next=/"
+
+
+def test_code_page_offers_six_digit_field(two_factor):
+    client, _, _ = two_factor
+    login(client)
+    page = client.get("/login/code")
+    assert page.status_code == 200
+    assert 'name="code"' in page.text and "data-otp" in page.text and 'autocomplete="one-time-code"' in page.text
+    assert "/static/otp.js" in page.text and 'href="/login/code?recovery=1"' in page.text
+
+
+def test_right_code_signs_in_and_keeps_next(two_factor, clock):
+    client, secret, _ = two_factor
+    login(client, "/gallery")
+    response = send_code(client, app_code(secret, clock))
+    assert location(response) == "/gallery"
+    cookies = response.headers.get_list("set-cookie")
+    assert any(value.startswith(f"{COOKIE_NAME}=") for value in cookies)
+    assert any(value.startswith(f'{PENDING_COOKIE}=""') for value in cookies)
+    assert client.get("/", follow_redirects=False).status_code == 200
+
+
+def test_wrong_code_is_refused_and_logged(two_factor, clock, caplog):
+    client, secret, _ = two_factor
+    caplog.set_level(logging.WARNING)
+    login(client)
+    response = send_code(client, wrong(secret, clock))
+    assert response.status_code == 400 and "already been used" in response.text
+    assert f'login code failed ip=testclient user="{TEST_USER}"' in [r.getMessage() for r in caplog.records]
+    assert location(send_code(client, app_code(secret, clock))) == "/"
+
+
+def test_code_is_refused_a_second_time(two_factor, clock):
+    client, secret, _ = two_factor
+    login(client)
+    code = app_code(secret, clock)
+    location(send_code(client, code))
+    client.post("/logout")
+    login(client)
+    assert send_code(client, code).status_code == 400
+
+
+def test_five_wrong_codes_end_the_sign_in(two_factor, clock):
+    client, secret, _ = two_factor
+    login(client)
+    for _ in range(4):
+        assert send_code(client, wrong(secret, clock)).status_code == 400
+    assert location(send_code(client, wrong(secret, clock))) == "/login?code=attempts"
+    assert "Too many wrong codes" in client.get("/login?code=attempts").text
+    assert location(send_code(client, app_code(secret, clock))) == "/login"
+
+
+def test_code_step_ends_after_five_minutes(two_factor, clock):
+    client, secret, _ = two_factor
+    login(client)
+    clock.advance(minutes=5, seconds=1)
+    assert location(send_code(client, app_code(secret, clock))) == "/login?code=expired"
+    assert "time for the code has run out" in client.get("/login?code=expired").text
+
+
+def test_code_page_without_password_step_goes_to_login(two_factor):
+    client, _, _ = two_factor
+    assert location(client.get("/login/code", follow_redirects=False)) == "/login"
+    assert location(send_code(client, "123456")) == "/login"
+    client.cookies.set(PENDING_COOKIE, "made-up", path="/login")
+    assert location(client.get("/login/code", follow_redirects=False)) == "/login?code=expired"
+
+
+def test_unknown_message_key_is_ignored(two_factor):
+    client, _, _ = two_factor
+    assert 'class="error"' not in client.get("/login?code=nonsense").text
+
+
+def test_recovery_code_signs_in_once(two_factor, clock):
+    client, _, codes = two_factor
+    login(client)
+    page = client.get("/login/code?recovery=1")
+    assert page.status_code == 200 and "data-otp" not in page.text and 'name="recovery"' in page.text
+    assert location(send_code(client, codes[0].lower(), recovery="1")) == "/"
+    client.post("/logout")
+    login(client)
+    refused = send_code(client, codes[0], recovery="1")
+    assert refused.status_code == 400 and 'name="recovery"' in refused.text
+
+
+def test_code_failures_count_in_the_login_throttle(two_factor, clock):
+    client, secret, _ = two_factor
+    for _ in range(2):
+        login(client)
+        for _ in range(4):
+            send_code(client, wrong(secret, clock))
+    for _ in range(2):
+        client.post("/login", data={"username": TEST_USER, "password": "wrong-password-1"})
+    throttled = send_code(client, app_code(secret, clock))
+    assert throttled.status_code == 429 and "Too many attempts" in throttled.text
