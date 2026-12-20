@@ -104,7 +104,7 @@ class PendingLogin:
     username: str
     next_url: str
     expires_at: datetime
-    failures: int = 0
+    attempts: int = 0
 
 
 class PendingLogins:
@@ -132,17 +132,18 @@ class PendingLogins:
                 return None
             return pending
 
-    def fail(self, token: str) -> bool:
-        """Count a wrong code; False once PENDING_ATTEMPTS are used up, and the sign-in is dropped."""
+    def begin_attempt(self, token: str) -> PendingLogin | None:
+        """The sign-in with one more attempt counted, or None once it has run out or used PENDING_ATTEMPTS.
+
+        Counted before the code is checked, so requests sent at the same time cannot get past the limit.
+        """
         with self._lock:
             pending = self._pending.get(token)
-            if pending is None:
-                return False
-            pending.failures += 1
-            if pending.failures >= PENDING_ATTEMPTS:
-                del self._pending[token]
-                return False
-            return True
+            if pending is None or pending.expires_at <= self.clock() or pending.attempts >= PENDING_ATTEMPTS:
+                self._pending.pop(token, None)
+                return None
+            pending.attempts += 1
+            return pending
 
     def finish(self, token: str) -> None:
         with self._lock:
@@ -374,12 +375,22 @@ def login_code(request: Request, code: str = Form(""), recovery: str = Form(""))
     if pending is None:
         return _back_to_login(request, "expired")
     ip = client_ip(request)
-    wait = request.app.state.login_throttle.wait_for(ip)
-    if wait is not None:
-        return _code_page(request, recovery == "1", 429, "login.error.throttled", minutes=_minutes(wait))
+    user_key = f"user {pending.user_id}"
+    waits = [
+        wait
+        for wait in (request.app.state.login_throttle.wait_for(ip), request.app.state.code_throttle.wait_for(user_key))
+        if wait is not None
+    ]
+    if waits:
+        return _code_page(request, recovery == "1", 429, "login.error.throttled", minutes=_minutes(max(waits)))
+    pending = request.app.state.pending_logins.begin_attempt(token)
+    if pending is None:
+        return _back_to_login(request, "attempts")
     if not request.app.state.users.check_second_factor(pending.user_id, code):
         record_failed_attempt(request, ip, pending.username, "login code")
-        if not request.app.state.pending_logins.fail(token):
+        request.app.state.code_throttle.record_failure(user_key)
+        if pending.attempts >= PENDING_ATTEMPTS:
+            request.app.state.pending_logins.finish(token)
             return _back_to_login(request, "attempts")
         return _code_page(request, recovery == "1", 400, "login.error.code_invalid")
     request.app.state.pending_logins.finish(token)

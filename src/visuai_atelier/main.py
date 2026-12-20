@@ -135,6 +135,8 @@ def create_app(
     app.state.users = users
     app.state.login_throttle = LoginThrottle(clock)
     app.state.pending_logins = PendingLogins(clock)
+    # wrong second-factor codes per user: only someone with the password gets that far
+    app.state.code_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
     app.state.mcp = mcp
     app.state.reapi_factory = factory

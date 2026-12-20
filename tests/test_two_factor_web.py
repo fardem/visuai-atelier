@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from visuai_atelier import totp
 from visuai_atelier.main import create_app
-from visuai_atelier.web.auth import COOKIE_NAME, PENDING_COOKIE
+from visuai_atelier.web.auth import COOKIE_NAME, PENDING_COOKIE, PendingLogins
 
 from .conftest import TEST_PASSWORD, TEST_USER, sign_in
 
@@ -263,3 +263,50 @@ def test_two_factor_forms_are_throttled(client, caplog):
 def test_unknown_two_factor_messages_are_ignored(client):
     page = card(client.get("/settings?two_factor_error=nonsense&two_factor=nonsense"))
     assert 'class="error"' not in page and 'class="notice' not in page
+
+
+# --- review findings ------------------------------------------------------------------
+
+
+def test_pending_sign_in_counts_an_attempt_before_the_check(clock):
+    pending = PendingLogins(clock)
+    token = pending.start(1, TEST_USER, "/")
+    assert [pending.begin_attempt(token) is not None for _ in range(6)] == [True] * 5 + [False]
+    assert pending.get(token) is None
+
+
+def test_wrong_codes_are_limited_per_user(two_factor, clock):
+    client, secret, _ = two_factor
+
+    def sign_in_from(ip, wrong_codes):
+        other = TestClient(client.app, client=(ip, 50000))
+        login(other)
+        for _ in range(wrong_codes):
+            assert send_code(other, wrong(secret, clock)).status_code == 400
+        return other
+
+    sign_in_from("2001:db8:1::1", 4)
+    sign_in_from("2001:db8:1::2", 4)
+    sign_in_from("2001:db8:2::1", 2)
+    throttled = send_code(sign_in_from("2001:db8:3::1", 0), app_code(secret, clock))
+    assert throttled.status_code == 429 and "Too many attempts" in throttled.text
+
+
+def test_enter_in_the_password_field_presses_no_button(client, clock):
+    enable(client, clock, start(client))
+    form = card(client.get("/settings")).split('action="/account/two-factor/disable"', 1)[1].split("</form>", 1)[0]
+    first = re.search(r"<button[^>]*>", form).group(0)
+    assert "disabled" in first and "hidden" in first
+
+
+def test_pages_with_recovery_codes_are_not_cached(client, clock):
+    shown = enable(client, clock, start(client))
+    assert shown.headers["cache-control"] == "no-store"
+    again = client.post("/account/two-factor/recovery-codes", data={"current": TEST_PASSWORD})
+    assert again.headers["cache-control"] == "no-store"
+
+
+def test_sending_switch_on_again_goes_back_to_the_card(client, clock):
+    secret = start(client)
+    enable(client, clock, secret)
+    assert location(enable(client, clock, secret)) == "/settings#two-factor"

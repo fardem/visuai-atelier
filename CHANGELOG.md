@@ -11,7 +11,7 @@ Optional two-factor sign-in and a harder login. No changes to `.env` or `docker-
 ### Added
 
 - Two-factor sign-in (TOTP), switched on per user under Settings → Two-factor sign-in. Set up shows a QR code and the key for an authenticator app. Switch on asks for a code from the app and the current password, shows 10 recovery codes once and signs out other devices. New recovery codes and Switch off ask for the current password.
-- Sign-in with two-factor on: after the password, one box per digit. A digit moves to the next box, Backspace in an empty box goes back, pasting or autofill fills all boxes, and the last digit signs in without Enter. A code works once. After 5 wrong codes or 5 minutes the password is asked again. Use a recovery code accepts a recovery code instead.
+- Sign-in with two-factor on: after the password, one box per digit. A digit moves to the next box, Backspace in an empty box goes back, pasting or autofill fills all boxes, and the last digit signs in without Enter. A code works once. After 5 wrong codes or 5 minutes the password is asked again; after 10 wrong codes for one user within 15 minutes the code step refuses that user. Use a recovery code accepts a recovery code instead.
 - `python -m visuai_atelier.users disable-2fa <name>` switches two-factor sign-in off.
 
 ### Changed

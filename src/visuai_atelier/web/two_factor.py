@@ -22,6 +22,13 @@ def _refused(key: str) -> RedirectResponse:
     return RedirectResponse(f"/settings?two_factor_error={quote(key)}#two-factor", status_code=303)
 
 
+def _with_codes(request: Request, codes: list[str], notice: str | None = None) -> HTMLResponse:
+    """The Settings page with the new recovery codes; kept out of the browser cache and its history."""
+    response = settings_page_response(request, recovery_codes=codes, two_factor_notice=notice)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _password_refusal(request: Request, current: str) -> RedirectResponse | None:
     """A redirect with the reason if the throttle holds or `current` is not the user's password, else None."""
     user = request.state.user
@@ -54,14 +61,15 @@ def enable(request: Request, code: str = Form(""), current: str = Form("")) -> H
     refusal = _password_refusal(request, current)
     if refusal is not None:
         return refusal
-    if users.two_factor(user.id).pending is None:
-        return _refused("two_factor.error.no_setup")
+    state = users.two_factor(user.id)
+    if state.pending is None:
+        return RedirectResponse(CARD, status_code=303) if state.enabled else _refused("two_factor.error.no_setup")
     codes = users.enable_two_factor(user.id, code)
     if codes is None:
         record_failed_attempt(request, client_ip(request), user.username, "two-factor change")
         return _refused("two_factor.error.code")
     users.end_all_sessions(user.id, except_token=request.cookies[COOKIE_NAME])
-    return settings_page_response(request, recovery_codes=codes, two_factor_notice="settings.two_factor.enabled")
+    return _with_codes(request, codes, "settings.two_factor.enabled")
 
 
 @router.post("/recovery-codes", response_model=None)
@@ -72,7 +80,7 @@ def recovery_codes(request: Request, current: str = Form("")) -> HTMLResponse | 
         return refusal
     if not users.has_two_factor(request.state.user.id):
         return RedirectResponse(CARD, status_code=303)
-    return settings_page_response(request, recovery_codes=users.new_recovery_codes(request.state.user.id))
+    return _with_codes(request, users.new_recovery_codes(request.state.user.id))
 
 
 @router.post("/disable")

@@ -46,6 +46,7 @@ Entscheidungen des Nutzers: alles zusammen als 0.13.0, scrypt N = 2^16, QR-Code 
 - Ein Code gilt nur einmal: gespeichert wird der letzte angenommene 30-Sekunden-Schritt. Angenommen werden der aktuelle, der vorige und der nächste Schritt.
 - „Wiederherstellungscode verwenden“ zeigt stattdessen ein Textfeld. Ein Wiederherstellungscode wird nach Gebrauch gelöscht.
 - Fehlversuche zählen in die Login-Sperre und schreiben `login code failed ip=… user="…"`.
+- Nach 10 falschen Codes je Benutzer in 15 Minuten lehnt der Code-Schritt diesen Benutzer ab, von jeder Adresse. Ergänzt nach dem Review: Nur wer das Passwort hat, kommt bis hierher; die Sperre je /64 allein ließe mit einem /48 zu viele Versuche zu. Ein Versuch wird vor der Prüfung gezählt.
 
 ### Befehl
 

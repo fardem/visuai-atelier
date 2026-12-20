@@ -83,6 +83,8 @@
   {% if two_factor.enabled %}
   <p>{{ t('settings.two_factor.on', date=two_factor.enabled_at[:10], n=two_factor.recovery_left) }}</p>
   <form method="post" action="/account/two-factor/disable" class="inline">
+    {# Enter in the password field presses the first submit button; a disabled one sends nothing. #}
+    <button type="submit" disabled hidden></button>
     <label>{{ t('settings.account.current') }}
       <input type="password" name="current" autocomplete="current-password" required>
     </label>

@@ -326,3 +326,33 @@ def test_disable_2fa_command(cli, clock, capsys):
     assert not cli.has_two_factor(user.id)
     assert main(["disable-2fa", "ghost"]) == 1
     assert "unknown user: ghost" in capsys.readouterr().err
+
+
+def test_enable_fails_if_the_setup_ends_meanwhile(store, clock, monkeypatch):
+    user = store.create_user("faruk", PW)
+    secret = store.start_two_factor(user.id)
+    real = totp.matching_step
+
+    def cancel_first(*args, **kwargs):
+        store.cancel_two_factor_setup(user.id)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(totp, "matching_step", cancel_first)
+    assert store.enable_two_factor(user.id, app_code(secret, clock)) is None
+    assert store.two_factor(user.id) == users.TwoFactor(None, None, 0)
+
+
+def test_rehash_keeps_a_password_set_meanwhile(store, monkeypatch):
+    monkeypatch.setattr(users, "SCRYPT_N", 2**9)
+    user = store.create_user("faruk", PW)
+    monkeypatch.setattr(users, "SCRYPT_N", 2**10)
+    real = users.needs_rehash
+
+    def change_first(stored):
+        store.set_password(user.id, "another-pass-99")
+        return real(stored)
+
+    monkeypatch.setattr(users, "needs_rehash", change_first)
+    store.authenticate("faruk", PW)
+    monkeypatch.setattr(users, "needs_rehash", real)
+    assert store.authenticate("faruk", "another-pass-99") == user and store.authenticate("faruk", PW) is None

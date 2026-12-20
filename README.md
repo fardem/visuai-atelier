@@ -162,6 +162,7 @@ The page has three groups: Connection and account, Folders, Public links and ser
 - A session lasts 30 days from its last use.
 - With two-factor sign-in on, the password leads to six boxes for the code from the app. The last digit signs in; pasting fills all boxes. Each code works once. After 5 wrong codes or 5 minutes the password is asked again. Use a recovery code takes one of the recovery codes instead; each works once.
 - After 10 failed attempts from one IP within 15 minutes, that IP is refused until the oldest of these failures is 15 minutes old. An IPv6 address counts with its whole /64 network. Wrong setup codes, wrong codes from the app and wrong current passwords on the Settings page count too.
+- After 10 wrong codes for one user within 15 minutes, the code step refuses that user, from any IP, until the oldest of them is 15 minutes old.
 - Each failure writes one log line, for example for CrowdSec: `login failed ip=203.0.113.9 user="admin"`. A wrong code from the app writes `login code failed ip=… user="…"`, the Settings page `password change failed` or `two-factor change failed`.
 - Each sign-in needs 64 MiB of memory for a moment (scrypt); at most two run at once.
 

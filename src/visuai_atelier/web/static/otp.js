@@ -129,12 +129,21 @@
     boxes.forEach(function (item) { item.readOnly = true; });
   });
 
-  // Back from the next page: the boxes must take input again.
+  function reopen() {
+    sent = false;
+    boxes.forEach(function (item) { item.readOnly = false; item.value = ""; });
+    boxes[0].focus();
+  }
+
+  // Back from the next page, or Esc that stopped the sending: the boxes must take input again.
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) {
-      sent = false;
-      boxes.forEach(function (item) { item.readOnly = false; item.value = ""; });
-      boxes[0].focus();
+      reopen();
+    }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && sent) {
+      reopen();
     }
   });
 

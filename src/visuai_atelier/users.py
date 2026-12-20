@@ -166,8 +166,11 @@ class UserStore:
         if not verify_password(password, row["password_hash"]):
             return None
         if needs_rehash(row["password_hash"]):
-            with self.db.connect() as conn:
-                conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), row["id"]))
+            with self.db.connect() as conn:  # a password set in the meantime stays
+                conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
+                    (hash_password(password), row["id"], row["password_hash"]),
+                )
         return User(row["id"], row["username"])
 
     def set_password(self, user_id: int, password: str, keep_token: str | None = None) -> None:
@@ -263,13 +266,13 @@ class UserStore:
         step = totp.matching_step(pending, code, self.clock(), after_step=0) if pending else None
         if step is None:
             return None
-        with self.db.connect() as conn:
-            conn.execute(
-                "UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ?, "
-                "totp_enabled_at = ? WHERE id = ?",
-                (step, self.clock().isoformat(), user_id),
-            )
-        return self.new_recovery_codes(user_id)
+        with self.db.connect() as conn:  # only the key the code was checked against, if no new setup replaced it
+            switched_on = conn.execute(
+                "UPDATE users SET totp_secret = ?, totp_pending = NULL, totp_last_step = ?, totp_enabled_at = ? "
+                "WHERE id = ? AND totp_pending = ?",
+                (pending, step, self.clock().isoformat(), user_id, pending),
+            ).rowcount == 1
+        return self.new_recovery_codes(user_id) if switched_on else None
 
     def new_recovery_codes(self, user_id: int) -> list[str]:
         """RECOVERY_CODES new codes; the earlier ones stop working."""
