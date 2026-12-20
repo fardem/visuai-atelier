@@ -1,17 +1,20 @@
 """The Atelier's own login: the middleware that enforces it, login and first-run setup, account routes.
 
-Without a session only the login, the setup, the health check, the favicon, static files and the hand-over
-under /webtemp (reAPI fetches references there) are reachable. Failed attempts are throttled per client IP;
-there is deliberately no counter per username, so nobody who reaches /login can lock the owner out.
+Without a session only the login with its code step, the setup, the health check, the favicon, static files and the hand-over
+under /webtemp (reAPI fetches references there) are reachable. Failed attempts are throttled per client IP, an
+IPv6 client per /64 network; there is deliberately no counter per username, so nobody who reaches /login can
+lock the owner out.
 """
 
 import hmac
+import ipaddress
 import logging
 import math
 import secrets
 import threading
 import unicodedata
 from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
@@ -21,21 +24,38 @@ from starlette.concurrency import run_in_threadpool
 
 from ..clock import Clock
 from ..errors import UserError
-from ..users import MIN_PASSWORD_LENGTH, SESSION_LIFETIME, SessionCheck, UserStore
+from ..users import MIN_PASSWORD_LENGTH, SESSION_LIFETIME, SessionCheck, UserStore, normalize_code, readable_code
 from .deps import json_error, render, wants_json
 
 logger = logging.getLogger("visuai_atelier.auth")
 router = APIRouter()
 
 COOKIE_NAME = "atelier_session"
-PUBLIC_PATHS = frozenset({"/login", "/setup", "/healthz", "/favicon.ico"})
+PENDING_COOKIE = "atelier_login"
+PENDING_LIFETIME = timedelta(minutes=5)
+PENDING_ATTEMPTS = 5
+PUBLIC_PATHS = frozenset({"/login", "/login/code", "/setup", "/healthz", "/favicon.ico"})
+# /login?code=…: why the code step ended (_back_to_login).
+LOGIN_NOTICES = {"expired": "login.error.code_expired", "attempts": "login.error.code_attempts"}
 PUBLIC_PREFIXES = ("/static/", "/webtemp/")
-SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I: read from a log, typed by hand
 LOG_NAME_LENGTH = 64
 
 
+def throttle_key(ip: str) -> str:
+    """The unit the throttle counts: an IPv4 address, or the /64 network of an IPv6 address."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{address}/64", strict=False))  # one connection owns a whole /64
+
+
 class LoginThrottle:
-    """At most `limit` failed attempts per client IP within a sliding `window`."""
+    """At most `limit` failed attempts per `throttle_key` of the client IP within a sliding `window`."""
 
     def __init__(self, clock: Clock, limit: int = 10, window: timedelta = timedelta(minutes=15)) -> None:
         self.clock = clock
@@ -45,15 +65,15 @@ class LoginThrottle:
         self._lock = threading.Lock()
         self._swept_at = clock()
 
-    def _recent(self, ip: str, now: datetime) -> deque[datetime] | None:
-        """The failures of `ip` inside the window; drops the entry once none are left."""
-        failures = self._failures.get(ip)
+    def _recent(self, key: str, now: datetime) -> deque[datetime] | None:
+        """The failures of `key` inside the window; drops the entry once none are left."""
+        failures = self._failures.get(key)
         if failures is None:
             return None
         while failures and failures[0] <= now - self.window:
             failures.popleft()
         if not failures:
-            del self._failures[ip]
+            del self._failures[key]
             return None
         return failures
 
@@ -61,20 +81,73 @@ class LoginThrottle:
         """How long `ip` must wait before the next attempt; None if it may try at once."""
         with self._lock:
             now = self.clock()
-            failures = self._recent(ip, now)
+            failures = self._recent(throttle_key(ip), now)
             if failures is None or len(failures) < self.limit:
                 return None
             return failures[-self.limit] + self.window - now
 
     def record_failure(self, ip: str) -> None:
+        key = throttle_key(ip)
         with self._lock:
             now = self.clock()
             if now - self._swept_at >= self.window:  # addresses that never came back
                 for other in list(self._failures):
                     self._recent(other, now)
                 self._swept_at = now
-            self._recent(ip, now)
-            self._failures.setdefault(ip, deque()).append(now)
+            self._recent(key, now)
+            self._failures.setdefault(key, deque()).append(now)
+
+
+@dataclass
+class PendingLogin:
+    user_id: int
+    username: str
+    next_url: str
+    expires_at: datetime
+    attempts: int = 0
+
+
+class PendingLogins:
+    """Sign-ins with the right password that still lack the second factor; in memory, like LoginThrottle."""
+
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self._pending: dict[str, PendingLogin] = {}
+        self._lock = threading.Lock()
+
+    def start(self, user_id: int, username: str, next_url: str) -> str:
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            now = self.clock()
+            for other in [key for key, item in self._pending.items() if item.expires_at <= now]:
+                del self._pending[other]
+            self._pending[token] = PendingLogin(user_id, username, next_url, now + PENDING_LIFETIME)
+        return token
+
+    def get(self, token: str) -> PendingLogin | None:
+        with self._lock:
+            pending = self._pending.get(token)
+            if pending is not None and pending.expires_at <= self.clock():
+                del self._pending[token]
+                return None
+            return pending
+
+    def begin_attempt(self, token: str) -> PendingLogin | None:
+        """The sign-in with one more attempt counted, or None once it has run out or used PENDING_ATTEMPTS.
+
+        Counted before the code is checked, so requests sent at the same time cannot get past the limit.
+        """
+        with self._lock:
+            pending = self._pending.get(token)
+            if pending is None or pending.expires_at <= self.clock() or pending.attempts >= PENDING_ATTEMPTS:
+                self._pending.pop(token, None)
+                return None
+            pending.attempts += 1
+            return pending
+
+    def finish(self, token: str) -> None:
+        with self._lock:
+            self._pending.pop(token, None)
 
 
 def safe_next(value: str | None) -> str:
@@ -91,18 +164,12 @@ def safe_next(value: str | None) -> str:
 
 
 def new_setup_code() -> str:
-    """Eight random characters, shown as XXXX-XXXX."""
-    raw = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(8))
-    return f"{raw[:4]}-{raw[4:]}"
-
-
-def _normalize_code(value: str) -> bytes:
-    return value.replace(" ", "").replace("-", "").upper().encode()
+    return readable_code()
 
 
 def setup_code_matches(entered: str, code: str) -> bool:
     """Compare in constant time; spaces, hyphens and case do not matter."""
-    return hmac.compare_digest(_normalize_code(entered), _normalize_code(code))
+    return hmac.compare_digest(normalize_code(entered).encode(), normalize_code(code).encode())
 
 
 def _log_value(value: str) -> str:
@@ -125,6 +192,24 @@ def set_session_cookie(response: Response, request: Request, token: str) -> None
         secure=request.url.scheme == "https",
         httponly=True,
         samesite="lax",
+    )
+
+
+def set_pending_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        PENDING_COOKIE,
+        token,
+        max_age=int(PENDING_LIFETIME.total_seconds()),
+        path="/login",
+        secure=request.url.scheme == "https",
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_pending_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        PENDING_COOKIE, path="/login", secure=request.url.scheme == "https", httponly=True, samesite="lax"
     )
 
 
@@ -181,7 +266,7 @@ async def auth_middleware(request: Request, call_next):
     return response
 
 
-def _failed_attempt(request: Request, ip: str, username: str, action: str = "login") -> None:
+def record_failed_attempt(request: Request, ip: str, username: str, action: str = "login") -> None:
     request.app.state.login_throttle.record_failure(ip)
     logger.warning('%s failed ip=%s user="%s"', action, _log_value(ip), _log_value(username))
 
@@ -210,7 +295,9 @@ def _login_page(
 
 
 @router.get("/login", response_model=None)
-def login_page(request: Request, next_url: str = Query("/", alias="next")) -> Response:
+def login_page(
+    request: Request, next_url: str = Query("/", alias="next"), notice: str = Query("", alias="code")
+) -> Response:
     check = _check(request)
     if check is not None:
         response = RedirectResponse("/", status_code=303)
@@ -219,7 +306,7 @@ def login_page(request: Request, next_url: str = Query("/", alias="next")) -> Re
         return response
     if not request.app.state.users.has_users():
         return RedirectResponse("/setup", status_code=303)
-    return _login_page(request, next_url=safe_next(next_url))
+    return _login_page(request, next_url=safe_next(next_url), error=LOGIN_NOTICES.get(notice))
 
 
 @router.post("/login", response_model=None)
@@ -234,11 +321,82 @@ def login(
     wait = request.app.state.login_throttle.wait_for(ip)
     if wait is not None:
         return _login_page(request, 429, target, username, "login.error.throttled", minutes=_minutes(wait))
-    user = request.app.state.users.authenticate(username, password)
+    users: UserStore = request.app.state.users
+    user = users.authenticate(username, password)
     if user is None:
-        _failed_attempt(request, ip, username)
+        record_failed_attempt(request, ip, username)
         return _login_page(request, 400, target, username, "login.error.invalid")
+    if users.has_two_factor(user.id):
+        token = request.app.state.pending_logins.start(user.id, user.username, target)
+        response = RedirectResponse("/login/code", status_code=303)
+        set_pending_cookie(response, request, token)
+        return response
     return _signed_in(request, user.id, target)
+
+
+def _pending(request: Request) -> tuple[str, PendingLogin | None] | None:
+    """The pending sign-in of the cookie; None without a cookie, (token, None) once it has run out."""
+    token = request.cookies.get(PENDING_COOKIE)
+    if not token:
+        return None
+    return token, request.app.state.pending_logins.get(token)
+
+
+def _back_to_login(request: Request, notice: str | None = None) -> RedirectResponse:
+    response = RedirectResponse(f"/login?code={notice}" if notice else "/login", status_code=303)
+    clear_pending_cookie(response, request)
+    return response
+
+
+def _code_page(
+    request: Request, recovery: bool, status_code: int = 200, error: str | None = None, **params: object
+) -> HTMLResponse:
+    return render(
+        request, "login_code.html", status_code=status_code, recovery=recovery, error=error, error_params=params
+    )
+
+
+@router.get("/login/code", response_model=None)
+def login_code_page(request: Request, recovery: str = Query("")) -> Response:
+    found = _pending(request)
+    if found is None:
+        return RedirectResponse("/login", status_code=303)
+    if found[1] is None:
+        return _back_to_login(request, "expired")
+    return _code_page(request, recovery == "1")
+
+
+@router.post("/login/code", response_model=None)
+def login_code(request: Request, code: str = Form(""), recovery: str = Form("")) -> Response:
+    found = _pending(request)
+    if found is None:
+        return RedirectResponse("/login", status_code=303)
+    token, pending = found
+    if pending is None:
+        return _back_to_login(request, "expired")
+    ip = client_ip(request)
+    user_key = f"user {pending.user_id}"
+    waits = [
+        wait
+        for wait in (request.app.state.login_throttle.wait_for(ip), request.app.state.code_throttle.wait_for(user_key))
+        if wait is not None
+    ]
+    if waits:
+        return _code_page(request, recovery == "1", 429, "login.error.throttled", minutes=_minutes(max(waits)))
+    pending = request.app.state.pending_logins.begin_attempt(token)
+    if pending is None:
+        return _back_to_login(request, "attempts")
+    if not request.app.state.users.check_second_factor(pending.user_id, code):
+        record_failed_attempt(request, ip, pending.username, "login code")
+        request.app.state.code_throttle.record_failure(user_key)
+        if pending.attempts >= PENDING_ATTEMPTS:
+            request.app.state.pending_logins.finish(token)
+            return _back_to_login(request, "attempts")
+        return _code_page(request, recovery == "1", 400, "login.error.code_invalid")
+    request.app.state.pending_logins.finish(token)
+    response = _signed_in(request, pending.user_id, pending.next_url)
+    clear_pending_cookie(response, request)
+    return response
 
 
 def _setup_page(
@@ -274,7 +432,7 @@ def setup(
         return _setup_page(request, 429, username, "login.error.throttled", minutes=_minutes(wait))
     expected = request.app.state.setup_code
     if not expected or not setup_code_matches(code, expected):
-        _failed_attempt(request, ip, username)
+        record_failed_attempt(request, ip, username)
         return _setup_page(request, 400, username, "setup.error.code")
     if password != password2:
         return _setup_page(request, 400, username, "account.error.password_mismatch")
@@ -311,7 +469,7 @@ def change_password(
         return _account_error("account.error.throttled")
     confirmed = users.authenticate(user.username, current)
     if confirmed is None or confirmed.id != user.id:
-        _failed_attempt(request, ip, user.username, "password change")
+        record_failed_attempt(request, ip, user.username, "password change")
         return _account_error("account.error.password_wrong")
     if password != password2:
         return _account_error("account.error.password_mismatch")

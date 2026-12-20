@@ -1,0 +1,25 @@
+{% extends "_auth_layout.html" %}
+{% block title %}{{ t('login.code.title') }} – {{ t('app.name') }}{% endblock %}
+{% block card %}
+<h1>{{ t('login.code.title') }}</h1>
+<form method="post" action="/login/code">
+  {% if recovery %}
+  <p class="muted">{{ t('login.code.recovery_intro') }}</p>
+  <input type="hidden" name="recovery" value="1">
+  <label>{{ t('login.code.recovery_label') }}
+    <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus>
+  </label>
+  {% else %}
+  <p class="muted">{{ t('login.code.intro') }}</p>
+  <label for="code">{{ t('login.code.label') }}</label>
+  <input name="code" id="code" data-otp data-otp-digit="{{ t('login.code.digit') }}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" spellcheck="false" required autofocus>
+  {% endif %}
+  {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
+  <button type="submit" class="btn btn-primary">{{ t('login.code.submit') }}</button>
+  <p class="auth-links">
+    {% if recovery %}<a href="/login/code">{{ t('login.code.use_app') }}</a>{% else %}<a href="/login/code?recovery=1">{{ t('login.code.use_recovery') }}</a>{% endif %}
+    <a href="/login">{{ t('login.code.back') }}</a>
+  </p>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ static('otp.js') }}" defer></script>{% endblock %}

@@ -1,12 +1,14 @@
-"""Settings page: reAPI key and addresses, account, folder template, hand-over test, server values, access log."""
+"""Settings page: reAPI key and addresses, account, two-factor sign-in, folder template, hand-over test, server
+values, access log."""
 
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
 
-from .. import __version__
+from .. import __version__, totp
 from ..config import Settings
 from ..errors import UserError
 from ..library import (LIBRARY_FOLDERS_SETTING, chosen_folders, clean_library_folders, library_folder_names,
@@ -36,6 +38,13 @@ ACCOUNT_ERRORS = frozenset({
     "account.error.password_mismatch",
     "account.error.password_short",
     "account.error.throttled",
+})
+# The keys that web/two_factor.py puts into ?two_factor_error=.
+TWO_FACTOR_ERRORS = frozenset({
+    "account.error.password_wrong",
+    "account.error.throttled",
+    "two_factor.error.code",
+    "two_factor.error.no_setup",
 })
 REAPI_DEFAULTS = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
 ACCESS_LOG_ROWS = 50
@@ -87,6 +96,14 @@ def settings_page_response(
         )]
     reapi = load_reapi_config(state.db)
     account_error = request.query_params.get("account_error")
+    user = request.state.user
+    two_factor = state.users.two_factor(user.id)
+    secret = two_factor.pending
+    two_factor_error = request.query_params.get("two_factor_error")
+    two_factor_extra = {
+        "recovery_codes": None,
+        "two_factor_notice": "settings.two_factor.disabled" if request.query_params.get("two_factor") == "off" else None,
+    } | extra
     return render(
         request,
         "settings.html",
@@ -100,6 +117,11 @@ def settings_page_response(
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
+        two_factor=two_factor,
+        # segno writes only the svg element and path data, nothing from the user
+        two_factor_qr=Markup(totp.qr_svg(totp.provisioning_uri(secret, user.username))) if secret else None,
+        two_factor_key=" ".join(secret[i : i + 4] for i in range(0, len(secret), 4)) if secret else None,
+        two_factor_error=two_factor_error if two_factor_error in TWO_FACTOR_ERRORS else None,
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
         library_rows=[(name, index < len(chosen)) for index, name in enumerate(library_folder_names(settings, chosen))],
@@ -112,7 +134,7 @@ def settings_page_response(
         access=access,
         access_short=ACCESS_LOG_SHORT,
         access_all=request.query_params.get("access") == "all",
-        **extra,
+        **two_factor_extra,
     )
 
 

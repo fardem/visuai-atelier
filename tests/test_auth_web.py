@@ -13,6 +13,7 @@ from visuai_atelier.web.auth import (
     new_setup_code,
     safe_next,
     setup_code_matches,
+    throttle_key,
 )
 
 from .conftest import TEST_PASSWORD, TEST_USER, FakeClock, sign_in, signed_in
@@ -408,3 +409,34 @@ def test_throttle_slides_per_address():
     clock.advance(minutes=15)
     assert throttle.wait_for("1.2.3.4") is None
     assert "1.2.3.4" not in throttle._failures  # empty entries are removed
+
+
+@pytest.mark.parametrize(
+    ("ip", "key"),
+    [
+        ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"),
+        ("2001:DB8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:2::/64"),
+        ("::ffff:203.0.113.9", "203.0.113.9"),
+        ("203.0.113.9", "203.0.113.9"),
+        ("testclient", "testclient"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_throttle_key_groups_ipv6_by_64(ip, key):
+    assert throttle_key(ip) == key
+
+
+def test_throttle_counts_one_ipv6_network_together():
+    throttle = LoginThrottle(FakeClock(), limit=3)
+    for host in range(3):
+        throttle.record_failure(f"2001:db8:1:2::{host + 1}")
+    assert throttle.wait_for("2001:db8:1:2:dead:beef::7") is not None
+    assert throttle.wait_for("2001:db8:1:3::1") is None
+
+
+def test_throttle_keeps_ipv4_addresses_apart():
+    throttle = LoginThrottle(FakeClock(), limit=3)
+    for _ in range(3):
+        throttle.record_failure("203.0.113.9")
+    assert throttle.wait_for("203.0.113.9") is not None
+    assert throttle.wait_for("203.0.113.10") is None

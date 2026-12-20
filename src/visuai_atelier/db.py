@@ -146,6 +146,19 @@ MIGRATIONS: list[str] = [
     ALTER TABLE trash_new RENAME TO trash;
     CREATE INDEX trash_project ON trash (project, deleted_at);
     """,
+    # 6: two-factor sign-in; of a recovery code only its SHA-256 is stored
+    """
+    ALTER TABLE users ADD COLUMN totp_secret TEXT;
+    ALTER TABLE users ADD COLUMN totp_pending TEXT;
+    ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN totp_enabled_at TEXT;
+    CREATE TABLE recovery_codes (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL
+    );
+    CREATE INDEX recovery_codes_user ON recovery_codes (user_id);
+    """,
 ]
 
 

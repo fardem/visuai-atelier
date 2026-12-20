@@ -1,5 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id; the rows of
-// .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order.
+// .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order; a button
+// with data-copy copies the text of the element with that id.
 (function () {
   "use strict";
 
@@ -15,6 +16,24 @@
       field.focus();
     }
   });
+
+  /* ---- Copy ---- */
+
+  // The clipboard needs https or localhost; elsewhere the button stays hidden and the codes are selected by hand.
+  if (navigator.clipboard && window.isSecureContext) {
+    document.querySelectorAll("button[data-copy]").forEach(function (button) {
+      var label = button.textContent;
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        var source = document.getElementById(button.getAttribute("data-copy"));
+        var lines = Array.prototype.map.call(source.children, function (item) { return item.textContent; });
+        navigator.clipboard.writeText(lines.join("\n")).then(function () {
+          button.textContent = button.getAttribute("data-copied");
+          setTimeout(function () { button.textContent = label; }, 2000);
+        });
+      });
+    });
+  }
 
   /* ---- Folder order ---- */
 

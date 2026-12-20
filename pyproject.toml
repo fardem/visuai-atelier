@@ -16,6 +16,7 @@ dependencies = [
     "httpx>=0.29",
     "pillow>=13.0",
     "python-multipart>=0.0.36",
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]
@@ -33,3 +34,4 @@ visuai_atelier = ["i18n/*.json", "web/templates/*.html", "web/static/*", "web/st
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["real_scrypt: hash with the production scrypt cost instead of the small one from conftest.fast_scrypt"]

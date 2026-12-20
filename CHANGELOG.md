@@ -4,6 +4,21 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.13.0] - 2026-12-20
+
+Optional two-factor sign-in and a harder login. No changes to `.env` or `docker-compose.yml` are needed. `docker compose up -d --build` installs the new dependency `segno`. At the first start the database is migrated to version 6.
+
+### Added
+
+- Two-factor sign-in (TOTP), switched on per user under Settings → Two-factor sign-in. Set up shows a QR code and the key for an authenticator app. Switch on asks for a code from the app and the current password, shows 10 recovery codes once and signs out other devices. New recovery codes and Switch off ask for the current password.
+- Sign-in with two-factor on: after the password, one box per digit. A digit moves to the next box, Backspace in an empty box goes back, pasting or autofill fills all boxes, and the last digit signs in without Enter. A code works once. After 5 wrong codes or 5 minutes the password is asked again; after 10 wrong codes for one user within 15 minutes the code step refuses that user. Use a recovery code accepts a recovery code instead.
+- `python -m visuai_atelier.users disable-2fa <name>` switches two-factor sign-in off.
+
+### Changed
+
+- The login throttle counts an IPv6 client per /64 network instead of per address. Wrong codes from the app count too.
+- Passwords are hashed with scrypt N=2^16 (64 MiB) instead of 2^14 (16 MiB). An older hash is replaced at the next successful sign-in; that sign-in takes a moment longer. At most two hashes are computed at once.
+
 ## [0.12.4] - 2026-12-19
 
 A tidier Settings page. No changes to `.env` or `docker-compose.yml` are needed.

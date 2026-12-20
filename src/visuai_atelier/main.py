@@ -23,8 +23,8 @@ from .overview import OverviewCache
 from .reapi.services import ReapiFactory, build_reapi, close_quietly
 from .reapi.settings import import_reapi_from_env, load_reapi_config
 from .users import UserStore
-from .web import auth, gallery_actions, generate, inbox, pages, settings_page, trash, webtemp_routes
-from .web.auth import LoginThrottle, auth_middleware, new_setup_code
+from .web import auth, gallery_actions, generate, inbox, pages, settings_page, trash, two_factor, webtemp_routes
+from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
 from .web.generate import run_in_worker
 
@@ -134,6 +134,9 @@ def create_app(
     app.state.overview = overview
     app.state.users = users
     app.state.login_throttle = LoginThrottle(clock)
+    app.state.pending_logins = PendingLogins(clock)
+    # wrong second-factor codes per user: only someone with the password gets that far
+    app.state.code_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
     app.state.mcp = mcp
     app.state.reapi_factory = factory
@@ -164,6 +167,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(pages.router)
     app.include_router(settings_page.router)
+    app.include_router(two_factor.router)
     app.include_router(gallery_actions.router)
     app.include_router(trash.router)
     app.include_router(generate.router)
