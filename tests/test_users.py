@@ -1,3 +1,6 @@
+import threading
+import time
+
 import pytest
 
 from visuai_atelier import users
@@ -8,6 +11,7 @@ from visuai_atelier.users import (
     UserStore,
     hash_password,
     main,
+    needs_rehash,
     verify_password,
 )
 
@@ -26,10 +30,61 @@ def store(db, clock) -> UserStore:
     return UserStore(db, clock)
 
 
+@pytest.mark.real_scrypt
 def test_hash_round_trip():
     stored = hash_password(PW)
-    assert stored.startswith("scrypt$16384$8$1$") and verify_password(PW, stored)
+    assert stored.startswith("scrypt$65536$8$1$") and verify_password(PW, stored)
     assert not verify_password("wrong-horse-42", stored) and not verify_password("x", "broken")
+
+
+def test_needs_rehash():
+    assert not needs_rehash(hash_password(PW))
+    assert needs_rehash("scrypt$16384$8$1$c2FsdA==$ZGlnZXN0") and needs_rehash("broken")
+
+
+def stored_hash(store, name):
+    with store.db.connect() as conn:
+        return conn.execute("SELECT password_hash, password_changed_at FROM users WHERE username = ?", (name,)).fetchone()
+
+
+def test_login_rehashes_an_old_hash(store, monkeypatch):
+    monkeypatch.setattr(users, "SCRYPT_N", 2**9)
+    user = store.create_user("faruk", PW)
+    monkeypatch.setattr(users, "SCRYPT_N", 2**10)
+    token = store.create_session(user.id, None, None)
+    before = stored_hash(store, "faruk")
+    assert before["password_hash"].startswith("scrypt$512$")
+    assert store.authenticate("faruk", "wrong-horse-42") is None
+    assert stored_hash(store, "faruk")["password_hash"] == before["password_hash"]
+    assert store.authenticate("faruk", PW) == user
+    after = stored_hash(store, "faruk")
+    assert after["password_hash"].startswith("scrypt$1024$") and verify_password(PW, after["password_hash"])
+    assert after["password_changed_at"] == before["password_changed_at"] and store.check_session(token) is not None
+
+
+def test_scrypt_runs_at_most_two_at_once(monkeypatch):
+    running, most = 0, 0
+    lock = threading.Lock()
+    real = users.hashlib.scrypt
+
+    def slow_scrypt(*args, **kwargs):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return real(*args, **kwargs)
+
+    stored = hash_password(PW)
+    monkeypatch.setattr(users.hashlib, "scrypt", slow_scrypt)
+    threads = [threading.Thread(target=verify_password, args=(PW, stored)) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most == 2
 
 
 def test_password_is_normalized():
@@ -159,3 +214,4 @@ def test_reset_command_refuses_mismatch_short_unknown(cli, capsys, name, first, 
     captured = capsys.readouterr()
     assert captured.err and first not in captured.err + captured.out
     assert cli.authenticate("faruk", PW) is not None
+

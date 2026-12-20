@@ -12,6 +12,7 @@ import hmac
 import secrets
 import sqlite3
 import sys
+import threading
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,20 +28,25 @@ MAX_USERNAME_LENGTH = 64
 SESSION_LIFETIME = timedelta(days=30)
 TOUCH_EVERY = timedelta(minutes=5)
 
-_SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _DKLEN = 2**14, 8, 1, 32
+SCRYPT_N = 2**16  # 128 · r · N bytes: 64 MiB per hash
+_SCRYPT_R, _SCRYPT_P, _DKLEN = 8, 1, 32
+_SCRYPT_MAXMEM = 256 * 1024 * 1024  # room for N = 2^17; a hash asking for more fails to verify
+_SCRYPT_SLOTS = threading.BoundedSemaphore(2)  # a burst of logins must not fill the server's memory
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    return hashlib.scrypt(
-        unicodedata.normalize("NFC", password).encode(), salt=salt, n=n, r=r, p=p, dklen=_DKLEN, maxmem=64 * 1024 * 1024
-    )
+    with _SCRYPT_SLOTS:
+        return hashlib.scrypt(
+            unicodedata.normalize("NFC", password).encode(), salt=salt, n=n, r=r, p=p, dklen=_DKLEN,
+            maxmem=_SCRYPT_MAXMEM,
+        )
 
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = _scrypt(password, salt, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P)
+    digest = _scrypt(password, salt, SCRYPT_N, _SCRYPT_R, _SCRYPT_P)
     b64 = lambda raw: base64.b64encode(raw).decode()  # noqa: E731
-    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${b64(salt)}${b64(digest)}"
+    return f"scrypt${SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${b64(salt)}${b64(digest)}"
 
 
 def verify_password(password: str, stored: str) -> bool:
@@ -53,6 +59,11 @@ def verify_password(password: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def needs_rehash(stored: str) -> bool:
+    """True if `stored` was not made with the current scrypt parameters."""
+    return stored.split("$")[:4] != ["scrypt", str(SCRYPT_N), str(_SCRYPT_R), str(_SCRYPT_P)]
 
 
 # Checked for unknown names so that the response time does not reveal which names exist.
@@ -128,6 +139,9 @@ class UserStore:
             return None
         if not verify_password(password, row["password_hash"]):
             return None
+        if needs_rehash(row["password_hash"]):
+            with self.db.connect() as conn:
+                conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), row["id"]))
         return User(row["id"], row["username"])
 
     def set_password(self, user_id: int, password: str, keep_token: str | None = None) -> None:

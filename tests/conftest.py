@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from visuai_atelier import users
 from visuai_atelier.config import Settings
 from visuai_atelier.main import create_app
 
@@ -44,6 +45,13 @@ def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Set
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+@pytest.fixture(autouse=True)
+def fast_scrypt(request, monkeypatch):
+    """Hash with a small scrypt cost; a test marked real_scrypt keeps the production value."""
+    if request.node.get_closest_marker("real_scrypt") is None:
+        monkeypatch.setattr(users, "SCRYPT_N", 2**10)
 
 
 @pytest.fixture
