@@ -7,8 +7,8 @@ from visuai_atelier.jobs import JobService
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi import mcp as mcp_module
-from visuai_atelier.reapi.client import TaskState
-from visuai_atelier.reapi.services import apply_reapi_config, build_reapi
+from visuai_atelier.services import TaskState
+from visuai_atelier.connections import apply_config, build_reapi
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig, save_reapi_config
 
 from .conftest import make_settings, signed_in
@@ -47,7 +47,7 @@ def project(settings):
 
 
 def test_app_without_key_has_job_service_without_client(client):
-    assert client.app.state.jobs.client is None and client.app.state.mcp is None
+    assert client.app.state.jobs.clients["reapi"] is None and client.app.state.accounts["reapi"] is None
 
 
 def test_build_reapi_without_key():
@@ -58,9 +58,9 @@ def test_key_from_env_reaches_the_factory(tmp_path, clock):
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
     settings = make_settings(tmp_path, reapi_api_key="sk-test12345")
-    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         assert seen[0].api_key == "sk-test12345"
-        assert isinstance(client.app.state.jobs.client, FakeClient)
+        assert isinstance(client.app.state.jobs.clients["reapi"], FakeClient)
 
 
 def test_key_in_database_reaches_the_factory(tmp_path, clock):
@@ -70,44 +70,44 @@ def test_key_in_database_reaches_the_factory(tmp_path, clock):
     save_reapi_config(database, "sk-stored-1234", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    with signed_in(create_app(settings, clock, reapi_factory=factory)):
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})):
         assert seen[0].api_key == "sk-stored-1234"
 
 
 def test_apply_swaps_clients_and_resets_balance(tmp_path, clock):
     old_client, old_mcp = Closable(), FakeMcp()
     new_client, new_mcp = Closable(), FakeMcp()
-    app = create_app(make_settings(tmp_path), clock, reapi_client=old_client, mcp=old_mcp,
-                     reapi_factory=lambda cfg: (new_client, new_mcp))
-    app.state.balance_cache.update(at=clock(), value=5)
-    assert apply_reapi_config(app, config()) is False
-    assert app.state.jobs.client is new_client and app.state.mcp is new_mcp
-    assert app.state.balance_cache == {"at": None, "value": None}
-    assert old_client in app.state.retired_reapi and old_mcp in app.state.retired_reapi
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (old_client, old_mcp)},
+                     factories={"reapi": lambda cfg: (new_client, new_mcp)})
+    app.state.balance_cache.update(reapi=(clock(), 5), kie=(clock(), 7))
+    assert apply_config(app, "reapi", config()) is False
+    assert app.state.jobs.clients["reapi"] is new_client and app.state.accounts["reapi"] is new_mcp
+    assert set(app.state.balance_cache) == {"kie"}
+    assert old_client in app.state.retired_clients and old_mcp in app.state.retired_clients
     assert not old_client.closed  # a worker may still use it
 
 
 def test_apply_reports_first_key(tmp_path, clock):
     new_client = Closable()
-    app = create_app(make_settings(tmp_path), clock, reapi_factory=lambda cfg: (new_client, FakeMcp()) if cfg.has_key else (None, None))
-    assert app.state.jobs.client is None
-    assert apply_reapi_config(app, config()) is True
-    assert app.state.jobs.client is new_client
+    app = create_app(make_settings(tmp_path), clock, factories={"reapi": lambda cfg: (new_client, FakeMcp()) if cfg.has_key else (None, None)})
+    assert app.state.jobs.clients["reapi"] is None
+    assert apply_config(app, "reapi", config()) is True
+    assert app.state.jobs.clients["reapi"] is new_client
 
 
 def test_apply_removing_key_clears_client(tmp_path, clock):
-    app = create_app(make_settings(tmp_path), clock, reapi_client=FakeClient(), mcp=FakeMcp(),
-                     reapi_factory=lambda cfg: (None, None))
-    assert apply_reapi_config(app, config("")) is False
-    assert app.state.jobs.client is None and app.state.mcp is None
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (FakeClient(), FakeMcp())},
+                     factories={"reapi": lambda cfg: (None, None)})
+    assert apply_config(app, "reapi", config("")) is False
+    assert app.state.jobs.clients["reapi"] is None and app.state.accounts["reapi"] is None
 
 
 def test_retired_clients_closed_on_shutdown(tmp_path, clock):
     old, new = Closable(), Closable()
-    app = create_app(make_settings(tmp_path), clock, reapi_client=old, mcp=FakeMcp(),
-                     reapi_factory=lambda cfg: (new, FakeMcp()))
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (old, FakeMcp())},
+                     factories={"reapi": lambda cfg: (new, FakeMcp())})
     with signed_in(app):
-        apply_reapi_config(app, config())
+        apply_config(app, "reapi", config())
         assert not old.closed
     assert old.closed
 
@@ -115,8 +115,8 @@ def test_retired_clients_closed_on_shutdown(tmp_path, clock):
 def test_running_job_polls_with_the_new_client(settings, db, project, clock):
     a = FakeClient(states=[TaskState("processing", [], 0)])
     b = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    service = JobService(settings, db, FakeHandover(clock), a, clock,
-                         sleep=lambda _: setattr(service, "client", b))
+    service = JobService(settings, db, FakeHandover(clock), {"reapi": a}, clock,
+                         sleep=lambda _: service.clients.update(reapi=b))
     job_id = service.create_job(request(), "tok")
     service.run_job(job_id)
     assert service.get_job(job_id)["status"] == "completed" and b.polls
@@ -174,27 +174,20 @@ def test_mcp_command_without_key(monkeypatch, tmp_path):
 
 def test_factory_built_objects_closed_on_shutdown_but_injected_not(tmp_path, clock):
     built, built_mcp = Closable(), Closable()
-    app = create_app(make_settings(tmp_path), clock, reapi_factory=lambda cfg: (built, built_mcp))
+    app = create_app(make_settings(tmp_path), clock, factories={"reapi": lambda cfg: (built, built_mcp)})
     with signed_in(app):
         pass
     assert built.closed and built_mcp.closed
     injected, injected_mcp = Closable(), Closable()
     (tmp_path / "b").mkdir()
-    app = create_app(make_settings((tmp_path / "b").resolve()), clock, reapi_client=injected, mcp=injected_mcp)
+    app = create_app(make_settings((tmp_path / "b").resolve()), clock, connections={"reapi": (injected, injected_mcp)})
     with signed_in(app):
         pass
     assert not injected.closed and not injected_mcp.closed
 
 
-def test_partial_injection_closes_the_discarded_factory_object(tmp_path, clock):
-    built, built_mcp = Closable(), Closable()
-    injected = Closable()
-    create_app(make_settings(tmp_path), clock, reapi_client=injected, reapi_factory=lambda cfg: (built, built_mcp))
-    assert built.closed and not built_mcp.closed
-
-
 def test_key_removed_before_sending_fails_the_job_unsent(settings, db, project, handover, clock):
-    service = JobService(settings, db, handover, None, clock, sleep=lambda s: clock.advance(seconds=s))
+    service = JobService(settings, db, handover, {}, clock, sleep=lambda s: clock.advance(seconds=s))
     job_id = service.create_job(request(), "tok")
     service.run_job(job_id)
     job = service.get_job(job_id)
@@ -209,9 +202,9 @@ def test_key_removed_while_polling_waits_for_a_client(settings, db, project, han
     def sleep(seconds):
         clock.advance(seconds=seconds)
         calls.append(seconds)
-        service.client = None if len(calls) == 1 else second
+        service.clients["reapi"] = None if len(calls) == 1 else second
 
-    service = JobService(settings, db, handover, first, clock, sleep=sleep)
+    service = JobService(settings, db, handover, {"reapi": first}, clock, sleep=sleep)
     job_id = service.create_job(request(), "tok")
     service.run_job(job_id)
     assert service.get_job(job_id)["status"] == "completed"

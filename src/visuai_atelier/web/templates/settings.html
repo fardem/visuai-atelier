@@ -7,41 +7,27 @@
 <div class="settings">
 
 <h2 class="settings-group">{{ t('settings.group.connection') }}</h2>
-<section class="card" id="reapi">
-  <h3>{{ t('settings.reapi.title') }}</h3>
-  {% if env_leftovers %}<p class="notice">{{ t('settings.reapi.env_leftovers', names=env_leftovers | join(', ')) }}</p>{% endif %}
-  {% if active_jobs == 1 %}<p class="notice">{{ t('settings.reapi.job_running') }}</p>
-  {% elif active_jobs %}<p class="notice">{{ t('settings.reapi.jobs_running', n=active_jobs) }}</p>{% endif %}
-  {% if reapi_error %}<p class="error" role="alert">{{ t(reapi_error) }}</p>{% endif %}
-  {% if reapi_saved %}<p class="notice is-ok" role="status">{{ t('settings.reapi.saved') }}</p>{% endif %}
-  <form id="remove-key" method="post" action="/settings/reapi" data-confirm="{{ t('settings.reapi.remove_confirm') }}" data-confirm-yes="{{ t('settings.reapi.remove') }}">
-    <input type="hidden" name="remove_key" value="1">
-  </form>
-  <form class="form-grid" method="post" action="/settings/reapi">
-    <span class="form-label">{{ t('settings.reapi.key') }}</span>
-    <div class="field-row">
-      {% if reapi.has_key %}
-      <span class="key-value mono">{{ reapi.masked_key }}</span>
-      <button type="submit" form="remove-key" class="btn btn-danger">{{ t('settings.reapi.remove') }}</button>
-      {% else %}
-      <span class="key-value muted">{{ t('settings.reapi.no_key') }}</span>
-      {% endif %}
-    </div>
-    <label class="form-label" for="api_key">{{ t('settings.reapi.new_key') }}</label>
-    <input type="password" name="api_key" autocomplete="new-password" id="api_key" spellcheck="false" autocapitalize="none" placeholder="{{ t('settings.reapi.new_key_hint') }}">
-    {% for field, label in (('base_url', t('settings.reapi.base_url')), ('mcp_url', t('settings.reapi.mcp_url'))) %}
-    <label class="form-label" for="{{ field }}">{{ label }}</label>
-    <div class="field-row">
-      <input type="url" name="{{ field }}" id="{{ field }}" value="{{ reapi_form[field] }}" required spellcheck="false" autocapitalize="none"{% if url_errors.get(field) %} aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
-      <button type="button" class="btn" data-default-for="{{ field }}" data-default="{{ reapi_defaults[field] }}">{{ t('settings.reapi.default') }}</button>
-    </div>
-    {% if url_errors.get(field) %}<p class="error form-wide field-error" id="{{ field }}-error">{{ t(url_errors.get(field)) }}</p>{% endif %}
+{% for card in service_cards %}{% include "_service_card.html" %}
+{% endfor %}
+<section class="card" id="service-choice">
+  <h3>{{ t('settings.choice.title') }}</h3>
+  {% if choice_saved %}<p class="notice is-ok" role="status">{{ t('settings.choice.saved') }}</p>{% endif %}
+  <form class="form-grid" method="post" action="/settings/services/choice">
+    <label class="form-label" for="default-service">{{ t('settings.choice.default') }}</label>
+    <select name="default" id="default-service">
+      {% for key, label in service_labels.items() %}<option value="{{ key }}"{% if key == default_service %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% for group, group_label in model_groups %}
+    <label class="form-label" for="group-{{ group }}">{{ group_label }}</label>
+    <select name="group-{{ group }}" id="group-{{ group }}">
+      <option value="">{{ t('settings.choice.use_default') }}</option>
+      {% for key, label in service_labels.items() %}<option value="{{ key }}"{% if group_services[group] == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
     {% endfor %}
+    <p class="muted form-wide">{{ t('settings.choice.hint') }}</p>
     <div class="form-actions form-wide">
-      <button type="submit" class="btn btn-primary">{{ t('settings.reapi.save') }}</button>
-      <button type="button" class="btn" hx-post="/settings/reapi/test" hx-include="closest form" hx-target="#reapi-test" hx-disabled-elt="this">{{ t('settings.reapi.test') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('settings.service.save') }}</button>
     </div>
-    <div id="reapi-test" class="form-wide" aria-live="polite">{% include "_reapi_test.html" %}</div>
   </form>
 </section>
 

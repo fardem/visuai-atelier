@@ -1,1 +1,4 @@
-<span class="balance-label">{{ t('header.balance') }}</span> {% if balance is not none %}<b>{{ balance }}</b><span class="balance-usd"> · {{ balance | usd(2) }}</span>{% else %}<b>—</b>{% endif %}
+<span class="balance-label">{{ t('header.balance') }}</span>
+{% for label, amount in balances %}<span class="balance-service">{{ label }} <b>{% if amount is not none %}{{ amount | usd(2) }}{% else %}—{% endif %}</b></span>
+{% else %}<b>—</b>
+{% endfor %}

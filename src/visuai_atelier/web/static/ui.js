@@ -25,7 +25,7 @@
     }
     var name = chip.getAttribute("data-chip") || radios[0].name;
     return Array.prototype.filter.call(radios, function (radio) {
-      return radio.name === name;
+      return radio.name === name && !radio.disabled;
     });
   }
 

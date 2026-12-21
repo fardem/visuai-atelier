@@ -73,7 +73,7 @@ def web(tmp_path, clock, factory):
     """Signed in, with STORED_KEY in the database."""
     settings = make_settings(tmp_path)
     save_reapi_config(database(settings), STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         yield client
 
 
@@ -98,37 +98,37 @@ def test_only_the_masked_key_is_shown(web):
 
 
 def test_new_key_applies_without_restart(tmp_path, clock, factory):
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        assert client.app.state.jobs.client is None
-        response = client.post("/settings/reapi", data={"api_key": " sk-new-key-5678 ", **FORM})
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        assert client.app.state.jobs.clients["reapi"] is None
+        response = client.post("/settings/services/reapi", data={"api_key": " sk-new-key-5678 ", **FORM})
         assert response.status_code == 200
         new_client, new_mcp = factory.built[-1]
-        assert client.app.state.jobs.client is new_client and client.app.state.mcp is new_mcp
+        assert client.app.state.jobs.clients["reapi"] is new_client and client.app.state.accounts["reapi"] is new_mcp
         assert stored(client).api_key == "sk-new-key-5678"
         assert "Saved" in response.text
-        assert "Connected: 4321 credits ($4.32)" in response.text
+        assert "Connected: balance $4.32" in response.text
         assert "••••5678" in response.text and "sk-new-key" not in response.text
 
 
 def test_failed_check_after_saving_keeps_the_new_key(web, factory):
     factory.error = McpError("MCP HTTP 401")
-    response = web.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM})
+    response = web.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM})
     assert response.status_code == 200
     assert "Saved" in response.text and "No connection: MCP HTTP 401" in response.text
     assert stored(web).api_key == "sk-new-key-5678"
-    assert web.app.state.jobs.client is factory.built[-1][0]
+    assert web.app.state.jobs.clients["reapi"] is factory.built[-1][0]
 
 
 def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
     resumed = threading.Event()
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        client.app.state.jobs.resume_pending = resumed.set
-        assert client.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
+        assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
 
 
 def test_empty_key_field_keeps_the_key(web, factory):
-    response = web.post("/settings/reapi", data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
+    response = web.post("/settings/services/reapi", data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
     assert response.status_code == 200
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, "https://proxy.example.com/mcp")
     assert factory.configs[-1] == stored(web)
@@ -138,20 +138,20 @@ def test_empty_key_field_keeps_the_key(web, factory):
 
 def test_remove_key_refused_while_a_job_runs(web):
     running_jobs(web, 1)
-    before = web.app.state.jobs.client
-    response = web.post("/settings/reapi", data={"remove_key": "1"})
+    before = web.app.state.jobs.clients["reapi"]
+    response = web.post("/settings/services/reapi", data={"remove_key": "1"})
     assert response.status_code == 409
     assert "The key cannot be removed while jobs are running." in response.text
     assert stored(web).api_key == STORED_KEY
-    assert web.app.state.jobs.client is before
+    assert web.app.state.jobs.clients["reapi"] is before
 
 
 def test_remove_key(web):
     create_project(web.app.state.settings, "Film")
-    response = web.post("/settings/reapi", data={"remove_key": "1"})
+    response = web.post("/settings/services/reapi", data={"remove_key": "1"})
     assert response.status_code == 200
     assert stored(web) == ReapiConfig("", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    assert web.app.state.jobs.client is None and web.app.state.mcp is None
+    assert web.app.state.jobs.clients["reapi"] is None and web.app.state.accounts["reapi"] is None
     assert "No key" in response.text
     assert "Generating is not configured" in web.get("/projects/Film/generate").text
 
@@ -165,7 +165,7 @@ def test_remove_form_asks_first(web):
 def test_bad_address_is_not_saved(web, factory):
     built = len(factory.configs)
     data = {"api_key": "sk-other-9999", "base_url": "http://api.reapi.ai/v1", "mcp_url": DEFAULT_MCP_URL}
-    response = web.post("/settings/reapi", data=data)
+    response = web.post("/settings/services/reapi", data=data)
     assert response.status_code == 400
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     assert len(factory.configs) == built
@@ -175,24 +175,24 @@ def test_bad_address_is_not_saved(web, factory):
 
 
 def test_connection_test_uses_unsaved_values(web, factory):
-    before = web.app.state.jobs.client
+    before = web.app.state.jobs.clients["reapi"]
     data = {"api_key": "sk-trial-0000", "base_url": "https://proxy.example.com/v1",
             "mcp_url": "https://proxy.example.com/mcp"}
-    response = web.post("/settings/reapi/test", data=data)
+    response = web.post("/settings/services/reapi/test", data=data)
     assert response.status_code == 200
     assert factory.configs[-1] == ReapiConfig("sk-trial-0000", "https://proxy.example.com/v1",
                                               "https://proxy.example.com/mcp")
-    assert "Connected: 4321 credits ($4.32)" in response.text
+    assert "Connected: balance $4.32" in response.text
     assert factory.built[-1][1].closed
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    assert web.app.state.jobs.client is before
-    web.post("/settings/reapi/test", data={"api_key": "", **FORM})
+    assert web.app.state.jobs.clients["reapi"] is before
+    web.post("/settings/services/reapi/test", data={"api_key": "", **FORM})
     assert factory.configs[-1].api_key == STORED_KEY
 
 
 def test_connection_test_failure(web, factory):
     factory.error = McpError("MCP HTTP 401")
-    response = web.post("/settings/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
+    response = web.post("/settings/services/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
     assert response.status_code == 200
     assert "No connection: MCP HTTP 401" in response.text
     assert "sk-wrong" not in response.text
@@ -202,21 +202,21 @@ def test_connection_test_failure(web, factory):
 
 def test_connection_test_hides_a_quoted_key(web, factory):
     factory.error = McpError("MCP error 401: invalid key sk-wrong-4444")
-    response = web.post("/settings/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
+    response = web.post("/settings/services/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
     assert "invalid key" in response.text and "sk-wrong" not in response.text
 
 
 def test_connection_test_checks_the_addresses(web, factory):
     built = len(factory.configs)
-    response = web.post("/settings/reapi/test", data={**FORM, "mcp_url": "https://192.168.1.5/mcp"})
+    response = web.post("/settings/services/reapi/test", data={**FORM, "mcp_url": "https://192.168.1.5/mcp"})
     assert response.status_code == 200
     assert "MCP address: The address must start with https://" in response.text
     assert len(factory.configs) == built
 
 
 def test_connection_test_without_key(tmp_path, clock, factory):
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        response = client.post("/settings/reapi/test", data={"api_key": "", **FORM})
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        response = client.post("/settings/services/reapi/test", data={"api_key": "", **FORM})
     assert response.status_code == 200
     assert "No key" in response.text
     assert all(not config.has_key for config in factory.configs)
@@ -224,7 +224,7 @@ def test_connection_test_without_key(tmp_path, clock, factory):
 
 def test_env_leftover_notice(tmp_path, clock, factory):
     settings = make_settings(tmp_path, reapi_api_key="sk-env-12345678")
-    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         page = client.get("/settings").text
     assert "Still set in .env: REAPI_API_KEY." in page
     assert "sk-env" not in page

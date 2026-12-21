@@ -159,6 +159,31 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX recovery_codes_user ON recovery_codes (user_id);
     """,
+    # 7: the service of a job; costs in micro-USD (one reAPI credit is 1000), task ids unique per service,
+    # NULL for an image that the service refused
+    """
+    ALTER TABLE jobs ADD COLUMN service TEXT NOT NULL DEFAULT 'reapi';
+    ALTER TABLE jobs RENAME COLUMN estimated_credits TO estimated_cost;
+    ALTER TABLE jobs RENAME COLUMN credits TO cost;
+    UPDATE jobs SET estimated_cost = estimated_cost * 1000, cost = cost * 1000;
+    CREATE TABLE job_tasks_new (
+        job_id TEXT NOT NULL REFERENCES jobs (id),
+        service TEXT NOT NULL,
+        task_id TEXT,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        cost INTEGER,
+        error_code INTEGER,
+        error_message TEXT,
+        request_id TEXT,
+        UNIQUE (service, task_id)
+    );
+    INSERT INTO job_tasks_new SELECT job_id, 'reapi', reapi_task_id, payload_json, status, credits * 1000,
+        error_code, error_message, request_id FROM job_tasks ORDER BY rowid;
+    DROP TABLE job_tasks;
+    ALTER TABLE job_tasks_new RENAME TO job_tasks;
+    CREATE INDEX job_tasks_job ON job_tasks (job_id);
+    """,
 ]
 
 

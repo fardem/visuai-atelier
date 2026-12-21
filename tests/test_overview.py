@@ -129,7 +129,7 @@ def web(tmp_path, clock):
     film = create_project(settings, "Film")
     create_project(settings, "Other")
     add(film, "Images/a.png", 100)
-    app = create_app(settings, clock, reapi_client=FakeClient(), mcp=FakeMcp())
+    app = create_app(settings, clock, connections={"reapi": (FakeClient(), FakeMcp())})
     app.state.jobs.run_job = lambda job_id: None  # the job stays queued
     with signed_in(app) as client:
         client.post("/projects/Film/select")
@@ -201,7 +201,7 @@ def test_inbox_forgets_the_summary(web, action, data):
 
 def test_stored_result_forgets_the_summary(settings, clock):
     create_project(settings, "Film")
-    app = create_app(settings, clock, reapi_client=FakeClient())
+    app = create_app(settings, clock, connections={"reapi": (FakeClient(), None)})
     state = app.state
     state.jobs.sleep = lambda seconds: None
     job_id = state.jobs.create_job(request(), "tok-1")

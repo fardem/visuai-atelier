@@ -6,11 +6,12 @@
     <span class="status-chip status-{{ job.status }}">{{ t(status_key) }}</span>
     <time class="job-time mono" datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }}</time>
     <span class="job-model mono">{{ job.model_id }}</span>
+    <span class="job-service">{{ job.service | service_label }}</span>
     <span class="job-count">{% if job.count == 1 %}{{ t('jobs.image') }}{% else %}{{ t('jobs.images', count=job.count) }}{% endif %}</span>
     <span class="job-prompt">{{ job.prompt | truncate(120) }}</span>
-    {% if job.credits is not none %}<span class="job-credits">{{ job.credits | grouped }} {{ t('credits') }}</span>
-    {% elif job.estimated_credits is not none %}<span class="job-credits muted" title="{{ t('job.estimate') }}">~{{ job.estimated_credits | grouped }} {{ t('credits') }}</span>
-    {% else %}<span class="job-credits muted">—</span>{% endif %}
+    {% if job.cost is not none %}<span class="job-cost">{{ job.cost | usd(3) }}</span>
+    {% elif job.estimated_cost is not none %}<span class="job-cost muted" title="{{ t('job.estimate') }}">~{{ job.estimated_cost | usd(3) }}</span>
+    {% else %}<span class="job-cost muted">—</span>{% endif %}
   </a>
   {% endfor %}
 </div>

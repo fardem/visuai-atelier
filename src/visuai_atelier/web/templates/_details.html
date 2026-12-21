@@ -30,10 +30,13 @@
     {% if meta %}
     <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
     <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
-    <dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>
+    {% if meta.service %}<dt>{{ t('generate.service') }}</dt><dd>{{ meta.service | service_label }}</dd>{% endif %}
+    {% if meta.service != 'kie' %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
     {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
     {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{{ meta.aspect }} · {{ meta.tier }}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
-    {% if meta.credits is defined and meta.credits is not none %}<dt>{{ t('details.credits') }}</dt><dd>{{ meta.credits }}</dd>{% endif %}
+    {# a description without a service is from reAPI, whose credit is 1000 micro-USD #}
+    {% set cost = meta.cost_usd * 1000000 if meta.cost_usd is number else meta.credits * 1000 if not meta.service and meta.credits is number else none %}
+    {% if cost is not none %}<dt>{{ t('job.cost') }}</dt><dd>{{ cost | usd(3) }}</dd>{% endif %}
     {% if meta.references %}
     <dt>{{ t('details.references') }}</dt>
     <dd class="details-refs">

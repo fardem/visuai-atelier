@@ -22,7 +22,8 @@
       <span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>
       <span class="chip"><span class="chip-value">{{ job.tier }}</span><span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span></span>
       <span class="chip"><span class="chip-label">{{ t('generate.count') }}</span><span class="chip-value">{{ job.count }}</span></span>
-      <span class="chip"><span class="chip-label">{{ t('generate.channel') }}</span><span class="chip-value">{{ job.channel }}</span></span>
+      <span class="chip"><span class="chip-label">{{ t('generate.service') }}</span><span class="chip-value">{{ job.service | service_label }}</span></span>
+      {% if job.service == 'reapi' %}<span class="chip"><span class="chip-label">{{ t('generate.channel') }}</span><span class="chip-value">{{ job.channel }}</span></span>{% endif %}
       {% for name, value in job.options.items() %}{% set label_key = 'generate.' ~ name %}
       <span class="chip"><span class="chip-label">{{ t(label_key) }}</span><span class="chip-value">{{ value }}</span></span>
       {% endfor %}

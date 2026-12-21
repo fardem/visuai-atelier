@@ -5,11 +5,12 @@
     <span class="status-chip status-{{ job.status }}">{{ t(status_key) }}</span>
     {% if not final and job.count > 1 %}<span class="job-progress mono">{{ job.results | length }} / {{ job.count }}</span>{% endif %}
     <span class="mono">{{ job.model_id }}</span>
+    <span>{{ job.service | service_label }}</span>
     <time datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }} UTC</time>
-    {% if job.credits is not none %}<span title="{{ t('job.credits') }}">{{ job.credits | grouped }} {{ t('credits') }} · {{ job.credits | usd(3) }}</span>
-    {% elif job.estimated_credits is not none %}<span class="muted">{{ t('job.estimate') }} ~{{ job.estimated_credits | grouped }} {{ t('credits') }} · {{ job.estimated_credits | usd(3) }}</span>{% endif %}
+    {% if job.cost is not none %}<span title="{{ t('job.cost') }}">{{ job.cost | usd(3) }}</span>
+    {% elif job.estimated_cost is not none %}<span class="muted">{{ t('job.estimate') }} ~{{ job.estimated_cost | usd(3) }}</span>{% endif %}
   </header>
-  {% if job.status == 'unknown' %}<p class="error">{{ t('job.unknown_hint') }}</p>{% endif %}
+  {% if job.status == 'unknown' %}<p class="error">{{ t('job.unknown_hint', service=job.service | service_label) }}</p>{% endif %}
   {% if job.error_code or job.error_message %}
   <p class="error" role="alert">
     {% if partly_failed %}{{ t('job.partly_failed', failed=partly_failed[0], total=partly_failed[1]) }}{% if job.error_code or partly_failed[2] %}<br>{% endif %}{% endif %}
@@ -20,7 +21,7 @@
   {% if can_recheck %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck">
     <button type="submit" class="btn">{{ t('job.recheck') }}</button>
-    <span class="muted">{{ t('job.recheck_hint') }}</span>
+    <span class="muted">{{ t('job.recheck_hint', service=job.service | service_label) }}</span>
   </form>
   {% endif %}
   {% if job.results %}

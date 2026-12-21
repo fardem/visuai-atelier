@@ -840,12 +840,15 @@
     }
   }
 
+  // The service is chosen anew from the settings each time, so the draft leaves it out.
+  var NOT_IN_DRAFT = ["service", "service_for", "estimated_cost"];
+
   function chipFields() {
     var fields = {};
     ["model-row", "image-row"].forEach(function (id) {
       var part = document.getElementById(id);
       Array.prototype.forEach.call(part ? part.querySelectorAll("input[name]") : [], function (input) {
-        if (input.name !== "estimated_credits" && (input.type !== "radio" || input.checked)) {
+        if (NOT_IN_DRAFT.indexOf(input.name) < 0 && (input.type !== "radio" || input.checked)) {
           fields[input.name] = input.value;
         }
       });

@@ -1,4 +1,6 @@
-{% if credits is not none %}<span>≈ {{ credits }} {{ t('credits') }} · {{ credits | usd(3) }}</span>
+{% if cost is not none %}<span>≈ {{ cost | usd(3) }}</span>
 {% if size %}<span class="muted">{{ size[0] }} × {{ size[1] }} × {{ size[2] }}</span>{% endif %}
-<input type="hidden" name="estimated_credits" value="{{ credits }}">{% else %}<span class="muted">{{ t('generate.price_unknown') }}</span>
-<input type="hidden" name="estimated_credits" value="">{% endif %}
+<input type="hidden" name="estimated_cost" value="{{ cost }}">{% else %}<span class="muted">{{ t('generate.price_unknown') }}</span>
+<input type="hidden" name="estimated_cost" value="">{% endif %}
+{% for key, amount in service_costs.items() %}<small id="service-price-{{ key }}" hx-swap-oob="true">{% if amount is not none %}≈ {{ amount | usd(3) }}{% else %}—{% endif %}</small>
+{% endfor %}

@@ -11,7 +11,7 @@ from visuai_atelier.reapi.settings import (
     import_reapi_from_env,
     load_reapi_config,
     save_reapi_config,
-    validate_reapi_url,
+    validate_service_url,
 )
 
 
@@ -78,14 +78,14 @@ def test_secret_and_has_key():
     "https://[fc00::1]/v1", "https://[2001:db8::1]/v1", "https://198.18.0.1/v1"])
 def test_unsafe_addresses_refused(url):
     with pytest.raises(UserError) as error:
-        validate_reapi_url(url)
-    assert error.value.key == "settings.reapi.error.url"
+        validate_service_url(url)
+    assert error.value.key == "settings.service.error.url"
 
 
 def test_public_ip_literal_allowed():
-    assert validate_reapi_url("https://8.8.8.8/v1") == "https://8.8.8.8/v1"
-    assert validate_reapi_url("https://100.128.0.1/v1") == "https://100.128.0.1/v1"  # just past carrier NAT
-    assert validate_reapi_url("https://[2606:4700::1111]/v1") == "https://[2606:4700::1111]/v1"
+    assert validate_service_url("https://8.8.8.8/v1") == "https://8.8.8.8/v1"
+    assert validate_service_url("https://100.128.0.1/v1") == "https://100.128.0.1/v1"  # just past carrier NAT
+    assert validate_service_url("https://[2606:4700::1111]/v1") == "https://[2606:4700::1111]/v1"
 
 
 def test_key_stays_out_of_the_repr():
@@ -95,7 +95,7 @@ def test_key_stays_out_of_the_repr():
 
 
 def test_address_is_trimmed():
-    assert validate_reapi_url(" https://api.reapi.ai/v1/ ") == "https://api.reapi.ai/v1"
+    assert validate_service_url(" https://api.reapi.ai/v1/ ") == "https://api.reapi.ai/v1"
 
 
 def test_save_keeps_key_when_none(db):

@@ -17,11 +17,12 @@ from pydantic import SecretStr
 
 from .. import __version__
 from ..config import load_settings
+from ..services import AccountError
 
 PROTOCOL_VERSION = "2025-06-18"
 
 
-class McpError(Exception):
+class McpError(AccountError):
     pass
 
 

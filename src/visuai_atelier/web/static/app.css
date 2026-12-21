@@ -1501,6 +1501,10 @@ a.brand:hover {
   border-radius: 999px;
 }
 
+.balance-service + .balance-service {
+  margin-left: 0.6rem;
+}
+
 .balance b {
   font-weight: 600;
   color: var(--accent);
@@ -2141,6 +2145,14 @@ label.check {
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--status-danger);
+}
+
+#model-row:has(> .job-note) {
+  flex-wrap: wrap;
+}
+
+#model-row > .job-note {
+  flex: 1 1 100%;
 }
 
 .job-body > .job-note {
@@ -2934,7 +2946,7 @@ body.ref-dragging * {
 
 .job-list .job-row {
   display: grid;
-  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 5.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 3.5rem 5.5rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.9rem;
   padding: 0.6rem 0.9rem;
@@ -2980,20 +2992,20 @@ body.ref-dragging * {
 }
 
 .job-count,
-.job-credits {
+.job-cost {
   white-space: nowrap;
 }
 
-.job-credits {
+.job-cost {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-/* below 900 px a row takes three lines: status, time and credits; the prompt; model and count */
+/* below 900 px a row takes three lines: status, time and cost; the prompt; model, service and count */
 @media (max-width: 899px) {
   .job-list .job-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "status time credits" "prompt prompt prompt" "model model count";
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "status time cost cost" "prompt prompt prompt prompt" "model model service count";
     gap: 0.3rem 0.75rem;
     padding: 0.65rem 0.8rem;
   }
@@ -3007,8 +3019,8 @@ body.ref-dragging * {
     color: var(--text-muted);
   }
 
-  .job-credits {
-    grid-area: credits;
+  .job-cost {
+    grid-area: cost;
   }
 
   .job-prompt {
@@ -3021,6 +3033,12 @@ body.ref-dragging * {
     color: var(--text-muted);
   }
 
+  .job-service {
+    grid-area: service;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+
   .job-count {
     grid-area: count;
     font-size: 12.5px;
@@ -3028,10 +3046,10 @@ body.ref-dragging * {
   }
 }
 
-/* Costs: three cards above the table */
+/* Costs: cards above the table */
 .cost-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 0.75rem;
   max-width: 900px;
   margin-bottom: 1.25rem;
@@ -3048,22 +3066,11 @@ body.ref-dragging * {
   color: var(--text-muted);
 }
 
-.cost-credits {
+.cost-amount {
   margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.cost-credits b {
   font: 600 24px/1.2 var(--font-display);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
-}
-
-.cost-usd {
-  margin: 0.15rem 0 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
 }
 
 tr.total > th {
@@ -4301,8 +4308,7 @@ body.row-dragging * {
   .topbar .brand-name,
   .nav,
   .topbar-tools,
-  .balance-label,
-  .balance-usd {
+  .balance-label {
     display: none;
   }
 
@@ -4323,8 +4329,22 @@ body.row-dragging * {
   }
 
   .balance {
+    display: grid;
     margin-left: 0;
-    padding: 0.22rem 0.55rem;
+    padding: 0.15rem 0.6rem;
+    font-size: 10.5px;
+    line-height: 1.35;
+    border-radius: var(--radius-md);
+  }
+
+  .balance-service {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .balance-service + .balance-service {
+    margin-left: 0;
   }
 
   .tabbar {
@@ -4434,8 +4454,8 @@ body.row-dragging * {
     display: none;
   }
 
-  /* Costs: the three cards stay side by side */
   .cost-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.5rem;
   }
 
@@ -4443,7 +4463,7 @@ body.row-dragging * {
     padding: 0.7rem 0.75rem;
   }
 
-  .cost-credits b {
+  .cost-amount {
     font-size: 19px;
   }
 

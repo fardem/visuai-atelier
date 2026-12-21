@@ -10,7 +10,7 @@ from visuai_atelier.handover import Publication
 from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService
 from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
-from visuai_atelier.reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
+from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
 
 from .conftest import make_settings, signed_in
 
@@ -93,7 +93,7 @@ def handover(clock) -> FakeHandover:
 
 
 def make_service(settings, db, handover, client, clock, **kwargs) -> JobService:
-    return JobService(settings, db, handover, client, clock, sleep=lambda s: clock.advance(seconds=s), **kwargs)
+    return JobService(settings, db, handover, {"reapi": client}, clock, sleep=lambda s: clock.advance(seconds=s), **kwargs)
 
 
 def request(**overrides) -> JobRequest:
@@ -108,7 +108,7 @@ def request(**overrides) -> JobRequest:
         "tier": "Full HD",
         "options": {},
         "count": 1,
-        "estimated_credits": 10,
+        "estimated_cost": 10_000,
     }
     values.update(overrides)
     return JobRequest(**values)
@@ -125,7 +125,7 @@ def test_happy_path_creates_inbox_original_meta(settings, db, project, handover,
     job = run(make_service(settings, db, handover, client, clock))
 
     assert job["status"] == "completed"
-    assert job["credits"] == 10
+    assert job["cost"] == 10_000
     [result] = job["results"]
     with Image.open(project / result["inbox_path"]) as inbox:
         assert (inbox.format, inbox.size) == ("PNG", (1920, 1080))
@@ -134,13 +134,14 @@ def test_happy_path_creates_inbox_original_meta(settings, db, project, handover,
     assert result["inbox_path"].startswith("Inbox/") and result["original_path"].startswith("_original/")
     meta = json.loads((project / result["meta_path"]).read_text("utf-8"))
     assert meta["credits"] == 10
+    assert (meta["service"], meta["cost_usd"], meta["estimated_cost_usd"]) == ("reapi", 0.01, 0.01)
     assert meta["task_id"] == "task_1"
     assert meta["model_id"] == "gpt-image-2.6-sunburst"
     assert meta["channel"] == "standard"
     assert meta["prompt"] == "F1 at the harbour, night"
     assert meta["target_size"] == [1920, 1080]
     assert meta["render_size"] == [1920, 1088]
-    assert meta["estimated_credits"] == 10
+    assert "estimated_credits" not in meta
     assert client.submits[0]["size"] == "1920x1088"
 
 
@@ -152,7 +153,7 @@ def test_status_history_reaches_completed(settings, db, project, handover, clock
     job = service.get_job(job_id)
     assert job["status"] == "completed"
     assert job["finished_at"] is not None
-    assert [t["reapi_task_id"] for t in job["tasks"]] == ["task_1"]
+    assert [t["task_id"] for t in job["tasks"]] == ["task_1"]
 
 
 def test_same_client_token_submits_once(settings, db, project, handover, clock):
@@ -168,8 +169,8 @@ def test_same_client_token_submits_once(settings, db, project, handover, clock):
 
 def test_same_token_same_request_ignores_estimate(settings, db, project, handover, clock):
     service = make_service(settings, db, handover, FakeClient(), clock)
-    first = service.create_job(request(estimated_credits=10), "same")
-    assert service.create_job(request(estimated_credits=None), "same") == first
+    first = service.create_job(request(estimated_cost=10), "same")
+    assert service.create_job(request(estimated_cost=None), "same") == first
 
 
 @pytest.mark.parametrize("change", [{"prompt": "F1 at the harbour, day"}, {"count": 2}, {"variant": "flare"},
@@ -196,19 +197,19 @@ def test_run_job_twice_submits_once(settings, db, project, handover, clock):
 
 
 def test_failed_task_records_error(settings, db, project, handover, clock):
-    error = ReapiError(200, 80006, "Request violates content policy", "req_9")
+    error = ServiceError(200, 80006, "Request violates content policy", "req_9")
     client = FakeClient(states=[TaskState("failed", [], 0, error)])
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
     assert (job["error_code"], job["request_id"]) == (80006, "req_9")
     assert "content policy" in job["error_message"]
-    assert job["credits"] == 0
+    assert job["cost"] == 0
     assert job["results"] == []
     assert list((project / "Inbox").iterdir()) == []
 
 
 def test_submit_error_records_request_id(settings, db, project, handover, clock):
-    client = FakeClient(submit_error=ReapiError(400, 20003, "Invalid parameter value: size", "req_4"))
+    client = FakeClient(submit_error=ServiceError(400, 20003, "Invalid parameter value: size", "req_4"))
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
     assert (job["error_code"], job["request_id"]) == (20003, "req_4")
@@ -223,7 +224,7 @@ def test_unknown_submit_outcome_not_retried(settings, db, project, handover, clo
 
 
 def test_no_auto_retry_on_429(settings, db, project, handover, clock):
-    client = FakeClient(submit_error=ReapiError(429, 50001, "Rate limit exceeded", retry_after=5))
+    client = FakeClient(submit_error=ServiceError(429, 50001, "Rate limit exceeded", retry_after=5))
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
     assert job["error_code"] == 50001
@@ -237,12 +238,12 @@ def test_resume_polls_without_resubmit(settings, db, project, handover, clock):
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (job_id,))
         conn.execute(
-            "INSERT INTO job_tasks (job_id, reapi_task_id, payload_json, status) VALUES (?, 'task_1', '{}', 'processing')",
+            "INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) VALUES (?, 'reapi', 'task_1', '{}', 'processing')",
             (job_id,),
         )
 
     after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    make_service(settings, db, handover, after_restart, clock).resume_pending()
+    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
 
     job = service.get_job(job_id)
     assert job["status"] == "completed"
@@ -256,7 +257,7 @@ def test_submitting_without_task_id_becomes_unknown(settings, db, project, hando
     job_id = service.create_job(request(), "tok")
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
-    service.resume_pending()
+    service.resume_pending("reapi")
     assert service.get_job(job_id)["status"] == "unknown"
 
 
@@ -266,7 +267,7 @@ def test_interrupted_before_submit_becomes_failed(settings, db, project, handove
     job_id = service.create_job(request(), "tok")
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'publishing' WHERE id = ?", (job_id,))
-    service.resume_pending()
+    service.resume_pending("reapi")
     assert service.get_job(job_id)["status"] == "failed"
     assert client.submits == []
 
@@ -350,7 +351,7 @@ def test_create_job_validates_spec_before_anything_runs(settings, db, project, h
 
 
 def test_poll_errors_are_tolerated(settings, db, project, handover, clock):
-    states = [ReapiError(503, None, "unavailable"), TaskState("completed", [f"{CDN}/0.png"], 10)]
+    states = [ServiceError(503, None, "unavailable"), TaskState("completed", [f"{CDN}/0.png"], 10)]
     job = run(make_service(settings, db, handover, FakeClient(states=states), clock))
     assert job["status"] == "completed"
 
@@ -363,18 +364,18 @@ def test_poll_gives_up_as_unknown(settings, db, project, handover, clock):
 
 
 def test_download_failure_marks_failed_with_task_id(settings, db, project, handover, clock):
-    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ReapiError(0, None, "reset"))
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ServiceError(0, None, "reset"))
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
-    assert job["credits"] == 10
+    assert job["cost"] == 10_000
     assert "download" in job["error_message"]
-    assert job["tasks"][0]["reapi_task_id"] == "task_1"
+    assert job["tasks"][0]["task_id"] == "task_1"
 
 
 def test_poll_interval_is_two_seconds(settings, db, project, handover, clock):
     waits: list[float] = []
     client = FakeClient()
-    service = JobService(settings, db, handover, client, clock, sleep=waits.append)
+    service = JobService(settings, db, handover, {"reapi": client}, clock, sleep=waits.append)
     run(service)
     assert waits and all(wait == 2.0 for wait in waits)
 
@@ -388,7 +389,7 @@ def test_write_meta_is_utf8_json(tmp_path):
 
 def test_stop_leaves_job_processing_for_resume(settings, db, project, handover, clock):
     client = FakeClient(states=[TaskState("processing", [], 0)])
-    service = JobService(settings, db, handover, client, clock)
+    service = JobService(settings, db, handover, {"reapi": client}, clock)
     service.sleep = lambda seconds: service.stop()  # shutdown arrives during the first wait
     job = run(service)
     assert job["status"] == "processing"
@@ -399,7 +400,7 @@ def test_stop_leaves_job_processing_for_resume(settings, db, project, handover, 
 def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
     import threading
 
-    service = JobService(settings, db, handover, FakeClient(states=[TaskState("processing", [], 0)]), clock,
+    service = JobService(settings, db, handover, {"reapi": FakeClient(states=[TaskState("processing", [], 0)])}, clock,
                          poll_interval=60)
     job_id = service.create_job(request(), "tok")
     worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
@@ -418,16 +419,16 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()
     create_project(settings, "Film")
-    seed = JobService(settings, db, FakeHandover(clock), FakeClient(), clock)
+    seed = JobService(settings, db, FakeHandover(clock), {"reapi": FakeClient()}, clock)
     job_id = seed.create_job(request(), "tok")
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (job_id,))
         conn.execute(
-            "INSERT INTO job_tasks (job_id, reapi_task_id, payload_json, status) VALUES (?, 'task_1', '{}', 'processing')",
+            "INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) VALUES (?, 'reapi', 'task_1', '{}', 'processing')",
             (job_id,),
         )
     client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    with signed_in(create_app(settings, clock, reapi_client=client)) as test_client:
+    with signed_in(create_app(settings, clock, connections={"reapi": (client, None)})) as test_client:
         jobs = test_client.app.state.jobs
         for _ in range(100):
             if jobs.get_job(job_id)["status"] == "completed":
@@ -439,16 +440,16 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
 
 def test_active_count(settings, db, project, handover, clock):
     service = make_service(settings, db, handover, FakeClient(), clock)
-    assert service.active_count() == 0
+    assert service.active_count("reapi") == 0
     first = service.create_job(request(), "tok-a")
     service.create_job(request(), "tok-b")
-    assert service.active_count() == 2
+    assert service.active_count("reapi") == 2
     service.run_job(first)
-    assert service.active_count() == 1
+    assert service.active_count("reapi") == 1
 
 
 def test_rejected_key_while_polling_stops_at_once(settings, db, project, handover, clock):
-    client = FakeClient(states=[ReapiError(401, 10001, "invalid api key", "req_9")])
+    client = FakeClient(states=[ServiceError(401, 10001, "invalid api key", "req_9")])
     service = make_service(settings, db, handover, client, clock)
     job = run(service)
     assert job["status"] == "unknown"
@@ -458,7 +459,7 @@ def test_rejected_key_while_polling_stops_at_once(settings, db, project, handove
 
 
 def test_recheck_downloads_after_failed_download(settings, db, project, handover, clock):
-    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ReapiError(0, message="reset"))
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ServiceError(0, message="reset"))
     service = make_service(settings, db, handover, client, clock)
     job = run(service)
     assert job["status"] == "failed"
@@ -471,7 +472,7 @@ def test_recheck_downloads_after_failed_download(settings, db, project, handover
 
 
 def test_recheck_polls_unknown_job_again(settings, db, project, handover, clock):
-    client = FakeClient(states=[ReapiError(403, 10002, "forbidden")])
+    client = FakeClient(states=[ServiceError(403, 10002, "forbidden")])
     service = make_service(settings, db, handover, client, clock)
     job = run(service)
     assert job["status"] == "unknown"
@@ -515,7 +516,7 @@ def test_jpeg_result_keeps_original_and_inbox_is_png(settings, db, project, hand
 
 def test_partly_failed_tasks_keep_delivered_images(settings, db, project, handover, clock):
     # GPT Image 2 standard sends one task per image; the second one is blocked.
-    blocked = ReapiError(200, 80006, "content blocked", "req_7")
+    blocked = ServiceError(200, 80006, "content blocked", "req_7")
     client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10), TaskState("failed", [], 0, blocked),
                                 TaskState("completed", [f"{CDN}/2.png"], 10)])
     job = run(make_service(settings, db, handover, client, clock),
@@ -526,4 +527,53 @@ def test_partly_failed_tasks_keep_delivered_images(settings, db, project, handov
     assert (job["error_code"], job["request_id"]) == (80006, "req_7")
     assert job["error_message"].startswith("1 of 3 images failed")
     assert "content blocked" in job["error_message"]
-    assert job["credits"] == 20
+    assert job["cost"] == 20_000
+
+
+def test_each_job_uses_the_client_of_its_service(settings, db, project, handover, clock):
+    reapi = FakeClient()
+    kie = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 4.5)])
+    service = JobService(settings, db, handover, {"reapi": reapi, "kie": kie}, clock,
+                         sleep=lambda s: clock.advance(seconds=s))
+    first = run(service, token="a")
+    second = run(service, request(service="kie", family="nano-banana-3", variant=""), token="b")
+    assert [task["task_id"] for job in (first, second) for task in job["tasks"]] == ["task_1", "task_1"]
+    assert (first["cost"], second["cost"]) == (10_000, 22_500)
+    assert (first["status"], second["status"]) == ("completed", "completed")
+    assert len(reapi.submits) == len(kie.submits) == 1
+    assert second["model_id"] == "nano-banana-3" and kie.submits[0]["input"]["aspect_ratio"] == "16:9"
+
+
+def test_job_without_a_key_for_its_service_is_not_sent_elsewhere(settings, db, project, handover, clock):
+    reapi = FakeClient()
+    job = run(make_service(settings, db, handover, reapi, clock), request(service="kie"))
+    assert job["status"] == "failed" and "no kie.ai key" in job["error_message"]
+    assert reapi.submits == []
+
+
+class RefusesSecond(FakeClient):
+    def submit_image(self, payload):
+        if self.submits:
+            self.submits.append(payload)
+            raise ServiceError(402, 402, "insufficient credits")
+        return super().submit_image(payload)
+
+
+def test_refusal_after_the_first_image_keeps_the_first(settings, db, project, handover, clock):
+    client = RefusesSecond(states=[TaskState("completed", [f"{CDN}/0.png"], 6)])
+    service = JobService(settings, db, handover, {"kie": client}, clock, sleep=lambda s: clock.advance(seconds=s))
+    job = run(service, request(service="kie", family="nano-banana-3", variant="", count=3))
+    assert len(client.submits) == 2  # nothing is sent after the refusal
+    assert job["status"] == "completed" and len(job["results"]) == 1
+    assert job["error_message"] == "2 of 3 images failed: insufficient credits" and job["error_code"] == 402
+    assert job["cost"] == 30_000
+    assert client.polls == ["task_1"]
+
+
+def test_poll_interval_of_the_client_counts(settings, db, project, handover, clock):
+    client = FakeClient()
+    client.poll_interval = 5.0
+    waits = []
+    service = JobService(settings, db, handover, {"kie": client}, clock, sleep=waits.append)
+    run(service, request(service="kie"))
+    assert waits == [5.0]

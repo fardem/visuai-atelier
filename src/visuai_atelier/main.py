@@ -4,8 +4,9 @@ import asyncio
 import logging
 import os
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -14,14 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .clock import Clock, utcnow
 from .config import Settings, load_settings
+from .connections import CONNECTORS, Factory, close_quietly
 from .db import Database
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
 from .maintenance import housekeeping
 from .overview import OverviewCache
-from .reapi.services import ReapiFactory, build_reapi, close_quietly
-from .reapi.settings import import_reapi_from_env, load_reapi_config
+from .reapi.settings import import_reapi_from_env
 from .users import UserStore
 from .web import auth, gallery_actions, generate, inbox, pages, settings_page, trash, two_factor, webtemp_routes
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
@@ -56,13 +57,12 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
 def create_app(
     settings: Settings | None = None,
     clock: Clock = utcnow,
-    reapi_client=None,
-    mcp=None,
-    reapi_factory: ReapiFactory | None = None,
+    connections: Mapping[str, tuple[Any | None, Any | None]] | None = None,
+    factories: Mapping[str, Factory] | None = None,
 ) -> FastAPI:
     """Build the FastAPI app; settings come from the environment unless given.
 
-    `reapi_client` and `mcp` replace what the factory would build (tests).
+    For tests, `connections` gives a service's client and account, and `factories` replaces how they are built.
     """
     settings = settings or load_settings()
     if settings.umask is not None:
@@ -71,20 +71,14 @@ def create_app(
     handover = create_handover(settings, db, clock)
     db.migrate()
     import_reapi_from_env(db, settings)
-    factory = reapi_factory or build_reapi
-    injected = [obj for obj in (reapi_client, mcp) if obj is not None]  # the caller closes these
-    if reapi_client is None or mcp is None:
-        built_client, built_mcp = factory(load_reapi_config(db))
-        if reapi_client is None:
-            reapi_client = built_client
-        else:
-            close_quietly(built_client)
-        if mcp is None:
-            mcp = built_mcp
-        else:
-            close_quietly(built_mcp)
+    factories = {key: connector.build for key, connector in CONNECTORS.items()} | dict(factories or {})
+    given = dict(connections or {})
+    injected = [obj for pair in given.values() for obj in pair]  # the caller closes these
+    connected = {key: given[key] if key in given else factories[key](connector.load(db))
+                 for key, connector in CONNECTORS.items()}
+    clients = {key: client for key, (client, _) in connected.items()}
     overview = OverviewCache(clock=clock)
-    jobs = JobService(settings, db, handover, reapi_client, clock, on_result=overview.forget)
+    jobs = JobService(settings, db, handover, clients, clock, on_result=overview.forget)
     users = UserStore(db, clock)
     setup_code = None
     if not users.has_users():
@@ -102,8 +96,9 @@ def create_app(
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
         workers: set[asyncio.Future] = app.state.workers
-        if jobs.client is not None:
-            run_in_worker(app, jobs.resume_pending)
+        for key, client in jobs.clients.items():
+            if client is not None:
+                run_in_worker(app, jobs.resume_pending, key)
         try:
             yield
         finally:
@@ -114,8 +109,8 @@ def create_app(
             jobs.stop()  # running jobs stop polling and are resumed at the next start
             if workers:
                 await asyncio.wait(workers, timeout=10)
-            current = [jobs.client, app.state.mcp]
-            for obj in (*app.state.retired_reapi, *(o for o in current if o is not None and o not in injected)):
+            current = [*jobs.clients.values(), *app.state.accounts.values()]
+            for obj in (*app.state.retired_clients, *(o for o in current if o is not None and o not in injected)):
                 close_quietly(obj)
 
     app = FastAPI(
@@ -138,12 +133,12 @@ def create_app(
     # wrong second-factor codes per user: only someone with the password gets that far
     app.state.code_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
-    app.state.mcp = mcp
-    app.state.reapi_factory = factory
-    # An RLock: reapi/services.py apply_reapi_config takes it again inside web/settings_page.py _save_and_apply.
-    app.state.reapi_lock = threading.RLock()
-    app.state.retired_reapi = []  # replaced clients, closed at shutdown: a worker may be using one
-    app.state.balance_cache = {"at": None, "value": None}
+    app.state.accounts = {key: account for key, (_, account) in connected.items()}
+    app.state.factories = factories
+    # An RLock: connections.py apply_config takes it again inside web/settings_page.py _save_and_apply.
+    app.state.service_lock = threading.RLock()
+    app.state.retired_clients = []  # replaced clients, closed at shutdown: a worker may be using one
+    app.state.balance_cache = {}  # service → (time read, credits)
     app.state.balance_lock = threading.Lock()
     app.state.workers = set()  # job threads, awaited briefly on shutdown
     app.state.translator = Translator()
