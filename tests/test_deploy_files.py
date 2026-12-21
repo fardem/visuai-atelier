@@ -108,9 +108,34 @@ def test_default_proxy_trust_excludes_public_addresses():
 OLD_NAME = re.compile("visu" + r"ail|visu\.ai\." + "l", re.IGNORECASE)  # split so this file does not match itself
 
 
+IMAGE = "fardem/visuai-atelier"
+WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+
+
+def test_compose_runs_the_current_release():
+    service = compose()["services"]["atelier"]
+    assert service["image"] == f"{IMAGE}:{__version__}"
+    assert "build" not in service
+
+
+def test_release_workflow_pushes_the_compose_image():
+    workflow = yaml.safe_load(WORKFLOW.read_text("utf-8"))
+    assert workflow["env"]["IMAGE"] == IMAGE
+    # PyYAML reads the key "on" as True (YAML 1.1).
+    assert workflow[True] == {"push": {"tags": ["v*"]}}
+
+
+def test_docker_hub_description_fits():
+    # Docker Hub cuts the description after 25,000 bytes.
+    assert len((ROOT / "DOCKERHUB.md").read_bytes()) < 25_000
+
+
+def test_image_carries_the_license():
+    assert "COPY pyproject.toml README.md LICENSE ./" in (ROOT / "Dockerfile").read_text("utf-8")
+
+
 def test_deploy_files_use_the_project_name():
     compose = yaml.safe_load(COMPOSE.read_text("utf-8"))["services"]["atelier"]
-    assert compose["image"] == "visuai-atelier"
     assert compose["container_name"] == "visuai-atelier"
     assert "visuai_atelier.main:create_app" in (ROOT / "Dockerfile").read_text("utf-8")
     assert 'name = "visuai-atelier"' in (ROOT / "pyproject.toml").read_text("utf-8")
