@@ -415,7 +415,7 @@
   "generate.resolution": "Resolution",
   "generate.length": "Length",
   "generate.audio": "Sound",
-  "generate.aspect_follows": "Ratio as start frame",
+  "generate.aspect_follows": "The ratio is that of the start frame.",
   "generate.video_info": "{first} to {last} s · prompt up to {prompt} characters",
   "generate.video_info_references": "up to {count} references",
   "generate.start_frame": "Start frame",
@@ -455,5 +455,7 @@
   "error.frame_failed": "The frame could not be saved.",
   "error.length": "The length must be {first} to {last} s, in steps of {step} s.",
   "error.video_images": "This model takes at most {max} images here.",
-  "files.no_image_selected": "Clips cannot be references. Select at least one image."
+  "files.no_image_selected": "Clips cannot be references. Select at least one image.",
+  "generate.start": "Start",
+  "generate.end": "End"
 }

@@ -110,6 +110,9 @@ def test_input_kinds(web):
     assert 'data-max-references="30"' in page and "Image 1" in page and page.count("H.265") == 2
     frames = web.client.get("/projects/Film/model-fields", params=form(provider="bytedance", model="seedance-2.6")).text
     assert 'data-max-references="2"' in frames and 'data-frames="true"' in frames
+    veo = web.client.get("/projects/Film/model-fields", params=form(
+        provider="google", model="veo-3.1:fast", inputs="references")).text
+    assert 'data-max-references="3"' in veo and "is called" not in veo
 
 
 def test_estimate(web):
@@ -139,7 +142,7 @@ def test_job_from_form_to_inbox(web, clip_file):
     assert web.app.state.db.get_setting("ui.last_generation") is None
 
     page = web.client.get(f"/jobs/{job['id']}").text
-    assert "clip-mark" in page and "Start frame" in page and "End frame" in page and "3 s" in page
+    assert "clip-mark" in page and ">Start<" in page and ">End<" in page and "3 s" in page
     assert "Video, 3 s" in web.client.get("/projects/Film/jobs").text
 
 

@@ -7,11 +7,12 @@
 {% if kind == 'video' and values.inputs == 'frames' %}
 {% set refs_empty = t('generate.start_empty') if max_references == 1 else t('generate.frames_empty') %}
 {% set refs_hint = t('generate.start_hint') if max_references == 1 else t('generate.frames_hint') %}
+{% if not caps.aspect_with_frame %}{% set refs_hint = refs_hint ~ ' ' ~ t('generate.aspect_follows') %}{% endif %}
 {% set limit_text = t('generate.no_frames') if not max_references else t('generate.frame_limit_one') if max_references == 1 else t('generate.frame_limit') %}
 {% set over_references_text = t('generate.over_no_frames') if not max_references else t('generate.over_frames', max='{max}', extra='{extra}') %}
 {% else %}
 {% set refs_empty = t('generate.refs_empty') %}
-{% set refs_hint = t('generate.mention_hint', name=caps.mention) if kind == 'video' else t('generate.refs_hint') %}
+{% set refs_hint = t('generate.mention_hint', name=caps.mention) if caps.mention else t('generate.refs_hint') %}
 {% if max_references == 1 %}
 {% set limit_text = t('generate.reference_limit_one') %}
 {% set over_references_text = t('generate.over_references_one', extra='{extra}') %}

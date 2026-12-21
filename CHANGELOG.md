@@ -4,6 +4,44 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.15.0] - 2026-12-21
+
+Video generation, and FLUX for images and video. The database is migrated from version 7 to 8 at the first start. **Back up `atelier.db` before the update**: going back to 0.14.0 needs that copy. `.env` stays as it is.
+
+### Added
+
+- Generate: the switch Image | Video. A clip is made from the prompt, from a start and end frame, or from reference images. Length by number or slider, at most 45 s.
+- Video models: Kling 4.5 Preview, PixVerse V7 and V6, HappyWan and HappyWan Prime, Seedance 2.6 and 2.5, Veo 3.1 and FLUX 3 Video. The table is in the README under Video models.
+- A dialog with the price before each video job, and a note for resolutions delivered as H.265.
+- Clips in the inbox, gallery, trash, on job pages and in the Large view, with preview image and length.
+- Large view: step through the frames of a clip, save the current or the last frame as PNG and use it as the next start frame. From 1080p on.
+- Image models: FLUX 3 Image (reAPI), FLUX 3 Klein (kie.ai) and FLUX.2 Pro (both).
+
+### Changed
+
+- Keep suggests the references folder for images instead of `Images`, and `Shots` for clips.
+- The numbers on the project cards count images and clips as files.
+
+### Updating from 0.14.0
+
+In the app's folder (`HOST_DATA_DIR` is `./data` here; as root, leave out `sudo`):
+
+1. Stop the app and copy the data folder:
+
+   ```bash
+   docker compose stop
+   ```
+
+   ```bash
+   sudo cp -a data data-0.14.0
+   ```
+
+2. In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.15.0`, then download the image and start:
+
+   ```bash
+   docker compose up -d
+   ```
+
 ## [0.14.0] - 2026-12-21
 
 kie.ai is a second service next to reAPI. The database is migrated from version 6 to 7 at the first start. **Back up `atelier.db` before the update**: going back to 0.13.1 needs that copy. `.env` stays as it is.

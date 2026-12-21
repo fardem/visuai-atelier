@@ -415,7 +415,7 @@
   "generate.resolution": "Çözünürlük",
   "generate.length": "Süre",
   "generate.audio": "Ses",
-  "generate.aspect_follows": "Oran başlangıç karesi gibi",
+  "generate.aspect_follows": "Oran, başlangıç karesininkidir.",
   "generate.video_info": "{first}–{last} sn · prompt en fazla {prompt} karakter",
   "generate.video_info_references": "en fazla {count} referans",
   "generate.start_frame": "Başlangıç karesi",
@@ -455,5 +455,7 @@
   "error.frame_failed": "Kare kaydedilemedi.",
   "error.length": "Süre {first}–{last} sn olmalı, {step} sn adımlarla.",
   "error.video_images": "Bu model burada en fazla {max} görsel alır.",
-  "files.no_image_selected": "Klipler referans olamaz. En az bir görsel seçin."
+  "files.no_image_selected": "Klipler referans olamaz. En az bir görsel seçin.",
+  "generate.start": "Baş",
+  "generate.end": "Son"
 }

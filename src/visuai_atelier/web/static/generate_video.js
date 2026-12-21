@@ -51,9 +51,7 @@
     field.readOnly = fixed;
     range.hidden = fixed;
     fitLength();
-    var applies = rules().aspect[Math.min(images, 1)];
-    row().querySelector('[data-chip="aspect"]').hidden = !applies;
-    document.getElementById("aspect-follows").hidden = applies;
+    row().querySelector('[data-chip="aspect"]').hidden = !rules().aspect[Math.min(images, 1)];
   }
 
   document.addEventListener("input", function (event) {

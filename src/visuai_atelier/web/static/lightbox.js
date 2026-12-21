@@ -101,6 +101,11 @@
     image.alt = fileName(src);
   }
 
+  // The size comes from the ratio: with a poster the element would take the size of the poster.
+  function setRatio(ratio) {
+    video.style.setProperty("--ratio", String(ratio));
+  }
+
   function dropVideo() {
     video.hidden = true;
     video.pause();
@@ -120,6 +125,7 @@
     image.removeAttribute("src");
     video.hidden = false;
     video.poster = thumb ? thumb.src : "";
+    setRatio(thumb && thumb.naturalWidth ? thumb.naturalWidth / thumb.naturalHeight : 16 / 9);
     video.src = src;
   }
 
@@ -257,7 +263,9 @@
 
   video.addEventListener("error", markUnplayable);
   video.addEventListener("loadedmetadata", function () {
-    if (!video.videoWidth) {
+    if (video.videoWidth) {
+      setRatio(video.videoWidth / video.videoHeight);
+    } else {
       markUnplayable();
     }
   });

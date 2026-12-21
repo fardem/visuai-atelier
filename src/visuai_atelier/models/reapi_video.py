@@ -57,6 +57,10 @@ class PixVerse6Adapter(_ReapiVideo):
         return fields | {"size": spec.aspect}
 
 
+def _media(types: tuple[str, ...], urls: tuple[str, ...]) -> list[dict[str, str]]:
+    return [{"type": kind, "url": url} for kind, url in zip(types, urls, strict=False)]
+
+
 class HappyWanAdapter(_ReapiVideo):
     family = "happywan"
     models = {"": "happywan", "prime": "happywan-prime"}
@@ -64,14 +68,17 @@ class HappyWanAdapter(_ReapiVideo):
 
     def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
         self.model_id(variant, channel)
-        return HAPPYWAN_PRIME if variant == "prime" else HAPPYWAN
+        return replace(HAPPYWAN_PRIME if variant == "prime" else HAPPYWAN, mention="Image 1")
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.upper(), "audio": audio}
+        # reAPI ignores the *_url fields of the model's llms.txt without an error; only `media` counts.
         if spec.frames:
-            return fields | dict(zip(("first_frame_url", "last_frame_url"), spec.frames, strict=False))
+            types = ("first_frame", "last_frame")
+            return fields | {"ratio": "adaptive", "media": _media(types, spec.frames)}
         if spec.references:
-            fields["reference_image_urls"] = list(spec.references)
+            fields |= {"reference_task_type": "reference",
+                       "media": _media(("reference_image",) * len(spec.references), spec.references)}
         return fields | {"ratio": spec.aspect}
 
 

@@ -40,6 +40,5 @@
     <span class="muted">s</span>
     <input type="range" id="duration-range" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" aria-label="{{ t('generate.length') }}"{% if length.first == length.last %} hidden{% endif %}>
   </div>
-  <span id="aspect-follows" class="muted"{% if aspect_applies %} hidden{% endif %}>{{ t('generate.aspect_follows') }}</span>
   {% include "_send.html" %}
 </div>

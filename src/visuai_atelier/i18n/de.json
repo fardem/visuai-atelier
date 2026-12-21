@@ -415,7 +415,7 @@
   "generate.resolution": "Auflösung",
   "generate.length": "Länge",
   "generate.audio": "Ton",
-  "generate.aspect_follows": "Format wie Startframe",
+  "generate.aspect_follows": "Das Seitenverhältnis ist das des Startframes.",
   "generate.video_info": "{first} bis {last} s · Prompt bis {prompt} Zeichen",
   "generate.video_info_references": "bis {count} Referenzen",
   "generate.start_frame": "Startframe",
@@ -455,5 +455,7 @@
   "error.frame_failed": "Der Frame konnte nicht gespeichert werden.",
   "error.length": "Die Länge muss zwischen {first} und {last} s liegen, in Schritten von {step} s.",
   "error.video_images": "Dieses Modell nimmt hier höchstens {max} Bilder.",
-  "files.no_image_selected": "Clips können keine Referenz sein. Wähle mindestens ein Bild aus."
+  "files.no_image_selected": "Clips können keine Referenz sein. Wähle mindestens ein Bild aus.",
+  "generate.start": "Start",
+  "generate.end": "Ende"
 }

@@ -1292,6 +1292,12 @@ dialog.lightbox::backdrop {
   padding: 24px 68px;
 }
 
+.lightbox-video {
+  width: min(100%, (100dvh - 48px) * var(--ratio));
+  aspect-ratio: var(--ratio);
+  background: var(--surface-media);
+}
+
 .lightbox-image,
 .lightbox-video {
   display: block;
@@ -2002,13 +2008,6 @@ label.check {
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
-/* Above phone width the row stays on one line; the model name gives way. */
-@media (min-width: 640px) {
-  #model-row {
-    flex-wrap: nowrap;
-  }
-}
-
 #model-chip,
 #model-chip .chip-button,
 #model-chip .chip-value {
@@ -2595,10 +2594,6 @@ body.ref-dragging * {
 .length input[type="range"] {
   width: 8.5rem;
   accent-color: var(--accent);
-}
-
-#aspect-follows {
-  font-size: 12.5px;
 }
 
 .send-facts {
@@ -4252,6 +4247,14 @@ body.row-dragging * {
   color: var(--text-secondary);
 }
 
+.clip-tools .clip-unplayable {
+  margin: 0 0 8px;
+}
+
+.clip-tools .frame-dialog p {
+  margin: 0 0 12px;
+}
+
 .frame-choices {
   display: flex;
   flex-direction: column;
@@ -4360,9 +4363,12 @@ body.row-dragging * {
     padding: 12px 8px;
   }
 
-  .lightbox-image,
-  .lightbox-video {
+  .lightbox-image {
     max-height: 62dvh;
+  }
+
+  .lightbox-video {
+    width: min(100%, 62dvh * var(--ratio));
   }
 
   .lightbox-step {

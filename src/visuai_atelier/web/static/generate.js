@@ -117,10 +117,10 @@
 
   /* ---- Limits, numbers and the Generate button ---- */
 
-  // "Start frame" and "End frame" for a clip's frames, else the image's number.
+  // "Start" and "End" for a clip's frames, else the image's number.
   function placeName(index) {
     var frames = modelRow().getAttribute("data-frames") === "true";
-    return !frames ? String(index + 1) : index ? texts.endFrame : texts.startFrame;
+    return !frames ? String(index + 1) : index ? texts.end : texts.start;
   }
 
   // The chosen model's reference limit and texts onto the row and the library note.
@@ -141,7 +141,7 @@
     var frames = fields.getAttribute("data-frames") === "true";
     strip.classList.toggle("is-frames", frames);
     var add = strip.querySelector(".ref-add");
-    add.querySelector("span").textContent = frames ? placeName(tiles().length) : texts.chooseFiles;
+    add.querySelector("span").textContent = !frames ? texts.chooseFiles : tiles().length ? texts.endFrame : texts.startFrame;
     add.hidden = frames && tiles().length >= maximum();
   }
 

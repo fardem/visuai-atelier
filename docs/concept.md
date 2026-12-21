@@ -2,17 +2,16 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bildgenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 21.12.2026.
+Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 21.12.2026.
 
-Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18.
+Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18. Video steht in Abschnitt 19.
 
-Umfang: nur Bilder – Startframes, Endframes, Figuren-Sheets, Referenzbilder. Video ist nicht Teil dieses Konzepts.
+Umfang: Startframes, Endframes, Figuren-Sheets, Referenzbilder und Clips.
 
 Entscheidungen (17.12.2026):
 - Name: **Visu.AI Atelier**.
   - Schriftzug in der Oberfläche: „Visu.AI Atelier“ (das I steht zugleich für das L), in Fließtext „VisuAI Atelier“.
   - Technisch: `visuai-atelier` für Repository und Docker-Image, `visuai_atelier` als Python-Paket.
-  - Der Name lässt Raum für eine spätere Video-Erweiterung.
 - Docker-Container auf dem N100.
 - Oberfläche mit eigener Anmeldung, Authelia davor.
 - Referenzbilder für reAPI über einen öffentlichen Übergabeordner `webtemp` auf der NAS.
@@ -23,7 +22,7 @@ Entscheidungen (21.12.2026):
 - kie.ai ist der zweite Dienst neben reAPI. Der Dienst ist je Modellgruppe voreingestellt und auf „Generieren“ wechselbar.
 - Beträge stehen in Dollar.
 - Neue Projekte bekommen `Referenzen`, `Shots`, `Assets` und `Images`. Eine Ordnerreihenfolge gilt auf allen Seiten.
-- Video ist die nächste Umbauphase.
+- Video kommt mit 0.15.0 dazu, dazu FLUX für Bild und Video. FLUX Kontext, Flex und Max sind nicht im Katalog.
 
 ## 1. Ziel
 
@@ -643,3 +642,35 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 - MiniMax H3 nimmt „Prompt-Verbesserung aus“ auch mit Referenzen.
 - Kling Image 4 nutzt Referenzen ohne `@Image1` im Prompt.
 - Offen: Kommt kie.ai durch CrowdSec und Authelia an die `webtemp`-Links? Das zeigt nur ein Auftrag mit Referenz auf dem eigenen Server.
+
+## 19. Video und FLUX
+
+Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Modelle, Längen und Grenzen stehen in der README unter „Video models“.
+
+- Ergebnisse landen in `Inbox/`. Beim Behalten ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
+- Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080p.
+- Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
+- Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
+- Später: Video- und Audio-Referenzen, Presets.
+
+Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der Schätzung überein; Kling bei reAPI lag 2 Credits darunter.
+
+| Modell | Dienst | angefragt | geliefert | Preis |
+|---|---|---|---|---|
+| FLUX 3 Image | reAPI | 16:9, `1k` | 1360×768 PNG | 0,047 $ |
+| FLUX.2 Pro | reAPI | 1280×720 | 1280×720 PNG | 0,028 $ |
+| FLUX.2 Pro | kie.ai | 16:9 1K | 1344×768 | 0,025 $ |
+| FLUX 3 Klein | kie.ai | 16:9 1K | 1360×768 | 0,008 $ |
+| Kling 4.5 Preview | reAPI | 480p, 3 s, Startframe | 848×480 mit Ton | 0,160 $ |
+| Kling 4.5 Preview | kie.ai | 480p, 3 s, Start- und Endframe | 848×480 mit Ton | 0,132 $ |
+| PixVerse V6 | reAPI | 360p, 1 s, nur Prompt | 640×360 | 0,019 $ |
+| PixVerse V6 | kie.ai | 360p, 1 s, nur Prompt / Start- und Endframe | 640×360 | je 0,020 $ |
+| HappyWan | reAPI | 480p, 2 s, Startframe / 1 Referenz | 854×480 | je 0,085 $ |
+| PixVerse V7 | reAPI | 480p, 3 s, 1 Referenz | 854×480 | 0,098 $ |
+| Seedance 2.5 pr | reAPI | 480p, 4 s, Startframe | 854×480 | 0,390 $ |
+| FLUX 3 Video | reAPI | 720p, 5 s, Startframe | 1280×704 | 0,782 $ |
+| Veo 3.1 Lite | kie.ai | 720p, 4 s, Startframe | 1280×720 mit Ton | 0,150 $ |
+
+- Alle Clips kamen als MP4 mit H.264 und 24 Bildern je Sekunde.
+- HappyWan bei reAPI nimmt Bilder nur über die Liste `media`. Die Felder `first_frame_url` und `reference_image_urls` aus der `llms.txt` nimmt die API ohne Fehler an und ignoriert sie.
+- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 und HappyWan bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, alle Stufen mit H.265.
