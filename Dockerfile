@@ -6,9 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FORWARDED_ALLOW_IPS=127.0.0.1
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir . && rm -rf /app/src
+RUN pip install --no-cache-dir . && rm -rf /app/src /app/build
 
 # Unprivileged user; docker-compose.yml replaces it with PUID:PGID.
 USER 10001:10001

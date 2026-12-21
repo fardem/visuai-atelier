@@ -220,41 +220,35 @@ The folder names inside a project are set in `.env` (`FOLDER_*`). `atelier.db` h
 
 ## Installation
 
-### Getting the code
+### Getting the files
 
-On the server (Debian or Ubuntu). `main` holds the current version.
+On the server (Debian or Ubuntu). The image `fardem/visuai-atelier` comes from Docker Hub; the server only needs `.env` and `docker-compose.yml`.
 
-1. Install git if it is missing:
-
-   ```bash
-   sudo apt-get install -y git
-   ```
-
-2. Clone the repository, for example into `/opt/visuai-atelier`:
+1. Create a folder for the app, for example `/opt/visuai-atelier`:
 
    ```bash
-   git clone https://github.com/fardem/visuai-atelier.git /opt/visuai-atelier
+   mkdir -p /opt/visuai-atelier
    ```
 
    ```bash
    cd /opt/visuai-atelier
    ```
 
+2. Download the example configuration as `.env` and the example compose file as `docker-compose.yml`:
+
+   ```bash
+   curl -fsSL -o .env https://raw.githubusercontent.com/fardem/visuai-atelier/main/.env.example
+   ```
+
+   ```bash
+   curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/fardem/visuai-atelier/main/docker-compose.example.yml
+   ```
+
 All following commands run in this folder. Relative paths in `.env` count from here, too.
 
 ### Running with Docker
 
-1. Copy the example configuration and the example compose file:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   ```bash
-   cp docker-compose.example.yml docker-compose.yml
-   ```
-
-   Git ignores both copies, so `git pull` never changes them. Fill in `.env`:
+1. Fill in `.env`:
 
    | Variable | Default | Meaning |
    |---|---|---|
@@ -274,7 +268,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
 
    `HOST_BASE_DIR` and `HOST_DATA_DIR` may be relative or absolute. A relative path counts from the folder with `docker-compose.yml` and starts with `./` or `../`; a bare name such as `data` becomes a Docker volume instead of a folder.
 
-   `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: the mount points inside the container. `.env.example` describes the other settings (folder names, hand-over). The port (`3060`) and the NPMplus network are set in `docker-compose.yml`.
+   `BASE_DIR` and `DATA_DIR` stay at `/atelier/base` and `/atelier/data`: the mount points inside the container. The comments in `.env` describe the other settings (folder names, hand-over). The port (`3060`) and the NPMplus network are set in `docker-compose.yml`.
 
 2. Define a helper that reads a value from `.env` (only for the next two steps):
 
@@ -300,10 +294,10 @@ All following commands run in this folder. Relative paths in `.env` count from h
 
    Without this file the app does not start. If the share is not mounted, for example right after a reboot, the container restarts until it is, instead of writing projects to the local disk. `docker compose logs atelier` names the reason.
 
-4. Build and start:
+4. Start. The first start downloads the image:
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
 5. Check:
@@ -312,7 +306,7 @@ All following commands run in this folder. Relative paths in `.env` count from h
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.13.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.13.1"}` with the running version.
 
 ### First user and forgotten password
 
@@ -404,13 +398,12 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-```bash
-git pull
-```
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.13.1`.
+2. Download the image and restart:
 
-```bash
-docker compose up -d --build
-```
+   ```bash
+   docker compose up -d
+   ```
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
@@ -436,14 +429,10 @@ At the first start the database is migrated from version 3 to 6. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.13.1`, then:
 
    ```bash
-   git pull
-   ```
-
-   ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
 3. Create the first user with the setup code from the log: see [First user and forgotten password](#first-user-and-forgotten-password). Authelia stays in front; the app's own sign-in follows. The Authelia rule for `/webtemp/` stays as it is.
@@ -461,7 +450,7 @@ At the first start the database is migrated from version 3 to 6. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.13.0"`.
+   The answer contains `"version":"0.13.1"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -485,11 +474,13 @@ sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.13.1` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.13.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.13.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -566,6 +557,32 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 - The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0, every release may change behaviour.
 - It is set in one place, `src/visuai_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
 - Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no section there.
+- The image tag in `docker-compose.example.yml` is the version. A test fails if they differ.
+
+### Release
+
+A tag `v<version>` runs `.github/workflows/release.yml`:
+
+1. the tests, and a check that the tag matches `__version__`;
+2. the image `fardem/visuai-atelier` for `linux/amd64` and `linux/arm64` on Docker Hub, with the tags `<version>`, `<major>.<minor>` and `latest`, and `DOCKERHUB.md` as its description;
+3. the GitHub release, with the version's section of `CHANGELOG.md` as its text.
+
+The workflow needs the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access token of `fardem` with Read, Write, Delete. GitHub: Settings → Secrets and variables → Actions.
+
+After the release commit is on `main`, create the tag in one of two ways:
+
+- GitHub: Releases → Draft a new release → tag `v0.13.1`, target `main` → Publish release. The workflow then writes the text.
+- Command line:
+
+  ```bash
+  git tag v0.13.1
+  ```
+
+  ```bash
+  git push origin v0.13.1
+  ```
+
+GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.
 
 ## Development
 

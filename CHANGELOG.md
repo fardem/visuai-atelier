@@ -4,6 +4,52 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.13.1] - 2026-12-21
+
+The Atelier is on Docker Hub as `fardem/visuai-atelier`, for amd64 and arm64. The app itself is the same as in 0.13.0; the database is not migrated. **`docker-compose.yml` needs one change** (below); `.env` stays as it is.
+
+### Added
+
+- Docker image `fardem/visuai-atelier` on Docker Hub with the tags `0.13.1`, `0.13` and `latest`, for `linux/amd64` and `linux/arm64`. Installing and updating no longer need git or a local build.
+- A tag `v<version>` on GitHub runs the tests, pushes the image and creates the GitHub release.
+- MIT license.
+
+### Changed
+
+- `docker-compose.example.yml` runs the image from Docker Hub instead of building it from the repository.
+- Installation downloads `.env.example` and `docker-compose.example.yml` instead of cloning the repository.
+- Updating sets the new version in `docker-compose.yml` and runs `docker compose up -d`.
+
+### Fixed
+
+- The image no longer keeps a second copy of the app in `/app/build`.
+
+### Updating from an earlier version
+
+In the app's folder:
+
+1. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with this line, indented like `container_name:`:
+
+   ```yaml
+   image: fardem/visuai-atelier:0.13.1
+   ```
+
+2. Download the image and restart:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Check the version:
+
+   ```bash
+   curl -fsS http://127.0.0.1:3060/healthz
+   ```
+
+   The answer contains `"version":"0.13.1"`.
+
+The git clone is no longer needed. Keep its folder: it holds `.env`, `docker-compose.yml` and, with `HOST_DATA_DIR=./data`, the database.
+
 ## [0.13.0] - 2026-12-20
 
 Optional two-factor sign-in and a harder login. No changes to `.env` or `docker-compose.yml` are needed. `docker compose up -d --build` installs the new dependency `segno`. At the first start the database is migrated to version 6.
