@@ -1,7 +1,7 @@
 """The image models on kie.ai, under the family and variant names that the reAPI adapters use.
 
 A payload is `{model, input}`. Text-to-image and image-to-image are separate models for most families. Fields and
-limits follow the kie.ai docs read on 21.12.2026.
+limits follow the kie.ai docs read on 21.12.2026, image sizes the test jobs of that day.
 """
 
 from typing import Any
@@ -9,7 +9,7 @@ from typing import Any
 from ..errors import UserError
 from . import Capabilities, GenerationSpec, Setting, checked_options
 from .gpt_image import COMPLEXITY, QUALITY_FULL
-from .minimax import MINIMAX_MAX_PIXELS, MINIMAX_MIN_PIXELS, PROMPT_ENHANCEMENT
+from .minimax import MINIMAX_MAX_PIXELS, MINIMAX_MIN_PIXELS
 from .qwen import PROMPT_EXTEND_OFF, PROMPT_EXTEND_ON, QWEN2_RATIOS_WITH_REFERENCE, QWEN2_RATIOS_WITHOUT_REFERENCE
 from .sizes import SizeOption, closest_ratio, fit_pixel_range, smallest_tier
 from .wan import THINKING_MODE
@@ -17,10 +17,12 @@ from .z_image import Z_IMAGE_RATIOS
 
 MB = 1024 * 1024
 MAX_COUNT = 10
+# Unlike on reAPI, "off" works with references too.
+PROMPT_ENHANCEMENT = Setting("prompt_enhancement", ("on", "off"), "on", hint="generate.prompt_enhancement_hint_plain")
 K1, K2, K3, K4 = (edge * edge for edge in (1024, 2048, 3072, 4096))
 
-# Width and height per ratio at 1K, 2K and 4K
-GPT_SIZES = {
+# GPT Image 2.6: width and height per ratio at 1K, 2K and 4K
+GPT26_SIZES = {
     "1:1": ((1024, 1024), (2048, 2048), (2880, 2880)),
     "16:9": ((1536, 864), (2048, 1152), (3840, 2160)),
     "9:16": ((864, 1536), (1152, 2048), (2160, 3840)),
@@ -30,12 +32,16 @@ GPT_SIZES = {
 }
 
 
-def gpt_resolution(target: SizeOption) -> str:
+def gpt26_resolution(target: SizeOption) -> str:
     """Smallest level whose image covers both edges of the target, else 4K."""
-    for tier, (width, height) in zip(("1K", "2K", "4K"), GPT_SIZES[target.aspect], strict=True):
+    for tier, (width, height) in zip(("1K", "2K", "4K"), GPT26_SIZES[target.aspect], strict=True):
         if width >= target.width and height >= target.height:
             return tier
     return "4K"
+
+
+# GPT Image 2.5 and 2: 16:9 gave 1672x941 at 1K and at least 2560x1440 at 2K, 1:1 gave 2048x2048 at 2K
+GPT_LEVEL_PIXELS = {"1K": 1672 * 941, "2K": K2, "4K": K4}
 
 
 class _KieAdapter:
@@ -101,7 +107,7 @@ class KieGpt26Adapter(_KieAdapter):
     reference_field = "input_urls"
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": spec.target.aspect, "resolution": gpt_resolution(spec.target), **options,
+        return {"aspect_ratio": spec.target.aspect, "resolution": gpt26_resolution(spec.target), **options,
                 "output_format": "png"}
 
 
@@ -113,7 +119,7 @@ class KieGpt25Adapter(_KieAdapter):
     reference_field = "input_urls"
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": spec.target.aspect, "resolution": gpt_resolution(spec.target)}
+        return {"aspect_ratio": spec.target.aspect, "resolution": smallest_tier(spec.target, GPT_LEVEL_PIXELS)}
 
 
 class KieGpt2Adapter(KieGpt25Adapter):
@@ -144,7 +150,7 @@ class KieNanoBanana2LiteAdapter(_KieAdapter):
     models = {"": ("nano-banana-2-lite", "nano-banana-2-lite")}
     max_references = 10
     max_prompt_chars = 20_000
-    max_pixels = K1
+    max_pixels = 1376 * 768
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         return {"aspect_ratio": spec.target.aspect}
@@ -237,7 +243,7 @@ class KieQwen2Adapter(_KieAdapter):
     max_reference_bytes = 10 * MB
     max_references = 3
     max_prompt_chars = 800  # the limit with references; 5000 without
-    max_pixels = 1920 * 1080
+    max_pixels = 2688 * 1536
     reference_field = "image_url"
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
@@ -258,11 +264,12 @@ class KieWanAdapter(_KieAdapter):
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         levels = {"1K": K1, "2K": K2}
-        fields: dict[str, Any] = {"watermark": False}
-        if not spec.reference_urls:  # kie.ai takes ratio, thinking mode and 4K only without references
+        # With references the docs exclude the ratio, but without it the image takes the shape of the reference.
+        fields: dict[str, Any] = {"watermark": False, "aspect_ratio": spec.target.aspect}
+        if not spec.reference_urls:  # thinking mode and 4K are for generation only
             if spec.variant == "pro":
                 levels["4K"] = K4
-            fields.update(aspect_ratio=spec.target.aspect, thinking_mode=options["thinking_mode"] == "on")
+            fields["thinking_mode"] = options["thinking_mode"] == "on"
         return fields | {"resolution": smallest_tier(spec.target, levels)}
 
 
@@ -270,7 +277,7 @@ class KieZImageAdapter(_KieAdapter):
     family = "z-image"
     models = {"": ("z-image", "z-image")}
     max_prompt_chars = 1_000
-    max_pixels = K1
+    max_pixels = 1280 * 720
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         return {"aspect_ratio": closest_ratio(spec.target.aspect, Z_IMAGE_RATIOS)}

@@ -84,8 +84,8 @@ def test_wan_sends_the_count_and_drops_what_references_exclude():
         "resolution": "4K", "n": 2}}
     assert credits_for(plain["model"], plain["input"]) == 24
     [edit] = payloads("wan2.7-image", "pro", ("16:9", "4K UHD"), references=1)
-    assert edit["input"] == {"prompt": "A harbour at night", "watermark": False, "resolution": "2K",
-                             "input_urls": [URL.format(0)], "n": 1}
+    assert edit["input"] == {"prompt": "A harbour at night", "watermark": False, "aspect_ratio": "16:9",
+                             "resolution": "2K", "input_urls": [URL.format(0)], "n": 1}
 
 
 def test_kling_sends_all_images_in_one_task():
@@ -103,6 +103,13 @@ def test_other_models_send_one_task_per_image():
                                        (("1:1", "2K"), "2K"), (("21:9", "Full HD"), "2K")])
 def test_gpt_level_covers_both_edges(size, tier):
     assert payloads("gpt-image-2.6", "flare", size)[0]["input"]["resolution"] == tier
+
+
+@pytest.mark.parametrize("size,tier", [(("16:9", "HD"), "1K"), (("16:9", "QHD"), "2K"), (("1:1", "2K"), "2K"),
+                                       (("16:9", "4K UHD"), "4K")])
+def test_level_of_the_older_gpt_models(size, tier):
+    for family, variant in (("gpt-image-2.5", "flare"), ("gpt-image-2", "")):
+        assert payloads(family, variant, size)[0]["input"]["resolution"] == tier
 
 
 def test_automatic_quality_has_no_price():
