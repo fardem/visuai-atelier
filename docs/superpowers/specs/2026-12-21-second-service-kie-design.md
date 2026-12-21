@@ -2,7 +2,7 @@
 
 Stand: 21.12.2026, Version 0.13.1. Status: Entwurf, nicht freigegeben, nichts gebaut.
 
-Grundlage ist der Code im Repository. Das „Atelier-Umbau“-Konzept vom 21.12.2026 ist eingearbeitet; Abschnitt 9 zeigt,
+Grundlage ist der Code im Repository. Das „Atelier-Umbau“-Konzept vom 21.12.2026 ist eingearbeitet; Abschnitt 10 zeigt,
 was daraus übernommen, geändert oder weggelassen wird.
 
 ## 1. Ziel
@@ -39,13 +39,14 @@ Begriffe: Hersteller (`Provider` im Code, z. B. Google), Dienst (neu: reAPI oder
 │ MCP-Adresse      [            ]   │  │                                  │
 │ [Speichern] [Verbindung testen]   │  │ [Speichern] [Verbindung testen]  │
 └──────────────────────────────────┘  └──────────────────────────────────┘
-┌ Dienst je Modell ─────────────────────────────────────────────────────┐
+┌ Dienst je Gruppe ─────────────────────────────────────────────────────┐
 │ Standarddienst         (•) reAPI  ( ) kie.ai                          │
-│ Nano Banana 3          [Standard ▾]                                   │
-│ Z-Image Pro            nur reAPI                                      │
+│ Nano Banana            [Standard ▾]                                   │
+│ Z-Image                [kie.ai ▾]   Z-Image Pro: nur reAPI            │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
+- Gruppen: GPT Image, Nano Banana, Seedream, MiniMax H3, Qwen Image, Wan Image, Z-Image, Kling Image.
 - „Verbindung testen“ zeigt das Guthaben und kostet nichts.
 - Ein Schlüssel lässt sich nicht entfernen, solange Aufträge dieses Dienstes laufen (heutige Regel, je Dienst).
 
@@ -58,7 +59,7 @@ Begriffe: Hersteller (`Provider` im Code, z. B. Google), Dienst (neu: reAPI oder
 ```
 
 - Der Chip „Dienst“ steht neben dem Modell. Er zeigt nur Dienste, die das Modell haben und deren Schlüssel eingetragen ist.
-- Vorauswahl: Einstellung für das Modell, sonst der Standarddienst aus den Einstellungen (reAPI oder kie.ai, anfangs reAPI).
+- Vorauswahl: Einstellung der Modellgruppe, sonst der Standarddienst aus den Einstellungen (reAPI oder kie.ai, anfangs reAPI).
 - Hat der vorausgewählte Dienst das Modell nicht oder keinen Schlüssel, gilt der andere.
 - Ein Wechsel beim Generieren gilt für diesen Entwurf und ändert die Einstellung nicht.
 - Ein Wechsel lädt Felder, Grenzen und Preis neu. Kanäle erscheinen nur bei reAPI.
@@ -98,8 +99,33 @@ reAPI. Preise je Bild aus der öffentlichen Preisliste vom 21.12.2026:
 | Z-Image | 0,004 $ | – |
 | Kling Image 4 | 2K 0,0565 $, 4K 0,085 $; je Referenz 0,0025 $ | Prompt bis 20.000 |
 
-Bei GPT Image 2.6 zeigt das Preisfeld „Abrechnung nach Tokens“ statt einer Zahl: kie.ai nennt keine Tokenmenge je Größe
-und Qualität. Den echten Betrag liefert `creditsConsumed` nach dem Auftrag.
+GPT Image 2.6 rechnet kie.ai nach Tokens ab. Die Modellseite nennt Richtwerte je Qualität und Größe, das Atelier zeigt
+sie als Schätzung. Den echten Betrag liefert `creditsConsumed` nach dem Auftrag. Richtwerte bei 1:1:
+
+| Qualität | 1K | 2K | 4K |
+|---|---|---|---|
+| low | 0,022 $ | 0,045 $ | 0,075 $ |
+| medium | 0,039 $ | 0,080 $ | 0,132 $ |
+| high | 0,047 $ | 0,096 $ | 0,160 $ |
+| xhigh | 0,084 $ | 0,171 $ | 0,285 $ |
+| max | 0,190 $ | 0,385 $ | 0,640 $ |
+
+Dazu etwa 0,011 $ je Referenz. Bei reAPI kostet der Kanal `standard` 0,010 $ je Bild in jeder Größe und Qualität
+(Stand 17.12.2026). Im Atelier ist `max` vorbelegt.
+
+### Bedienung je Dienst
+
+reAPI behält alle heutigen Möglichkeiten: Kanäle, Qualität, Komplexität, Denkstufe, Prompt-Erweiterung, Anzahl,
+Referenzen mit Reihenfolge, Preis vor dem Senden, erneutes Prüfen, Wiederholen.
+
+kie.ai bekommt dieselben, soweit das Modell sie dort hat. Bei kie.ai nicht vorhanden:
+
+- Kanäle
+- Qualität bei GPT Image 2.5 und 2
+- Denkstufe bei Nano Banana 3 und 2.1
+- Denkmodus bei Wan mit Referenzen
+
+`webtemp` gilt für beide Dienste: gleiche öffentliche Links, gleiche Laufzeit, gleiches Löschen nach dem Auftrag.
 
 ## 5. Technischer Aufbau
 
@@ -131,52 +157,83 @@ und Qualität. Den echten Betrag liefert `creditsConsumed` nach dem Auftrag.
 - `jobs`: neue Spalte `service`, bestehende Zeilen `reapi`. `estimated_credits` und `credits` werden zu Beträgen in
   Mikro-Dollar (1 reAPI-Credit = 1.000, 1 kie-Credit = 5.000).
 - `job_tasks`: `reapi_task_id` wird `task_id`, eindeutig zusammen mit `service`.
-- Schlüssel, Adresse, Standarddienst und Vorauswahl je Modell kommen in die vorhandene Tabelle `settings`.
+- Schlüssel, Adresse, Standarddienst und Vorauswahl je Gruppe kommen in die vorhandene Tabelle `settings`.
 - Laufende reAPI-Aufträge laufen nach dem Update weiter.
 - Zurück auf 0.13.1 geht nur mit einer Sicherung von `atelier.db`. Das steht im CHANGELOG.
 - `_meta`-JSON neuer Bilder: zusätzlich `service` und `cost_usd`. Vorhandene Dateien bleiben unverändert.
 
-## 6. Sicherheit
+## 6. Ordner
+
+### Heute
+
+- Jedes Projekt bekommt `Inbox`, `References`, `Images`, `_original` und `_meta`. Die Namen stehen in `.env`.
+- Die Karte „Ordnervorlage“ legt weitere Ordner für neue Projekte fest.
+- Die Karte „Bibliothek auf Generieren“ ordnet Ordner durch Ziehen. Das wirkt nur auf Generieren. Galerie, Verschieben
+  und Behalten sortieren nach Namen.
+
+### Künftig
+
+```
+<Projektname>/
+  Referenzen/   Start- und Endframes
+  Shots/        fertige Videodateien
+  Assets/       Gegenstände, Locations, Schmuck
+  Images/       extrahierte Frames und Bilder, die noch keine Referenz sind
+```
+
+- Diese vier Ordner sind die neue Vorgabe der Ordnervorlage. Sie bleibt in den Einstellungen änderbar.
+- Die Reihenfolge aus der Karte gilt überall: Ordnerbaum und Abschnitte der Galerie, Bibliothek auf Generieren,
+  Zielordner beim Verschieben und beim Behalten. Die Karte heißt dann „Ordnerreihenfolge“.
+- Das Häkchen in der Karte entscheidet weiterhin nur, ob ein Ordner in der Bibliothek auf Generieren erscheint.
+- Ordner, die nicht in der Karte stehen, folgen danach mit Namen sortiert. Unterordner bleiben nach Namen sortiert.
+- Vorhandene Projekte behalten ihre Ordner und Dateien. Ein Projekt mit `References` nutzt diesen Ordner weiter und
+  bekommt kein zweites `Referenzen`.
+- `Shots` wird angelegt. Videos zeigt das Atelier erst mit der Video-Phase an.
+
+## 7. Sicherheit
 
 - Der kie.ai-Schlüssel wird behandelt wie der von reAPI: maskiert angezeigt, nicht im Protokoll, Klartext in `atelier.db`.
 - Die Basis-Adresse durchläuft dieselbe Prüfung (nur `https`, nicht ins eigene Netz).
 - `.env` bekommt keine neuen Schlüssel-Einträge.
 
-## 7. Bauschritte
+## 8. Bauschritte
 
 1. Dienst-Schicht, Migration 7, Beträge in Dollar. reAPI verhält sich wie vorher.
 2. kie.ai-Client und Einstellungen mit beiden Schlüsseln.
 3. kie.ai-Zuordnung und Preise für alle 21 Modelle.
-4. Chip „Dienst“, Vorauswahl je Modell, Guthaben, Kosten, Bilddetails.
-5. Texte in drei Sprachen, README, CHANGELOG, Version 0.14.0.
+4. Chip „Dienst“, Vorauswahl je Gruppe, Guthaben, Kosten, Bilddetails.
+5. Ordnervorlage und gemeinsame Ordnerreihenfolge.
+6. Texte in drei Sprachen, README, CHANGELOG, Version 0.14.0.
 
 Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 
-## 8. Risiken
+## 9. Risiken
 
 - Die Parameter stammen aus der Doku. Ohne Testaufträge ist kein kie.ai-Modell belegt.
 - Ob kie.ai Bilder aus `webtemp` durch CrowdSec und Authelia abrufen kann, zeigt nur ein Auftrag auf dem eigenen Server.
-- Sunburst: Das Umbau-Konzept nennt „nur 1K“, das Schema 1K, 2K und 4K. Ein Testbild entscheidet.
 - Preise ändern sich. Die Tabelle kann zwischen zwei Versionen veraltet sein; abgerechnet wird nach `creditsConsumed`.
 
-## 9. Abgleich mit dem Umbau-Konzept
+## 10. Abgleich mit dem Umbau-Konzept
 
 | Punkt | Hier |
 |---|---|
-| Zwei Dienste, Vorauswahl je Modell, bei jedem Auftrag umstellbar | übernommen |
+| Zwei Dienste, Vorauswahl, bei jedem Auftrag umstellbar | übernommen, Vorauswahl je Modellgruppe |
 | Zuletzt benutzter Dienst je Modell bleibt erhalten | entfällt: ohne Einstellung gilt immer der Standarddienst |
 | Schlüssel und Basis-Adresse je Dienst, Verbindungstest, Guthaben | übernommen |
 | Kosten in Dollar | übernommen, in Mikro-Dollar: 7,38 Credits sind 0,0369 $, Zehntel-Cent sind zu grob |
 | `reapi/` nach `services/reapi/` verschieben | entfällt: keine Wirkung für den Benutzer |
 | Eigene Tabellen für Dienste und Vorauswahl | geändert: vorhandene Tabelle `settings` reicht |
 | Modellbeschreibung und Dienst-Zuordnung trennen | geändert: eine Zuordnung je Dienst, weil sich die Grenzen je Dienst unterscheiden |
-| Preisschätzung für Token-Modelle | geändert: keine Zahl, sondern Hinweis |
+| Preisschätzung für Token-Modelle | übernommen: Richtwerte der kie.ai-Seite |
+| Sunburst bei kie.ai nur 1K | berichtigt: 1K, 2K und 4K |
 | Alle Bildmodelle bei kie.ai | berichtigt: 21 von 23 |
 | Stufe `economy` | entfällt: eigenes Modell, nur 1K, ohne 3:4 |
 | Upload über kie.ai | entfällt: `webtemp` reicht |
-| Video-Modelle, Player, Frame extrahieren, Ordner `Shots/` | nicht enthalten: eigenes Konzept |
+| Video-Modelle, Player, Frame extrahieren, Ordner `Shots/` | nächste Umbauphase; der Ordner `Shots/` wird schon angelegt |
 
-## 10. Offene Entscheidungen
+## 11. Offene Entscheidungen
 
-1. Video: jetzt nicht (Vorschlag), oder als eigenes Konzept direkt danach.
-2. Bezahlte Testaufträge mit kie.ai: Höchstbetrag, oder keine.
+1. Eingang: Erzeugte Bilder landen weiter in `Inbox` und werden von dort behalten (Vorschlag), oder direkt in `Images`.
+2. Vorgeschlagen, noch nicht bestätigt: Schalter „aktiv“ je Dienst; Guthaben in Kopfzeile und Kostenseite; `result_urls`
+   für die spätere Video-Phase; `economy` weglassen.
+3. Bezahlte Testaufträge mit kie.ai: Höchstbetrag, oder keine.
