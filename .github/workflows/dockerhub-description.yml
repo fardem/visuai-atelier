@@ -1,0 +1,28 @@
+# Copies DOCKERHUB.md to the Docker Hub page of the image when the file changes on main.
+name: Docker Hub description
+
+on:
+  push:
+    branches: [main]
+    paths: [DOCKERHUB.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: fardem/visuai-atelier
+
+jobs:
+  description:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The access token needs Read, Write, Delete for this update.
+      - uses: peter-evans/dockerhub-description@v5
+        with:
+          username: fardem
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          short-description: Self-hosted web studio for AI image generation via reAPI
+          readme-filepath: ./DOCKERHUB.md
