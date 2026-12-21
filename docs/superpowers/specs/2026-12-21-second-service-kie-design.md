@@ -58,7 +58,9 @@ Begriffe: Hersteller (`Provider` im Code, z. B. Google), Dienst (neu: reAPI oder
 ```
 
 - Der Chip „Dienst“ steht neben dem Modell. Er zeigt nur Dienste, die das Modell haben und deren Schlüssel eingetragen ist.
-- Vorauswahl: Einstellung für das Modell, sonst zuletzt für dieses Modell benutzter Dienst, sonst Standarddienst (reAPI).
+- Vorauswahl: Einstellung für das Modell, sonst der Standarddienst aus den Einstellungen (reAPI oder kie.ai, anfangs reAPI).
+- Hat der vorausgewählte Dienst das Modell nicht oder keinen Schlüssel, gilt der andere.
+- Ein Wechsel beim Generieren gilt für diesen Entwurf und ändert die Einstellung nicht.
 - Ein Wechsel lädt Felder, Grenzen und Preis neu. Kanäle erscheinen nur bei reAPI.
 - Prompt und Referenzen bleiben beim Wechsel erhalten. Was über einer Grenze liegt, wird markiert wie heute beim
   Modellwechsel.
@@ -162,6 +164,7 @@ Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 | Punkt | Hier |
 |---|---|
 | Zwei Dienste, Vorauswahl je Modell, bei jedem Auftrag umstellbar | übernommen |
+| Zuletzt benutzter Dienst je Modell bleibt erhalten | entfällt: ohne Einstellung gilt immer der Standarddienst |
 | Schlüssel und Basis-Adresse je Dienst, Verbindungstest, Guthaben | übernommen |
 | Kosten in Dollar | übernommen, in Mikro-Dollar: 7,38 Credits sind 0,0369 $, Zehntel-Cent sind zu grob |
 | `reapi/` nach `services/reapi/` verschieben | entfällt: keine Wirkung für den Benutzer |
