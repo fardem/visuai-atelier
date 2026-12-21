@@ -81,7 +81,7 @@ Reverse proxy, Authelia and the public folder for reAPI: [Installation](https://
 
 ## docker-compose.yml
 
-The downloaded file. Everything except the port and the NPMplus network is set in `.env`.
+The downloaded file:
 
 ```yaml
 # Example for docker-compose.yml; CHANGELOG.md names changes of this example to carry over.
@@ -116,6 +116,18 @@ services:
 #     # created by NPMplus, so compose only joins it
 #     external: true
 ```
+
+| Line | Effect | Change it |
+|---|---|---|
+| `image` | Version of the image | When updating |
+| `container_name` | Name of the container; NPMplus forwards to `visuai-atelier:3060` | No |
+| `restart: unless-stopped` | Starts the container again after a reboot or a crash. Without the marker file on the share it restarts until the share is mounted | No |
+| `env_file: .env` | Passes all settings from `.env` to the app | No |
+| `environment` | `FORWARDED_ALLOW_IPS`: proxies that may send the client IP | Only in `.env` |
+| `user` | Owner of new files on the share: `PUID:PGID` | Only in `.env` |
+| `ports` | Port on the server, left of the colon | If 3060 is taken, or `127.0.0.1:3060:3060` so that only a proxy on this server reaches the app |
+| `volumes` | Share (`HOST_BASE_DIR`) and data folder (`HOST_DATA_DIR`) | Only in `.env` |
+| `networks` | Docker network of NPMplus | Only with NPMplus: remove `# ` as the comment says |
 
 ## Updating
 
