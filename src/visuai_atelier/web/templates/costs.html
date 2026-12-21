@@ -27,7 +27,7 @@
     <th>{{ t('costs.jobs') }}</th><th>USD</th>
   </tr>
   {% for row in rows %}
-  <tr class="cost"><td>{{ row.month }}</td><td>{{ row.service | service_label }}</td><td>{{ row.model_id }}</td><td>{{ row.channel if row.service == 'reapi' else '—' }}</td><td>{{ row.jobs }}</td><td>{{ row.cost | usd(3) }}</td></tr>
+  <tr class="cost"><td class="cost-month">{{ row.month }}</td><td>{{ row.service | service_label }}</td><td>{{ row.model_id }}</td><td>{{ row.channel if row.service == 'reapi' else '—' }}</td><td>{{ row.jobs }}</td><td>{{ row.cost | usd(3) }}</td></tr>
   {% endfor %}
   <tr class="total"><th colspan="5">{{ t('costs.total') }}</th><th>{{ total | usd(3) }}</th></tr>
 </table>

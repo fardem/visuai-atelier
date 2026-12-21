@@ -2,7 +2,7 @@
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.13.1
+    image: fardem/visuai-atelier:0.14.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env

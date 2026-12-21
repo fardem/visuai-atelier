@@ -1,6 +1,6 @@
 # Zweiter Dienst kie.ai – Konzept
 
-Stand: 21.12.2026, Version 0.13.1. Status: Entwurf, nicht freigegeben, nichts gebaut.
+Stand: 21.12.2026. Status: freigegeben und mit Version 0.14.0 umgesetzt. Abschnitt 2 beschreibt den Stand davor (0.13.1).
 
 Grundlage ist der Code im Repository. Das „Atelier-Umbau“-Konzept vom 21.12.2026 ist eingearbeitet; Abschnitt 10 zeigt,
 was daraus übernommen, geändert oder weggelassen wird.
@@ -95,7 +95,7 @@ reAPI. Preise je Bild aus der öffentlichen Preisliste vom 21.12.2026:
 | Qwen Image 3.0 | 0,024 $; je Referenz 0,0025 $ | Größe als Stufe, Prompt bis 5.000 |
 | Qwen Image 2.1 | 1K 0,02 $, 2K 0,04 $ | – |
 | Qwen Image 2 | 0,028 $ | 3 statt 1 Referenz, ohne Referenz Prompt bis 5.000 |
-| Wan 2.7 Image / Pro | 0,024 $ / 0,06 $ | Seitenverhältnis nur ohne Referenzen wählbar |
+| Wan 2.7 Image / Pro | 0,024 $ / 0,06 $ | – |
 | Z-Image | 0,004 $ | – |
 | Kling Image 4 | 2K 0,0565 $, 4K 0,085 $; je Referenz 0,0025 $ | Prompt bis 20.000 |
 
@@ -211,7 +211,7 @@ Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 
 ## 9. Risiken
 
-- Die Parameter stammen aus der Doku. Ohne Testaufträge ist kein kie.ai-Modell belegt.
+- Die Parameter stammen aus der Doku und aus Testaufträgen vom 21.12.2026. Gemessene Größen stehen in `docs/concept.md`, Abschnitt 18.
 - Ob kie.ai Bilder aus `webtemp` durch CrowdSec und Authelia abrufen kann, zeigt nur ein Auftrag auf dem eigenen Server.
 - Preise ändern sich. Die Tabelle kann zwischen zwei Versionen veraltet sein; abgerechnet wird nach `creditsConsumed`.
 
@@ -233,7 +233,7 @@ Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 | Upload über kie.ai | entfällt: `webtemp` reicht |
 | Video-Modelle, Player, Frame extrahieren, Ordner `Shots/` | nächste Umbauphase; der Ordner `Shots/` wird schon angelegt |
 
-## 11. Vorschläge zur Freigabe
+## 11. Freigegebene Vorschläge
 
 1. Schalter „aktiv“ je Dienst: abschalten, ohne den Schlüssel zu löschen.
 2. Fehlt dem voreingestellten Dienst das Modell oder der Schlüssel, oder ist er abgeschaltet, gilt der andere.
@@ -246,4 +246,4 @@ Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 9. Alle 21 kie.ai-Modelle auf einmal, Version 0.14.0.
 10. Technik: `reapi/` bleibt am Platz, `kie/` daneben; Einstellungen in der vorhandenen Tabelle `settings`; Grenzen je
     Dienst; `result_urls` für die spätere Video-Phase; Status bei kie.ai alle 5 s.
-11. Keine bezahlten Testaufträge ohne genannten Höchstbetrag.
+11. Bezahlte Testaufträge bis zusammen 3 $.

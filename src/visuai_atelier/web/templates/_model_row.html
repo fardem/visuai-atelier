@@ -49,7 +49,7 @@
   </div>
   {% if choice.channels | length <= 1 %}<input type="hidden" name="channel" value="{{ choice.channel }}">{% endif %}
   <div class="chip service-chip" data-chip="service">
-    <button type="button" class="chip-button" aria-expanded="false" aria-controls="service-panel">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="service-panel" aria-label="{{ t('generate.service') }}: {{ service | service_label }}">
       <span class="chip-label">{{ t('generate.service') }}</span>
       <span class="chip-value">{{ service | service_label }}</span>
     </button>

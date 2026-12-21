@@ -16,22 +16,22 @@ Seiten.
 
 ## Aufgaben
 
-- [ ] **1. Dienst-Schicht.** `services.py`: `SERVICES`, `Service.micros(credits)`, `ServiceError`, `AccountError`,
+- [x] **1. Dienst-Schicht.** `services.py`: `SERVICES`, `Service.micros(credits)`, `ServiceError`, `AccountError`,
   `SubmitOutcomeUnknown`, `TaskState(status, result_urls, credits, error)`, `FileDownloader`, `validate_service_url`.
   Migration 7: `jobs.service`, `estimated_cost`, `cost`; `job_tasks.task_id`, `service`, `cost`. `JobService.clients`
   je Dienst. Tests: Migration mit alten Zeilen, zwei Dienste mit gleicher Task-ID, Auftrag geht an den eigenen Client.
-- [ ] **2. kie.ai-Client.** `kie/client.py`, `kie/account.py`, `kie/settings.py`. Tests: `code` im Body, 5xx ohne
+- [x] **2. kie.ai-Client.** `kie/client.py`, `kie/account.py`, `kie/settings.py`. Tests: `code` im Body, 5xx ohne
   Umschlag beim Senden = unbekannt, alle `state`-Werte, 20 Aufgaben je 10 s, Schlüssel nicht an Ergebnis-Adressen.
-- [ ] **3. Modelle und Preise.** `models/kie.py` für 21 Modelle, `kie/prices.py`. `get_adapter(family, service)`.
+- [x] **3. Modelle und Preise.** `models/kie.py` für 21 Modelle, `kie/prices.py`. `get_adapter(family, service)`.
   `catalog.GROUPS` mit 8 Gruppen. Tests: Payload und Preis je Modell, Größenstufe je Zielgröße, fehlende Modelle.
-- [ ] **4. Einstellungen.** Zwei Dienst-Karten, Schalter „aktiv“, Karte mit Standarddienst und Gruppen.
+- [x] **4. Einstellungen.** Zwei Dienst-Karten, Schalter „aktiv“, Karte mit Standarddienst und Gruppen.
   Tests: Speichern, Test, Entfernen je Dienst, Schlüssel nicht im HTML.
-- [ ] **5. Generieren, Aufträge, Kosten.** Dienst-Chip mit Preisen, Vorauswahl, Guthaben, Kostentabelle, Bilddetails.
+- [x] **5. Generieren, Aufträge, Kosten.** Dienst-Chip mit Preisen, Vorauswahl, Guthaben, Kostentabelle, Bilddetails.
   Tests: Vorauswahl folgt der Einstellung und nicht dem letzten Auftrag, Gruppenwechsel, abgeschalteter Dienst.
-- [ ] **6. Ordner.** Vorlage `Referenzen`, `Shots`, `Assets`, `Images`; Einstellung `ui.folder_order` für Galerie, Bibliothek,
+- [x] **6. Ordner.** Vorlage `Referenzen`, `Shots`, `Assets`, `Images`; Einstellung `ui.folder_order` für Galerie, Bibliothek,
   Verschieben und Behalten. Tests: Reihenfolge an allen Stellen, altes Projekt mit `References`.
-- [ ] **7. Echte Aufträge** bis zusammen 3 $: Größen und Parameter prüfen, Abweichungen in Adapter und Tests übernehmen.
-- [ ] **8. Dokumentation.** README, DOCKERHUB, CHANGELOG, `docs/concept.md`, Version 0.14.0. Prüfung im Browser.
+- [x] **7. Echte Aufträge** bis zusammen 3 $: Größen und Parameter prüfen, Abweichungen in Adapter und Tests übernehmen.
+- [x] **8. Dokumentation.** README, DOCKERHUB, CHANGELOG, `docs/concept.md`, Version 0.14.0. Prüfung im Browser.
 
 ## Besonders prüfen
 

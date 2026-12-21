@@ -1,6 +1,6 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
+Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
 
 ![Generate page](https://raw.githubusercontent.com/fardem/visuai-atelier/main/docs/screenshots/generate.webp)
 
@@ -41,8 +41,8 @@ Then follow [Running with Docker](https://github.com/fardem/visuai-atelier#runni
 | `3060` | Web interface; `/healthz` shows the running version |
 
 - The container runs as `PUID:PGID` from `.env`, set by `user:` in `docker-compose.yml`. Without `user:` it runs as `10001:10001`.
-- reAPI fetches reference images from `PUBLIC_BASE_URL/webtemp/`. That path must be reachable from the internet over HTTPS; everything else needs the app's own login.
-- `atelier.db` in `/atelier/data` holds the reAPI key in plain text. Protect backups of this folder like a password.
+- The services fetch reference images from `PUBLIC_BASE_URL/webtemp/`. That path must be reachable from the internet over HTTPS; everything else needs the app's own login.
+- `atelier.db` in `/atelier/data` holds the keys of the services in plain text. Protect backups of this folder like a password.
 
 ## License
 
