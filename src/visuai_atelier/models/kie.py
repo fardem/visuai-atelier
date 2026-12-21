@@ -19,6 +19,7 @@ MB = 1024 * 1024
 MAX_COUNT = 10
 # Unlike on reAPI, "off" works with references too.
 PROMPT_ENHANCEMENT = Setting("prompt_enhancement", ("on", "off"), "on", hint="generate.prompt_enhancement_hint_plain")
+FLUX2_RATIOS = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3")
 K1, K2, K3, K4 = (edge * edge for edge in (1024, 2048, 3072, 4096))
 
 # GPT Image 2.6: width and height per ratio at 1K, 2K and 4K
@@ -297,8 +298,35 @@ class KieKlingImage4Adapter(_KieAdapter):
         return {"aspect_ratio": spec.target.aspect, "resolution": smallest_tier(spec.target, {"2k": K2, "4k": K4})}
 
 
+class KieFlux2ProAdapter(_KieAdapter):
+    family = "flux-2-pro"
+    models = {"": _pair("flux-2/pro-")}
+    max_reference_bytes = 10 * MB
+    max_references = 8
+    max_pixels = K2
+    reference_field = "input_urls"
+
+    def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, FLUX2_RATIOS),
+                "resolution": smallest_tier(spec.target, {"1K": K1, "2K": K2})}
+
+
+class KieFlux3KleinAdapter(_KieAdapter):
+    family = "flux-3-klein"
+    models = {"": ("flux-3/klein-text-to-image", "flux-3/klein-edit-image")}
+    max_references = 10
+    max_count = 4
+    settings = (PROMPT_ENHANCEMENT,)
+    count_field = "num_images"
+
+    def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
+        return {"aspect_ratio": spec.target.aspect,
+                "resolution": smallest_tier(spec.target, {"1K": K1, "2K": K2, "4K": K4}),
+                "enhance_prompt": options["prompt_enhancement"] == "on", "output_format": "png"}
+
+
 KIE_ADAPTER_CLASSES = (
     KieGpt26Adapter, KieGpt25Adapter, KieGpt2Adapter, KieNanoBanana3Adapter, KieNanoBanana21Adapter,
     KieNanoBanana2LiteAdapter, KieSeedream55Adapter, KieSeedream50ProAdapter, KieSeedream50FlashAdapter,
     KieSeedream50LiteAdapter, KieMiniMaxH3Adapter, KieQwen3Adapter, KieQwen21Adapter, KieQwen2Adapter, KieWanAdapter,
-    KieZImageAdapter, KieKlingImage4Adapter)
+    KieZImageAdapter, KieKlingImage4Adapter, KieFlux2ProAdapter, KieFlux3KleinAdapter)

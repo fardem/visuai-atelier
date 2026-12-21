@@ -12,7 +12,10 @@ from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from ..inbox import discard_result, get_result, save_form, save_result, suggestion, validate_asset_id
+from ..folders import folder_order
+from ..gallery import is_media_name
+from ..inbox import (discard_result, file_extension, get_result, keep_folder, save_folders, save_form, save_result,
+                     suggestion, validate_asset_id)
 from .deps import age_parts, decimal, json_error, render, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
@@ -29,20 +32,24 @@ class JobGroup:
 
     job_id: str
     model_id: str
-    aspect: str
-    tier: str
+    format: str
     prompt: str
     age: tuple[str, int]  # translation key and number, see deps.age_parts
     results: list[dict[str, Any]]
+
+
+def format_text(job: dict[str, Any]) -> str:
+    """`16:9 · 2K`, for a clip `16:9 · 480p · 5 s`; without a ratio if the clip follows its start frame."""
+    return " · ".join(filter(None, (job["aspect"], job["tier"], job["duration"] and f"{job['duration']} s")))
 
 
 def job_groups(request: Request, name: str) -> list[JobGroup]:
     """Results waiting in the inbox, one group per job, newest job first."""
     with request.app.state.db.connect() as conn:
         rows = [
-            dict(row)
+            dict(row) | {"extension": file_extension(row["inbox_path"])}
             for row in conn.execute(
-                """SELECT results.*, jobs.prompt, jobs.model_id, jobs.aspect, jobs.tier,
+                """SELECT results.*, jobs.prompt, jobs.model_id, jobs.aspect, jobs.tier, jobs.duration,
                           jobs.created_at AS job_created_at
                    FROM results JOIN jobs ON jobs.id = results.job_id
                    WHERE jobs.project = ? AND results.status = 'inbox'
@@ -55,7 +62,7 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
     for job_id, members in groupby(rows, key=lambda row: row["job_id"]):
         results = list(members)
         job = results[0]
-        groups.append(JobGroup(job_id, job["model_id"], job["aspect"], job["tier"], job["prompt"],
+        groups.append(JobGroup(job_id, job["model_id"], format_text(job), job["prompt"],
                                age_parts(now, datetime.fromisoformat(job["job_created_at"])), results))
     return groups
 
@@ -78,13 +85,16 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
                failed_id: str | None = None) -> HTMLResponse:
     project = project_or_404(request, name)
     state = request.app.state
+    groups = job_groups(request, name)
+    extensions = {result["extension"] for group in groups for result in group.results}
     return render(
         request,
         "inbox.html",
         status_code=status_code,
         project=name,
-        groups=job_groups(request, name),
-        keep=save_form(state.settings, state.db, project),
+        groups=groups,
+        folders=save_folders(state.settings, project, folder_order(state.db, state.settings).key),
+        keeps={extension: save_form(state.settings, state.db, project, extension) for extension in extensions},
         notice=_notice(request) if error is None else None,
         trash_folder=state.settings.folder_trash,
         trash_days=state.settings.trash_days,
@@ -116,10 +126,12 @@ def inbox(request: Request, name: str) -> HTMLResponse:
 
 
 @router.get("/projects/{name}/suggest", response_class=HTMLResponse)
-def suggest(request: Request, name: str, asset_id: str = "", target: str = "") -> HTMLResponse:
+def suggest(request: Request, name: str, asset_id: str = "", target: str = "", extension: str = "png") -> HTMLResponse:
     project = project_or_404(request, name)
-    target = target or request.app.state.settings.folder_images
-    return render(request, "_filename.html", filename=suggestion(project, asset_id.strip(), target))
+    if not is_media_name(f"file.{extension}"):
+        extension = "png"
+    target = target or keep_folder(request.app.state.settings, request.app.state.db, project, extension)
+    return render(request, "_filename.html", filename=suggestion(project, asset_id.strip(), target, extension))
 
 
 def _result_or_404(request: Request, result_id: str) -> dict:

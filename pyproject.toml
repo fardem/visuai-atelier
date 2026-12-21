@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "visuai-atelier"
 dynamic = ["version"]
-description = "Self-hosted web studio for image generation via reAPI and kie.ai"
+description = "Self-hosted web studio for image and video generation via reAPI and kie.ai"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-settings>=2.16",
     "httpx>=0.29",
     "pillow>=13.0",
+    "av>=19.1",
     "python-multipart>=0.0.36",
     "segno>=1.6",
 ]

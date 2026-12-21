@@ -296,15 +296,15 @@ def test_inbox_tiles_open_the_lightbox_with_keep_and_discard(client, db, project
 def test_details_in_the_inbox_offer_keep_and_discard(client, db, project):
     result_id = add_result(db, project)
     client.app.state.db.set_setting("ui.last_asset_id", "F1")
-    (project / "Images" / "F1_v1.png").write_bytes(b"x")
+    (project / "References" / "F1_v1.png").write_bytes(b"x")
     path = f"Inbox/{JOB[:8]}_1.png"
 
     panel = client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
     assert f'hx-post="/results/{result_id}/save"' in panel
     assert 'name="asset_id" value="F1"' in panel
-    assert 'name="target" value="Images"' in panel
+    assert 'name="target" value="References"' in panel
     assert 'name="filename" value="F1_v2.png"' in panel
-    assert '<datalist id="details-folders">' in panel and '<option value="Images">' in panel
+    assert '<datalist id="details-folders">' in panel and '<option value="References">' in panel
     assert f'hx-post="/results/{result_id}/discard"' in panel
     for other in ({"path": path}, {"path": path, "from": "gallery"}):
         plain = client.get("/projects/Film/details", params=other).text

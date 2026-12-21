@@ -16,7 +16,7 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import is_image_name, natural_key
+from .gallery import is_media_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside,
                        validate_name)
@@ -168,7 +168,7 @@ class _Companion:
 
 
 def _is_plain_image(folder: Path, name: str) -> bool:
-    if not name or "/" in name or "\\" in name or name.startswith(RESERVED_PREFIXES) or not is_image_name(name):
+    if not name or "/" in name or "\\" in name or name.startswith(RESERVED_PREFIXES) or not is_media_name(name):
         return False
     path = folder / name
     return path.is_file() and not path.is_symlink()

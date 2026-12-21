@@ -1,0 +1,185 @@
+"""What the video adapters of both services share: the request, a model's limits and the checks."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from ..errors import UserError
+from . import Setting
+
+MB = 1024 * 1024
+MAX_SECONDS = 45  # longest clip the Atelier offers, also for models that take more
+FRAMES, REFERENCES = "frames", "references"  # what the chosen images are: start and end frame, or references
+WIDE_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+PIXVERSE_RATIOS = (*WIDE_RATIOS, "3:2", "2:3")
+AUDIO = Setting("audio", ("on", "off"), "on")
+
+
+@dataclass(frozen=True)
+class VideoSpec:
+    family: str
+    variant: str
+    channel: str
+    prompt: str
+    inputs: str  # FRAMES or REFERENCES
+    image_urls: tuple[str, ...]  # FRAMES: start frame, then end frame
+    resolution: str
+    duration: int  # seconds
+    aspect: str  # ignored where the clip follows the start frame
+    options: Mapping[str, Any]
+
+    @property
+    def frames(self) -> tuple[str, ...]:
+        return self.image_urls if self.inputs == FRAMES else ()
+
+    @property
+    def references(self) -> tuple[str, ...]:
+        return self.image_urls if self.inputs == REFERENCES else ()
+
+
+@dataclass(frozen=True)
+class Lengths:
+    """Clip lengths in seconds: first, first + step … last."""
+
+    first: int
+    last: int
+    step: int = 1
+
+    def __contains__(self, seconds: int) -> bool:
+        return self.first <= seconds <= self.last and (seconds - self.first) % self.step == 0
+
+    def nearest(self, seconds: int) -> int:
+        return min(range(self.first, self.last + 1, self.step), key=lambda length: abs(length - seconds))
+
+
+@dataclass(frozen=True)
+class VideoCapabilities:
+    """What one video model on one channel accepts."""
+
+    resolutions: tuple[str, ...]
+    lengths: Lengths
+    max_prompt_chars: int
+    aspects: tuple[str, ...] = WIDE_RATIOS
+    max_frames: int = 2  # 0: text only, 1: start frame, 2: also an end frame
+    max_references: int = 0
+    mention: str = ""  # how the prompt names the first reference
+    settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the clip always has sound
+    hevc: tuple[str, ...] = ()  # resolutions delivered as H.265
+    pair_lengths: Lengths | None = None  # with start and end frame
+    reference_lengths: Lengths | None = None
+    aspect_with_frame: bool = False  # the ratio also applies with a start frame
+    max_count: int = 1
+
+    @property
+    def inputs(self) -> tuple[str, ...]:
+        return tuple(name for name, limit in ((FRAMES, self.max_frames), (REFERENCES, self.max_references)) if limit)
+
+    def max_images(self, inputs: str) -> int:
+        return self.max_references if inputs == REFERENCES else self.max_frames
+
+    def lengths_for(self, inputs: str, images: int) -> Lengths:
+        if inputs == REFERENCES and images:
+            return self.reference_lengths or self.lengths
+        if inputs == FRAMES and images == 2:
+            return self.pair_lengths or self.lengths
+        return self.lengths
+
+    def aspect_applies(self, inputs: str, images: int) -> bool:
+        return self.aspect_with_frame or inputs != FRAMES or not images
+
+
+def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
+    """The model's defaults merged with spec.options, after checking every field against the limits."""
+    if not spec.prompt.strip():
+        raise UserError("prompt must not be empty", "error.prompt_empty")
+    if len(spec.prompt) > caps.max_prompt_chars:
+        raise UserError(f"prompt must not exceed {caps.max_prompt_chars} characters", "error.prompt_too_long",
+                        max=caps.max_prompt_chars)
+    images = len(spec.image_urls)
+    if spec.inputs not in (FRAMES, REFERENCES) or images > caps.max_images(spec.inputs):
+        raise UserError(f"{images} images as {spec.inputs} are too many", "error.video_images",
+                        max=caps.max_images(spec.inputs))
+    if spec.resolution not in caps.resolutions:
+        raise UserError(f"unknown resolution: {spec.resolution}", "error.size")
+    lengths = caps.lengths_for(spec.inputs, images)
+    if spec.duration not in lengths:
+        raise UserError(f"length not possible: {spec.duration} s", "error.length", first=lengths.first,
+                        last=lengths.last, step=lengths.step)
+    if caps.aspect_applies(spec.inputs, images) and spec.aspect not in caps.aspects:
+        raise UserError(f"unknown aspect ratio: {spec.aspect}", "error.size")
+    options = {setting.name: setting.default for setting in caps.settings}
+    values = {setting.name: setting.values for setting in caps.settings}
+    for key, value in spec.options.items():
+        if value not in values.get(key, ()):
+            raise UserError(f"invalid option {key}={value!r}", "error.option", name=key)
+        options[key] = value
+    return options
+
+
+class VideoAdapter:
+    """Base of the adapters: names, limits and one task per job."""
+
+    kind = "video"
+    family = ""
+    models: dict[str, str] = {}  # variant → model id
+    channels: tuple[str, ...] = ("standard",)
+    caps: VideoCapabilities
+    max_reference_bytes = 20 * MB
+    reference_formats: tuple[str, ...] | None = None
+    max_reference_pixels: int | None = None
+
+    @property
+    def variants(self) -> tuple[str, ...]:
+        return tuple(self.models)
+
+    def model_id(self, variant: str, channel: str) -> str:
+        if variant not in self.models:
+            raise UserError(f"unknown variant: {variant}", "error.model")
+        if channel not in self.channels:
+            raise UserError(f"unknown channel: {channel}", "error.model")
+        return self.models[variant]
+
+    def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
+        self.model_id(variant, channel)
+        return self.caps
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        """The fields besides model and prompt; `audio` is True for a model that always has sound."""
+        raise NotImplementedError
+
+    def _payload(self, model: str, fields: dict[str, Any]) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def build_payloads(self, spec: VideoSpec) -> list[dict[str, Any]]:
+        model = self.model_id(spec.variant, spec.channel)
+        options = checked_video(self.capabilities(spec.variant, spec.channel), spec)
+        fields = {"prompt": spec.prompt, **self._fields(spec, options.get("audio", "on") == "on")}
+        return [self._payload(model, fields)]
+
+
+# Limits that hold at both services
+KLING_45 = VideoCapabilities(resolutions=("480p", "1080p"), lengths=Lengths(3, MAX_SECONDS), settings=(),
+                             # kie.ai: 52,000 for a prompt in English only, 22,000 for any other
+                             max_prompt_chars=22_000)
+PIXVERSE_7 = VideoCapabilities(resolutions=("480p", "720p", "1080p", "2K"), lengths=Lengths(3, MAX_SECONDS),
+                               max_prompt_chars=20_000, aspects=PIXVERSE_RATIOS, max_frames=1, max_references=30,
+                               mention="@Image1")
+PIXVERSE_6 = VideoCapabilities(resolutions=("360p", "540p", "720p", "1080p"), lengths=Lengths(1, 15),
+                               max_prompt_chars=5_000, aspects=PIXVERSE_RATIOS)
+HAPPYWAN = VideoCapabilities(resolutions=("480p", "720p", "1080p"), lengths=Lengths(2, MAX_SECONDS),
+                             max_prompt_chars=20_000, max_references=50, mention="Image1")
+HAPPYWAN_PRIME = VideoCapabilities(resolutions=(*HAPPYWAN.resolutions, "4K"), lengths=HAPPYWAN.lengths,
+                                   max_prompt_chars=20_000, max_references=50, mention="Image1", hevc=("4K",))
+SEEDANCE_25 = VideoCapabilities(resolutions=("480p", "720p", "1080p", "4K"), lengths=Lengths(4, 30),
+                                max_prompt_chars=20_000, max_references=30, mention="Image 1", hevc=("4K",))
+SEEDANCE_26 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Lengths(4, 30),
+                                max_prompt_chars=20_000, max_references=30, mention="Image 1", hevc=("1080p", "4K"))
+VEO_31 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Lengths(8, 8), max_prompt_chars=4_000,
+                           aspects=("16:9", "9:16"), max_references=3, settings=(), aspect_with_frame=True)
+PIXVERSE_7_REFERENCE_PIXELS = 4096 * 1755  # each edge at most 4096 up to a ratio of 21:9
+SEEDANCE_REFERENCE_PIXELS = 6000 * 2571  # each edge at most 6000 up to a ratio of 21:9
+
+
+def named_references(urls: tuple[str, ...], url_field: str) -> list[dict[str, str]]:
+    """PixVerse V7: the prompt calls the references @Image1, @Image2 …"""
+    return [{url_field: url, "ref_name": f"Image{number}"} for number, url in enumerate(urls, start=1)]

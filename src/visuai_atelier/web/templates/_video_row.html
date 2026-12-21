@@ -1,0 +1,45 @@
+{% set caps = choice.capabilities %}
+{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #output-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
+<div id="output-row"{% if oob %} hx-swap-oob="true"{% endif %} class="job-row" data-rules="{{ video_rules | tojson | forceescape }}">
+  {% if caps.inputs | length > 1 %}
+  <div class="chip" data-chip="inputs">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="inputs-panel">
+      {% set key = 'generate.inputs_' ~ values.inputs %}<span class="visually-hidden">{{ t('generate.inputs') }}:</span>
+      <span class="chip-value">{{ t(key) }}</span>
+    </button>
+    <div class="chip-panel" id="inputs-panel" hidden>
+      {% for name in caps.inputs %}{% set key = 'generate.inputs_' ~ name %}<label><input type="radio" name="inputs" value="{{ name }}" data-label="{{ t(key) }}" {{ refresh }}{% if name == values.inputs %} checked{% endif %}>{{ t(key) }}</label>
+      {% endfor %}
+      <p class="chip-note">{{ t('generate.inputs_hint') }}</p>
+    </div>
+  </div>
+  {% else %}<input type="hidden" name="inputs" value="{{ values.inputs }}">{% endif %}
+  <div class="chip" data-chip="aspect"{% if not aspect_applies %} hidden{% endif %}>
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="aspect-panel">
+      <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
+      <span class="chip-value">{{ values.aspect }}</span>
+    </button>
+    <div class="chip-panel aspect-panel" id="aspect-panel" hidden>
+      {% for a in caps.aspects %}{% set w, h = a.split(':') %}<label><input type="radio" name="aspect" value="{{ a }}" data-label="{{ a }}"{% if a == values.aspect %} checked{% endif %}><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>{{ a }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="chip" data-chip="tier">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="tier-panel">
+      <span class="visually-hidden">{{ t('generate.resolution') }}:</span>
+      <span class="chip-value">{{ values.tier }}</span>
+    </button>
+    <div class="chip-panel tier-panel" id="tier-panel" hidden>
+      {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="length">
+    <label for="duration">{{ t('generate.length') }}</label>
+    <input type="number" id="duration" name="duration" class="mono" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" required inputmode="numeric"{% if length.first == length.last %} readonly{% endif %}>
+    <span class="muted">s</span>
+    <input type="range" id="duration-range" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" aria-label="{{ t('generate.length') }}"{% if length.first == length.last %} hidden{% endif %}>
+  </div>
+  <span id="aspect-follows" class="muted"{% if aspect_applies %} hidden{% endif %}>{{ t('generate.aspect_follows') }}</span>
+  {% include "_send.html" %}
+</div>

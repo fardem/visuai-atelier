@@ -22,13 +22,13 @@
   {% endif %}
 </div>
 {% endif %}
-<datalist id="folders">{% for folder in keep.folders %}<option value="{{ folder }}">{% endfor %}</datalist>
+<datalist id="folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
 <div class="inbox">
   {% for group in groups %}
   <section class="inbox-group">
     <header class="inbox-group-head">
       <span class="inbox-model mono">{{ group.model_id }}</span>
-      <span>{{ group.aspect }} · {{ group.tier }}</span>
+      <span>{{ group.format }}</span>
       <span>{{ t(group.age[0], n=group.age[1]) }}</span>
       <span class="inbox-prompt">{{ group.prompt | truncate(120) }}</span>
       <a href="/jobs/{{ group.job_id }}">{{ t('details.job') }}</a>
@@ -41,7 +41,7 @@
         <input type="checkbox" name="ids" value="{{ r.id }}" form="discard-form" aria-label="{{ t('files.select') }}: {{ name }}">
         <div class="tile-image">
           <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox">
-            <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}">
+            <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}">{{ clip_mark(project, r.inbox_path) }}
           </a>
           <div class="tile-tools">
             <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ name }}">{{ icon_download() }}</a>
@@ -55,7 +55,7 @@
           <details class="keep" name="keep"{% if failed_id == r.id %} open{% endif %}>
             <summary class="btn">{{ t('inbox.keep') }}</summary>
             <div class="keep-panel">
-              {% with result_id=r.id, folders_list='folders', discard_form='' %}{% include "_keep_form.html" %}{% endwith %}
+              {% with result_id=r.id, folders_list='folders', discard_form='', keep=keeps[r.extension] %}{% include "_keep_form.html" %}{% endwith %}
             </div>
           </details>
         </div>

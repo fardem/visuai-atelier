@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon_rename %}
+{% from "_icons.html" import icon_rename, icon_previous, icon_next %}
 {% set meta = info.meta %}
 <div class="details">
   {% if keep %}
@@ -6,6 +6,34 @@
     {% with result_id=info.result_id, folders_list='details-folders', discard_form='details-discard' %}{% include "_keep_form.html" %}{% endwith %}
     <form id="details-discard" method="post" action="/results/{{ info.result_id }}/discard" hx-post="/results/{{ info.result_id }}/discard" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ info.result_id }}"></form>
     <datalist id="details-folders">{% for folder in keep.folders %}<option value="{{ folder }}">{% endfor %}</datalist>
+  </div>
+  {% endif %}
+  {% if frames %}
+  <div class="clip-tools" data-frames="/projects/{{ project | urlencode }}/frames" data-path="{{ info.rel_path }}" data-fps="{{ info.clip.fps }}" data-generate="/projects/{{ project | urlencode }}/generate?mode=video&amp;start=">
+    <p class="error clip-unplayable" hidden>{{ t('clip.unplayable', codec=info.clip.codec_label) }}</p>
+    <div class="clip-buttons">
+      <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
+      <span class="clip-time mono" aria-live="off"></span>
+      <button type="button" class="btn" data-frame-step="1" title="{{ t('clip.frame_forward') }} (.)" aria-label="{{ t('clip.frame_forward') }}">{{ icon_next() }}</button>
+      {% if frames.usable %}
+      <button type="button" class="btn" data-frame-save="current">{{ t('clip.save_frame') }}</button>
+      <button type="button" class="btn" data-frame-save="last">{{ t('clip.save_last_frame') }}</button>
+      {% endif %}
+    </div>
+    {% if frames.larger %}<p class="muted">{{ t('clip.too_small') }} <a href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}&amp;tier=1080p">{{ t('clip.larger') }}</a></p>
+    {% elif not frames.usable %}<p class="muted">{{ t('clip.too_small') }}</p>{% endif %}
+    {% if frames.usable %}
+    <dialog class="form-dialog frame-dialog" aria-labelledby="frame-dialog-title">
+      <h2 id="frame-dialog-title">{{ t('clip.save_title') }}</h2>
+      <p class="frame-which" data-current="{{ t('clip.which_current', time='{time}') }}" data-last="{{ t('clip.which_last') }}"></p>
+      <p class="error" role="alert" hidden></p>
+      <div class="frame-choices">
+        <button type="button" class="btn btn-primary" data-frame-use="start">{{ t('clip.use_start') }} <small>{{ frames.start_folder }}/</small></button>
+        <button type="button" class="btn" data-frame-use="keep" data-saved="{{ t('inbox.done.save', path='{path}') }}">{{ t('clip.use_keep') }} <small>{{ frames.keep_folder }}/</small></button>
+        <button type="button" class="btn" data-frame-cancel>{{ t('dialog.cancel') }}</button>
+      </div>
+    </dialog>
+    {% endif %}
   </div>
   {% endif %}
   <dl>
@@ -25,15 +53,17 @@
       {% endif %}
     </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }} · {{ info.size_bytes | file_size(lang) }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | round | int }} fps{% endif %} · {{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
-    {% if meta %}
+    {% if meta and meta.source_clip %}
+    <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} s</dd>
+    {% elif meta %}
     <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
     <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
     {% if meta.service %}<dt>{{ t('generate.service') }}</dt><dd>{{ meta.service | service_label }}</dd>{% endif %}
     {% if meta.service != 'kie' %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
-    {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
-    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{{ meta.aspect }} · {{ meta.tier }}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
+    {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ option_text(t, key, value) }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
+    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} s{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
     {# a description without a service is from reAPI, whose credit is 1000 micro-USD #}
     {% set cost = meta.cost_usd * 1000000 if meta.cost_usd is number else meta.credits * 1000 if not meta.service and meta.credits is number else none %}
     {% if cost is not none %}<dt>{{ t('job.cost') }}</dt><dd>{{ cost | usd(3) }}</dd>{% endif %}

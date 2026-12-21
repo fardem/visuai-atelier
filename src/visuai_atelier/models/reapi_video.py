@@ -1,0 +1,150 @@
+"""The video models on reAPI. Fields and limits follow the docs and request schemas read on 21.12.2026."""
+
+from dataclasses import replace
+from typing import Any
+
+from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, PIXVERSE_6, PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS,
+                    REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31, Lengths, VideoAdapter,
+                    VideoCapabilities, VideoSpec, WIDE_RATIOS, named_references)
+
+
+class _ReapiVideo(VideoAdapter):
+    def _payload(self, model: str, fields: dict[str, Any]) -> dict[str, Any]:
+        return {"model": model, **fields}
+
+
+class Kling45Adapter(_ReapiVideo):
+    family = "kling-4.5-preview"
+    models = {"": "kling-4-5-preview"}
+    caps = KLING_45
+    max_reference_bytes = 30 * MB
+    reference_formats = ("png", "jpg")
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution}
+        if not spec.frames:
+            return fields | {"aspect_ratio": spec.aspect}
+        return fields | dict(zip(("first_frame_image", "last_frame_image"), spec.frames, strict=False))
+
+
+class PixVerse7Adapter(_ReapiVideo):
+    family = "pixverse-v7"
+    models = {"": "pixverse-v7"}
+    caps = PIXVERSE_7
+    max_reference_bytes = 10 * MB
+    max_reference_pixels = PIXVERSE_7_REFERENCE_PIXELS
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(), "audio": audio}
+        if spec.frames:
+            return fields | {"image_urls": list(spec.frames)}
+        if spec.references:
+            fields["image_references"] = named_references(spec.references, "url")
+        return fields | {"aspect_ratio": spec.aspect}
+
+
+class PixVerse6Adapter(_ReapiVideo):
+    family = "pixverse-v6"
+    models = {"": "pixverse-v6"}
+    caps = replace(PIXVERSE_6, pair_lengths=Lengths(5, 8, 3))
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution, "audio": audio}
+        if len(spec.frames) == 2:
+            return fields | {"first_frame_image": spec.frames[0], "last_frame_image": spec.frames[1]}
+        if spec.frames:
+            return fields | {"image_urls": list(spec.frames)}
+        return fields | {"size": spec.aspect}
+
+
+class HappyWanAdapter(_ReapiVideo):
+    family = "happywan"
+    models = {"": "happywan", "prime": "happywan-prime"}
+    max_reference_bytes = 30 * MB
+
+    def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
+        self.model_id(variant, channel)
+        return HAPPYWAN_PRIME if variant == "prime" else HAPPYWAN
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.upper(), "audio": audio}
+        if spec.frames:
+            return fields | dict(zip(("first_frame_url", "last_frame_url"), spec.frames, strict=False))
+        if spec.references:
+            fields["reference_image_urls"] = list(spec.references)
+        return fields | {"ratio": spec.aspect}
+
+
+class _Seedance(_ReapiVideo):
+    max_reference_bytes = 30 * MB
+    max_reference_pixels = SEEDANCE_REFERENCE_PIXELS
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(),
+                                  "generate_audio": audio, "size": "adaptive" if spec.frames else spec.aspect}
+        if spec.frames:
+            fields["image_with_roles"] = [{"url": url, "role": role} for url, role in
+                                          zip(spec.frames, ("first_frame", "last_frame"), strict=False)]
+        elif spec.references:
+            fields["image_urls"] = list(spec.references)
+        return fields
+
+
+class Seedance25Adapter(_Seedance):
+    family = "seedance-2.5"
+    models = {"": "seedance-2.5-pr"}
+    channels = ("pr", "eco", "face")
+    ids = {"pr": "seedance-2.5-pr", "eco": "doubao-seedance-2.5-eco", "face": "doubao-seedance-2.5-face"}
+    resolutions = {"pr": ("480p", "720p", "1080p"), "eco": ("720p", "1080p"), "face": SEEDANCE_25.resolutions}
+
+    def model_id(self, variant: str, channel: str) -> str:
+        super().model_id(variant, channel)
+        return self.ids[channel]
+
+    def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
+        self.model_id(variant, channel)
+        return replace(SEEDANCE_25, resolutions=self.resolutions[channel])
+
+
+class Seedance26Adapter(_Seedance):
+    family = "seedance-2.6"
+    models = {"": "seedance-2-6"}
+    caps = SEEDANCE_26
+
+
+class Veo31Adapter(_ReapiVideo):
+    family = "veo-3.1"
+    models = {"lite": "veo3.1-lite", "fast": "veo3.1-fast", "quality": "veo3.1-quality"}
+    limits = {"lite": replace(VEO_31, max_frames=0, max_references=0), "fast": VEO_31,
+              "quality": replace(VEO_31, max_references=0)}
+
+    def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
+        self.model_id(variant, channel)
+        return self.limits[variant]
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(),
+                                  "aspect_ratio": spec.aspect}
+        if spec.image_urls:
+            fields["image_urls"] = list(spec.image_urls)
+            fields["generation_type"] = "reference" if spec.inputs == REFERENCES else "frame"
+        return fields
+
+
+class Flux3VideoAdapter(_ReapiVideo):
+    family = "flux-3-video"
+    models = {"": "flux-3-video"}
+    caps = VideoCapabilities(resolutions=("720p", "1080p"), lengths=Lengths(5, 20), max_prompt_chars=20_000,
+                             aspects=(*WIDE_RATIOS, "2:1"))
+    levels = {"720p": "hd", "1080p": "fhd"}
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": self.levels[spec.resolution], "audio": audio,
+                                  "aspect_ratio": "auto" if spec.frames else spec.aspect}
+        if spec.frames:
+            fields["image_urls"] = list(spec.frames)
+        return fields
+
+
+REAPI_VIDEO_ADAPTERS = (Kling45Adapter, PixVerse7Adapter, PixVerse6Adapter, HappyWanAdapter, Seedance26Adapter,
+                        Seedance25Adapter, Veo31Adapter, Flux3VideoAdapter)

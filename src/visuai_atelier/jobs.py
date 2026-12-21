@@ -23,6 +23,7 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
+from .clips import ClipCache, clip_extension
 from .clock import Clock
 from .config import Settings
 from .db import Database
@@ -33,13 +34,20 @@ from .imaging import fit_exact, image_extension, save_png
 from .meta import write_meta
 from .models import GenerationSpec, get_adapter
 from .models.sizes import SizeOption, find_size
+from .models.video import FRAMES, VideoSpec
 from .projects import NotFound, ensure_structure, project_dir, resolve_inside
 from .services import MICROS_PER_USD, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState, service_label
 
 logger = logging.getLogger("visuai_atelier.jobs")
 
+# original file, file in the inbox, its size, fields for the meta file
+Stored = tuple[Path, Path, tuple[int, int], dict[str, Any]]
+
 ACTIVE = ("queued", "publishing", "submitting", "processing", "downloading")
 FINAL = ("completed", "failed", "unknown")
+MAX_VIDEO_BYTES = 2 * 1024**3
+MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
+MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 # Stored in English for the log; the job page translates it (partly_failed).
 PARTLY_FAILED = "{failed} of {total} images failed"
@@ -79,13 +87,15 @@ class JobRequest:
     variant: str
     channel: str
     prompt: str
-    references: list[str]  # project-relative paths, in order
-    aspect: str
-    tier: str
-    options: dict[str, Any] = field(default_factory=dict)
+    references: list[str]  # project-relative paths, in order; as frames: start, end
+    aspect: str  # empty for a clip that follows its start frame
+    tier: str  # for video the resolution
+    options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames or references
     count: int = 1
     estimated_cost: int | None = None  # micro-USD
     service: str = "reapi"
+    kind: str = "image"
+    duration: int | None = None  # seconds of a clip
 
 
 class JobService:
@@ -103,6 +113,7 @@ class JobService:
     ) -> None:
         self.settings = settings
         self.db = db
+        self.clips = ClipCache(db)
         self.handover = handover
         self.clients = dict(clients)  # service key → client; None or missing without a key
         self.clock = clock
@@ -136,23 +147,23 @@ class JobService:
         if existing:
             return self._same_job_or_raise(existing, req)
         adapter = get_adapter(req.family, req.service)
-        target = find_size(req.aspect, req.tier)
+        target = SizeOption(req.aspect, req.tier, 0, 0) if req.kind == "video" else find_size(req.aspect, req.tier)
         project = self._project(req.project)
         for ref in req.references:
             self._reference_file(project, ref)
         placeholders = tuple(PLACEHOLDER_URL.format(i) for i in range(1, len(req.references) + 1))
-        payloads = adapter.build_payloads(self._spec(req.family, req.variant, req.channel, req.prompt, placeholders,
-                                                     target, req.options, req.count))
+        payloads = adapter.build_payloads(self._spec(req.kind, req.family, req.variant, req.channel, req.prompt,
+                                                     placeholders, target, req.duration, req.options, req.count))
         with self.db.connect() as conn:
             conn.execute(
-                """INSERT INTO jobs (id, client_token, project, service, family, variant, model_id, channel, prompt,
+                """INSERT INTO jobs (id, client_token, project, kind, duration, service, family, variant, model_id, channel, prompt,
                        references_json, options_json, aspect, tier, target_width, target_height, count,
                        status, estimated_cost, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
                    ON CONFLICT (client_token) DO NOTHING""",
                 (
-                    uuid.uuid4().hex, client_token, req.project, req.service, req.family, req.variant,
-                    payloads[0]["model"], req.channel, req.prompt,
+                    uuid.uuid4().hex, client_token, req.project, req.kind, req.duration, req.service, req.family,
+                    req.variant, payloads[0]["model"], req.channel, req.prompt,
                     json.dumps(req.references, ensure_ascii=False), json.dumps(req.options),
                     req.aspect, req.tier, target.width, target.height, req.count,
                     req.estimated_cost, self.clock().isoformat(),
@@ -163,9 +174,9 @@ class JobService:
     def _same_job_or_raise(self, job_id: str, req: JobRequest) -> str:
         job = self.get_job(job_id)
         stored = (job["project"], job["service"], job["family"], job["variant"], job["channel"], job["prompt"], job["references"],
-                  job["aspect"], job["tier"], job["options"], job["count"])
+                  job["aspect"], job["tier"], job["options"], job["count"], job["kind"], job["duration"])
         wanted = (req.project, req.service, req.family, req.variant, req.channel, req.prompt, list(req.references),
-                  req.aspect, req.tier, dict(req.options), req.count)
+                  req.aspect, req.tier, dict(req.options), req.count, req.kind, req.duration)
         if stored != wanted:
             raise FormAlreadySent("this form was already sent with other values")
         return job_id
@@ -203,14 +214,15 @@ class JobService:
                 self._update(job_id, handover_handle=publication.handle)
                 urls = publication.urls
             target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])
-            payloads = adapter.build_payloads(self._spec(job["family"], job["variant"], job["channel"], job["prompt"],
-                                                         urls, target, job["options"], job["count"]))
+            payloads = adapter.build_payloads(self._spec(job["kind"], job["family"], job["variant"], job["channel"],
+                                                         job["prompt"], urls, target, job["duration"], job["options"],
+                                                         job["count"]))
         except Exception as exc:
             logger.exception("job %s: preparing failed", job_id)
             self._finish(job_id, "failed", message=f"preparing failed: {exc}")
             self._release(job_id)
             return
-        if not self._submit(job_id, job["service"], payloads):
+        if not self._submit(job_id, job["service"], payloads, job["kind"]):
             return
         self._continue(job_id)
 
@@ -237,7 +249,7 @@ class JobService:
                 self._update(job_id, status="processing")
                 self._continue(job_id)
 
-    def _submit(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]]) -> bool:
+    def _submit(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], kind: str = "image") -> bool:
         label = service_label(service)
         self._update(job_id, status="submitting")
         for sent, payload in enumerate(payloads):
@@ -252,7 +264,7 @@ class JobService:
                                                             f"check {label} before retrying")
                 return False
             try:
-                task_id = client.submit_image(payload)
+                task_id = client.submit_video(payload) if kind == "video" else client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
                 logger.error("job %s: submit outcome unknown: %s", job_id, exc)
                 self._finish(job_id, "unknown", message=f"no answer from {label} after sending: {exc}")
@@ -329,7 +341,7 @@ class JobService:
         task_ids = [task["task_id"] for task in job["tasks"] if task["task_id"]]
         refused_tasks = [task for task in job["tasks"] if not task["task_id"]]
         try:
-            states = self._poll(job_id, job["service"], task_ids)
+            states = self._poll(job_id, job["service"], task_ids, job["kind"])
         except _Stopped:
             logger.info("job %s: shutting down, will resume polling at the next start", job_id)
             return
@@ -346,7 +358,7 @@ class JobService:
             )
             return
         if states is None:
-            minutes = round(self.max_poll_seconds / 60)
+            minutes = round(self._max_poll_seconds(job["kind"]) / 60)
             self._finish(job_id, "unknown", message=f"no final status from {label} after {minutes} minutes")
             return
         charged = [SERVICES[job["service"]].micros(state.credits) for state in states.values()]
@@ -382,9 +394,10 @@ class JobService:
             self._finish(job_id, "completed", cost=cost)
         self._release(job_id)
 
-    def _poll(self, job_id: str, service: str, task_ids: list[str]) -> dict[str, TaskState] | None:
+    def _poll(self, job_id: str, service: str, task_ids: list[str], kind: str = "image") -> dict[str, TaskState] | None:
         states: dict[str, TaskState] = {}
-        deadline = self.clock() + timedelta(seconds=self.max_poll_seconds)
+        deadline = self.clock() + timedelta(seconds=self._max_poll_seconds(kind))
+        interval = MIN_VIDEO_POLL_INTERVAL if kind == "video" else 0.0
         while True:
             for task_id in task_ids:
                 if task_id in states:
@@ -413,9 +426,12 @@ class JobService:
                 return states
             if self.clock() >= deadline:
                 return None
-            self.sleep(self._interval(service))
+            self.sleep(max(self._interval(service), interval))
             if self._stopping.is_set():
                 raise _Stopped
+
+    def _max_poll_seconds(self, kind: str) -> float:
+        return max(self.max_poll_seconds, MAX_VIDEO_POLL_SECONDS) if kind == "video" else self.max_poll_seconds
 
     def _interval(self, service: str) -> float:
         return getattr(self.clients.get(service), "poll_interval", self.poll_interval)
@@ -433,11 +449,6 @@ class JobService:
 
     def _store_results(self, job: dict[str, Any], completed: list[tuple[str, TaskState]]) -> None:
         project = ensure_structure(self.settings, job["project"])
-        folders = {
-            "original": self.settings.folder_original,
-            "inbox": self.settings.folder_inbox,
-            "meta": self.settings.folder_meta,
-        }
         with self.db.connect() as conn:
             done = {row["idx"] for row in conn.execute("SELECT idx FROM results WHERE job_id = ?", (job["id"],))}
         index = 0
@@ -447,22 +458,9 @@ class JobService:
                 if index in done:
                     continue  # stored before a restart
                 base = f"{job['id'][:8]}_{index}"
-                download = project / folders["original"] / f".{base}.download"
-                self._client_for_download(job["service"]).download(url, download)
-                try:
-                    extension = image_extension(download)
-                except ValueError:
-                    download.unlink(missing_ok=True)
-                    raise
-                original = project / folders["original"] / f"{base}.{extension}"
-                download.replace(original)
-                with Image.open(original) as source:
-                    img = ImageOps.exif_transpose(source)
-                    img.load()
-                render_size = img.size
-                inbox = project / folders["inbox"] / f"{base}.png"
-                save_png(fit_exact(img, job["target_width"], job["target_height"]), inbox)
-                meta = project / folders["meta"] / f"{base}.json"
+                store = self._store_clip if job["kind"] == "video" else self._store_image
+                original, inbox, size, facts = store(job, project, base, url)
+                meta = project / self.settings.folder_meta / f"{base}.json"
                 rel = {name: path.relative_to(project).as_posix() for name, path in
                        (("original", original), ("inbox", inbox), ("meta", meta))}
                 write_meta(meta, {
@@ -479,8 +477,7 @@ class JobService:
                     "references": job["references"],
                     "aspect": job["aspect"],
                     "tier": job["tier"],
-                    "target_size": [job["target_width"], job["target_height"]],
-                    "render_size": list(render_size),
+                    **facts,
                     "estimated_cost_usd": _usd(job["estimated_cost"]),
                     "cost_usd": _usd(SERVICES[job["service"]].micros(state.credits)),
                     "credits": state.credits,
@@ -495,14 +492,56 @@ class JobService:
                                width, height, status, created_at)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?)""",
                         (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
-                         job["target_width"], job["target_height"], self.clock().isoformat()),
+                         *size, self.clock().isoformat()),
                     )
                 self.on_result(job["project"])
+
+    def _store_image(self, job: dict[str, Any], project: Path, base: str, url: str) -> Stored:
+        """The original as downloaded, and a PNG in exactly the wanted size in the inbox."""
+        folder = project / self.settings.folder_original
+        download = folder / f".{base}.download"
+        self._client_for_download(job["service"]).download(url, download)
+        try:
+            extension = image_extension(download)
+        except ValueError:
+            download.unlink(missing_ok=True)
+            raise
+        original = folder / f"{base}.{extension}"
+        download.replace(original)
+        with Image.open(original) as source:
+            img = ImageOps.exif_transpose(source)
+            img.load()
+        size = (job["target_width"], job["target_height"])
+        inbox = project / self.settings.folder_inbox / f"{base}.png"
+        save_png(fit_exact(img, *size), inbox)
+        return original, inbox, size, {"target_size": list(size), "render_size": list(img.size)}
+
+    def _store_clip(self, job: dict[str, Any], project: Path, base: str, url: str) -> Stored:
+        """The clip as downloaded goes into the inbox; a second copy as original would only take space."""
+        download = project / self.settings.folder_original / f".{base}.download"
+        self._client_for_download(job["service"]).download(url, download, max_bytes=MAX_VIDEO_BYTES)
+        facts = self.clips.facts(download)
+        if facts is None:
+            download.unlink(missing_ok=True)
+            raise ValueError("the downloaded file is not a readable video")
+        inbox = project / self.settings.folder_inbox / f"{base}.{clip_extension(download)}"
+        download.replace(inbox)
+        size = (facts.width, facts.height)
+        return inbox, inbox, size, {"kind": "video", "duration": job["duration"], "render_size": list(size),
+                                    "clip_seconds": round(facts.duration, 3), "fps": round(facts.fps, 3),
+                                    "codec": facts.codec, "has_audio": facts.has_audio}
 
     # --- helpers --------------------------------------------------------------------
 
     @staticmethod
-    def _spec(family, variant, channel, prompt, urls, target, options, count) -> GenerationSpec:
+    def _spec(kind, family, variant, channel, prompt, urls, target, duration, options, count,
+              ) -> GenerationSpec | VideoSpec:
+        if kind == "video":
+            options = dict(options)
+            inputs = options.pop("inputs", FRAMES)
+            return VideoSpec(family=family, variant=variant, channel=channel, prompt=prompt, inputs=inputs,
+                             image_urls=tuple(urls), resolution=target.tier, duration=duration or 0,
+                             aspect=target.aspect, options=options)
         return GenerationSpec(family=family, variant=variant, channel=channel, prompt=prompt,
                               reference_urls=tuple(urls), target=target, options=dict(options), count=count)
 

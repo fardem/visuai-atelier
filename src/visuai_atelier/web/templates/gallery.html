@@ -143,7 +143,7 @@
           {% if can_manage %}<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ image.name) if section.sub else image.name }}" form="move-form" aria-label="{{ t('files.select') }}: {{ image.name }}">{% endif %}
           <div class="tile-image">
             <a href="{{ file_url }}" target="_blank" rel="noopener" draggable="false" data-lightbox="gallery" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ image.rel_path | urlencode }}&amp;from=gallery"{% if can_manage %} data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore"{% endif %}>
-              <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">
+              <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">{{ clip_mark(project, image.rel_path) }}
             </a>
             <div class="tile-tools">
               {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" data-max="{{ rename_limit(image.name) }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
@@ -173,7 +173,7 @@
 {% if can_manage %}
 <p id="drop-zone" class="drop-zone">{{ t('files.drop_hint') }}</p>
 {% if view.sections %}
-<form id="move-form" class="selection-bar" method="post" action="{{ gallery_url }}/move" data-project="{{ project }}" data-generate="{{ project_url }}/generate" data-count="{{ t('files.selected', count='{count}') }}" data-same-folder="{{ t('error.same_folder') }}" hidden>
+<form id="move-form" class="selection-bar" method="post" action="{{ gallery_url }}/move" data-project="{{ project }}" data-generate="{{ project_url }}/generate" data-count="{{ t('files.selected', count='{count}') }}" data-no-image="{{ t('files.no_image_selected') }}" data-same-folder="{{ t('error.same_folder') }}" hidden>
   <input type="hidden" name="path" value="{{ view.rel }}">
   <span class="selection-count" aria-live="polite"></span>
   <div class="chip move-chip" data-chip>

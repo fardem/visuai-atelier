@@ -88,7 +88,7 @@ class FileDownloader:
     def close(self) -> None:
         self._files.close()
 
-    def download(self, url: str, dest: Path) -> Path:
+    def download(self, url: str, dest: Path, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Path:
         """Stream a result file to dest; retries connection and gateway errors up to three attempts.
 
         A failed download leaves nothing behind. Reading is free, so retrying is safe.
@@ -98,14 +98,14 @@ class FileDownloader:
             if attempt:
                 self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS))
             try:
-                return self._download_once(url, dest)
+                return self._download_once(url, dest, max_bytes)
             except ServiceError as exc:
                 error = exc
                 if exc.http_status != 0 and exc.http_status not in RETRYABLE_STATUS | {500}:
                     break
         raise error
 
-    def _download_once(self, url: str, dest: Path) -> Path:
+    def _download_once(self, url: str, dest: Path, max_bytes: int) -> Path:
         partial = dest.with_name(f".{dest.name}.partial")
         try:
             with self._files.stream("GET", url) as response:
@@ -115,8 +115,8 @@ class FileDownloader:
                 with partial.open("wb") as out:
                     for chunk in response.iter_bytes():
                         size += len(chunk)
-                        if size > MAX_DOWNLOAD_BYTES:
-                            raise ServiceError(http_status=200, message=f"download larger than {MAX_DOWNLOAD_BYTES} bytes")
+                        if size > max_bytes:
+                            raise ServiceError(http_status=200, message=f"download larger than {max_bytes} bytes")
                         out.write(chunk)
             partial.replace(dest)
         except httpx.TransportError as exc:

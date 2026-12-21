@@ -5,7 +5,7 @@ import pytest
 from visuai_atelier.errors import UserError
 from visuai_atelier.kie.prices import credits_for
 from visuai_atelier.models import GenerationSpec, get_adapter, services_with
-from visuai_atelier.models.catalog import GROUPS, PROVIDERS
+from visuai_atelier.models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
 from visuai_atelier.models.sizes import SIZE_OPTIONS, find_size
 
 URL = "https://atelier.example.com/webtemp/x/ref-{}.png"
@@ -21,14 +21,16 @@ def payloads(family, variant="", size=FULL_HD, references=0, count=1, prompt="A 
     return get_adapter(family, "kie").build_payloads(spec)
 
 
-def test_only_two_models_are_missing_on_kie():
-    assert len(ON_KIE) == 21
-    assert [model.key for model in CATALOG if model not in ON_KIE] == ["minimax-h3-image:highspeed", "z-image-pro"]
+def test_models_missing_on_kie():
+    assert len(ON_KIE) == 23
+    assert [model.key for model in CATALOG if model not in ON_KIE] == ["minimax-h3-image:highspeed", "z-image-pro",
+                                                                            "flux-3-image"]
 
 
 def test_every_model_belongs_to_a_group():
     keys = {key for key, _, _ in GROUPS}
-    assert {model.group for model in CATALOG} == keys and len(keys) == 8
+    models = [*CATALOG, *(model for provider in VIDEO_PROVIDERS for model in provider.models)]
+    assert {model.group for model in models} == keys and len(keys) == 14
 
 
 @pytest.mark.parametrize("model", ON_KIE, ids=lambda model: model.key)

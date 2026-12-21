@@ -269,7 +269,7 @@ def test_move_within_project_in_german(web):
 def test_move_nothing_selected_and_same_folder_are_400(web):
     image(web.project / "References" / "a.png")
     response = move(web, [])
-    assert response.status_code == 400 and "Select at least one image." in response.text
+    assert response.status_code == 400 and "Select at least one file." in response.text
     response = move(web, ["a.png"], target_project="Film", target_path="References")
     assert response.status_code == 400 and "already in this folder" in response.text
 
@@ -420,7 +420,7 @@ def test_gallery_shows_delete_controls(web):
             'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
     assert re.search(r'<button type="submit" class="btn btn-danger" formaction="/projects/Film/gallery/delete"\s+'
-                     r'data-confirm-selected="Move \{count\} images to the trash\?" data-confirm-yes="Delete">'
+                     r'data-confirm-selected="Move \{count\} files to the trash\?" data-confirm-yes="Delete">'
                      r'Delete</button>', bar)
 
 
@@ -508,7 +508,7 @@ def test_delete_report_caps_long_lists(web):
 
 def test_delete_nothing_selected_is_400(web):
     response = delete(web, [])
-    assert response.status_code == 400 and "Select at least one image." in response.text
+    assert response.status_code == 400 and "Select at least one file." in response.text
 
 
 @pytest.mark.parametrize("path,status", [("Inbox", 403), ("_meta", 404), ("_trash", 404), ("../Other", 404)])

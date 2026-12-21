@@ -20,7 +20,7 @@
   <figure class="tile">
     <div class="tile-image">
       <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="trash" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ item.trash_path | urlencode }}&amp;from=trash">
-        <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">
+        <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">{{ clip_mark(project, item.trash_path) }}
       </a>
       <div class="tile-tools">
         <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/discard" data-confirm="{{ t('trash.discard_confirm', name=item.name) }}" data-confirm-yes="{{ t('trash.discard') }}">

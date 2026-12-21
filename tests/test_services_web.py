@@ -250,4 +250,4 @@ def test_choice_is_shown_and_ignores_unknown_values(both):
     assert re.search(r'name="default".*?value="kie" selected', card, re.S)
     assert re.search(r'name="group-seedream".*?value="kie" selected', card, re.S)
     assert group_services(both.db)["wan"] == "" and group_services(both.db)["gpt-image"] == ""
-    assert card.count("<select") == 9
+    assert card.count("<select") == 15

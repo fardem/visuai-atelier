@@ -1,4 +1,4 @@
-"""reAPI REST client: submit image tasks, poll them, download results.
+"""reAPI REST client: submit image and video tasks, poll them, download results.
 
 Submitting is billed and not idempotent, so a submit is never retried. If the
 request may have reached reAPI but the answer was lost, the outcome is
@@ -14,8 +14,8 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from ..services import (GET_ATTEMPTS, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader, ServiceError,
-                        SubmitOutcomeUnknown, TaskState)
+from ..services import (GET_ATTEMPTS, MAX_DOWNLOAD_BYTES, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader,
+                        ServiceError, SubmitOutcomeUnknown, TaskState)
 
 
 def _retry_after(response: httpx.Response) -> float | None:
@@ -68,8 +68,15 @@ class ReapiClient:
 
     def submit_image(self, payload: dict[str, Any]) -> str:
         """Create one image task and return its id. Never retried."""
+        return self._submit("/images/generations", payload)
+
+    def submit_video(self, payload: dict[str, Any]) -> str:
+        """Create one video task and return its id. Never retried."""
+        return self._submit("/videos/generations", payload)
+
+    def _submit(self, path: str, payload: dict[str, Any]) -> str:
         try:
-            response = self._api.post("/images/generations", json=payload)
+            response = self._api.post(path, json=payload)
         except NOT_SENT as exc:
             raise ServiceError(http_status=0, message=f"connection failed: {exc}") from exc
         except httpx.TransportError as exc:
@@ -118,10 +125,10 @@ class ReapiClient:
             )
         return TaskState(
             status=body.get("status", "unknown"),
-            result_urls=list(output.get("image_urls") or []),
+            result_urls=list(output.get("image_urls") or output.get("video_urls") or []),
             credits=usage.get("credits"),
             error=error,
         )
 
-    def download(self, url: str, dest: Path) -> Path:
-        return self._downloader.download(url, dest)
+    def download(self, url: str, dest: Path, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Path:
+        return self._downloader.download(url, dest, max_bytes)

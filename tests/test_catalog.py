@@ -2,12 +2,13 @@ import pytest
 
 from tests.fake_models import use_small_model
 from visuai_atelier.errors import UserError
-from visuai_atelier.models import get_adapter
-from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, model_by_key, resolve_choice
+from visuai_atelier.models import get_adapter, kind_of, services_with
+from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, VIDEO_PROVIDERS, model_by_key, resolve_choice
 
 
 def test_openai_models_in_order():
-    assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou"]
+    assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou",
+                                                         "bfl"]
     openai = PROVIDERS[0]
     assert openai.label == "OpenAI"
     assert [(m.key, m.label) for m in openai.models] == [
@@ -72,13 +73,29 @@ def test_kuaishou_models_in_order():
 
 
 def test_every_catalog_model_has_an_adapter():
-    for provider in PROVIDERS:
-        for model in provider.models:
-            adapter = get_adapter(model.family)
-            assert model.variant in adapter.variants
-            assert adapter.channels
-            for channel in adapter.channels:
-                adapter.capabilities(model.variant, channel)
+    for kind, providers in (("image", PROVIDERS), ("video", VIDEO_PROVIDERS)):
+        for model in (model for provider in providers for model in provider.models):
+            assert services_with(model.family, model.variant)
+            for service in services_with(model.family, model.variant):
+                adapter = get_adapter(model.family, service)
+                assert kind_of(adapter) == kind
+                assert model.variant in adapter.variants
+                assert adapter.channels
+                for channel in adapter.channels:
+                    adapter.capabilities(model.variant, channel)
+
+
+def test_flux_models_in_order():
+    assert [(m.key, m.label) for m in PROVIDERS[6].models] == [
+        ("flux-3-image", "FLUX 3 Image"), ("flux-3-klein", "FLUX 3 Klein"), ("flux-2-pro", "FLUX.2 Pro")]
+
+
+def test_image_and_video_models_stay_apart():
+    assert model_by_key("kling-4.5-preview", "video").group == "kling-video"
+    with pytest.raises(UserError):
+        model_by_key("kling-4.5-preview")
+    choice = resolve_choice("", "", "", "kie", "video")
+    assert (choice.provider.key, choice.model.key, choice.channel) == ("kuaishou", "kling-4.5-preview", "standard")
 
 
 def test_resolve_choice_defaults():

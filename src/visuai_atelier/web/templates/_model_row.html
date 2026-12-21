@@ -1,22 +1,45 @@
 {% set caps = choice.capabilities %}
-{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #image-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
-{% if caps.max_references == 1 %}
-{% set limits = t('generate.model_info_one', count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #output-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
+{% if kind == 'video' %}
+{% set limits = t('generate.video_info', first=caps.lengths.first, last=caps.lengths.last, prompt=caps.max_prompt_chars | grouped) %}
+{% if caps.max_references %}{% set limits = limits ~ ' · ' ~ t('generate.video_info_references', count=caps.max_references) %}{% endif %}
+{% endif %}
+{% if kind == 'video' and values.inputs == 'frames' %}
+{% set refs_empty = t('generate.start_empty') if max_references == 1 else t('generate.frames_empty') %}
+{% set refs_hint = t('generate.start_hint') if max_references == 1 else t('generate.frames_hint') %}
+{% set limit_text = t('generate.no_frames') if not max_references else t('generate.frame_limit_one') if max_references == 1 else t('generate.frame_limit') %}
+{% set over_references_text = t('generate.over_no_frames') if not max_references else t('generate.over_frames', max='{max}', extra='{extra}') %}
+{% else %}
+{% set refs_empty = t('generate.refs_empty') %}
+{% set refs_hint = t('generate.mention_hint', name=caps.mention) if kind == 'video' else t('generate.refs_hint') %}
+{% if max_references == 1 %}
 {% set limit_text = t('generate.reference_limit_one') %}
 {% set over_references_text = t('generate.over_references_one', extra='{extra}') %}
-{% elif caps.max_references %}
-{% set limits = t('generate.model_info', references=caps.max_references, count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
-{% set limit_text = t('generate.reference_limit', max=caps.max_references) %}
+{% elif max_references %}
+{% set limit_text = t('generate.reference_limit', max=max_references) %}
 {% set over_references_text = t('generate.over_references', max='{max}', extra='{extra}') %}
 {% else %}
-{% set limits = t('generate.model_info_no_references', count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
 {% set limit_text = t('generate.no_references') %}
 {% set over_references_text = t('generate.over_no_references', extra='{extra}') %}
 {% endif %}
-<div id="model-row" class="job-row" data-max-references="{{ caps.max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
+{% endif %}
+{% if kind != 'video' %}
+{% if max_references == 1 %}
+{% set limits = t('generate.model_info_one', count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% elif max_references %}
+{% set limits = t('generate.model_info', references=max_references, count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% else %}
+{% set limits = t('generate.model_info_no_references', count=caps.max_count, prompt=caps.max_prompt_chars | grouped) %}
+{% endif %}
+{% endif %}
+<div id="model-row" class="job-row" data-max-references="{{ max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
+     data-frames="{{ 'true' if kind == 'video' and values.inputs == 'frames' else 'false' }}"
+     data-refs-empty="{{ refs_empty }}"
+     data-refs-hint="{{ refs_hint }}"
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="model-panel" title="{{ choice.provider.label }} · {{ choice.model.label }} · {{ choice.channel }}">
       <span class="visually-hidden">{{ t('generate.model') }}:</span>

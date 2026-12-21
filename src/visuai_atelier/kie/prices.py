@@ -39,6 +39,8 @@ TIERED: dict[str, tuple[str, dict[str, float], float]] = {
     "qwen3/pro": ("resolution", {"1K": 6.4, "2K": 12.0}, 0.5),
     "qwen3": ("resolution", {"1K": 4.8, "2K": 4.8}, 0.5),
     "qwen2-1": ("resolution", {"1K": 4.0, "2K": 8.0}, 0),
+    "flux-2/pro": ("resolution", {"1K": 5.0, "2K": 7.0}, 0),
+    "flux-3/klein": ("resolution", {"1K": 1.6, "2K": 2.5, "4K": 6.5}, 0),
     "kling-4-0/image": ("resolution", {"2k": 11.3, "4k": 17.0}, 0.5),
 }
 FLAT = {
@@ -50,8 +52,21 @@ FLAT = {
     "wan/2-7-image-pro": 12.0,
     "z-image": 0.8,
 }
+# Video model → (input field, credits per second and value), without a reference video
+VIDEO_SECONDS: dict[str, tuple[str, dict[str, float]]] = {
+    "kling-4.5-preview": ("resolution", {"480p": 8.8, "1080p": 35.4}),
+    "pixverse-v7": ("quality", {"480p": 7.2, "720p": 14.2, "1080p": 28.4, "2k": 53.4}),
+    "happywan/video": ("resolution", {"480P": 10.0, "720P": 20.0, "1080P": 40.0}),
+    "happywan/video-prime": ("resolution", {"480P": 13.6, "720P": 28.0, "1080P": 56.0, "4K": 102.0}),
+    "bytedance/seedance-2-5": ("resolution", {"480p": 28.0, "720p": 63.0, "1080p": 158.0, "4k": 251.0}),
+    "bytedance/seedance-2-6": ("resolution", {"720p": 66.5, "1080p": 167.5, "4k": 267.0}),
+}
+# Credits per second without and with sound
+PIXVERSE_6_SECOND = {"360p": (4.0, 5.6), "540p": (5.6, 7.2), "720p": (7.2, 9.6), "1080p": (14.4, 18.4)}
+VEO_LITE_CLIP = {"720p": 30.0, "1080p": 35.0, "4k": 150.0}  # credits per clip of any length
 REFERENCE_FIELDS = ("input_urls", "image_input", "image_urls", "image_url")
-_ENDINGS = ("-text-to-image", "-image-to-image", "/text-to-image", "/image-to-image", "/image-edit")
+_ENDINGS = ("-text-to-image", "-image-to-image", "/text-to-image", "/image-to-image", "/image-edit",
+            "-edit-image", "/text-to-video", "/image-to-video", "/reference-to-video", "/transition")
 
 
 def _base(model: str) -> str:
@@ -71,7 +86,7 @@ def credits_for(model: str, input: dict[str, Any]) -> float | None:
     """Credits for one task, or None when the list has no price for it."""
     base = _base(model)
     references = next((len(input[field]) for field in REFERENCE_FIELDS if input.get(field)), 0)
-    images = input.get("n") or input.get("count") or 1
+    images = input.get("n") or input.get("count") or input.get("num_images") or 1
     if base.startswith("gpt-image-2-6/"):
         credits = _gpt26(input, references)
     elif base == "minimax-h3":
@@ -79,6 +94,13 @@ def credits_for(model: str, input: dict[str, Any]) -> float | None:
         credits = (1.8 if small else 5.5) + 0.5 * references
     elif base == "seedream/5-pro":
         credits = {"basic": 7.0, "high": 14.0}[input["quality"]] + 0.5 * max(references - 1, 0)
+    elif base in VIDEO_SECONDS:
+        field, seconds = VIDEO_SECONDS[base]
+        credits = seconds[input[field]] * input["duration"]
+    elif base == "pixverse-v6":
+        credits = PIXVERSE_6_SECOND[input["quality"]][input["generate_audio_switch"]] * input["duration"]
+    elif base == "veo-3-1":
+        credits = VEO_LITE_CLIP[input["resolution"]]
     elif base in TIERED:
         field, tiers, per_reference = TIERED[base]
         credits = tiers.get(input.get(field, ""))

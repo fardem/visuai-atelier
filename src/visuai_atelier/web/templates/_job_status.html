@@ -32,7 +32,7 @@
     <figure class="tile">
       <div class="tile-image">
         <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="job-{{ job.id }}" data-src="{{ file_url }}" data-details="/projects/{{ job.project | urlencode }}/details?path={{ path | urlencode }}&amp;from=job" data-delete="{{ delete_url }}" data-restore="/projects/{{ job.project | urlencode }}/trash/restore">
-          <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">
+          <img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="">{{ clip_mark(job.project, path) }}
         </a>
         <div class="tile-tools">
           <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ path }}">{{ icon_download() }}</a>

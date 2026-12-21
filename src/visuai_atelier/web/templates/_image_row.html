@@ -1,6 +1,6 @@
 {% set caps = choice.capabilities %}
-{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #image-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
-<div id="image-row"{% if oob %} hx-swap-oob="true"{% endif %} class="job-row">
+{% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #output-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
+<div id="output-row"{% if oob %} hx-swap-oob="true"{% endif %} class="job-row">
   <div class="chip" data-chip="aspect">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="aspect-panel">
       <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
@@ -32,13 +32,5 @@
       {% endfor %}
     </div>
   </div>
-  <div class="send">
-    {# Radios with hx-get bring a new image row, whose price loads itself; the prompt does not change the price. #}
-    <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
-         hx-trigger="load, change[!target.hasAttribute('hx-get') && target.name !== 'prompt'] from:closest form">
-      <span class="muted">{{ t('generate.price_loading') }}</span>
-      <input type="hidden" name="estimated_cost" value="">
-    </div>
-    <button type="submit" class="btn btn-primary" aria-keyshortcuts="Control+Enter Meta+Enter" title="{{ t('generate.shortcut') }}"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
-  </div>
+  {% include "_send.html" %}
 </div>

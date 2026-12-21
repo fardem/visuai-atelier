@@ -6,14 +6,14 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .config import Settings
 from .db import Database
 from .fileops import is_inbox, trash_inbox_result
 from .folders import folder_order
-from .gallery import natural_key
+from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (
     RESERVED_PREFIXES,
@@ -21,6 +21,7 @@ from .projects import (
     NotFound,
     create_subfolder,
     project_dir,
+    references_folder,
     resolve_inside,
     validate_name,
 )
@@ -29,6 +30,7 @@ DEFAULT_NAME_PATTERN = "{id}_v{n}"
 ASSET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 APPROVED_SUFFIX = "_APPROVED"
 FOLDER_DEPTH = 2
+FOLDER_CLIPS = "Shots"  # as in projects.DEFAULT_FOLDER_TEMPLATE
 
 
 def validate_asset_id(asset_id: str) -> str:
@@ -38,7 +40,7 @@ def validate_asset_id(asset_id: str) -> str:
     return asset_id
 
 
-def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PATTERN) -> str:
+def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PATTERN, extension: str = "png") -> str:
     """Next free version for asset_id in target_dir; approved files count as taken."""
     validate_asset_id(asset_id)
     if "{id}" not in pattern or "{n}" not in pattern:
@@ -54,7 +56,7 @@ def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PA
             match = matcher.match(entry.name)
             if match:
                 taken.append(int(match.group(1)))
-    return pattern.format(id=asset_id, n=max(taken) + 1) + ".png"
+    return pattern.format(id=asset_id, n=max(taken) + 1) + f".{extension}"
 
 
 def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
@@ -77,11 +79,19 @@ def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any
     return found
 
 
-def suggestion(project: Path, asset_id: str, target: str) -> str:
+def keep_folder(settings: Settings, db: Database, project: Path, extension: str) -> str:
+    """The folder that Keep suggests: FOLDER_CLIPS for a clip, the references folder for an image."""
+    if not is_video_name(f"clip.{extension}"):
+        return references_folder(db, settings, project)
+    present = {entry.name.casefold(): entry.name for entry in project.iterdir() if entry.is_dir()}
+    return present.get(FOLDER_CLIPS.casefold(), FOLDER_CLIPS)
+
+
+def suggestion(project: Path, asset_id: str, target: str, extension: str = "png") -> str:
     """Next free file name, or "" when the ID or the folder is not usable."""
     try:
         validate_asset_id(asset_id)
-        return suggest_name(resolve_inside(project, target.strip().strip("/")), asset_id)
+        return suggest_name(resolve_inside(project, target.strip().strip("/")), asset_id, extension=extension)
     except (ValueError, NotFound):
         return ""
 
@@ -94,13 +104,15 @@ class SaveForm:
     target: str
     filename: str
     folders: list[str]
+    extension: str  # of the inbox file: png, mp4, mov
 
 
-def save_form(settings: Settings, db: Database, project: Path) -> SaveForm:
+def save_form(settings: Settings, db: Database, project: Path, extension: str = "png") -> SaveForm:
     asset_id = db.get_setting("ui.last_asset_id") or ""
-    target = settings.folder_images
-    filename = suggestion(project, asset_id, target) if asset_id else ""
-    return SaveForm(asset_id, target, filename, save_folders(settings, project, folder_order(db, settings).key))
+    target = keep_folder(settings, db, project, extension)
+    filename = suggestion(project, asset_id, target, extension) if asset_id else ""
+    return SaveForm(asset_id, target, filename, save_folders(settings, project, folder_order(db, settings).key),
+                    extension)
 
 
 def count_inbox(db: Database, project: str) -> int:
@@ -135,10 +147,14 @@ def _inbox_result(settings: Settings, db: Database, result_id: str) -> tuple[dic
         raise LookupError(f"project folder is missing: {result['project']}") from exc
 
 
-def _png_filename(filename: str) -> str:
+def file_extension(path: str) -> str:
+    return PurePosixPath(path).suffix.lstrip(".").lower()
+
+
+def _checked_filename(filename: str, extension: str) -> str:
     filename = filename.strip()
-    if not filename.lower().endswith(".png"):
-        filename += ".png"
+    if not filename.lower().endswith(f".{extension}"):
+        filename += f".{extension}"
     try:
         return validate_name(filename)
     except InvalidName as exc:
@@ -146,9 +162,9 @@ def _png_filename(filename: str) -> str:
 
 
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
-    """Move the inbox PNG to target_rel/filename and rename its meta file along. Never overwrites."""
+    """Move the inbox file to target_rel/filename and rename its meta file along. Never overwrites."""
     result, project = _inbox_result(settings, db, result_id)
-    filename = _png_filename(filename)
+    filename = _checked_filename(filename, file_extension(result["inbox_path"]))
     target_rel = target_rel.strip()
     if Path(target_rel).is_absolute() or "\\" in target_rel:
         raise ValueError(f"invalid target folder: {target_rel}")
@@ -183,7 +199,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
 
 
 def discard_result(settings: Settings, db: Database, result_id: str, now: datetime) -> int | None:
-    """Move the inbox PNG into the project's trash; returns the trash id (None if the PNG was already gone).
+    """Move the inbox file into the project's trash; returns the trash id (None if the file was already gone).
 
     The original and the meta file stay. Restoring it from the trash puts the result back into the inbox.
     """

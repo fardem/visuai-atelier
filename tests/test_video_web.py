@@ -1,0 +1,277 @@
+"""Video jobs from the form to the project, clips in every list, and saving frames."""
+
+import json
+import re
+import shutil
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+from pydantic import SecretStr
+
+from visuai_atelier.inbox import get_result
+from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
+from visuai_atelier.main import create_app
+from visuai_atelier.projects import create_project
+from visuai_atelier.services import TaskState
+
+from .conftest import make_clip, make_settings, signed_in
+from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
+from .test_jobs import CDN
+
+
+class VideoClient:
+    def __init__(self, clip):
+        self.clip = clip
+        self.submits: list[dict] = []
+        self.downloads: list[int] = []
+        self.states = [TaskState("completed", [f"{CDN}/0.mp4"], 162)]
+
+    def submit_video(self, payload):
+        self.submits.append(payload)
+        return f"task_{len(self.submits)}"
+
+    def get_task(self, task_id):
+        return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+    def download(self, url, dest, max_bytes=0):
+        self.downloads.append(max_bytes)
+        shutil.copyfile(self.clip, dest)
+        return dest
+
+
+@pytest.fixture(scope="session")
+def clip_file(tmp_path_factory):
+    return make_clip(tmp_path_factory.mktemp("clips") / "clip.mp4", frames=6)
+
+
+@pytest.fixture(scope="session")
+def large_clip(tmp_path_factory):
+    return make_clip(tmp_path_factory.mktemp("clips") / "large.mp4", size=(1920, 1080), frames=6)
+
+
+@pytest.fixture
+def web(tmp_path, clock, clip_file):
+    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    project = create_project(settings, "Film")
+    for name in ("a.png", "b.png"):
+        (project / "References" / name).write_bytes(png_bytes())
+    reapi, mcp = VideoClient(clip_file), FakeMcp(credits=162)
+    app = create_app(settings, clock, connections={"reapi": (reapi, mcp)})
+    with signed_in(app) as client:
+        client.post("/projects/Film/select")
+        yield SimpleNamespace(client=client, app=app, project=project, reapi=reapi, mcp=mcp)
+
+
+def form(**overrides) -> dict:
+    return {"client_token": "tok-1", "kind": "video", "provider": "kuaishou", "model": "kling-4.5-preview",
+            "service": "reapi", "channel": "standard", "inputs": "frames", "aspect": "16:9", "tier": "480p",
+            "duration": "3", "prompt": "Waves roll in", "estimated_cost": "162000"} | overrides
+
+
+def run(web, **overrides) -> dict:
+    response = web.client.post("/projects/Film/generate", data=form(**overrides), follow_redirects=False)
+    assert response.status_code == 303, response.text
+    return wait_final(web.app, response.headers["location"].rsplit("/", 1)[-1])
+
+
+def put_clip(web, source, folder="Shots", name="S01.mp4"):
+    (web.project / folder).mkdir(exist_ok=True)
+    return shutil.copyfile(source, web.project / folder / name)
+
+
+# --- form ---------------------------------------------------------------------------------
+
+
+def test_mode_is_remembered(web):
+    page = web.client.get("/projects/Film/generate?mode=video").text
+    assert 'data-kind="video"' in page and 'id="hevc-dialog"' in page
+    assert checked(page, "model") == "kling-4.5-preview" and checked(page, "tier") == "480p"
+    assert re.search(r'name="duration"[^>]*value="5" min="3" max="45" step="1"', page)
+    assert 'data-kind="video"' in web.client.get("/projects/Film/generate").text
+    page = web.client.get("/projects/Film/generate?mode=image").text
+    assert 'data-kind="image"' in page and "hevc-dialog" not in page and checked(page, "count") == "1"
+
+
+def test_model_fields_correct_stale_values(web):
+    page = web.client.get("/projects/Film/model-fields", params=form(
+        provider="pixverse", model="pixverse-v6", inputs="references", tier="4K", duration="40")).text
+    assert 'id="output-row" hx-swap-oob="true"' in page
+    assert checked(page, "tier") == "360p" and 'value="15" min="1" max="15"' in page
+    assert '<input type="hidden" name="inputs" value="frames">' in page
+    rules = json.loads(re.search(r'data-rules="([^"]*)"', page)[1].replace("&#34;", '"'))
+    assert rules == {"lengths": [[1, 15, 1], [1, 15, 1], [5, 8, 3]], "aspect": [True, False], "hevc": []}
+
+
+def test_input_kinds(web):
+    page = web.client.get("/projects/Film/model-fields", params=form(
+        provider="bytedance", model="seedance-2.6", inputs="references", tier="1080p")).text
+    assert radio_values(page, "inputs") == ["frames", "references"]
+    assert 'data-max-references="30"' in page and "Image 1" in page and page.count("H.265") == 2
+    frames = web.client.get("/projects/Film/model-fields", params=form(provider="bytedance", model="seedance-2.6")).text
+    assert 'data-max-references="2"' in frames and 'data-frames="true"' in frames
+
+
+def test_estimate(web):
+    page = web.client.post("/projects/Film/estimate", data=form(references=["References/a.png"])).text
+    assert "$0.162" in page and "×" not in page
+    model, sent = web.mcp.estimates[-1]
+    assert model == "kling-4-5-preview" and sent["duration"] == 3 and "aspect_ratio" not in sent
+
+
+# --- job ----------------------------------------------------------------------------------
+
+
+def test_job_from_form_to_inbox(web, clip_file):
+    job = run(web, references=["References/a.png", "References/b.png"])
+    assert (job["status"], job["kind"], job["duration"], job["tier"], job["aspect"]) == (
+        "completed", "video", 3, "480p", "")
+    (payload,) = web.reapi.submits
+    assert payload["first_frame_image"].endswith("ref-01.png") and payload["last_frame_image"].endswith("ref-02.png")
+    assert web.reapi.downloads == [MAX_VIDEO_BYTES]
+    (result,) = job["results"]
+    assert result["inbox_path"].endswith(".mp4") and (result["width"], result["height"]) == (320, 180)
+    assert (web.project / result["inbox_path"]).read_bytes() == clip_file.read_bytes()
+    assert not list((web.project / "_original").iterdir())  # one copy only
+    meta = json.loads((web.project / result["meta_path"]).read_text("utf-8"))
+    assert (meta["kind"], meta["codec"], meta["duration"], meta["cost_usd"]) == ("video", "h264", 3, 0.162)
+    assert web.app.state.db.get_setting("ui.last_video")["duration"] == "3"
+    assert web.app.state.db.get_setting("ui.last_generation") is None
+
+    page = web.client.get(f"/jobs/{job['id']}").text
+    assert "clip-mark" in page and "Start frame" in page and "End frame" in page and "3 s" in page
+    assert "Video, 3 s" in web.client.get("/projects/Film/jobs").text
+
+
+def test_same_form_twice_is_one_job(web):
+    assert run(web)["id"] == run(web)["id"] and len(web.reapi.submits) == 1
+    response = web.client.post("/projects/Film/generate", data=form(duration="4"))
+    assert response.status_code == 409 and 'value="4" min="3"' in response.text
+
+
+@pytest.mark.parametrize("changes", [
+    {"duration": "46"}, {"duration": ""}, {"tier": "4K"}, {"inputs": "references", "references": "References/a.png"},
+    {"references": "Shots/S01.mp4"}, {"model": "gpt-image-2"}])
+def test_refused_forms_send_nothing(web, clip_file, changes):
+    put_clip(web, clip_file)
+    response = web.client.post("/projects/Film/generate", data=form(**changes))
+    assert response.status_code == 400 and 'data-kind="video"' in response.text
+    assert web.reapi.submits == []
+
+
+def test_unreadable_download_fails_the_job(web, tmp_path):
+    web.reapi.clip = tmp_path / "broken"
+    web.reapi.clip.write_bytes(b"<html>")
+    job = run(web)
+    assert job["status"] == "failed" and "not a readable video" in job["error_message"]
+    assert not list((web.project / "_original").iterdir()) and not list((web.project / "Inbox").iterdir())
+
+
+def test_video_is_polled_longer(web):
+    jobs = web.app.state.jobs
+    assert jobs._max_poll_seconds("video") == MAX_VIDEO_POLL_SECONDS > jobs._max_poll_seconds("image")
+
+
+def test_repeat_and_repeat_in_1080p(web):
+    job = run(web, references=["References/a.png"], duration="7")
+    page = web.client.get(f"/projects/Film/generate?from={job['id']}").text
+    assert 'data-kind="video"' in page and checked(page, "tier") == "480p" and 'name="duration" class="mono" value="7"' in page
+    assert 'data-path="References/a.png"' in page
+    page = web.client.get(f"/projects/Film/generate?from={job['id']}&tier=1080p").text
+    assert checked(page, "tier") == "1080p"
+    details = web.client.get("/projects/Film/details", params={"path": job["results"][0]["inbox_path"], "from": "job"}).text
+    assert f"from={job['id']}&amp;tier=1080p" in details and "data-frame-save" not in details
+
+
+# --- inbox and lists ------------------------------------------------------------------------
+
+
+def test_keep_suggests_shots_for_clips(web):
+    result = run(web)["results"][0]
+    web.app.state.db.set_setting("ui.last_asset_id", "S01")
+    page = web.client.get("/projects/Film/inbox").text
+    assert 'name="target" value="Shots"' in page and 'value="S01_v1.mp4"' in page and "480p · 3 s" in page
+    name = web.client.get("/projects/Film/suggest", params={"asset_id": "S02", "extension": "mp4"}).text
+    assert 'value="S02_v1.mp4"' in name
+    saved = web.client.post(f"/results/{result['id']}/save", data={"target": "Shots", "filename": "S01_v1.png"},
+                            follow_redirects=False)
+    assert saved.status_code == 303
+    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.png.mp4"
+
+
+def test_discarded_clip_can_be_restored(web):
+    result = run(web)["results"][0]
+    web.client.post(f"/results/{result['id']}/discard")
+    assert "clip-mark" in web.client.get("/projects/Film/trash").text
+    undo = web.app.state.db.connect
+    with undo() as conn:
+        trash_id = conn.execute("SELECT id FROM trash").fetchone()["id"]
+    web.client.post("/projects/Film/trash/restore", data={"ids": trash_id})
+    assert (web.project / result["inbox_path"]).is_file()
+
+
+def test_clips_in_gallery_library_and_project_card(web, clip_file):
+    put_clip(web, clip_file)
+    gallery = web.client.get("/projects/Film/gallery").text
+    assert 'data-path="Shots/S01.mp4"' in gallery and gallery.count("clip-mark") == 1
+    assert "S01.mp4" not in web.client.get("/projects/Film/library?view=refs").text
+    assert "S01.mp4" not in web.client.get("/projects/Film/library?view=recent").text
+    web.app.state.overview.forget("Film")
+    assert "3 files" in web.client.get("/projects").text
+
+
+def test_file_and_thumbnail_routes(web, clip_file):
+    put_clip(web, clip_file)
+    part = web.client.get("/files/Film/Shots/S01.mp4", headers={"Range": "bytes=0-9"})
+    assert (part.status_code, len(part.content), part.headers["content-type"]) == (206, 10, "video/mp4")
+    assert web.client.get("/thumbs/Film/Shots/S01.mp4").headers["content-type"] == "image/webp"
+    (web.project / "Shots" / "bad.mp4").write_bytes(b"x")
+    assert web.client.get("/thumbs/Film/Shots/bad.mp4").status_code == 404
+    assert web.client.get("/projects/Film/gallery").status_code == 200
+
+
+def test_move_and_rename_a_clip(web, clip_file):
+    put_clip(web, clip_file)
+    web.client.post("/projects/Film/gallery/rename", data={"path": "Shots", "name": "S01.mp4", "new_name": "S02"})
+    web.client.post("/projects/Film/gallery/move", data={
+        "path": "Shots", "names": "S02.mp4", "target_project": "Film", "target_path": "Images"})
+    assert (web.project / "Images" / "S02.mp4").is_file()
+
+
+# --- frames -----------------------------------------------------------------------------------
+
+
+def test_save_frames(web, large_clip):
+    put_clip(web, large_clip)
+    details = web.client.get("/projects/Film/details?path=Shots/S01.mp4").text
+    assert "1920 × 1080 · H.264 · 0.2 s · 24 fps" in details and "data-frame-save" in details
+    assert "data-use-reference" not in details
+
+    def save(**data):
+        return web.client.post("/projects/Film/frames", data={"path": "Shots/S01.mp4"} | data)
+
+    start = save(seconds="0.09", use="start")
+    assert (start.status_code, start.json()) == (201, {"path": "References/S01_f2.png"})
+    assert save(seconds="", use="keep").json() == {"path": "Images/S01_f5.png"}
+    assert save(seconds="", use="keep").json()["path"] != "Images/S01_f5.png"  # nothing is overwritten
+    with Image.open(web.project / "Images" / "S01_f5.png") as image:
+        assert image.size == (1920, 1080) and abs(image.getpixel((5, 5))[0] - 70) < 6
+    details = web.client.get("/projects/Film/details?path=Images/S01_f5.png").text
+    assert "From clip" in details and "Shots/S01.mp4 · 0.2 s" in details and "details-prompt" not in details
+
+
+@pytest.mark.parametrize("data,status", [
+    ({"path": "References/a.png"}, 404), ({"path": "Shots/none.mp4"}, 404), ({"path": "../x.mp4"}, 404),
+    ({"path": "Shots/S01.mp4"}, 400), ({"path": "Shots/S01.mp4", "seconds": "nan"}, 400),
+    ({"path": "Shots/S01.mp4", "seconds": "-1"}, 400)])
+def test_save_frame_refuses(web, clip_file, data, status):
+    put_clip(web, clip_file)
+    before = sorted((web.project / "Images").iterdir())
+    assert web.client.post("/projects/Film/frames", data=data).status_code == status
+    assert sorted((web.project / "Images").iterdir()) == before
+
+
+def test_image_jobs_are_unchanged_by_the_migration(web):
+    with web.app.state.db.connect() as conn:
+        columns = {row["name"]: row["dflt_value"] for row in conn.execute("PRAGMA table_info(jobs)")}
+    assert columns["kind"] == "'image'" and columns["duration"] is None

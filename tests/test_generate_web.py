@@ -708,7 +708,7 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    (web.project / "Images" / "F1_v1.png").write_bytes(png_bytes())
+    (web.project / "References" / "F1_v1.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_asset_id", "F1")
     page = web.client.get("/projects/Film/inbox").text
     assert 'name="asset_id" value="F1"' in page
@@ -1365,12 +1365,12 @@ def test_selected_reference_tiles_have_no_arrow_buttons(web):
 def test_card_has_two_chip_rows_and_the_button_last(web):
     page = main_part(web.client.get("/projects/Film/generate").text)
     assert page.index('id="model-row"') < page.index('name="prompt"') < page.index('id="selected-references"') \
-        < page.index('id="image-row"') < page.index('type="submit"')
+        < page.index('id="output-row"') < page.index('type="submit"')
 
 
 def test_model_fields_returns_both_rows(web):
     r = web.client.get("/projects/Film/model-fields", params={"provider": "google", "model": "nano-banana-3"})
-    assert r.text.lstrip().startswith('<div id="model-row"') and 'id="image-row" hx-swap-oob="true"' in r.text
+    assert r.text.lstrip().startswith('<div id="model-row"') and 'id="output-row" hx-swap-oob="true"' in r.text
     assert 'name="thinking_level"' in r.text and 'name="quality"' not in r.text
 
 
@@ -1599,7 +1599,8 @@ def tier_labels(page: str) -> dict[str, str]:
 
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
-    assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou"]
+    assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou",
+                                              "bfl"]
     assert checked(page, "provider") == "openai"
     assert ">OpenAI<" in page
     assert radio_values(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",
@@ -1635,7 +1636,7 @@ def test_model_fields_request_carries_no_prompt(web):
     page = web.client.get("/projects/Film/generate").text
     for name in ("provider", "model", "channel", "aspect"):
         tags = re.findall(rf'<input type="radio" name="{name}"[^>]*>', page)
-        assert tags and all('hx-include="#model-row, #image-row"' in tag for tag in tags)
+        assert tags and all('hx-include="#model-row, #output-row"' in tag for tag in tags)
         assert all('hx-get="/projects/Film/model-fields"' in tag for tag in tags)
     fields = model_fields(web)
     assert fields.lstrip().startswith('<div id="model-row"')
@@ -1761,19 +1762,19 @@ def test_estimate_prices_what_the_new_model_fields_will_show(web):
 def test_price_refreshes_after_model_change(web):
     # The image row with the price comes along with every model change and loads its price itself.
     fields = model_fields(web, provider="google", model="nano-banana-3")
-    image_row = fields[fields.index('<div id="image-row" hx-swap-oob="true"'):]
+    image_row = fields[fields.index('<div id="output-row" hx-swap-oob="true"'):]
     assert "load" in re.search(r'<div id="price"[^>]*>', image_row).group(0)
 
 
 def test_every_model_setting_has_a_label_and_known_hint():
-    from visuai_atelier.models import get_adapter
-    from visuai_atelier.models.catalog import PROVIDERS
+    from visuai_atelier.models import get_adapter, services_with
+    from visuai_atelier.models.catalog import PROVIDERS, VIDEO_PROVIDERS
 
     catalog = json.loads(CATALOG.read_text("utf-8"))
     settings = set()
-    for provider in PROVIDERS:
+    for provider in (*PROVIDERS, *VIDEO_PROVIDERS):
         for model in provider.models:
-            adapter = get_adapter(model.family)
+            adapter = get_adapter(model.family, services_with(model.family, model.variant)[0])
             for channel in adapter.channels:
                 settings |= set(adapter.capabilities(model.variant, channel).settings)
     assert settings and not sorted(s.name for s in settings if f"generate.{s.name}" not in catalog)
@@ -1814,7 +1815,7 @@ def test_generate_button_sits_under_the_prompt(web):
     page = main_part(web.client.get("/projects/Film/generate").text)
     prompt = page.index('<textarea name="prompt"')
     assert prompt < page.index('id="prompt-over"') < page.index('id="selected-references"')
-    row = page.index('<div id="image-row"')
+    row = page.index('<div id="output-row"')
     assert row < page.index('<div id="price"') < page.index('<button type="submit"', row)
 
 
@@ -1947,7 +1948,7 @@ def test_lite_marks_upscaled_sizes(web):
 
 def test_aspect_radios_send_the_model(web):
     page = web.client.get("/projects/Film/generate").text
-    assert 'hx-include="#model-row, #image-row"' in re.search(r'<input type="radio" name="aspect"[^>]*>', page).group(0)
+    assert 'hx-include="#model-row, #output-row"' in re.search(r'<input type="radio" name="aspect"[^>]*>', page).group(0)
 
 
 def test_gpt_sizes_not_marked(web):

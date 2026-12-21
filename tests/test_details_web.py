@@ -316,4 +316,4 @@ def test_rename_names_the_length_limit_and_a_missing_image(web):
     long = web.client.post("/projects/Film/gallery/rename", headers=JSON, data=rename)
     assert long.status_code == 400 and long.json() == {"error": "The name may have at most 60 characters."}
     gone = web.client.post("/projects/Film/gallery/rename", headers=JSON, data=rename | {"name": "gone.png"})
-    assert gone.status_code == 404 and gone.json() == {"error": "This image is no longer in the folder."}
+    assert gone.status_code == 404 and gone.json() == {"error": "This file is no longer in the folder."}
