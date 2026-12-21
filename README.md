@@ -250,6 +250,54 @@ On the server (Debian or Ubuntu). The image `fardem/visuai-atelier` comes from D
 
 All following commands run in this folder. Relative paths in `.env` count from here, too.
 
+The downloaded `docker-compose.yml`:
+
+```yaml
+# Example for docker-compose.yml; CHANGELOG.md names changes of this example to carry over.
+services:
+  atelier:
+    # To update, set the new version here: README section "Updating".
+    image: fardem/visuai-atelier:0.14.0
+    container_name: visuai-atelier
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Set in .env; without it the private ranges Docker picks its networks from.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
+    # PUID and PGID from .env: owner of new files on the NAS.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # Server port on the left: http://<server-ip>:3060. With "127.0.0.1:3060:3060" only a proxy on this
+      # server reaches the app. The app has its own login; Authelia in front is recommended.
+      - "3060:3060"
+    volumes:
+      # NAS share with the projects (BASE_DIR inside the container).
+      - "${HOST_BASE_DIR:?set HOST_BASE_DIR in .env}:/atelier/base"
+      # Local disk for the database and thumbnails (DATA_DIR inside the container).
+      - "${HOST_DATA_DIR:?set HOST_DATA_DIR in .env}:/atelier/data"
+    # For NPMplus: remove "# " in front of the next two lines and of the "networks:" block at the end;
+    # NPMplus then forwards to visuai-atelier:3060, and the port above keeps working.
+    # networks:
+    #   - npm_external-net
+
+# networks:
+#   npm_external-net:
+#     # created by NPMplus, so compose only joins it
+#     external: true
+```
+
+| Line | Effect | Change it |
+|---|---|---|
+| `image` | Version of the image | When updating |
+| `container_name` | Name of the container; NPMplus forwards to `visuai-atelier:3060` | No |
+| `restart: unless-stopped` | Starts the container again after a reboot or a crash. Without the marker file on the share it restarts until the share is mounted | No |
+| `env_file: .env` | Passes all settings from `.env` to the app | No |
+| `environment` | `FORWARDED_ALLOW_IPS`: proxies that may send the client IP | Only in `.env` |
+| `user` | Owner of new files on the share: `PUID:PGID` | Only in `.env` |
+| `ports` | Port on the server, left of the colon | If 3060 is taken, or `127.0.0.1:3060:3060` so that only a proxy on this server reaches the app |
+| `volumes` | Share (`HOST_BASE_DIR`) and data folder (`HOST_DATA_DIR`) | Only in `.env` |
+| `networks` | Docker network of NPMplus | Only with NPMplus: remove `# ` as the comment says |
+
 ### Running with Docker
 
 1. Fill in `.env`:
@@ -589,17 +637,19 @@ kie.ai has 21 of the 23 models; MiniMax H3 Highspeed and Z-Image Pro are on reAP
 - The version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Before 1.0.0, every release may change behaviour.
 - It is set in one place, `src/visuai_atelier/__init__.py`, and shown in the page footer and at `/healthz`.
 - Every change is listed in [CHANGELOG.md](CHANGELOG.md). A test fails if the current version has no section there.
-- The image tag in `docker-compose.example.yml` is the version. A test fails if they differ.
+- The image tag in `docker-compose.example.yml` is the version, and `README.md` and `DOCKERHUB.md` show that file word for word. A test fails if they differ.
 
 ### Release
 
 A tag `v<version>` runs `.github/workflows/release.yml`:
 
 1. the tests, and a check that the tag matches `__version__`;
-2. the image `fardem/visuai-atelier` for `linux/amd64` and `linux/arm64` on Docker Hub, with the tags `<version>`, `<major>.<minor>` and `latest`, and `DOCKERHUB.md` as its description;
+2. the image `fardem/visuai-atelier` for `linux/amd64` and `linux/arm64` on Docker Hub, with the tags `<version>`, `<major>.<minor>` and `latest`;
 3. the GitHub release, with the version's section of `CHANGELOG.md` as its text.
 
-The workflow needs the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access token of `fardem` with Read, Write, Delete. GitHub: Settings → Secrets and variables → Actions.
+The Docker Hub page shows `DOCKERHUB.md`. `.github/workflows/dockerhub-description.yml` copies it there whenever it changes on `main`; Actions → Docker Hub description → Run workflow does it by hand.
+
+Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access token of `fardem` with Read, Write, Delete. GitHub: Settings → Secrets and variables → Actions.
 
 After the release commit is on `main`, create the tag in one of two ways:
 

@@ -1,4 +1,4 @@
-"""Checks that .env.example, docker-compose.example.yml and Dockerfile agree with each other."""
+"""Checks that the deploy files, the workflows and the docs that show them agree with each other."""
 import ipaddress
 import subprocess
 import re
@@ -125,9 +125,23 @@ def test_release_workflow_pushes_the_compose_image():
     assert workflow[True] == {"push": {"tags": ["v*"]}}
 
 
+def test_docker_hub_description_follows_main():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "dockerhub-description.yml").read_text("utf-8"))
+    assert workflow["env"]["IMAGE"] == IMAGE
+    assert workflow[True]["push"] == {"branches": ["main"], "paths": ["DOCKERHUB.md"]}
+    step = workflow["jobs"]["description"]["steps"][-1]["with"]
+    assert step["readme-filepath"] == "./DOCKERHUB.md"
+    assert len(step["short-description"].encode()) <= 100  # Docker Hub limit
+
+
 def test_docker_hub_description_fits():
     # Docker Hub cuts the description after 25,000 bytes.
     assert len((ROOT / "DOCKERHUB.md").read_bytes()) < 25_000
+
+
+@pytest.mark.parametrize("doc", ["README.md", "DOCKERHUB.md"])
+def test_docs_show_the_compose_example(doc):
+    assert f"```yaml\n{COMPOSE.read_text('utf-8')}```" in (ROOT / doc).read_text("utf-8")
 
 
 def test_image_carries_the_license():
