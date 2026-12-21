@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +12,8 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .fileops import is_inbox, trash_inbox_result
+from .folders import folder_order
+from .gallery import natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (
     RESERVED_PREFIXES,
@@ -54,13 +57,13 @@ def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PA
     return pattern.format(id=asset_id, n=max(taken) + 1) + ".png"
 
 
-def save_folders(settings: Settings, project: Path) -> list[str]:
+def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
     """Visible project folders (two levels deep) that saved images may go to."""
     hidden = {settings.folder_original, settings.folder_meta}
     found: list[str] = []
 
     def walk(folder: Path, rel: str, depth: int) -> None:
-        for entry in sorted(folder.iterdir(), key=lambda e: e.name.casefold()):
+        for entry in sorted(folder.iterdir(), key=lambda e: (natural_key if rel else top_key)(e.name)):
             if not entry.is_dir() or entry.is_symlink() or entry.name.startswith(RESERVED_PREFIXES):
                 continue
             path = f"{rel}/{entry.name}" if rel else entry.name
@@ -97,7 +100,7 @@ def save_form(settings: Settings, db: Database, project: Path) -> SaveForm:
     asset_id = db.get_setting("ui.last_asset_id") or ""
     target = settings.folder_images
     filename = suggestion(project, asset_id, target) if asset_id else ""
-    return SaveForm(asset_id, target, filename, save_folders(settings, project))
+    return SaveForm(asset_id, target, filename, save_folders(settings, project, folder_order(db, settings).key))
 
 
 def count_inbox(db: Database, project: str) -> int:

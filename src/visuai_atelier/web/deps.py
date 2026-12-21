@@ -17,13 +17,14 @@ from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
+from ..services import MICROS_PER_USD, service_label
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
-USD_PER_CREDIT = 0.001  # reAPI: 1 credit = 0.001 USD (docs/concept.md §7)
 
 
-def usd(credits: int, digits: int = 3) -> str:
-    return f"${credits * USD_PER_CREDIT:.{digits}f}"
+def usd(micros: int, digits: int = 3) -> str:
+    """Micro-USD, the unit of the database, as dollars."""
+    return f"${micros / MICROS_PER_USD:.{digits}f}"
 
 
 def grouped(number: int) -> str:
@@ -43,6 +44,7 @@ def file_size(size: int, lang: str) -> str:
 
 TEMPLATES.env.filters["usd"] = usd
 TEMPLATES.env.filters["grouped"] = grouped
+TEMPLATES.env.filters["service_label"] = service_label
 TEMPLATES.env.filters["file_size"] = file_size
 
 

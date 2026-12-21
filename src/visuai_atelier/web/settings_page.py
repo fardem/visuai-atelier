@@ -1,4 +1,4 @@
-"""Settings page: reAPI key and addresses, account, two-factor sign-in, folder template, hand-over test, server
+"""Settings page: services and the service per model group, account, two-factor sign-in, folder template, hand-over test, server
 values, access log."""
 
 from typing import Any
@@ -11,20 +11,15 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__, totp
 from ..config import Settings
 from ..errors import UserError
-from ..library import (LIBRARY_FOLDERS_SETTING, chosen_folders, clean_library_folders, library_folder_names,
-                       recent_library)
-from ..projects import FOLDER_TEMPLATE_SETTING, folder_template, parse_folder_template
-from ..reapi.mcp import McpError
-from ..reapi.services import ReapiFactory, apply_reapi_config, close_quietly
-from ..reapi.settings import (
-    DEFAULT_BASE_URL,
-    DEFAULT_MCP_URL,
-    ReapiConfig,
-    env_leftovers,
-    load_reapi_config,
-    save_reapi_config,
-    validate_reapi_url,
-)
+from ..folders import LIBRARY_FOLDERS_SETTING, ORDER_SETTING, clean_folder_names, folder_rows
+from ..library import recent_library
+from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName, folder_template,
+                        parse_folder_template, references_name, standard_folders, validate_name)
+from ..connections import CONNECTORS, Factory, apply_config, close_quietly
+from ..models.catalog import GROUPS
+from ..reapi.settings import env_leftovers
+from ..service_choice import default_service, group_services, is_active, save_choice, set_active
+from ..services import SERVICES, AccountError, KeyConfig, validate_service_url
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
 from .generate import run_in_worker
@@ -46,7 +41,6 @@ TWO_FACTOR_ERRORS = frozenset({
     "two_factor.error.code",
     "two_factor.error.no_setup",
 })
-REAPI_DEFAULTS = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
 ACCESS_LOG_ROWS = 50
 ACCESS_LOG_SHORT = 10  # rows shown until "Show all"
 TEST_IMAGE_LIMIT = 500
@@ -76,25 +70,47 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
     ]
 
 
+def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """What _service_card.html needs per service; `shown` holds what a request adds to the card of a service."""
+    state = app.state
+    cards = []
+    for key, connector in CONNECTORS.items():
+        config = connector.load(state.db)
+        cards.append({
+            "key": key,
+            "label": SERVICES[key].label,
+            "config": config,
+            "active": is_active(state.db, key),
+            "form": {field: getattr(config, field) for field in connector.addresses},
+            "defaults": connector.addresses,
+            "url_errors": {},
+            "env_leftovers": env_leftovers(state.settings) if key == "reapi" else [],
+            "active_jobs": state.jobs.active_count(key),
+            "error": None,
+            "saved": False,
+            "test": None,
+        } | shown.get(key, {}))
+    return cards
+
+
 def settings_page_response(
     request: Request,
     status_code: int = 200,
-    reapi_form: dict[str, str] | None = None,
-    url_errors: dict[str, str] | None = None,
+    services: dict[str, dict[str, Any]] | None = None,
     template_text: str | None = None,
+    references_text: str | None = None,
     **extra: Any,
 ) -> HTMLResponse:
-    """The whole page; `reapi_form` and `template_text` hold what the user typed, shown again after a refusal."""
+    """The whole page; `services` (see service_cards), `template_text` and `references_text` hold what the user
+    typed, shown again after a refusal."""
     state = request.app.state
     settings = state.settings
     project = current_project(request)
-    chosen = chosen_folders(state.db)  # first in library_folder_names, so they are the ticked rows
     images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
     with state.db.connect() as conn:
         access = [dict(row) for row in conn.execute(
             "SELECT * FROM webtemp_access ORDER BY id DESC LIMIT ?", (ACCESS_LOG_ROWS,)
         )]
-    reapi = load_reapi_config(state.db)
     account_error = request.query_params.get("account_error")
     user = request.state.user
     two_factor = state.users.two_factor(user.id)
@@ -108,12 +124,12 @@ def settings_page_response(
         request,
         "settings.html",
         status_code=status_code,
-        reapi=reapi,
-        reapi_form=reapi_form or {"base_url": reapi.base_url, "mcp_url": reapi.mcp_url},
-        reapi_defaults=REAPI_DEFAULTS,
-        url_errors=url_errors or {},
-        env_leftovers=env_leftovers(settings),
-        active_jobs=state.jobs.active_count(),
+        service_cards=service_cards(request.app, services or {}),
+        service_labels={key: service.label for key, service in SERVICES.items()},
+        model_groups=[(key, label) for key, label, _ in GROUPS],
+        default_service=default_service(state.db),
+        group_services=group_services(state.db),
+        choice_saved=request.query_params.get("choice") == "saved",
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
@@ -124,9 +140,9 @@ def settings_page_response(
         two_factor_error=two_factor_error if two_factor_error in TWO_FACTOR_ERRORS else None,
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
-        library_rows=[(name, index < len(chosen)) for index, name in enumerate(library_folder_names(settings, chosen))],
-        library_saved=request.query_params.get("library") == "saved",
-        references_folder=settings.folder_references,
+        folder_rows=folder_rows(state.db, settings),
+        order_saved=request.query_params.get("order") == "saved",
+        references_folder=references_name(state.db) if references_text is None else references_text,
         images_folder=settings.folder_images,
         server_rows=server_rows(settings),
         ttl_minutes=settings.webtemp_ttl_minutes,
@@ -147,111 +163,149 @@ def _url_errors(form: dict[str, str]) -> dict[str, str]:
     errors = {}
     for field, value in form.items():
         try:
-            validate_reapi_url(value)
+            validate_service_url(value)
         except UserError as exc:
             errors[field] = exc.key
     return errors
 
 
-def _save_and_apply(app: FastAPI, api_key: str | None, base_url: str, mcp_url: str) -> tuple[ReapiConfig | None, bool]:
-    """The saved config and apply_reapi_config's result; (None, False) and nothing saved if jobs run while the
-    key is to be removed.
+def _save_and_apply(app: FastAPI, service: str, api_key: str | None,
+                    addresses: dict[str, str]) -> tuple[KeyConfig | None, bool]:
+    """The saved config and apply_config's result; (None, False) and nothing saved if jobs of the service run while
+    the key is to be removed.
     """
     state = app.state
     # Held from the check to the swap, so no job is created in between (web/generate.py create_job_with_key).
-    with state.reapi_lock:
-        if api_key == "" and state.jobs.active_count() > 0:
+    with state.service_lock:
+        if api_key == "" and state.jobs.active_count(service) > 0:
             return None, False
-        config = save_reapi_config(state.db, api_key, base_url, mcp_url)
-        return config, apply_reapi_config(app, config)
+        config = CONNECTORS[service].save(state.db, api_key, **addresses)
+        return config, apply_config(app, service, config)
 
 
-def _balance_check(mcp: Any, api_key: str) -> dict[str, Any]:
-    if mcp is None:
+def _balance_check(service: str, account: Any, api_key: str) -> dict[str, Any]:
+    if account is None:
         return {"state": "no_key"}
     try:
-        credits = mcp.get_balance()
-    except McpError as exc:
+        credits = account.get_balance()
+    except AccountError as exc:
         error = str(exc)
         if api_key:  # a server message may quote the key
             error = error.replace(api_key, "••••")
         return {"state": "failed", "error": error}
-    return {"state": "ok", "credits": credits}
+    return {"state": "ok", "balance": SERVICES[service].micros(credits)}
 
 
-def _trial(factory: ReapiFactory, config: ReapiConfig) -> dict[str, Any]:
+def _trial(service: str, factory: Factory, config: KeyConfig) -> dict[str, Any]:
     """Ask for the balance with clients built only for this check; the running ones stay as they are."""
     if not config.has_key:
         return {"state": "no_key"}
-    client, mcp = factory(config)
+    client, account = factory(config)
     try:
-        return _balance_check(mcp, config.api_key)
+        return _balance_check(service, account, config.api_key)
     finally:
         close_quietly(client)
-        close_quietly(mcp)
+        close_quietly(account)
 
 
-@router.post("/settings/reapi", response_class=HTMLResponse)
-async def save_reapi(
+def _service_or_404(service: str) -> str:
+    if service not in SERVICES:
+        raise not_found()
+    return service
+
+
+@router.post("/settings/services/choice")
+async def save_service_choice(request: Request) -> RedirectResponse:
+    """The default service and one field per model group, empty for the default service."""
+    form = await request.form()
+    default = str(form.get("default", ""))
+    db = request.app.state.db
+    groups = {key: str(form.get(f"group-{key}", "")) for key, _, _ in GROUPS}
+    save_choice(db, default if default in SERVICES else default_service(db),
+                {key: service for key, service in groups.items() if service in SERVICES})
+    return RedirectResponse("/settings?choice=saved#service-choice", status_code=303)
+
+
+@router.post("/settings/services/{service}", response_class=HTMLResponse)
+async def save_service(
     request: Request,
+    service: str,
     api_key: str = Form(""),
-    base_url: str | None = Form(None),
-    mcp_url: str | None = Form(None),
+    active: str = Form(""),
     remove_key: str = Form(""),
 ) -> HTMLResponse:
     """Empty `api_key` keeps the stored key; the remove form sends only `remove_key=1`."""
     app = request.app
-    stored = load_reapi_config(app.state.db)
-    form = {
-        "base_url": stored.base_url if base_url is None else base_url,
-        "mcp_url": stored.mcp_url if mcp_url is None else mcp_url,
-    }
+    connector = CONNECTORS[_service_or_404(service)]
+    stored = connector.load(app.state.db)
+    sent = await request.form()
+    form = {field: str(sent.get(field, getattr(stored, field))) for field in connector.addresses}
+    removing = remove_key == "1"
+    active_now = is_active(app.state.db, service) if removing else active == "1"
     url_errors = _url_errors(form)
     if url_errors:
-        return settings_page_response(request, 400, reapi_form=form, url_errors=url_errors)
-    new_key = "" if remove_key == "1" else api_key.strip() or None
-    config, first_client = await run_in_threadpool(_save_and_apply, app, new_key, form["base_url"], form["mcp_url"])
+        shown = {"form": form, "url_errors": url_errors, "active": active_now}
+        return settings_page_response(request, 400, services={service: shown})
+    new_key = "" if removing else api_key.strip() or None
+    config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)
     if config is None:
-        return settings_page_response(request, 409, reapi_error="settings.reapi.error.jobs_running")
+        return settings_page_response(request, 409, services={service: {"error": "settings.service.error.jobs_running"}})
+    set_active(app.state.db, service, active_now)
     if first_client:
-        run_in_worker(app, app.state.jobs.resume_pending)
-    result = await run_in_threadpool(_balance_check, app.state.mcp, new_key) if new_key else None
-    return settings_page_response(request, reapi_saved=True, reapi_test=result)
+        run_in_worker(app, app.state.jobs.resume_pending, service)
+    result = None
+    if new_key:
+        result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
+    return settings_page_response(request, services={service: {"saved": True, "test": result}})
 
 
-@router.post("/settings/reapi/test", response_class=HTMLResponse)
-async def check_connection(
-    request: Request, api_key: str = Form(""), base_url: str = Form(""), mcp_url: str = Form("")
-) -> HTMLResponse:
+@router.post("/settings/services/{service}/test", response_class=HTMLResponse)
+async def check_connection(request: Request, service: str, api_key: str = Form("")) -> HTMLResponse:
     """The balance with the values in the form, saved or not; an empty key field uses the stored key."""
     app = request.app
-    urls = {}
-    for field, value in (("base_url", base_url), ("mcp_url", mcp_url)):
+    connector = CONNECTORS[_service_or_404(service)]
+    sent = await request.form()
+    addresses = {}
+    for field in connector.addresses:
         try:
-            urls[field] = validate_reapi_url(value)
+            addresses[field] = validate_service_url(str(sent.get(field, "")))
         except UserError as exc:
-            result = {"state": "bad_url", "field": field, "key": exc.key}
-            return render(request, "_reapi_test.html", reapi_test=result)
-    config = ReapiConfig(api_key.strip() or load_reapi_config(app.state.db).api_key, **urls)
-    result = await run_in_threadpool(_trial, app.state.reapi_factory, config)
-    return render(request, "_reapi_test.html", reapi_test=result)
+            return render(request, "_service_test.html", test={"state": "bad_url", "field": field, "key": exc.key})
+    config = connector.config(api_key.strip() or connector.load(app.state.db).api_key, **addresses)
+    result = await run_in_threadpool(_trial, service, app.state.factories[service], config)
+    return render(request, "_service_test.html", test=result)
 
 
 @router.post("/settings/folder-template", response_model=None)
-def save_folder_template(request: Request, folders: str = Form("")) -> HTMLResponse | RedirectResponse:
+def save_folder_template(request: Request, references: str | None = Form(None),
+                         folders: str = Form("")) -> HTMLResponse | RedirectResponse:
+    state = request.app.state
+    references = references_name(state.db) if references is None else references.strip()
     try:
-        paths = parse_folder_template(folders, request.app.state.settings)
+        if references.casefold() in {name.casefold() for name in standard_folders(state.settings)}:
+            raise InvalidName(references)
+        validate_name(references)
+    except InvalidName:
+        return settings_page_response(request, 400, template_text=folders, references_text=references,
+                                      references_error=True)
+    try:
+        paths = parse_folder_template(folders, state.settings, references)
     except UserError as exc:
-        return settings_page_response(request, 400, template_text=folders, template_error=exc)
-    request.app.state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
+        return settings_page_response(request, 400, template_text=folders, references_text=references,
+                                      template_error=exc)
+    state.db.set_setting(REFERENCES_SETTING, references)
+    state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
     return RedirectResponse("/settings?template=saved#folder-template", status_code=303)
 
 
-@router.post("/settings/library-folders")
-def save_library_folders(request: Request, folders: list[str] = Form([])) -> RedirectResponse:
-    names = clean_library_folders(folders, request.app.state.settings.folder_inbox)
-    request.app.state.db.set_setting(LIBRARY_FOLDERS_SETTING, names)
-    return RedirectResponse("/settings?library=saved#library-folders", status_code=303)
+@router.post("/settings/folder-order")
+def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([])) -> RedirectResponse:
+    """`order` holds every row, `folders` the ones ticked for the Library."""
+    state = request.app.state
+    inbox = state.settings.folder_inbox
+    state.db.set_setting(ORDER_SETTING, clean_folder_names(order, inbox))
+    state.db.set_setting(LIBRARY_FOLDERS_SETTING, clean_folder_names(folders, inbox))
+    return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 
 @router.post("/settings/webtemp-test", response_class=HTMLResponse)

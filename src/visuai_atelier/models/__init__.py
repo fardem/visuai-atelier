@@ -1,4 +1,4 @@
-"""Model adapters: one per model family, each turns a GenerationSpec into reAPI payloads."""
+"""Model adapters: one per service and model family, each turns a GenerationSpec into payloads."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -77,18 +77,27 @@ class ModelAdapter(Protocol):
     def capabilities(self, variant: str, channel: str) -> Capabilities: ...
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
-        """One entry per reAPI task."""
+        """One entry per task."""
         ...
 
 
-# Family → adapter class. Filled below; tests may add a family with monkeypatch.setitem.
+# Family → adapter class, per service. Filled below; tests may add a family with monkeypatch.setitem.
 ADAPTERS: dict[str, type] = {}
+KIE_ADAPTERS: dict[str, type] = {}
+ADAPTERS_BY_SERVICE = {"reapi": ADAPTERS, "kie": KIE_ADAPTERS}
 
 
-def get_adapter(family: str) -> ModelAdapter:
-    if family not in ADAPTERS:
-        raise ValueError(f"unknown model family: {family}")
-    return ADAPTERS[family]()
+def get_adapter(family: str, service: str = "reapi") -> ModelAdapter:
+    adapters = ADAPTERS_BY_SERVICE.get(service, {})
+    if family not in adapters:
+        raise ValueError(f"unknown model family on {service}: {family}")
+    return adapters[family]()
+
+
+def services_with(family: str, variant: str) -> list[str]:
+    """The services that offer a model."""
+    return [service for service, adapters in ADAPTERS_BY_SERVICE.items()
+            if family in adapters and variant in adapters[family]().variants]
 
 
 from .gpt_image import Gpt2Adapter, Gpt25Adapter, Gpt26Adapter  # noqa: E402  (needs the names above)
@@ -106,3 +115,7 @@ ADAPTERS.update({adapter.family: adapter for adapter in (
     Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter, MiniMaxH3Adapter,
     Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter, ZImageProAdapter, ZImageAdapter,
     KlingImage4Adapter)})
+
+from .kie import KIE_ADAPTER_CLASSES  # noqa: E402
+
+KIE_ADAPTERS.update({adapter.family: adapter for adapter in KIE_ADAPTER_CLASSES})

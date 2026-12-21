@@ -1,0 +1,91 @@
+"""kie.ai credits per task, read from its price list on 21.12.2026.
+
+GPT Image 2.6 is billed by tokens; its values are kie.ai's estimates per size and quality.
+"""
+
+from typing import Any
+
+GPT26_QUALITIES = ("low", "medium", "high", "xhigh", "max")
+_GPT26_WIDE = ((2.72, 3.56, 8.41), (4.99, 6.54, 15.42), (5.82, 7.63, 18.01), (10.35, 13.56, 32.02),
+               (23.28, 30.51, 72.05))
+_GPT26_CLASSIC = ((3.04, 5.60, 11.13), (5.36, 9.91, 19.67), (6.50, 12.00, 23.83), (11.56, 21.34, 42.36),
+                  (26.00, 48.02, 95.31))
+# Aspect ratio → per quality (GPT26_QUALITIES) the credits at 1K, 2K and 4K
+GPT26_CREDITS = {
+    "1:1": ((4.44, 9.00, 14.95), (7.82, 15.90, 26.43), (9.48, 19.27, 32.02), (16.86, 34.25, 56.93),
+            (37.93, 77.07, 128.08)),
+    "16:9": _GPT26_WIDE,
+    "9:16": _GPT26_WIDE,
+    "4:3": _GPT26_CLASSIC,
+    "3:4": _GPT26_CLASSIC,
+    "21:9": ((2.38, 3.25, 5.31), (4.01, 5.45, 8.91), (5.09, 6.94, 11.33), (8.73, 11.89, 19.43), (19.88, 27.09, 44.26)),
+}
+GPT26_PROMPT = 0.1  # a prompt of usual length
+GPT26_REFERENCE = 2.2
+
+GPT_TIERS = {"1K": 6.0, "2K": 10.0, "4K": 16.0}
+NANO_BANANA_TIERS = {"1K": 4.0, "2K": 6.0, "4K": 9.0}
+SEEDREAM_55_TIERS = {"1K": 3.6, "1.5K": 3.6, "2K": 6.3, "3K": 14.2}
+MINIMAX_SMALL_PIXELS = 4_500_000  # up to here the lower price
+
+# Model without the text-to-image or image-to-image ending → (input field, credits per value, credits per reference)
+TIERED: dict[str, tuple[str, dict[str, float], float]] = {
+    "gpt-image-2-5-sunburst": ("resolution", GPT_TIERS, 0),
+    "gpt-image-2-5-flare": ("resolution", GPT_TIERS, 0),
+    "gpt-image-2": ("resolution", GPT_TIERS, 0),
+    "nano-banana-3": ("resolution", NANO_BANANA_TIERS, 0),
+    "nano-banana-2-1": ("resolution", NANO_BANANA_TIERS, 0),
+    "seedream/5-5": ("size", SEEDREAM_55_TIERS, 1.44),
+    "qwen3/pro": ("resolution", {"1K": 6.4, "2K": 12.0}, 0.5),
+    "qwen3": ("resolution", {"1K": 4.8, "2K": 4.8}, 0.5),
+    "qwen2-1": ("resolution", {"1K": 4.0, "2K": 8.0}, 0),
+    "kling-4-0/image": ("resolution", {"2k": 11.3, "4k": 17.0}, 0.5),
+}
+FLAT = {
+    "nano-banana-2-lite": 4.0,
+    "seedream/5-flash": 3.24,
+    "seedream/5-lite": 5.5,
+    "qwen2": 5.6,
+    "wan/2-7-image": 4.8,
+    "wan/2-7-image-pro": 12.0,
+    "z-image": 0.8,
+}
+REFERENCE_FIELDS = ("input_urls", "image_input", "image_urls", "image_url")
+_ENDINGS = ("-text-to-image", "-image-to-image", "/text-to-image", "/image-to-image", "/image-edit")
+
+
+def _base(model: str) -> str:
+    return next((model.removesuffix(ending) for ending in _ENDINGS if model.endswith(ending)), model)
+
+
+def _gpt26(input: dict[str, Any], references: int) -> float | None:
+    sizes = GPT26_CREDITS.get(input.get("aspect_ratio", ""))
+    quality, resolution = input.get("quality"), input.get("resolution")
+    if sizes is None or quality not in GPT26_QUALITIES or resolution not in GPT_TIERS:
+        return None
+    return (sizes[GPT26_QUALITIES.index(quality)][[*GPT_TIERS].index(resolution)] + GPT26_PROMPT
+            + GPT26_REFERENCE * references)
+
+
+def credits_for(model: str, input: dict[str, Any]) -> float | None:
+    """Credits for one task, or None when the list has no price for it."""
+    base = _base(model)
+    references = next((len(input[field]) for field in REFERENCE_FIELDS if input.get(field)), 0)
+    images = input.get("n") or input.get("count") or 1
+    if base.startswith("gpt-image-2-6/"):
+        credits = _gpt26(input, references)
+    elif base == "minimax-h3":
+        small = input["width"] * input["height"] <= MINIMAX_SMALL_PIXELS
+        credits = (1.8 if small else 5.5) + 0.5 * references
+    elif base == "seedream/5-pro":
+        credits = {"basic": 7.0, "high": 14.0}[input["quality"]] + 0.5 * max(references - 1, 0)
+    elif base in TIERED:
+        field, tiers, per_reference = TIERED[base]
+        credits = tiers.get(input.get(field, ""))
+        if credits is not None:
+            credits = credits * images + per_reference * references
+    else:
+        credits = FLAT.get(base)
+        if credits is not None:
+            credits *= images
+    return None if credits is None else round(credits, 2)

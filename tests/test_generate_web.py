@@ -20,7 +20,7 @@ from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.models.catalog import model_key_for, resolve_choice
 from visuai_atelier.projects import create_project
-from visuai_atelier.reapi.client import ReapiError, TaskState
+from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
@@ -66,7 +66,7 @@ def web(tmp_path, clock):
     (project / "References" / "sheet.png").write_bytes(png_bytes())
     reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
     mcp = FakeMcp()
-    app = create_app(settings, clock, reapi_client=reapi, mcp=mcp)
+    app = create_app(settings, clock, connections={"reapi": (reapi, mcp)})
     with signed_in(app) as client:
         client.post("/projects/Film/select")
         yield SimpleNamespace(client=client, app=app, settings=settings, project=project, reapi=reapi, mcp=mcp,
@@ -78,6 +78,7 @@ def form(**overrides) -> dict:
         "client_token": "tok-1",
         "provider": "openai",
         "model": "gpt-image-2.6:sunburst",
+        "service": "reapi",
         "channel": "standard",
         "aspect": "16:9",
         "tier": "Full HD",
@@ -85,7 +86,7 @@ def form(**overrides) -> dict:
         "complexity": "high",
         "count": "1",
         "prompt": "F1 at the harbour",
-        "estimated_credits": "10",
+        "estimated_cost": "10000",
     }
     values.update(overrides)
     return values
@@ -303,7 +304,7 @@ def test_from_unknown_job_is_404(web):
 
 def test_price_line_shows_size(web):
     text = web.client.post("/projects/Film/estimate", data=form(count="2")).text
-    assert "≈ 10 credits" in text and "$0.010" in text
+    assert "≈ $0.010" in text
     assert "2 × 1920 × 1080" in text
 
 
@@ -322,7 +323,7 @@ def test_model_key_for():
 def test_generate_stores_job_and_result(web):
     job = wait_final(web.app, generate(web))
     assert job["status"] == "completed"
-    assert job["estimated_credits"] == 10
+    assert job["estimated_cost"] == 10_000
     assert web.reapi.submits[0]["size"] == "1920x1088"
     assert len(job["results"]) == 1
 
@@ -376,25 +377,25 @@ def test_key_removed_while_the_form_is_read_stores_no_job(web, monkeypatch):
     build = generate_module.job_request
 
     def remove_key_then_build(*args):
-        web.app.state.jobs.client = None
+        web.app.state.jobs.clients["reapi"] = None
         return build(*args)
 
     monkeypatch.setattr(generate_module, "job_request", remove_key_then_build)
     response = web.client.post("/projects/Film/generate", data=form(), follow_redirects=False)
-    assert response.status_code == 503
+    assert response.status_code == 409
     assert job_rows(web.app) == 0
 
 
-def test_job_is_created_under_the_reapi_lock(web, monkeypatch):
+def test_job_is_created_under_the_service_lock(web, monkeypatch):
     jobs = web.app.state.jobs
     create = jobs.create_job
     free = []
 
     def probe():
-        acquired = web.app.state.reapi_lock.acquire(blocking=False)
+        acquired = web.app.state.service_lock.acquire(blocking=False)
         free.append(acquired)
         if acquired:
-            web.app.state.reapi_lock.release()
+            web.app.state.service_lock.release()
 
     def create_and_probe(*args):
         other = threading.Thread(target=probe)
@@ -417,8 +418,8 @@ def test_generate_unknown_project_404(web):
 def test_estimate_shows_price(web):
     response = web.client.post("/projects/Film/estimate", data=form())
     assert response.status_code == 200
-    assert "10" in response.text and "$0.010" in response.text
-    assert 'name="estimated_credits" value="10"' in response.text
+    assert "≈ $0.010" in response.text
+    assert 'name="estimated_cost" value="10000"' in response.text
     [(model, payload)] = web.mcp.estimates
     assert model == "gpt-image-2.6-sunburst"
     assert "model" not in payload
@@ -442,7 +443,7 @@ def test_estimate_failure_shows_unknown(web):
     response = web.client.post("/projects/Film/estimate", data=form())
     assert response.status_code == 200
     assert "Price unknown" in response.text
-    assert 'name="estimated_credits" value=""' in response.text
+    assert 'name="estimated_cost" value=""' in response.text
 
 
 def test_estimate_null_price_shows_unknown(web):
@@ -627,7 +628,7 @@ def test_upload_sanitizes_names(web, name, expected):
 
 
 def test_status_shows_error_with_request_id(web):
-    web.reapi.submit_error = ReapiError(400, 20003, "Invalid parameter value: size", "req_77")
+    web.reapi.submit_error = ServiceError(400, 20003, "Invalid parameter value: size", "req_77")
     job_id = generate(web)
     wait_final(web.app, job_id)
     response = web.client.get(f"/jobs/{job_id}/status")
@@ -658,7 +659,7 @@ def test_job_page_unknown_404(web):
 
 
 def test_job_page_offers_again_with_these_settings(web):
-    web.reapi.submit_error = ReapiError(400, 20003, "Invalid parameter value: size", "req_77")
+    web.reapi.submit_error = ServiceError(400, 20003, "Invalid parameter value: size", "req_77")
     failed = generate(web)
     assert wait_final(web.app, failed)["status"] == "failed"
     queued = web.app.state.jobs.create_job(
@@ -847,26 +848,26 @@ def test_costs_sum_per_model(web):
         ("j4", "gpt-image-2.6-sunburst", "standard", 10, "2026-11-30T10:00:00+00:00"),
     ]
     with db.connect() as conn:
-        for job_id, model, channel, credits, created in rows:
+        for job_id, model, channel, cost, created in rows:
             conn.execute(
                 """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
-                       options_json, aspect, tier, target_width, target_height, count, status, credits, created_at)
+                       options_json, aspect, tier, target_width, target_height, count, status, cost, created_at)
                    VALUES (?, ?, 'Film', 'gpt-image-2.6', 'sunburst', ?, ?, 'p', '[]', '{}', '16:9', 'Full HD', 1920, 1080, 1,
                        'completed', ?, ?)""",
-                (job_id, job_id, model, channel, credits, created),
+                (job_id, job_id, model, channel, cost * 1000, created),
             )
     page = web.client.get("/projects/Film/costs").text
     rows_html = re.findall(r"<tr class=\"cost\">(.*?)</tr>", page, re.S)
     flat = [re.sub(r"<[^>]+>", "|", row) for row in rows_html]
-    assert any("2026-12" in r and "gpt-image-2.6-sunburst" in r and "|30|" in r for r in flat)
-    assert any("2026-12" in r and "gpt-image-2.6-flare-adobe" in r and "|35|" in r for r in flat)
-    assert any("2026-11" in r and "|10|" in r for r in flat)
-    assert "75" in page and "$0.075" in page
+    assert any("2026-12" in r and "gpt-image-2.6-sunburst" in r and "|$0.030|" in r for r in flat)
+    assert any("2026-12" in r and "gpt-image-2.6-flare-adobe" in r and "|$0.035|" in r for r in flat)
+    assert any("2026-11" in r and "|$0.010|" in r for r in flat)
+    assert "$0.075" in page
 
 
-def test_balance_shows_credits(web):
+def test_balance_shows_dollars(web):
     response = web.client.get("/balance")
-    assert "19921" in response.text and "$19.92" in response.text
+    assert "reAPI <b>$19.92</b>" in response.text and "kie.ai" not in response.text
 
 
 def test_balance_failure_shows_dash(web):
@@ -979,7 +980,7 @@ def test_upload_errors_translated(web):
 def test_upload_too_large_refused_before_reading(tmp_path, clock):
     settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), upload_max_mb=1)
     create_project(settings, "Film")
-    with signed_in(create_app(settings, clock, reapi_client=FakeClient(), mcp=FakeMcp())) as client:
+    with signed_in(create_app(settings, clock, connections={"reapi": (FakeClient(), FakeMcp())})) as client:
         big = png_bytes() + b"x" * (1024 * 1024)
         response = client.post("/projects/Film/references", files=[("files", ("big.png", big, "image/png"))])
     assert response.status_code == 413
@@ -1039,7 +1040,7 @@ def test_balance_fetched_once_for_parallel_requests(web):
 
 
 def test_job_page_offers_recheck_and_route_runs_it(web):
-    web.reapi.download_error = ReapiError(0, message="reset")
+    web.reapi.download_error = ServiceError(0, message="reset")
     job_id = generate(web)
     assert wait_final(web.app, job_id)["status"] == "failed"
     page = web.client.get(f"/jobs/{job_id}").text
@@ -1072,7 +1073,7 @@ def test_costs_page_counts_jobs_with_unknown_cost(web):
     with web.app.state.db.connect() as conn:
         conn.execute(
             """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
-                   options_json, aspect, tier, target_width, target_height, count, status, estimated_credits, created_at)
+                   options_json, aspect, tier, target_width, target_height, count, status, estimated_cost, created_at)
                VALUES ('u1', 'u1', 'Film', 'gpt-image-2.6', 'sunburst', 'gpt-image-2.6-sunburst', 'standard', 'p', '[]',
                    '{}', '16:9', 'Full HD', 1920, 1080, 1, 'unknown', 10, '2026-12-17T10:00:00+00:00')"""
         )
@@ -1089,11 +1090,12 @@ def insert_job(web, job_id: str, created: str, credits: int | None = None, statu
     with web.app.state.db.connect() as conn:
         conn.execute(
             """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt, references_json,
-                   options_json, aspect, tier, target_width, target_height, count, status, credits, estimated_credits,
+                   options_json, aspect, tier, target_width, target_height, count, status, cost, estimated_cost,
                    created_at)
                VALUES (?, ?, ?, 'gpt-image-2.6', 'sunburst', 'gpt-image-2.6-sunburst', 'standard', 'p', '[]', '{}',
                    '16:9', 'Full HD', 1920, 1080, 1, ?, ?, ?, ?)""",
-            (job_id, job_id, project, status, credits, estimated, created),
+            (job_id, job_id, project, status, None if credits is None else credits * 1000,
+             None if estimated is None else estimated * 1000, created),
         )
 
 
@@ -1112,10 +1114,10 @@ def test_cost_cards(web):
     insert_job(web, "no-cost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=5)
     insert_job(web, "other", "2026-12-17T09:00:00+00:00", credits=100, project="Other")
     summary = generate_module.costs_summary(web.app.state.db, "Film", web.clock())
-    assert summary == {"today": 10, "days30": 30, "total": 70}
+    assert summary == {"today": 10_000, "days30": 30_000, "total": 70_000}
     page = web.client.get("/projects/Film/costs").text
-    assert cost_cards(page) == ["Today (UTC) 10 credits $0.010", "Last 30 days 30 credits $0.030",
-                                "All time 70 credits $0.070"]
+    assert cost_cards(page) == ["Today (UTC) $0.010", "Last 30 days $0.030", "All time $0.070",
+                                "Balance reAPI $19.92"]
     assert page.index("cost-card") < page.index('<tr class="cost">')  # above the table
 
 
@@ -1125,16 +1127,16 @@ def test_cost_cards_count_whole_utc_days(web):
     insert_job(web, "first-of-30", "2026-11-18T00:00:00+00:00", credits=4)
     insert_job(web, "day-31", "2026-11-17T23:59:59+00:00", credits=8)
     db = web.app.state.db
-    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1, "days30": 7, "total": 15}
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1000, "days30": 7000, "total": 15000}
     web.clock.advance(hours=11, minutes=59, seconds=59)  # 23:59:59 the same day
-    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1, "days30": 7, "total": 15}
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 1000, "days30": 7000, "total": 15000}
     web.clock.advance(seconds=1)
-    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 0, "days30": 3, "total": 15}
+    assert generate_module.costs_summary(db, "Film", web.clock()) == {"today": 0, "days30": 3000, "total": 15000}
 
 
 def test_cost_cards_without_jobs(web):
     assert cost_cards(web.client.get("/projects/Film/costs").text) == [
-        "Today (UTC) 0 credits $0.000", "Last 30 days 0 credits $0.000", "All time 0 credits $0.000"]
+        "Today (UTC) $0.000", "Last 30 days $0.000", "All time $0.000", "Balance reAPI $19.92"]
 
 
 @pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt"]),
@@ -1142,7 +1144,7 @@ def test_cost_cards_without_jobs(web):
 def test_cost_cards_translated(web, lang, labels):
     web.client.post("/language", data={"lang": lang})
     cards = cost_cards(web.client.get("/projects/Film/costs").text)
-    assert [card.split(" 0 ")[0] for card in cards] == labels
+    assert [card.split(" $")[0] for card in cards[:3]] == labels
 
 
 JOB_ROW = re.compile(r'<a class="job-row" href="/jobs/([^"]+)">')
@@ -1183,7 +1185,7 @@ def job_row(page: str, job_id: str) -> str:
     return re.search(rf'<a class="job-row" href="/jobs/{job_id}">(.*?)</a>', page, re.S).group(1)
 
 
-def test_job_rows_show_status_time_model_count_prompt_and_credits(web):
+def test_job_rows_show_status_time_model_count_prompt_and_cost(web):
     done = wait_final(web.app, generate(web, prompt="F1 at the harbour, " + "long " * 60))["id"]
     queued = queued_job(web, "waiting job")
     insert_job(web, "lost", "2026-12-16T08:30:00+00:00", status="unknown", estimated=7)
@@ -1195,12 +1197,12 @@ def test_job_rows_show_status_time_model_count_prompt_and_credits(web):
     assert '<span class="job-model mono">gpt-image-2.6-sunburst</span>' in row
     assert '<span class="job-count">1 image</span>' in row
     assert "F1 at the harbour, long" in row and len(text_of(row)) < 250  # only the start of the prompt
-    assert '<span class="job-credits">10 credits</span>' in row
+    assert '<span class="job-cost">$0.010</span>' in row
 
     assert '<span class="status-chip status-queued">Queued</span>' in job_row(page, queued)
     lost = job_row(page, "lost")
     assert '<span class="status-chip status-unknown">Outcome unknown</span>' in lost
-    assert '<span class="job-credits muted" title="Estimate">~7 credits</span>' in lost
+    assert '<span class="job-cost muted" title="Estimate">~$0.007</span>' in lost
 
 
 def test_job_rows_count_images(web):
@@ -1224,14 +1226,14 @@ def test_job_page_shows_settings_chips_and_references(web):
     head = re.search(r'<header class="job-head">(.*?)</header>', page, re.S).group(1)
     assert '<span class="status-chip status-completed">Done</span>' in head
     assert "gpt-image-2.6-sunburst" in head and "2026-12-17 12:00 UTC" in head
-    assert "10 credits · $0.010" in text_of(head)
+    assert "$0.010" in text_of(head)
 
     assert '<p id="job-prompt" class="prompt">F1 at the harbour.\nImage 1 is the sheet &amp; more</p>' in page
     assert re.search(r'<button type="button" class="btn" data-copy="job-prompt" data-copied="Prompt copied\." '
                      r'data-copy-selected="[^"]+">[^<]*Copy</button>', page)
     assert f"/static/job.js?v={__version__}" in page
 
-    assert job_chips(page) == ["Aspect ratio: 16:9", "Full HD 1920 × 1080", "Images 1", "Channel standard",
+    assert job_chips(page) == ["Aspect ratio: 16:9", "Full HD 1920 × 1080", "Images 1", "Service reAPI", "Channel standard",
                                "Quality max", "Complexity high"]
 
     refs = re.search(r'<div class="job-refs">(.*?)</div>', page, re.S).group(1)
@@ -1255,7 +1257,7 @@ def test_job_page_marks_a_missing_reference(web):
 def test_job_page_shows_progress_while_running(web):
     job_id = web.app.state.jobs.create_job(
         JobRequest("Film", "gpt-image-2.6", "sunburst", "standard", "p", [], "16:9", "Full HD", count=3,
-                   estimated_credits=30), "tok-3")
+                   estimated_cost=30_000), "tok-3")
     with web.app.state.db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'downloading' WHERE id = ?", (job_id,))
         conn.execute(
@@ -1269,13 +1271,13 @@ def test_job_page_shows_progress_while_running(web):
     head = re.search(r'<header class="job-head">(.*?)</header>', status, re.S).group(1)
     assert '<span class="status-chip status-downloading">Downloading</span>' in head
     assert '<span class="job-progress mono">1 / 3</span>' in head
-    assert "Estimate ~30 credits · $0.030" in text_of(head)
+    assert "Estimate ~$0.030" in text_of(head)
     assert f'data-status="/jobs/{job_id}/status"' in status
     with web.app.state.db.connect() as conn:
-        conn.execute("UPDATE jobs SET status = 'completed', credits = 20 WHERE id = ?", (job_id,))
+        conn.execute("UPDATE jobs SET status = 'completed', cost = 20000 WHERE id = ?", (job_id,))
     head = re.search(r'<header class="job-head">(.*?)</header>', web.client.get(f"/jobs/{job_id}/status").text,
                      re.S).group(1)
-    assert "job-progress" not in head and "20 credits · $0.020" in text_of(head)
+    assert "job-progress" not in head and "$0.020" in text_of(head)
 
 
 def test_job_page_texts_translated(web):
@@ -2122,7 +2124,7 @@ def test_minimax_job_sends_one_task(web):
 @pytest.mark.parametrize("lang,text", [("en", "1 of 3 images failed"), ("de", "1 von 3 Bildern fehlgeschlagen"),
                                        ("tr", "3 görselden 1 tanesi başarısız oldu")])
 def test_partly_failed_job_translated(web, lang, text):
-    blocked = ReapiError(200, 80006, "content blocked", "req_7")
+    blocked = ServiceError(200, 80006, "content blocked", "req_7")
     web.reapi.states = [TaskState("completed", [f"{CDN}/0.png"], 10), TaskState("failed", [], 0, blocked),
                         TaskState("completed", [f"{CDN}/2.png"], 10)]
     job_id = generate(web, provider="openai", model="gpt-image-2", channel="standard", count="3")
@@ -2162,5 +2164,5 @@ def test_generate_page_has_a_handle_for_the_library_width(web):
 
 def test_generate_ignores_an_estimate_that_is_not_a_number(web):
     for estimate in ("\u00b2", "9" * 5000):
-        job = wait_final(web.app, generate(web, estimated_credits=estimate))
-        assert job["estimated_credits"] is None
+        job = wait_final(web.app, generate(web, estimated_cost=estimate))
+        assert job["estimated_cost"] is None

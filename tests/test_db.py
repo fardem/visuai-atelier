@@ -72,3 +72,26 @@ def test_trash_rows_survive_the_switch_to_unique_ids(tmp_path):
         assert [tuple(row) for row in conn.execute("SELECT id, original_path FROM trash")] == [(7, "Images/a.png")]
         assert conn.execute("INSERT INTO trash (project, original_path, trash_path, deleted_at) "
                             "VALUES ('Film', 'b.png', '_trash/x/b.png', 'now')").lastrowid == 8
+
+
+def test_old_jobs_become_reapi_jobs_with_costs_in_micro_dollars(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    with db.connect() as conn:
+        conn.executescript("".join(MIGRATIONS[:6]))
+        for job_id, credits in (("done", 40), ("running", None)):
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt,
+                       references_json, options_json, aspect, tier, target_width, target_height, count, status,
+                       estimated_credits, credits, created_at)
+                   VALUES (?, ?, 'Film', 'gpt-image-2', '', 'gpt-image-2', 'standard', 'p', '[]', '{}', '16:9',
+                       'Full HD', 1920, 1080, 1, 'processing', 42, ?, '2026-12-17T12:00:00+00:00')""",
+                (job_id, job_id, credits))
+            conn.execute("INSERT INTO job_tasks (job_id, reapi_task_id, payload_json, status, credits) "
+                         "VALUES (?, ?, '{}', 'processing', ?)", (job_id, f"task_{job_id}", credits))
+        conn.execute("PRAGMA user_version = 6")
+    db.migrate()
+    with db.connect() as conn:
+        jobs = [tuple(row) for row in conn.execute("SELECT id, service, estimated_cost, cost FROM jobs ORDER BY id")]
+        tasks = [tuple(row) for row in conn.execute("SELECT job_id, service, task_id, cost FROM job_tasks ORDER BY rowid")]
+    assert jobs == [("done", "reapi", 42_000, 40_000), ("running", "reapi", 42_000, None)]
+    assert tasks == [("done", "reapi", "task_done", 40_000), ("running", "reapi", "task_running", None)]

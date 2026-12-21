@@ -4,7 +4,8 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from visuai_atelier.reapi.client import ReapiClient, ReapiError, SubmitOutcomeUnknown, TaskState
+from visuai_atelier.reapi.client import ReapiClient
+from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
 
 BASE = "https://api.reapi.test/v1"
 KEY = "sk-test-123"
@@ -60,7 +61,7 @@ def test_submit_sends_bearer():
 
 def test_submit_400_parsed():
     recorder = Recorder(httpx.Response(400, json=error_body(20003, "Invalid parameter value: size", "req_1")))
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder).submit_image(PAYLOAD)
     error = info.value
     assert (error.http_status, error.code, error.request_id) == (400, 20003, "req_1")
@@ -69,7 +70,7 @@ def test_submit_400_parsed():
 
 def test_submit_402_insufficient():
     recorder = Recorder(httpx.Response(402, json=error_body(30001, "Insufficient credits")))
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder).submit_image(PAYLOAD)
     assert (info.value.http_status, info.value.code) == (402, 30001)
 
@@ -78,7 +79,7 @@ def test_submit_429_not_retried():
     recorder = Recorder(
         httpx.Response(429, json=error_body(50001, "Rate limit exceeded"), headers={"Retry-After": "7"}), accepted()
     )
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder).submit_image(PAYLOAD)
     assert len(recorder.requests) == 1
     assert info.value.retry_after == 7.0
@@ -86,14 +87,14 @@ def test_submit_429_not_retried():
 
 def test_submit_500_not_retried():
     recorder = Recorder(httpx.Response(500, json=error_body(60099, "Internal error")), accepted())
-    with pytest.raises(ReapiError):
+    with pytest.raises(ServiceError):
         make_client(recorder).submit_image(PAYLOAD)
     assert len(recorder.requests) == 1
 
 
 def test_submit_non_json_error_body():
     recorder = Recorder(httpx.Response(502, text="<html>Bad gateway</html>"))
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder).submit_image(PAYLOAD)
     assert info.value.http_status == 502
     assert info.value.code is None
@@ -121,7 +122,7 @@ def test_submit_200_without_id_is_unknown():
 def test_submit_connect_error_is_reapi_error():
     # The connection was never made, so nothing was sent and nothing billed.
     recorder = Recorder(httpx.ConnectError("connection refused"))
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder).submit_image(PAYLOAD)
     assert not isinstance(info.value, SubmitOutcomeUnknown)
     assert info.value.http_status == 0
@@ -130,7 +131,7 @@ def test_submit_connect_error_is_reapi_error():
 def test_get_task_processing():
     recorder = Recorder(httpx.Response(200, json={"id": "t", "status": "processing", "output": None, "usage": {"credits": 0}}))
     state = make_client(recorder).get_task("t")
-    assert state == TaskState(status="processing", image_urls=[], credits=0, error=None)
+    assert state == TaskState(status="processing", result_urls=[], credits=0, error=None)
     assert str(recorder.requests[0].url) == f"{BASE}/tasks/t"
 
 
@@ -144,7 +145,7 @@ def test_get_task_completed():
     }
     state = make_client(Recorder(httpx.Response(200, json=body))).get_task("t")
     assert state.status == "completed"
-    assert state.image_urls == ["https://cdn.reapi.test/0.png", "https://cdn.reapi.test/1.png"]
+    assert state.result_urls == ["https://cdn.reapi.test/0.png", "https://cdn.reapi.test/1.png"]
     assert state.credits == 20
     assert state.error is None
 
@@ -173,14 +174,14 @@ def test_get_task_429_waits_and_retries():
 
 def test_get_task_gives_up_after_three_attempts():
     recorder = Recorder(*[httpx.Response(429, json=error_body(50001, "Rate limit")) for _ in range(3)])
-    with pytest.raises(ReapiError):
+    with pytest.raises(ServiceError):
         make_client(recorder, []).get_task("t")
     assert len(recorder.requests) == 3
 
 
 def test_get_task_404_not_retried():
     recorder = Recorder(httpx.Response(404, json=error_body(40001, "Task not found")))
-    with pytest.raises(ReapiError) as info:
+    with pytest.raises(ServiceError) as info:
         make_client(recorder, []).get_task("t")
     assert info.value.code == 40001
     assert len(recorder.requests) == 1
@@ -201,7 +202,7 @@ def test_download_does_not_send_api_key(tmp_path):
 
 def test_download_error_leaves_no_file(tmp_path):
     recorder = Recorder(httpx.Response(404, text="gone"))
-    with pytest.raises(ReapiError):
+    with pytest.raises(ServiceError):
         make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
     assert list(tmp_path.iterdir()) == []
 
@@ -213,7 +214,7 @@ def test_api_key_not_in_repr():
 
 def test_download_network_error_is_reapi_error(tmp_path):
     recorder = Recorder(*(httpx.ReadError("connection reset") for _ in range(3)))
-    with pytest.raises(ReapiError):
+    with pytest.raises(ServiceError):
         make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
     assert list(tmp_path.iterdir()) == []
 
@@ -230,6 +231,6 @@ def test_download_retries_transient_errors(tmp_path):
 
 def test_download_not_found_is_not_retried(tmp_path):
     recorder = Recorder(httpx.Response(404), httpx.Response(200, content=b"ok"))
-    with pytest.raises(ReapiError):
+    with pytest.raises(ServiceError):
         make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
     assert len(recorder.requests) == 1

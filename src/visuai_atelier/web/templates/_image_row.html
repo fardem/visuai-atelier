@@ -37,7 +37,7 @@
     <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate"
          hx-trigger="load, change[!target.hasAttribute('hx-get') && target.name !== 'prompt'] from:closest form">
       <span class="muted">{{ t('generate.price_loading') }}</span>
-      <input type="hidden" name="estimated_credits" value="">
+      <input type="hidden" name="estimated_cost" value="">
     </div>
     <button type="submit" class="btn btn-primary" aria-keyshortcuts="Control+Enter Meta+Enter" title="{{ t('generate.shortcut') }}"{% if not can_generate %} disabled{% endif %}>{{ t('generate.submit') }}</button>
   </div>

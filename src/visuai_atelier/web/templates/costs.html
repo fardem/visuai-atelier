@@ -6,34 +6,35 @@
   <a href="/projects/{{ project | urlencode }}/costs" aria-current="page">{{ t('nav.costs') }}</a>
 </nav>
 <h1>{{ t('nav.costs') }} <span class="muted">· {{ project }}</span></h1>
-{% macro cost_card(label, credits) %}
+{% macro cost_card(label, amount, digits=3) %}
   <section class="card cost-card">
     <h2 class="cost-label">{{ label }}</h2>
-    <p class="cost-credits"><b>{{ credits | grouped }}</b> {{ t('credits') }}</p>
-    <p class="cost-usd mono">{{ credits | usd(3) }}</p>
+    <p class="cost-amount">{% if amount is not none %}{{ amount | usd(digits) }}{% else %}—{% endif %}</p>
   </section>
 {% endmacro %}
 <div class="cost-cards">
   {{ cost_card(t('costs.today'), summary.today) }}
   {{ cost_card(t('costs.days30'), summary.days30) }}
   {{ cost_card(t('costs.all_time'), summary.total) }}
+  {% for label, amount in balances %}{{ cost_card(t('costs.balance', service=label), amount, 2) }}
+  {% endfor %}
 </div>
 <p class="muted">{{ t('costs.hint') }}</p>
 {% if rows %}
 <table>
   <tr>
-    <th>{{ t('costs.month') }}</th><th>{{ t('job.model') }}</th><th>{{ t('generate.channel') }}</th>
-    <th>{{ t('costs.jobs') }}</th><th>{{ t('credits') }}</th><th>USD</th>
+    <th>{{ t('costs.month') }}</th><th>{{ t('generate.service') }}</th><th>{{ t('job.model') }}</th><th>{{ t('generate.channel') }}</th>
+    <th>{{ t('costs.jobs') }}</th><th>USD</th>
   </tr>
   {% for row in rows %}
-  <tr class="cost"><td>{{ row.month }}</td><td>{{ row.model_id }}</td><td>{{ row.channel }}</td><td>{{ row.jobs }}</td><td>{{ row.credits }}</td><td>{{ row.credits | usd(3) }}</td></tr>
+  <tr class="cost"><td class="cost-month">{{ row.month }}</td><td>{{ row.service | service_label }}</td><td>{{ row.model_id }}</td><td>{{ row.channel if row.service == 'reapi' else '—' }}</td><td>{{ row.jobs }}</td><td>{{ row.cost | usd(3) }}</td></tr>
   {% endfor %}
-  <tr class="total"><th colspan="4">{{ t('costs.total') }}</th><th>{{ total }}</th><th>{{ total | usd(3) }}</th></tr>
+  <tr class="total"><th colspan="5">{{ t('costs.total') }}</th><th>{{ total | usd(3) }}</th></tr>
 </table>
 {% else %}
 <p class="muted">{{ t('costs.empty') }}</p>
 {% endif %}
 {% if unknown.jobs %}
-<p class="unknown-cost">{{ t('costs.unknown', count=unknown.jobs, estimate=unknown.estimate, usd=unknown.estimate | usd(3)) }}</p>
+<p class="unknown-cost">{{ t('costs.unknown', count=unknown.jobs, usd=unknown.estimate | usd(3)) }}</p>
 {% endif %}
 {% endblock %}

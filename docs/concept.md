@@ -2,7 +2,9 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bildgenerierung über reAPI (GPT Image 2.6, Nano Banana). Grundlage für den Bau mit Claude Code. Stand: 17.12.2026.
+Eigene Web-Oberfläche für Bildgenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 21.12.2026.
+
+Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18.
 
 Umfang: nur Bilder – Startframes, Endframes, Figuren-Sheets, Referenzbilder. Video ist nicht Teil dieses Konzepts.
 
@@ -15,7 +17,13 @@ Entscheidungen (17.12.2026):
 - Oberfläche mit eigener Anmeldung, Authelia davor.
 - Referenzbilder für reAPI über einen öffentlichen Übergabeordner `webtemp` auf der NAS.
 - Oberfläche auf Englisch, umschaltbar auf Deutsch und Türkisch.
-- Preis und Guthaben fragt die App direkt am reAPI-MCP-Endpunkt ab (`estimate_cost`, `get_balance`), keine eigene Preistabelle (siehe Abschnitt 11).
+- Preis und Guthaben von reAPI fragt die App direkt am MCP-Endpunkt ab (`estimate_cost`, `get_balance`), siehe Abschnitt 11.
+
+Entscheidungen (21.12.2026):
+- kie.ai ist der zweite Dienst neben reAPI. Der Dienst ist je Modellgruppe voreingestellt und auf „Generieren“ wechselbar.
+- Beträge stehen in Dollar.
+- Neue Projekte bekommen `Referenzen`, `Shots`, `Assets` und `Images`. Eine Ordnerreihenfolge gilt auf allen Seiten.
+- Video ist die nächste Umbauphase.
 
 ## 1. Ziel
 
@@ -59,19 +67,23 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 
 ```
 <Basisordner>/
-  _webtemp/       temporäre öffentliche Kopien für reAPI, werden automatisch gelöscht
+  _webtemp/       temporäre öffentliche Kopien für die Dienste, werden automatisch gelöscht
   <Projekt>/
     Inbox/        neue Ergebnisse, noch nicht benannt
-    References/   Sheets und freigegebene Referenzbilder
-    Images/       benannte, gespeicherte Ergebnisse (Startframes usw.)
+    Referenzen/   Start- und Endframes, Sheets, freigegebene Referenzbilder
+    Shots/        fertige Videodateien
+    Assets/       Gegenstände, Locations, Schmuck
+    Images/       aufgehobene Bilder, die keine Referenz sind, auch aus anderen Projekten
     _original/    unbearbeitete Originale vom Modell (vor Zuschnitt/Skalierung)
-    _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Kosten, Task-ID, Datum
+    _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Dienst, Kosten, Task-ID, Datum
 ```
 
 - Den Basisordner in der `.env` festlegen (`BASE_DIR`), die Einstellungsseite zeigt ihn nur an.
 - Projekte in der Oberfläche neu anlegen oder einen vorhandenen Ordner im Basisordner wählen, auch einen, der z. B. im Windows-Explorer angelegt wurde. Fehlende Unterordner legt die App beim Wählen an, vorhandene Dateien bleiben unberührt.
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
-- Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, beginnend mit dem Referenz- oder dem Bilderordner. Sie liegt in der Datenbank.
+- Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
+- Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
+- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Behalten. Unterordner stehen nach Namen.
 
 ## 5. Ablauf in der Oberfläche
 
@@ -522,7 +534,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 14. Technik (Vorschlag)
 
 - Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
-- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Der reAPI-Schlüssel und die Adressen stehen in den Einstellungen der App. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
 - Eigene Anmeldung (vorerst ein Benutzer, Sitzungen 30 Tage); Authelia bleibt davor.
@@ -593,3 +605,41 @@ Erledigt (17.12.2026):
 - reapi.com ist ein anderes Unternehmen (API-Testing).
 - Die npm-Pakete `reapi` und `@reapi/...` stammen nicht erkennbar von reAPI.ai.
 - Das in reAPIs Übersicht erwähnte JS-SDK `reapi-sdk` war auf npm nicht auffindbar. Für Python ist es ohnehin unnötig: Die API ist einfaches HTTP.
+
+## 18. kie.ai
+
+Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-design.md](superpowers/specs/2026-12-21-second-service-kie-design.md).
+
+### Technische Eckdaten
+
+- Absenden: `POST https://api.kie.ai/api/v1/jobs/createTask` mit `model` und `input`. Status: `GET /api/v1/jobs/recordInfo?taskId=…`, alle 5 Sekunden. Guthaben: `GET /api/v1/chat/credit`.
+- Fehler kommen auch mit HTTP 200; maßgeblich ist `code` im Antworttext.
+- Limit: 20 neue Aufgaben je 10 Sekunden.
+- 1 Credit = 0,005 $. Preise vor dem Senden stehen als Tabelle in `kie/prices.py`, abgerechnet wird nach `creditsConsumed`.
+- Referenzen gehen wie bei reAPI als Links aus `webtemp` hinaus.
+
+### Modelle
+
+21 der 23 Modelle; MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+
+Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
+
+| Modell | angefragt | geliefert |
+|---|---|---|
+| GPT Image 2.6 | 16:9 1K / 2K / 4K | 1536×864 / 2048×1152 / 3840×2160 |
+| GPT Image 2.5 | 16:9 1K / 2K | 1672×941 / 2736×1536 |
+| GPT Image 2 | 9:16 1K / 16:9 2K / 1:1 2K | 941×1672 / 2560×1440 / 2048×2048 |
+| Nano Banana 3 / 2.1 | 16:9 2K | 2720×1530 / 2752×1536 |
+| Nano Banana 2 Lite | 16:9 | 1376×768 JPEG |
+| Seedream 5.5 | 16:9 1.5K | 2048×1152 |
+| Seedream 5.0 Pro / Flash / Lite | 16:9, Stufe für Full HD | 2720×1530 / 2816×1584 / 2848×1600 |
+| MiniMax H3 | 1920×1080 | 1920×1080 |
+| Qwen Image 3.0 / 2.1 / 2 | 16:9, Stufe für Full HD | 2688×1536 / 2752×1536 / 2688×1536 |
+| Wan 2.7 / Pro | 16:9 2K / 4K | 2560×1440 / 3840×2160 |
+| Z-Image | 16:9 | 1280×720 |
+| Kling Image 4 | 16:9 2k | 2720×1536 |
+
+- Wan 2.7 beachtet das Seitenverhältnis auch mit Referenzen, obwohl die Doku es ausschließt. Ohne die Angabe übernimmt das Bild die Form der Referenz.
+- MiniMax H3 nimmt „Prompt-Verbesserung aus“ auch mit Referenzen.
+- Kling Image 4 nutzt Referenzen ohne `@Image1` im Prompt.
+- Offen: Kommt kie.ai durch CrowdSec und Authelia an die `webtemp`-Links? Das zeigt nur ein Auftrag mit Referenz auf dem eigenen Server.

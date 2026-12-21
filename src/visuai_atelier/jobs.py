@@ -1,4 +1,4 @@
-"""Generation jobs: history in SQLite, one safe pass through reAPI per job.
+"""Generation jobs: history in SQLite, one safe pass through the job's service.
 
 Status flow: queued → publishing → submitting → processing → downloading →
 completed | failed | unknown.
@@ -15,7 +15,7 @@ import logging
 import re
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -34,22 +34,26 @@ from .meta import write_meta
 from .models import GenerationSpec, get_adapter
 from .models.sizes import SizeOption, find_size
 from .projects import NotFound, ensure_structure, project_dir, resolve_inside
-from .reapi.client import ReapiError, SubmitOutcomeUnknown, TaskState
+from .services import MICROS_PER_USD, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState, service_label
 
 logger = logging.getLogger("visuai_atelier.jobs")
 
 ACTIVE = ("queued", "publishing", "submitting", "processing", "downloading")
 FINAL = ("completed", "failed", "unknown")
+PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 # Stored in English for the log; the job page translates it (partly_failed).
 PARTLY_FAILED = "{failed} of {total} images failed"
 PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
 
 
 def partly_failed(message: str | None) -> tuple[int, int, str | None] | None:
-    """(failed, total, reAPI's message) when a job's message says that some of its images failed."""
+    """(failed, total, the service's message) when a job's message says that some of its images failed."""
     match = PARTLY_FAILED_RE.fullmatch(message or "")
     return (int(match[1]), int(match[2]), match[3]) if match else None
-PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
+
+
+def _usd(micros: int | None) -> float | None:
+    return None if micros is None else micros / MICROS_PER_USD
 
 
 class FormAlreadySent(ValueError):
@@ -57,9 +61,9 @@ class FormAlreadySent(ValueError):
 
 
 class _Refused(Exception):
-    """reAPI refused reading a task (401/403): polling on would only repeat it."""
+    """The service refused reading a task (401/403): polling on would only repeat it."""
 
-    def __init__(self, error: ReapiError) -> None:
+    def __init__(self, error: ServiceError) -> None:
         super().__init__(str(error))
         self.error = error
 
@@ -80,7 +84,8 @@ class JobRequest:
     tier: str
     options: dict[str, Any] = field(default_factory=dict)
     count: int = 1
-    estimated_credits: int | None = None
+    estimated_cost: int | None = None  # micro-USD
+    service: str = "reapi"
 
 
 class JobService:
@@ -89,7 +94,7 @@ class JobService:
         settings: Settings,
         db: Database,
         handover: ImageHandover,
-        client,
+        clients: Mapping[str, Any],
         clock: Clock,
         poll_interval: float = 2.0,
         sleep: Callable[[float], object] | None = None,
@@ -99,9 +104,9 @@ class JobService:
         self.settings = settings
         self.db = db
         self.handover = handover
-        self.client = client
+        self.clients = dict(clients)  # service key → client; None or missing without a key
         self.clock = clock
-        self.poll_interval = poll_interval
+        self.poll_interval = poll_interval  # for clients without a poll_interval of their own
         self._stopping = threading.Event()
         self.sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self.max_poll_seconds = max_poll_seconds
@@ -114,10 +119,11 @@ class JobService:
 
     # --- creating and reading jobs ------------------------------------------------
 
-    def active_count(self) -> int:
+    def active_count(self, service: str) -> int:
         with self.db.connect() as conn:
             row = conn.execute(
-                f"SELECT COUNT(*) AS n FROM jobs WHERE status IN ({','.join('?' * len(ACTIVE))})", ACTIVE
+                f"SELECT COUNT(*) AS n FROM jobs WHERE service = ? AND status IN ({','.join('?' * len(ACTIVE))})",
+                (service, *ACTIVE),
             ).fetchone()
         return row["n"]
 
@@ -129,36 +135,36 @@ class JobService:
         existing = self._job_id_for_token(client_token)
         if existing:
             return self._same_job_or_raise(existing, req)
-        adapter = get_adapter(req.family)
+        adapter = get_adapter(req.family, req.service)
         target = find_size(req.aspect, req.tier)
         project = self._project(req.project)
         for ref in req.references:
             self._reference_file(project, ref)
         placeholders = tuple(PLACEHOLDER_URL.format(i) for i in range(1, len(req.references) + 1))
-        adapter.build_payloads(self._spec(req.family, req.variant, req.channel, req.prompt, placeholders,
-                                          target, req.options, req.count))
+        payloads = adapter.build_payloads(self._spec(req.family, req.variant, req.channel, req.prompt, placeholders,
+                                                     target, req.options, req.count))
         with self.db.connect() as conn:
             conn.execute(
-                """INSERT INTO jobs (id, client_token, project, family, variant, model_id, channel, prompt,
+                """INSERT INTO jobs (id, client_token, project, service, family, variant, model_id, channel, prompt,
                        references_json, options_json, aspect, tier, target_width, target_height, count,
-                       status, estimated_credits, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                       status, estimated_cost, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
                    ON CONFLICT (client_token) DO NOTHING""",
                 (
-                    uuid.uuid4().hex, client_token, req.project, req.family, req.variant,
-                    adapter.model_id(req.variant, req.channel), req.channel, req.prompt,
+                    uuid.uuid4().hex, client_token, req.project, req.service, req.family, req.variant,
+                    payloads[0]["model"], req.channel, req.prompt,
                     json.dumps(req.references, ensure_ascii=False), json.dumps(req.options),
                     req.aspect, req.tier, target.width, target.height, req.count,
-                    req.estimated_credits, self.clock().isoformat(),
+                    req.estimated_cost, self.clock().isoformat(),
                 ),
             )
         return self._same_job_or_raise(self._job_id_for_token(client_token), req)
 
     def _same_job_or_raise(self, job_id: str, req: JobRequest) -> str:
         job = self.get_job(job_id)
-        stored = (job["project"], job["family"], job["variant"], job["channel"], job["prompt"], job["references"],
+        stored = (job["project"], job["service"], job["family"], job["variant"], job["channel"], job["prompt"], job["references"],
                   job["aspect"], job["tier"], job["options"], job["count"])
-        wanted = (req.project, req.family, req.variant, req.channel, req.prompt, list(req.references),
+        wanted = (req.project, req.service, req.family, req.variant, req.channel, req.prompt, list(req.references),
                   req.aspect, req.tier, dict(req.options), req.count)
         if stored != wanted:
             raise FormAlreadySent("this form was already sent with other values")
@@ -186,7 +192,7 @@ class JobService:
             return  # already running or done: never a second submit
         job = self.get_job(job_id)
         try:
-            adapter = get_adapter(job["family"])
+            adapter = get_adapter(job["family"], job["service"])
             urls: tuple[str, ...] = ()
             if job["references"]:
                 project = self._project(job["project"])
@@ -204,19 +210,19 @@ class JobService:
             self._finish(job_id, "failed", message=f"preparing failed: {exc}")
             self._release(job_id)
             return
-        if not self._submit(job_id, payloads):
+        if not self._submit(job_id, job["service"], payloads):
             return
         self._continue(job_id)
 
-    def resume_pending(self) -> None:
-        """After a restart: poll jobs that have a task id again, never resubmit anything."""
+    def resume_pending(self, service: str) -> None:
+        """After a restart: poll the service's jobs that have a task id again, never resubmit anything."""
         with self.db.connect() as conn:
             rows = conn.execute(
-                f"""SELECT jobs.id, jobs.status, COUNT(job_tasks.reapi_task_id) AS task_count
+                f"""SELECT jobs.id, jobs.status, COUNT(job_tasks.task_id) AS task_count
                     FROM jobs LEFT JOIN job_tasks ON job_tasks.job_id = jobs.id
-                    WHERE jobs.status IN ({",".join("?" * len(ACTIVE))}) AND jobs.created_at <= ?
+                    WHERE jobs.service = ? AND jobs.status IN ({",".join("?" * len(ACTIVE))}) AND jobs.created_at <= ?
                     GROUP BY jobs.id ORDER BY jobs.created_at""",
-                (*ACTIVE, self.started_at.isoformat()),
+                (service, *ACTIVE, self.started_at.isoformat()),
             ).fetchall()
         for row in rows:
             job_id, status, task_count = row["id"], row["status"], row["task_count"]
@@ -224,32 +230,39 @@ class JobService:
                 self._finish(job_id, "failed", message="interrupted by a restart before sending; nothing was sent")
                 self._release(job_id)
             elif task_count == 0:
-                self._finish(job_id, "unknown", message="interrupted by a restart while sending; check reAPI before retrying")
+                self._finish(job_id, "unknown", message="interrupted by a restart while sending; "
+                                                        f"check {service_label(service)} before retrying")
             else:
                 logger.info("job %s: resuming after restart", job_id)
                 self._update(job_id, status="processing")
                 self._continue(job_id)
 
-    def _submit(self, job_id: str, payloads: Sequence[dict[str, Any]]) -> bool:
+    def _submit(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]]) -> bool:
+        label = service_label(service)
         self._update(job_id, status="submitting")
         for sent, payload in enumerate(payloads):
-            client = self.client  # the key may be removed at any time: read once
+            client = self.clients.get(service)  # the key may be removed at any time: read once
             if client is None:
                 if sent == 0:
-                    logger.error("job %s: no reAPI key is set; nothing was sent", job_id)
-                    self._finish(job_id, "failed", message="no reAPI key is set; nothing was sent")
+                    logger.error("job %s: no %s key is set; nothing was sent", job_id, label)
+                    self._finish(job_id, "failed", message=f"no {label} key is set; nothing was sent")
                     self._release(job_id)
                 else:
-                    self._finish(job_id, "unknown", message="reAPI key removed while sending; check reAPI before retrying")
+                    self._finish(job_id, "unknown", message=f"{label} key removed while sending; "
+                                                            f"check {label} before retrying")
                 return False
             try:
                 task_id = client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
                 logger.error("job %s: submit outcome unknown: %s", job_id, exc)
-                self._finish(job_id, "unknown", message=f"no answer from reAPI after sending: {exc}")
+                self._finish(job_id, "unknown", message=f"no answer from {label} after sending: {exc}")
                 return False  # the task may exist: keep the references, never resubmit
-            except ReapiError as exc:
+            except ServiceError as exc:
                 logger.error("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
+                if sent:
+                    # The images sent before are paid: fetch them and report the rest as failed.
+                    self._store_refused(job_id, service, payloads[sent:], exc)
+                    break
                 self._finish(job_id, "failed", error=exc)
                 self._release(job_id)
                 return False
@@ -257,20 +270,30 @@ class JobService:
                 logger.exception("job %s: submit outcome unknown", job_id)
                 self._finish(job_id, "unknown", message=f"error while sending: {exc}")
                 return False
-            logger.info("job %s: submitted reAPI task %s", job_id, task_id)
+            logger.info("job %s: submitted %s task %s", job_id, label, task_id)
             with self.db.connect() as conn:
                 conn.execute(
-                    "INSERT INTO job_tasks (job_id, reapi_task_id, payload_json, status) VALUES (?, ?, ?, 'processing')",
-                    (job_id, task_id, json.dumps(payload, ensure_ascii=False)),
+                    """INSERT INTO job_tasks (job_id, service, task_id, payload_json, status)
+                       VALUES (?, ?, ?, ?, 'processing')""",
+                    (job_id, service, task_id, json.dumps(payload, ensure_ascii=False)),
                 )
         self._update(job_id, status="processing")
         return True
+
+    def _store_refused(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], error: ServiceError) -> None:
+        with self.db.connect() as conn:
+            conn.executemany(
+                """INSERT INTO job_tasks (job_id, service, payload_json, status, error_code, error_message, request_id)
+                   VALUES (?, ?, ?, 'failed', ?, ?, ?)""",
+                [(job_id, service, json.dumps(payload, ensure_ascii=False), error.code, error.message,
+                  error.request_id) for payload in payloads],
+            )
 
     # --- checking again ------------------------------------------------------------
 
     @staticmethod
     def can_recheck(job: dict[str, Any]) -> bool:
-        """A failed or unknown job whose reAPI task may have images to fetch."""
+        """A failed or unknown job whose tasks may have images to fetch."""
         return job["status"] in ("failed", "unknown") and any(task["status"] != "failed" for task in job["tasks"])
 
     def claim_recheck(self, job_id: str) -> bool:
@@ -286,7 +309,7 @@ class JobService:
                 (job_id,),
             ).rowcount == 1
         if claimed:
-            logger.info("job %s: checking reAPI again", job_id)
+            logger.info("job %s: checking the service again", job_id)
         return claimed
 
     def recheck(self, job_id: str) -> bool:
@@ -302,9 +325,11 @@ class JobService:
     def _continue(self, job_id: str) -> None:
         """Poll the job's tasks to the end, then store the results."""
         job = self.get_job(job_id)
-        task_ids = [task["reapi_task_id"] for task in job["tasks"]]
+        label = service_label(job["service"])
+        task_ids = [task["task_id"] for task in job["tasks"] if task["task_id"]]
+        refused_tasks = [task for task in job["tasks"] if not task["task_id"]]
         try:
-            states = self._poll(job_id, task_ids)
+            states = self._poll(job_id, job["service"], task_ids)
         except _Stopped:
             logger.info("job %s: shutting down, will resume polling at the next start", job_id)
             return
@@ -314,22 +339,23 @@ class JobService:
                 job_id,
                 "unknown",
                 message=(
-                    f"reAPI refused the status request (HTTP {error.http_status}, code {error.code}, "
+                    f"{label} refused the status request (HTTP {error.http_status}, code {error.code}, "
                     f"request_id {error.request_id}): {error.message}. The task may still finish: "
-                    "check the reAPI key in the settings, then use Check again."
+                    f"check the {label} key in the settings, then use Check again."
                 ),
             )
             return
         if states is None:
             minutes = round(self.max_poll_seconds / 60)
-            self._finish(job_id, "unknown", message=f"no final status from reAPI after {minutes} minutes")
+            self._finish(job_id, "unknown", message=f"no final status from {label} after {minutes} minutes")
             return
-        known = [state.credits for state in states.values() if state.credits is not None]
-        credits = sum(known) if known else None
+        charged = [SERVICES[job["service"]].micros(state.credits) for state in states.values()]
+        known = [amount for amount in charged if amount is not None]
+        cost = sum(known) if known else None
         completed = [(task_id, states[task_id]) for task_id in task_ids if states[task_id].status == "completed"]
         if not completed:
             error = next((state.error for state in states.values() if state.error), None)
-            self._finish(job_id, "failed", credits=credits, error=error, message=None if error else "task failed")
+            self._finish(job_id, "failed", cost=cost, error=error, message=None if error else "task failed")
             self._release(job_id)
             return
         self._update(job_id, status="downloading")
@@ -340,32 +366,35 @@ class JobService:
             return
         except Exception as exc:
             logger.exception("job %s: storing results failed", job_id)
-            self._finish(job_id, "failed", credits=credits, message=f"download failed: {exc}")
+            self._finish(job_id, "failed", cost=cost, message=f"download failed: {exc}")
             self._release(job_id)
             return
         failed = [states[task_id] for task_id in task_ids if states[task_id].status != "completed"]
-        if failed:
+        if failed or refused_tasks:
             # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
             error = next((state.error for state in failed if state.error), None)
-            self._finish(job_id, "completed", credits=credits, error=error,
-                         message=PARTLY_FAILED.format(failed=len(failed), total=len(task_ids)))
+            if error is None and refused_tasks:
+                first = refused_tasks[0]
+                error = ServiceError(200, first["error_code"], first["error_message"] or "", first["request_id"])
+            self._finish(job_id, "completed", cost=cost, error=error,
+                         message=PARTLY_FAILED.format(failed=len(failed) + len(refused_tasks), total=len(job["tasks"])))
         else:
-            self._finish(job_id, "completed", credits=credits)
+            self._finish(job_id, "completed", cost=cost)
         self._release(job_id)
 
-    def _poll(self, job_id: str, task_ids: list[str]) -> dict[str, TaskState] | None:
+    def _poll(self, job_id: str, service: str, task_ids: list[str]) -> dict[str, TaskState] | None:
         states: dict[str, TaskState] = {}
         deadline = self.clock() + timedelta(seconds=self.max_poll_seconds)
         while True:
             for task_id in task_ids:
                 if task_id in states:
                     continue
-                client = self.client
+                client = self.clients.get(service)
                 if client is None:  # key removed: wait as if the task were processing
                     continue
                 try:
                     state = client.get_task(task_id)
-                except ReapiError as exc:
+                except ServiceError as exc:
                     if exc.http_status in (401, 403):
                         raise _Refused(exc) from exc
                     logger.warning("job %s: status of %s not available: %s", job_id, task_id, exc)
@@ -375,26 +404,29 @@ class JobService:
                     error = state.error
                     with self.db.connect() as conn:
                         conn.execute(
-                            """UPDATE job_tasks SET status = ?, credits = ?, error_code = ?, error_message = ?,
-                                   request_id = ? WHERE reapi_task_id = ?""",
-                            (state.status, state.credits, error.code if error else None,
-                             error.message if error else None, error.request_id if error else None, task_id),
+                            """UPDATE job_tasks SET status = ?, cost = ?, error_code = ?, error_message = ?,
+                                   request_id = ? WHERE service = ? AND task_id = ?""",
+                            (state.status, SERVICES[service].micros(state.credits), error.code if error else None,
+                             error.message if error else None, error.request_id if error else None, service, task_id),
                         )
             if len(states) == len(task_ids):
                 return states
             if self.clock() >= deadline:
                 return None
-            self.sleep(self.poll_interval)
+            self.sleep(self._interval(service))
             if self._stopping.is_set():
                 raise _Stopped
 
-    def _client_for_download(self, job_id: str):
+    def _interval(self, service: str) -> float:
+        return getattr(self.clients.get(service), "poll_interval", self.poll_interval)
+
+    def _client_for_download(self, service: str):
         """The current client; while the key is removed, wait like polling does."""
         deadline = self.clock() + timedelta(seconds=self.max_poll_seconds)
-        while (client := self.client) is None:
+        while (client := self.clients.get(service)) is None:
             if self.clock() >= deadline:
-                raise RuntimeError("no reAPI key is set")
-            self.sleep(self.poll_interval)
+                raise RuntimeError(f"no {service_label(service)} key is set")
+            self.sleep(self._interval(service))
             if self._stopping.is_set():
                 raise _Stopped
         return client
@@ -410,13 +442,13 @@ class JobService:
             done = {row["idx"] for row in conn.execute("SELECT idx FROM results WHERE job_id = ?", (job["id"],))}
         index = 0
         for task_id, state in completed:
-            for url in state.image_urls:
+            for url in state.result_urls:
                 index += 1
                 if index in done:
                     continue  # stored before a restart
                 base = f"{job['id'][:8]}_{index}"
                 download = project / folders["original"] / f".{base}.download"
-                self._client_for_download(job["id"]).download(url, download)
+                self._client_for_download(job["service"]).download(url, download)
                 try:
                     extension = image_extension(download)
                 except ValueError:
@@ -437,6 +469,7 @@ class JobService:
                     "job_id": job["id"],
                     "result_index": index,
                     "task_id": task_id,
+                    "service": job["service"],
                     "model_id": job["model_id"],
                     "family": job["family"],
                     "variant": job["variant"],
@@ -448,9 +481,10 @@ class JobService:
                     "tier": job["tier"],
                     "target_size": [job["target_width"], job["target_height"]],
                     "render_size": list(render_size),
-                    "estimated_credits": job["estimated_credits"],
+                    "estimated_cost_usd": _usd(job["estimated_cost"]),
+                    "cost_usd": _usd(SERVICES[job["service"]].micros(state.credits)),
                     "credits": state.credits,
-                    "task_image_count": len(state.image_urls),
+                    "task_image_count": len(state.result_urls),
                     "original": rel["original"],
                     "created_at": job["created_at"],
                     "stored_at": self.clock().isoformat(),
@@ -509,8 +543,8 @@ class JobService:
         job_id: str,
         status: str,
         *,
-        credits: int | None = None,
-        error: ReapiError | None = None,
+        cost: int | None = None,
+        error: ServiceError | None = None,
         message: str | None = None,
     ) -> None:
         if error is not None:
@@ -520,7 +554,7 @@ class JobService:
         self._update(
             job_id,
             status=status,
-            credits=credits,
+            cost=cost,
             error_code=error.code if error else None,
             error_message=(f"{message}: {error.message}" if message else error.message) if error else message,
             request_id=error.request_id if error else None,

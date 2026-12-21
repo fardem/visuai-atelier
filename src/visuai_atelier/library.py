@@ -9,12 +9,11 @@ from PIL import Image, UnidentifiedImageError
 from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
-from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, natural_key, sorted_images
-from .projects import (RESERVED_PREFIXES, InvalidName, NotFound, list_projects, project_dir, resolve_inside,
-                       validate_name)
+from .folders import FolderOrder
+from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, sorted_images
+from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
 
 RECENT_LIMIT = 60
-LIBRARY_FOLDERS_SETTING = "ui.library_folders"
 
 
 @dataclass(frozen=True)
@@ -62,81 +61,39 @@ def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
     return sorted(found, key=lambda image: image.mtime, reverse=True)
 
 
-def clean_library_folders(names: list[str], inbox: str) -> list[str]:
-    """The folder names in their order, without repeats (SMB ignores case), the inbox and names a folder cannot have."""
-    usable: list[str] = []
-    for name in names:
-        try:
-            valid = validate_name(name).casefold() != inbox.casefold()
-        except InvalidName:
-            valid = False
-        if valid and name.casefold() not in {kept.casefold() for kept in usable}:
-            usable.append(name)
-    return usable
-
-
-def library_folder_names(settings: Settings, chosen: list[str]) -> list[str]:
-    """`chosen` in its order, then the other folders of all projects: References, Images, the rest by name. A
-    chosen name takes the spelling of the projects; one that no project has stays, so it can be unticked."""
-    found = {settings.folder_references.casefold(): settings.folder_references,
-             settings.folder_images.casefold(): settings.folder_images}
-    others: list[str] = []
-    for name in list_projects(settings):
-        try:
-            subfolders = list_folder(project_dir(settings, name), "").subfolders
-        except NotFound:
-            continue
-        for sub in subfolders:
-            if sub.casefold() not in found and not is_inbox(settings, sub):
-                found[sub.casefold()] = sub
-                others.append(sub)
-    first = [found.get(name.casefold(), name) for name in chosen]
-    rest = [settings.folder_references, settings.folder_images, *sorted(others, key=natural_key)]
-    return first + [name for name in rest if name.casefold() not in {kept.casefold() for kept in first}]
-
-
-def chosen_folders(db: Database) -> list[str]:
-    """The folders saved on the Settings page for the Library; [] for all."""
-    saved = db.get_setting(LIBRARY_FOLDERS_SETTING)
-    return [name for name in saved if isinstance(name, str)] if isinstance(saved, list) else []
-
-
-def _top_folders(settings: Settings, project: Path, folders: list[str] | None) -> list[str]:
-    """The project's `folders` in their order, found without case; without them References, Images, then the
-    other visible folders by name, as in the gallery. Never the inbox."""
+def _top_folders(settings: Settings, project: Path, order: FolderOrder | None, folders: list[str] | None) -> list[str]:
+    """The project's top folders in the given order; with `folders` only those, found without case. Never the inbox."""
     try:
         present = [sub for sub in list_folder(project, "").subfolders if not is_inbox(settings, sub)]
     except NotFound:
         present = []
+    if order is None:
+        return present
     if folders:
-        spelling: dict[str, str] = {}
-        for sub in present:
-            spelling.setdefault(sub.casefold(), sub)
-        return list(dict.fromkeys(spelling[name.casefold()] for name in folders if name.casefold() in spelling))
-    first = [settings.folder_references, settings.folder_images]
-    known = {top.casefold() for top in first}
-    return first + [sub for sub in present if sub.casefold() not in known]
+        wanted = {order.same(name) for name in folders}
+        present = [sub for sub in present if order.same(sub) in wanted]
+    return sorted(present, key=order.key)
 
 
-def reference_library(settings: Settings, project: Path, sort: str = SORTS[0],
+def reference_library(settings: Settings, project: Path, sort: str = SORTS[0], order: FolderOrder | None = None,
                       folders: list[str] | None = None) -> list[LibraryImage]:
     """Images of the top folders in their order, sorted within each."""
-    return [image for top in _top_folders(settings, project, folders)
+    return [image for top in _top_folders(settings, project, order, folders)
             for image in sorted_images(_scan(settings, project, top), sort)]
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT,
-                   folders: list[str] | None = None) -> list[LibraryImage]:
+                   order: FolderOrder | None = None, folders: list[str] | None = None) -> list[LibraryImage]:
     """The newest images of the top folders and the inbox."""
-    images = [image for top in (*_top_folders(settings, project, folders), settings.folder_inbox)
+    images = [image for top in (*_top_folders(settings, project, order, folders), settings.folder_inbox)
               for image in _scan(settings, project, top)]
     return sorted(images, key=lambda image: image.mtime, reverse=True)[:limit]
 
 
 def library_lists(settings: Settings, project: Path, sort: str = SORTS[0], limit: int = RECENT_LIMIT,
-                  folders: list[str] | None = None) -> tuple[list[LibraryImage], list[LibraryImage]]:
+                  order: FolderOrder | None = None, folders: list[str] | None = None) -> tuple[list[LibraryImage], list[LibraryImage]]:
     """reference_library and recent_library from one scan of each folder."""
-    tops = [_scan(settings, project, top) for top in _top_folders(settings, project, folders)]
+    tops = [_scan(settings, project, top) for top in _top_folders(settings, project, order, folders)]
     inbox = _scan(settings, project, settings.folder_inbox)
     recent = sorted([image for images in tops for image in images] + inbox, key=lambda image: image.mtime,
                     reverse=True)[:limit]

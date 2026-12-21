@@ -9,7 +9,6 @@ from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import (
-    DEFAULT_FOLDER_TEMPLATE,
     InvalidName,
     NotFound,
     create_project,
@@ -79,7 +78,8 @@ def test_ensure_structure_adds_missing_subfolders(settings):
     (project / "Images").mkdir(parents=True)
     (project / "Images" / "keep.png").write_bytes(b"data")
     ensure_structure(settings, "Old")
-    for folder in STANDARD:
+    assert not (project / "References").exists()  # only the first upload creates it
+    for folder in set(STANDARD) - {"References"}:
         assert (project / folder).is_dir()
     assert (project / "Images" / "keep.png").read_bytes() == b"data"
 
@@ -173,7 +173,8 @@ def test_select_existing_folder_adds_missing_subfolders(client, settings):
     (project / "Images" / "keep.png").write_bytes(b"data")
     response = client.post("/projects/Old/select", follow_redirects=False)
     assert response.status_code == 303
-    for folder in STANDARD:
+    assert not (project / "References").exists()  # only the first upload creates it
+    for folder in set(STANDARD) - {"References"}:
         assert (project / folder).is_dir()
     assert (project / "Images" / "keep.png").read_bytes() == b"data"
 
@@ -277,8 +278,11 @@ def test_duplicate_project_ignores_case(settings):
 # --- folder template --------------------------------------------------------------------
 
 
+TEMPLATE = ["Referenzen", "Shots", "Assets", "Images"]
+
+
 def test_template_defaults(db, settings):
-    assert folder_template(db, settings) == list(DEFAULT_FOLDER_TEMPLATE)
+    assert folder_template(db, settings) == TEMPLATE
 
 
 def test_template_can_be_empty(db, settings):
@@ -288,38 +292,36 @@ def test_template_can_be_empty(db, settings):
 
 def test_template_follows_the_configured_folders(tmp_path, db):
     settings = make_settings(tmp_path, folder_images="Bilder")
-    assert folder_template(db, settings) == [
-        "References/Characters", "References/Locations", "References/Sheets", "Bilder/Startframes",
-        "Bilder/Scenes/Intro", "Bilder/Scenes/Verse_1", "Bilder/Scenes/Chorus"]
+    assert folder_template(db, settings) == ["Referenzen", "Shots", "Assets", "Bilder"]
     db.set_setting("ui.folder_template", ["Images/Shots", "Bilder/shots", "Pictures/Old", "Inbox/x", "References/Props"])
-    assert folder_template(db, settings) == ["Bilder/Shots", "Pictures/Old", "References/Props"]
+    assert folder_template(db, settings) == ["Bilder/Shots", "Pictures/Old", "Referenzen/Props"]
 
 
 def test_parse_template_skips_blank_and_duplicate_lines(settings):
-    assert parse_folder_template("Images/A\n\nimages/a\nReferences/B\n", settings) == ["Images/A", "References/B"]
+    assert parse_folder_template("Images/A\n\nimages/a\nReferences/B\n", settings, "References") == ["Images/A", "References/B"]
 
 
 def test_parse_template_keeps_the_first_spelling(settings):
     text = " images/Scenes/Intro \nIMAGES/scenes/Chorus/\nreferences/x"
-    assert parse_folder_template(text, settings) == ["Images/Scenes/Intro", "Images/Scenes/Chorus", "References/x"]
+    assert parse_folder_template(text, settings, "References") == ["Images/Scenes/Intro", "Images/Scenes/Chorus", "References/x"]
 
 
 def test_parse_template_takes_any_top_folder(settings):
-    assert parse_folder_template("Assets/Characters\nassets/Props\nAssets", settings) == [
+    assert parse_folder_template("Assets/Characters\nassets/Props\nAssets", settings, "References") == [
         "Assets/Characters", "Assets/Props", "Assets"]
 
 
 @pytest.mark.parametrize("line", ["../x", "Images/_geheim", "Inbox/x", "inbox", "_x/y", "Images/a:b"])
 def test_parse_template_refuses(settings, line):
     with pytest.raises(UserError) as refused:
-        parse_folder_template(line, settings)
+        parse_folder_template(line, settings, "References")
     assert refused.value.key == "template.error.line"
     assert refused.value.params == {"line": 1, "path": line}
 
 
 def test_parse_template_counts_blank_lines(settings):
     with pytest.raises(UserError) as refused:
-        parse_folder_template("Images/A\n\nImages/.x\n", settings)
+        parse_folder_template("Images/A\n\nImages/.x\n", settings, "References")
     assert refused.value.params == {"line": 3, "path": "Images/.x"}
 
 
@@ -330,12 +332,12 @@ def test_create_project_with_folders(settings):
 
 def test_new_project_with_template(client, settings):
     client.post("/projects", data={"name": "With", "template": "1"})
-    for rel in DEFAULT_FOLDER_TEMPLATE:
+    for rel in TEMPLATE:
         assert (settings.base_dir / "With" / rel).is_dir(), rel
     client.post("/projects", data={"name": "Without"})
     project = settings.base_dir / "Without"
-    assert sorted(entry.name for entry in project.iterdir()) == sorted(STANDARD)
-    assert not any((project / "Images").iterdir()) and not any((project / "References").iterdir())
+    assert sorted(entry.name for entry in project.iterdir()) == sorted({*STANDARD, "Referenzen"} - {"References"})
+    assert not any((project / "Images").iterdir()) and not any((project / "Referenzen").iterdir())
 
 
 def test_new_project_uses_the_saved_template(client, settings):
@@ -351,7 +353,7 @@ def test_new_project_dialog(client):
     dialog = re.search(r'<dialog id="new-project".*?</dialog>', page, re.S).group(0)
     assert 'action="/projects"' in dialog and 'name="name"' in dialog
     assert re.search(r'<input type="checkbox" name="template" value="1" checked', dialog)
-    for rel in DEFAULT_FOLDER_TEMPLATE:
+    for rel in TEMPLATE:
         assert f"<li>{rel}</li>" in dialog
     assert " open" not in dialog.split(">")[0]
     assert 'href="#new"' in page  # the main button and the empty state
@@ -446,10 +448,10 @@ def test_dialog_without_a_template_has_no_box(client):
 def test_template_line_that_no_longer_fits_is_neither_shown_nor_created(client, settings):
     client.app.state.db.set_setting("ui.folder_template", ["Inbox/Old", "References/Props"])
     dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
-    assert re.findall(r"<li>(.*?)</li>", dialog) == ["References/Props"]
+    assert re.findall(r"<li>(.*?)</li>", dialog) == ["Referenzen/Props"]
     client.post("/projects", data={"name": "Film", "template": "1"})
     project = settings.base_dir / "Film"
-    assert (project / "References" / "Props").is_dir()
+    assert (project / "Referenzen" / "Props").is_dir()
     assert not (project / "Inbox" / "Old").exists()
 
 
@@ -457,8 +459,8 @@ def test_new_project_uses_the_configured_folders(tmp_path, clock):
     settings = make_settings(tmp_path, folder_images="Bilder")
     with signed_in(create_app(settings, clock)) as client:
         dialog = re.search(r'<dialog id="new-project".*?</dialog>', client.get("/projects").text, re.S).group(0)
-        assert "<li>Bilder/Startframes</li>" in dialog and "Images/" not in dialog
+        assert "<li>Bilder</li>" in dialog and "Images" not in dialog
         client.post("/projects", data={"name": "Film", "template": "1"})
     project = settings.base_dir / "Film"
-    assert (project / "Bilder" / "Scenes" / "Intro").is_dir()
+    assert (project / "Bilder").is_dir()
     assert not (project / "Images").exists()

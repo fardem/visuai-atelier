@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "kie-models": {
+      "computedHash": "cea8c0730e7dcb4c6e1cdbd968669f3d6a4f439b3598b1d20dd5702a5b91c0a6",
+      "installMode": "copy",
+      "source": "kie.ai",
+      "sourceType": "well-known",
+      "sourceUrl": "https://kie.ai",
+      "wellKnownDigest": "sha256:4e409aa83a7076fba267884d6c6baf74c25b902cb12964656f48fc8940388ec4"
+    }
+  },
+  "version": 2
+}

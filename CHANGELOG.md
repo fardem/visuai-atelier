@@ -4,6 +4,49 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.14.0] - 2026-12-21
+
+kie.ai is a second service next to reAPI. The database is migrated from version 6 to 7 at the first start. **Back up `atelier.db` before the update**: going back to 0.13.1 needs that copy. `.env` stays as it is.
+
+### Added
+
+- kie.ai with 21 of the 23 models. MiniMax H3 Highspeed and Z-Image Pro stay on reAPI only.
+- Settings: a card per service with key, address, connection test and the switch Active. One key is enough.
+- Settings: Service per model group sets the service preselected on Generate, with a default service for the other groups. GPT Image starts on reAPI, the default service is reAPI.
+- Generate: the Service chip switches the service and shows the price at each.
+- Folder order: the dragged order of the folders applies in the gallery, on Generate, in Move to and in Keep.
+- Folder template: the name of the references folder for new projects.
+
+### Changed
+
+- Prices, costs and balances are in US dollars instead of credits. The top bar and the Costs page show the balance of each service; jobs, costs and image details name the service.
+- New projects get the folders `Referenzen`, `Shots`, `Assets` and `Images`, unless a folder template is saved. Existing projects keep their folders, and a project with `References` keeps using it.
+- The card Library on Generate is now Folder order. Its ticks still choose the folders of the Library.
+- If a service refuses a job after some of its images were sent, the job keeps the images already sent and reports the rest as failed.
+- The JSON in `_meta/` also holds `service`, `cost_usd` and `estimated_cost_usd`. Existing files are not changed.
+
+### Updating from 0.13.1
+
+In the app's folder (`HOST_DATA_DIR` is `./data` here; as root, leave out `sudo`):
+
+1. Stop the app and copy the data folder:
+
+   ```bash
+   docker compose stop
+   ```
+
+   ```bash
+   sudo cp -a data data-0.13.1
+   ```
+
+2. In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.14.0`, then download the image and start:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Enter the kie.ai key under Settings → kie.ai and click Test connection.
+
 ## [0.13.1] - 2026-12-21
 
 The Atelier is on Docker Hub as `fardem/visuai-atelier`, for amd64 and arm64. The app itself is the same as in 0.13.0; the database is not migrated. **`docker-compose.yml` needs one change** (below); `.env` stays as it is.

@@ -1,6 +1,6 @@
 """Which models the generate page offers: provider → models → channels.
 
-A catalog model names an adapter family and variant; channels and capabilities come from the adapter.
+A catalog model names an adapter family and variant; channels and capabilities come from the service's adapter.
 """
 
 from dataclasses import dataclass
@@ -15,6 +15,24 @@ class CatalogModel:
     label: str
     family: str
     variant: str
+
+    @property
+    def group(self) -> str:
+        """Key of the model group, see GROUPS; the family for a model outside of them."""
+        return next((key for key, _, prefixes in GROUPS if self.family.startswith(prefixes)), self.family)
+
+
+# Groups that share one preset service: key, label, beginnings of the family names
+GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("gpt-image", "GPT Image", ("gpt-image-",)),
+    ("nano-banana", "Nano Banana", ("nano-banana-",)),
+    ("seedream", "Seedream", ("doubao-seedream-",)),
+    ("minimax", "MiniMax H3", ("minimax-",)),
+    ("qwen", "Qwen Image", ("qwen-image-",)),
+    ("wan", "Wan Image", ("wan2",)),
+    ("z-image", "Z-Image", ("z-image",)),
+    ("kling", "Kling Image", ("kling-image-",)),
+)
 
 
 @dataclass(frozen=True)
@@ -101,24 +119,25 @@ def model_key_for(family: str, variant: str) -> tuple[str, str] | None:
     return None
 
 
-def resolve_choice(provider: str, model: str, channel: str) -> Choice:
-    """A valid choice close to the given one, for showing the form.
+def resolve_model(provider: str, model: str) -> tuple[Provider, CatalogModel]:
+    """A valid provider and model close to the given ones, for showing the form.
 
     Unknown provider → the model's provider, else the default; a model the provider does not offer →
-    its first model; a channel the model does not have → its first channel.
+    its first model.
     """
     providers = {p.key: p for p in PROVIDERS}
     found = _find(model)
     if provider not in providers:
-        found = found or _find(DEFAULT_MODEL)
-        chosen_provider, chosen_model = found
-    else:
-        chosen_provider = providers[provider]
-        if found is not None and found[0].key == chosen_provider.key:
-            chosen_model = found[1]
-        else:
-            chosen_model = chosen_provider.models[0]
-    adapter = get_adapter(chosen_model.family)
+        return found or _find(DEFAULT_MODEL)
+    if found is not None and found[0].key == provider:
+        return found
+    return providers[provider], providers[provider].models[0]
+
+
+def resolve_choice(provider: str, model: str, channel: str, service: str = "reapi") -> Choice:
+    """resolve_model plus the channel; one that the model does not have on the service → its first channel."""
+    chosen_provider, chosen_model = resolve_model(provider, model)
+    adapter = get_adapter(chosen_model.family, service)
     channels = adapter.channels
     chosen_channel = channel if channel in channels else channels[0]
     return Choice(chosen_provider, chosen_model, chosen_channel, channels,

@@ -7,7 +7,7 @@ import pytest
 
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
-from visuai_atelier.projects import DEFAULT_FOLDER_TEMPLATE, create_project
+from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.reapi.settings import (
     DEFAULT_BASE_URL,
@@ -73,7 +73,7 @@ def web(tmp_path, clock, factory):
     """Signed in, with STORED_KEY in the database."""
     settings = make_settings(tmp_path)
     save_reapi_config(database(settings), STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         yield client
 
 
@@ -98,37 +98,37 @@ def test_only_the_masked_key_is_shown(web):
 
 
 def test_new_key_applies_without_restart(tmp_path, clock, factory):
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        assert client.app.state.jobs.client is None
-        response = client.post("/settings/reapi", data={"api_key": " sk-new-key-5678 ", **FORM})
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        assert client.app.state.jobs.clients["reapi"] is None
+        response = client.post("/settings/services/reapi", data={"api_key": " sk-new-key-5678 ", **FORM})
         assert response.status_code == 200
         new_client, new_mcp = factory.built[-1]
-        assert client.app.state.jobs.client is new_client and client.app.state.mcp is new_mcp
+        assert client.app.state.jobs.clients["reapi"] is new_client and client.app.state.accounts["reapi"] is new_mcp
         assert stored(client).api_key == "sk-new-key-5678"
         assert "Saved" in response.text
-        assert "Connected: 4321 credits ($4.32)" in response.text
+        assert "Connected: balance $4.32" in response.text
         assert "••••5678" in response.text and "sk-new-key" not in response.text
 
 
 def test_failed_check_after_saving_keeps_the_new_key(web, factory):
     factory.error = McpError("MCP HTTP 401")
-    response = web.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM})
+    response = web.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM})
     assert response.status_code == 200
     assert "Saved" in response.text and "No connection: MCP HTTP 401" in response.text
     assert stored(web).api_key == "sk-new-key-5678"
-    assert web.app.state.jobs.client is factory.built[-1][0]
+    assert web.app.state.jobs.clients["reapi"] is factory.built[-1][0]
 
 
 def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
     resumed = threading.Event()
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        client.app.state.jobs.resume_pending = resumed.set
-        assert client.post("/settings/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
+        assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
 
 
 def test_empty_key_field_keeps_the_key(web, factory):
-    response = web.post("/settings/reapi", data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
+    response = web.post("/settings/services/reapi", data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
     assert response.status_code == 200
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, "https://proxy.example.com/mcp")
     assert factory.configs[-1] == stored(web)
@@ -138,20 +138,20 @@ def test_empty_key_field_keeps_the_key(web, factory):
 
 def test_remove_key_refused_while_a_job_runs(web):
     running_jobs(web, 1)
-    before = web.app.state.jobs.client
-    response = web.post("/settings/reapi", data={"remove_key": "1"})
+    before = web.app.state.jobs.clients["reapi"]
+    response = web.post("/settings/services/reapi", data={"remove_key": "1"})
     assert response.status_code == 409
     assert "The key cannot be removed while jobs are running." in response.text
     assert stored(web).api_key == STORED_KEY
-    assert web.app.state.jobs.client is before
+    assert web.app.state.jobs.clients["reapi"] is before
 
 
 def test_remove_key(web):
     create_project(web.app.state.settings, "Film")
-    response = web.post("/settings/reapi", data={"remove_key": "1"})
+    response = web.post("/settings/services/reapi", data={"remove_key": "1"})
     assert response.status_code == 200
     assert stored(web) == ReapiConfig("", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    assert web.app.state.jobs.client is None and web.app.state.mcp is None
+    assert web.app.state.jobs.clients["reapi"] is None and web.app.state.accounts["reapi"] is None
     assert "No key" in response.text
     assert "Generating is not configured" in web.get("/projects/Film/generate").text
 
@@ -165,7 +165,7 @@ def test_remove_form_asks_first(web):
 def test_bad_address_is_not_saved(web, factory):
     built = len(factory.configs)
     data = {"api_key": "sk-other-9999", "base_url": "http://api.reapi.ai/v1", "mcp_url": DEFAULT_MCP_URL}
-    response = web.post("/settings/reapi", data=data)
+    response = web.post("/settings/services/reapi", data=data)
     assert response.status_code == 400
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     assert len(factory.configs) == built
@@ -175,24 +175,24 @@ def test_bad_address_is_not_saved(web, factory):
 
 
 def test_connection_test_uses_unsaved_values(web, factory):
-    before = web.app.state.jobs.client
+    before = web.app.state.jobs.clients["reapi"]
     data = {"api_key": "sk-trial-0000", "base_url": "https://proxy.example.com/v1",
             "mcp_url": "https://proxy.example.com/mcp"}
-    response = web.post("/settings/reapi/test", data=data)
+    response = web.post("/settings/services/reapi/test", data=data)
     assert response.status_code == 200
     assert factory.configs[-1] == ReapiConfig("sk-trial-0000", "https://proxy.example.com/v1",
                                               "https://proxy.example.com/mcp")
-    assert "Connected: 4321 credits ($4.32)" in response.text
+    assert "Connected: balance $4.32" in response.text
     assert factory.built[-1][1].closed
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
-    assert web.app.state.jobs.client is before
-    web.post("/settings/reapi/test", data={"api_key": "", **FORM})
+    assert web.app.state.jobs.clients["reapi"] is before
+    web.post("/settings/services/reapi/test", data={"api_key": "", **FORM})
     assert factory.configs[-1].api_key == STORED_KEY
 
 
 def test_connection_test_failure(web, factory):
     factory.error = McpError("MCP HTTP 401")
-    response = web.post("/settings/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
+    response = web.post("/settings/services/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
     assert response.status_code == 200
     assert "No connection: MCP HTTP 401" in response.text
     assert "sk-wrong" not in response.text
@@ -202,21 +202,21 @@ def test_connection_test_failure(web, factory):
 
 def test_connection_test_hides_a_quoted_key(web, factory):
     factory.error = McpError("MCP error 401: invalid key sk-wrong-4444")
-    response = web.post("/settings/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
+    response = web.post("/settings/services/reapi/test", data={"api_key": "sk-wrong-4444", **FORM})
     assert "invalid key" in response.text and "sk-wrong" not in response.text
 
 
 def test_connection_test_checks_the_addresses(web, factory):
     built = len(factory.configs)
-    response = web.post("/settings/reapi/test", data={**FORM, "mcp_url": "https://192.168.1.5/mcp"})
+    response = web.post("/settings/services/reapi/test", data={**FORM, "mcp_url": "https://192.168.1.5/mcp"})
     assert response.status_code == 200
     assert "MCP address: The address must start with https://" in response.text
     assert len(factory.configs) == built
 
 
 def test_connection_test_without_key(tmp_path, clock, factory):
-    with signed_in(create_app(make_settings(tmp_path), clock, reapi_factory=factory)) as client:
-        response = client.post("/settings/reapi/test", data={"api_key": "", **FORM})
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        response = client.post("/settings/services/reapi/test", data={"api_key": "", **FORM})
     assert response.status_code == 200
     assert "No key" in response.text
     assert all(not config.has_key for config in factory.configs)
@@ -224,7 +224,7 @@ def test_connection_test_without_key(tmp_path, clock, factory):
 
 def test_env_leftover_notice(tmp_path, clock, factory):
     settings = make_settings(tmp_path, reapi_api_key="sk-env-12345678")
-    with signed_in(create_app(settings, clock, reapi_factory=factory)) as client:
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         page = client.get("/settings").text
     assert "Still set in .env: REAPI_API_KEY." in page
     assert "sk-env" not in page
@@ -310,18 +310,19 @@ def template_field(page: str) -> str:
 
 def test_folder_template_card_shows_the_default(client):
     page = client.get("/settings").text
-    assert template_field(page) == "\n".join(DEFAULT_FOLDER_TEMPLATE)
+    assert template_field(page) == "Referenzen\nShots\nAssets\nImages"
     assert 'action="/settings/folder-template"' in page
 
 
 def test_save_folder_template(client):
-    response = client.post("/settings/folder-template", data={"folders": "Images/A\r\n\r\nimages/a\r\nReferences/B\r\n"},
+    response = client.post("/settings/folder-template", data={"references": "Refs", "folders": "Images/A\r\n\r\nimages/a\r\nrefs/B\r\n"},
                            follow_redirects=False)
     assert response.status_code == 303
-    assert client.app.state.db.get_setting("ui.folder_template") == ["Images/A", "References/B"]
+    assert client.app.state.db.get_setting("ui.folder_template") == ["Images/A", "Refs/B"]
+    assert client.app.state.db.get_setting("ui.references_folder") == "Refs"
     page = client.get(response.headers["location"]).text
     assert "Folder template saved." in page
-    assert template_field(page) == "Images/A\nReferences/B"
+    assert template_field(page) == "Images/A\nRefs/B" and 'name="references" id="references" value="Refs"' in page
 
 
 def test_invalid_folder_template_names_the_line(client):
@@ -333,53 +334,63 @@ def test_invalid_folder_template_names_the_line(client):
     assert client.app.state.db.get_setting("ui.folder_template") is None
 
 
-def library_card(page: str) -> str:
-    card = page[page.index('<section class="card" id="library-folders">'):]
+@pytest.mark.parametrize("name", ["Inbox", "images", "_x", "a/b"])
+def test_unusable_references_folder_is_refused(client, name):
+    response = client.post("/settings/folder-template", data={"references": name, "folders": "Shots"})
+    assert response.status_code == 400 and "This name cannot be used as a folder for references." in response.text
+    assert client.app.state.db.get_setting("ui.references_folder") is None
+    assert client.app.state.db.get_setting("ui.folder_template") is None
+
+
+def order_card(page: str) -> str:
+    card = page[page.index('<section class="card" id="folder-order">'):]
     return card[:card.index("</section>")]
 
 
-def library_rows(page: str) -> list[tuple[str, str]]:
-    return re.findall(r'<input type="checkbox" name="folders" value="([^"]+)"( checked)?>', library_card(page))
+def order_rows(page: str) -> list[tuple[str, str]]:
+    rows = re.findall(r'<input type="hidden" name="order" value="([^"]+)"><label class="check">'
+                      r'<input type="checkbox" name="folders" value="([^"]+)"( checked)?>', order_card(page))
+    assert all(name == ticked for name, ticked, _ in rows)
+    return [(name, checked) for name, _, checked in rows]
 
 
-def test_library_folders_card_lists_the_folders_unticked(client, settings):
-    (create_project(settings, "Film") / "Assets").mkdir()
+def test_folder_order_card_starts_with_the_template(client, settings):
+    project = create_project(settings, "Film")  # with References, which shares the row of Referenzen
+    (project / "Props").mkdir()
     page = client.get("/settings").text
-    assert library_rows(page) == [("References", ""), ("Images", ""), ("Assets", "")]
-    assert 'action="/settings/library-folders"' in library_card(page)
+    assert order_rows(page) == [("Referenzen", ""), ("Shots", ""), ("Assets", ""), ("Images", ""), ("Props", "")]
+    assert 'action="/settings/folder-order"' in order_card(page)
 
 
-def test_library_folder_arrows_stop_at_the_ends(client, settings):
-    (create_project(settings, "Film") / "Assets").mkdir()
-    card = library_card(client.get("/settings").text)
-    assert 'data-move="-1" aria-label="Move up: References" title="Move up" disabled>' in card
-    assert 'data-move="1" aria-label="Move down: References" title="Move down">' in card
-    assert 'data-move="-1" aria-label="Move up: Assets" title="Move up">' in card
-    assert 'data-move="1" aria-label="Move down: Assets" title="Move down" disabled>' in card
+def test_folder_order_arrows_stop_at_the_ends(client):
+    card = order_card(client.get("/settings").text)
+    assert 'data-move="-1" aria-label="Move up: Referenzen" title="Move up" disabled>' in card
+    assert 'data-move="1" aria-label="Move down: Referenzen" title="Move down">' in card
+    assert 'data-move="-1" aria-label="Move up: Images" title="Move up">' in card
+    assert 'data-move="1" aria-label="Move down: Images" title="Move down" disabled>' in card
 
 
-def test_save_library_folders(client, settings):
-    (create_project(settings, "Film") / "Assets").mkdir()
-    response = client.post("/settings/library-folders", data={"folders": ["Assets", "assets", "References", "Inbox", "_x"]},
-                           follow_redirects=False)
+def test_save_folder_order(client):
+    data = {"order": ["Images", "Assets", "assets", "Inbox", "_x", "Referenzen", "Shots"], "folders": ["Assets", "Referenzen"]}
+    response = client.post("/settings/folder-order", data=data, follow_redirects=False)
     assert response.status_code == 303
-    assert client.app.state.db.get_setting("ui.library_folders") == ["Assets", "References"]
+    assert client.app.state.db.get_setting("ui.folder_order") == ["Images", "Assets", "Referenzen", "Shots"]
+    assert client.app.state.db.get_setting("ui.library_folders") == ["Assets", "Referenzen"]
     page = client.get(response.headers["location"]).text
-    assert "Library folders saved." in page
-    assert library_rows(page) == [("Assets", " checked"), ("References", " checked"), ("Images", "")]
+    assert "Folder order saved." in page
+    assert order_rows(page) == [("Images", ""), ("Assets", " checked"), ("Referenzen", " checked"), ("Shots", "")]
 
 
-def test_save_no_library_folders_shows_all(client, settings):
+def test_unticking_every_folder_shows_all(client):
     client.app.state.db.set_setting("ui.library_folders", ["Images"])
-    response = client.post("/settings/library-folders", data={}, follow_redirects=False)
-    assert response.status_code == 303
+    client.post("/settings/folder-order", data={"order": ["Images"]})
     assert client.app.state.db.get_setting("ui.library_folders") == []
 
 
 def test_folder_template_card_follows_the_configured_folders(tmp_path, clock):
     with signed_in(create_app(make_settings(tmp_path, folder_images="Bilder"), clock)) as client:
         shown = template_field(client.get("/settings").text)
-        assert shown.splitlines()[3] == "Bilder/Startframes" and "Images/" not in shown
+        assert shown.splitlines()[3] == "Bilder" and "Images" not in shown
         response = client.post("/settings/folder-template", data={"folders": shown}, follow_redirects=False)
         assert response.status_code == 303
         assert client.app.state.db.get_setting("ui.folder_template") == shown.splitlines()

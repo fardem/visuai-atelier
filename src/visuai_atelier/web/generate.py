@@ -17,14 +17,16 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
-from ..library import chosen_folders, filter_library, library_folders, library_lists
-from ..models import GenerationSpec, get_adapter
+from ..folders import chosen_folders, folder_order
+from ..library import filter_library, library_folders, library_lists
+from ..models import GenerationSpec, get_adapter, services_with
 from ..models import catalog
-from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice
+from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
-from ..projects import NotFound, project_dir
-from ..reapi.mcp import McpError
+from ..projects import NotFound, project_dir, references_folder
+from ..service_choice import is_active, pick_service
+from ..services import SERVICES, AccountError, service_label
 from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, wants_json
 from .gallery_actions import file_system_error
 from .pages import not_found, project_or_404
@@ -40,7 +42,9 @@ DEFAULTS = {
     "tier": "Full HD",
     "count": "1",
 }
-FIELDS = (*DEFAULTS, "prompt", "client_token", "estimated_credits")
+# `service_for`: the model group for which the user picked `service` by hand; empty while it is preselected
+FIELDS = (*DEFAULTS, "service", "service_for", "prompt", "client_token", "estimated_cost")
+OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
 COST_DAYS = 30
@@ -57,12 +61,18 @@ def start_job(app, job_id: str) -> None:
     run_in_worker(app, app.state.jobs.run_job, job_id)
 
 
+def usable_services(app) -> list[str]:
+    """The services that take new jobs: switched on and with a key."""
+    state = app.state
+    return [key for key in SERVICES if state.jobs.clients.get(key) is not None and is_active(state.db, key)]
+
+
 def create_job_with_key(app, req: JobRequest, client_token: str) -> str | None:
-    """The job id; None, and no job stored, when there is no reAPI key."""
+    """The job id; None, and no job stored, when the job's service takes no jobs."""
     # The lock that web/settings_page.py _save_and_apply holds: removing the key either sees this job as
     # running or happens before it, never in between.
-    with app.state.reapi_lock:
-        if app.state.jobs.client is None:
+    with app.state.service_lock:
+        if req.service not in usable_services(app):
             return None
         return app.state.jobs.create_job(req, client_token)
 
@@ -77,12 +87,12 @@ async def read_generation_form(request: Request) -> tuple[dict[str, str], list[s
     return values, [str(ref) for ref in data.getlist("references")]
 
 
-def shown_choice(values: dict[str, str]) -> Choice:
+def shown_choice(values: dict[str, str], service: str) -> Choice:
     """The valid choice closest to the form values; puts it and valid setting values back into values.
 
     Used to show the form and to price a draft with stale values; never when sending.
     """
-    choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""))
+    choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""), service)
     values.update(provider=choice.provider.key, model=choice.model.key, channel=choice.channel)
     for setting in choice.capabilities.settings:
         if values.get(setting.name) not in setting.values:
@@ -91,19 +101,22 @@ def shown_choice(values: dict[str, str]) -> Choice:
 
 
 def job_request(project: str, values: dict[str, str], references: list[str]) -> JobRequest:
-    """The job exactly as the form names it; an unknown model or channel is refused, not replaced."""
+    """The job exactly as the form names it; an unknown model, service or channel is refused, not replaced."""
     try:
         count = int(values["count"] or 1)
     except ValueError as exc:
         raise UserError("count must be a number", "error.count_number") from exc
     model = model_by_key(values["model"])
-    adapter = get_adapter(model.family)
+    service = values["service"]
+    if service not in services_with(model.family, model.variant):
+        raise UserError(f"{model.key} is not offered by {service!r}", "error.service")
+    adapter = get_adapter(model.family, service)
     try:
         adapter.model_id(model.variant, values["channel"])
     except ValueError as exc:
         raise UserError(f"unknown channel: {values['channel']}", "error.model") from exc
     settings = adapter.capabilities(model.variant, values["channel"]).settings
-    estimate = values.get("estimated_credits", "")
+    estimate = values.get("estimated_cost", "")
     return JobRequest(
         project=project,
         family=model.family,
@@ -116,13 +129,19 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
         # Only this model's settings; fields of other models in the form are ignored.
         options={setting.name: values[setting.name] for setting in settings if values.get(setting.name)},
         count=count,
-        estimated_credits=decimal(estimate, 9),
+        estimated_cost=decimal(estimate, 12),
+        service=service,
     )
 
 
-def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
-    """What _model_row.html and _image_row.html need; corrects values to a valid choice, size and count."""
-    choice = shown_choice(values)
+def model_fields_context(app, values: dict[str, str]) -> dict[str, Any]:
+    """What _model_row.html and _image_row.html need; corrects values to a valid service, choice, size and count."""
+    _, model = resolve_model(values.get("provider", ""), values.get("model", ""))
+    usable = usable_services(app)
+    by_hand = values.get("service_for") == model.group and values.get("service", "") or ""
+    service = pick_service(app.state.db, model, usable, by_hand)
+    values.update(service=service, service_for=model.group if service == by_hand else "")
+    choice = shown_choice(values, service)
     try:
         values["tier"] = pick_tier(values["aspect"], values["tier"])
     except UserError:
@@ -135,6 +154,10 @@ def model_fields_context(values: dict[str, str]) -> dict[str, Any]:
         "values": values,
         "aspects": aspects(),
         "tiers": tiers(values["aspect"]),
+        "service": service,
+        "offered_services": services_with(model.family, model.variant),
+        "usable_services": usable,
+        "can_generate": service in usable,
     }
 
 
@@ -149,7 +172,7 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
     sort = db.get_setting("ui.library_sort")
     sort = sort if sort in SORTS else SORTS[0]
     view = view if view in LIBRARY_VIEWS else LIBRARY_VIEWS[0]
-    refs, recent = library_lists(settings, project, sort, folders=chosen_folders(db))
+    refs, recent = library_lists(settings, project, sort, order=folder_order(db, settings), folders=chosen_folders(db))
     folders = library_folders(refs)
     folder = folder if folder in dict(folders) else ""
     found = filter_library(refs if view == "refs" else recent, folder, query)
@@ -186,7 +209,7 @@ def generate_page(
         # Keys the form does not know (e.g. "variant") are ignored; without "model" DEFAULT_MODEL opens.
         values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
-    fields = model_fields_context(dict(values))
+    fields = model_fields_context(request.app, dict(values))
     return render(
         request,
         "generate.html",
@@ -195,9 +218,8 @@ def generate_page(
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
         **library_context(request, name, project, "refs", "", "", 1),
-        references_folder=request.app.state.settings.folder_references,
+        references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
         max_references=fields["choice"].capabilities.max_references,
-        can_generate=request.app.state.jobs.client is not None,
         **fields,
         error=error,
         error_key=error_key,
@@ -210,7 +232,8 @@ def generate_page(
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
     provider, model = model_key_for(job["family"], job["variant"]) or ("", "")
-    values = DEFAULTS | {"provider": provider, "model": model, "channel": job["channel"], "aspect": job["aspect"],
+    values = DEFAULTS | {"provider": provider, "model": model, "service": job["service"],
+                         "service_for": model_by_key(model).group if model else "", "channel": job["channel"], "aspect": job["aspect"],
                          "tier": job["tier"], "count": str(job["count"])}
     values.update({str(key): str(value) for key, value in job["options"].items()})
     values["prompt"] = job["prompt"]
@@ -247,7 +270,7 @@ def library_part(request: Request, name: str, view: str = "", folder: str = "", 
     if (chosen := chosen_size(size)) is not None:
         db.keep_setting("ui.page_size", chosen)
     return render(request, "_library.html", project=name, selected_references=[],
-                  references_folder=request.app.state.settings.folder_references,
+                  references_folder=references_folder(db, request.app.state.settings, project),
                   **library_context(request, name, project, view, folder, q, page))
 
 
@@ -275,55 +298,83 @@ def model_fields(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
     values = DEFAULTS | dict(request.query_params)
     values.pop("prompt", None)
-    row = render(request, "_model_row.html", project=name, can_generate=request.app.state.jobs.client is not None,
-                 **model_fields_context(values))
+    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values))
     image_row = TEMPLATES.get_template("_image_row.html").render(row.context | {"oob": True})
     return HTMLResponse(row.body.decode() + image_row)
 
 
+def estimate_payloads(app, name: str, values: dict[str, str], references: list[str],
+                      service: str) -> tuple[list[dict[str, Any]], tuple[int, int, int]]:
+    """The tasks that the form would send to `service`, and image count, width and height."""
+    values = dict(values)
+    values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
+    try:
+        # A draft can carry a size tier that the chosen aspect ratio does not offer.
+        values["tier"] = pick_tier(values["aspect"], values["tier"])
+    except UserError:
+        pass
+    shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
+    values["service"] = service
+    req = job_request(name, values, references)
+    base = app.state.settings.public_base_url
+    urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
+    spec = GenerationSpec(family=req.family, variant=req.variant, channel=req.channel, prompt=req.prompt,
+                          reference_urls=urls, target=find_size(req.aspect, req.tier), options=req.options,
+                          count=req.count)
+    size = (req.count, spec.target.width, spec.target.height)
+    return get_adapter(req.family, service).build_payloads(spec), size
+
+
+async def estimate_at(app, name: str, values: dict[str, str], references: list[str],
+                      service: str) -> tuple[int | None, tuple[int, int, int] | None]:
+    """The price in micro-USD and the size; (None, None) without a key or a price."""
+    account = app.state.accounts.get(service)
+    if account is None:
+        return None, None
+    try:
+        payloads, size = estimate_payloads(app, name, values, references, service)
+        prices = []
+        for payload in payloads:
+            prices.append(await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload))
+    except (ValueError, AccountError):
+        return None, None
+    if any(price is None for price in prices):
+        return None, size
+    return SERVICES[service].micros(sum(prices)), size
+
+
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
 async def estimate(request: Request, name: str) -> HTMLResponse:
+    """The price at the chosen service, and per service for the service chip."""
     project_or_404(request, name)
+    app = request.app
     values, references = await read_generation_form(request)
-    credits = None
-    size = None
-    mcp = request.app.state.mcp
-    if mcp is not None:
-        values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
+    _, model = resolve_model(values["provider"], values["model"])
+    offered = services_with(model.family, model.variant)
+    chosen = values["service"] if values["service"] in offered else offered[0]
+
+    async def at_other(service: str):
         try:
-            # A draft can carry a size tier that the chosen aspect ratio does not offer.
-            values["tier"] = pick_tier(values["aspect"], values["tier"])
-        except UserError:
-            pass
-        base = request.app.state.settings.public_base_url
-        urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
-        shown_choice(values)  # a draft can carry a model or setting values the catalog does not offer
-        try:
-            req = job_request(name, values, references)
-            adapter = get_adapter(req.family)
-            spec = GenerationSpec(family=req.family, variant=req.variant, channel=req.channel, prompt=req.prompt,
-                                  reference_urls=urls, target=find_size(req.aspect, req.tier), options=req.options,
-                                  count=req.count)
-            prices = []
-            for payload in adapter.build_payloads(spec):
-                model = payload.pop("model")
-                prices.append(await run_in_threadpool(mcp.estimate_cost, model, payload))
-            credits = None if any(price is None for price in prices) else sum(prices)
-            size = (req.count, spec.target.width, spec.target.height)
-        except (ValueError, McpError):
-            credits = None
-    return render(request, "_price.html", credits=credits, size=size)
+            return await asyncio.wait_for(estimate_at(app, name, values, references, service), OTHER_ESTIMATE_SECONDS)
+        except TimeoutError:
+            return None, None
+
+    results = await asyncio.gather(*(estimate_at(app, name, values, references, service) if service == chosen
+                                     else at_other(service) for service in offered))
+    prices = dict(zip(offered, results, strict=True))
+    cost, size = prices[chosen]
+    return render(request, "_price.html", cost=cost, size=size,
+                  service_costs={service: price for service, (price, _) in prices.items()})
 
 
 @router.post("/projects/{name}/generate", response_model=None)
 async def submit_generation(request: Request, name: str) -> Response:
     project_or_404(request, name)
-    jobs = request.app.state.jobs
-    if jobs.client is None:
-        raise HTTPException(status_code=503, detail="no reAPI key is set")
+    if not usable_services(request.app):
+        raise HTTPException(status_code=503, detail="no service with a key is switched on")
     values, references = await read_generation_form(request)
     try:
-        if not values["client_token"]:
+        if not values["client_token"] or not values["service"]:
             raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
         req = job_request(name, values, references)
         job_id = await run_in_threadpool(create_job_with_key, request.app, req, values["client_token"])
@@ -335,7 +386,7 @@ async def submit_generation(request: Request, name: str) -> Response:
     except ValueError as exc:
         return generate_page(request, name, 400, values=values, references=references, error=str(exc))
     if job_id is None:
-        raise HTTPException(status_code=503, detail="no reAPI key is set")
+        return generate_page(request, name, 409, values=values, references=references, error_key="error.service")
     request.app.state.overview.forget(name)  # the project card shows the newest job as the last activity
     start_job(request.app, job_id)  # a second start of the same job is a no-op
     request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
@@ -373,7 +424,7 @@ async def upload_references(request: Request, name: str) -> Response:
     refusal = length_refusal(request, limit)
     if refusal is not None:
         return _upload_refusal(request, name, *refusal)
-    folder = project / request.app.state.settings.folder_references
+    folder = project / references_folder(request.app.state.db, request.app.state.settings, project)
     folder.mkdir(exist_ok=True)
     try:
         staged = await stage_uploads(request, folder, limit)
@@ -447,11 +498,11 @@ def job_status(request: Request, job_id: str) -> HTMLResponse:
 
 @router.post("/jobs/{job_id}/recheck", response_model=None)
 async def recheck_job(request: Request, job_id: str) -> Response:
-    """Ask reAPI again for a failed or unknown job and fetch its images. Never resends."""
-    _job_or_404(request, job_id)
+    """Ask the job's service again for a failed or unknown job and fetch its images. Never resends."""
+    job = _job_or_404(request, job_id)
     jobs = request.app.state.jobs
-    if jobs.client is None:
-        raise HTTPException(status_code=503, detail="no reAPI key is set")
+    if jobs.clients.get(job["service"]) is None:
+        raise HTTPException(status_code=503, detail=f"no {service_label(job['service'])} key is set")
     if not await run_in_threadpool(jobs.claim_recheck, job_id):
         raise HTTPException(status_code=409, detail="this job cannot be checked again")
     run_in_worker(request.app, jobs.continue_job, job_id)
@@ -466,7 +517,7 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
         rows = [
             dict(row)
             for row in conn.execute(
-                f"""SELECT id, status, model_id, count, prompt, credits, estimated_credits, created_at
+                f"""SELECT id, status, service, model_id, count, prompt, cost, estimated_cost, created_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),
@@ -482,18 +533,37 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
 
 
 def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
-    """Credits charged for the project's jobs: today, the last 30 days (today included) and in all; UTC days."""
+    """Micro-USD charged for the project's jobs: today, the last 30 days (today included) and in all; UTC days."""
     today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     with db.connect() as conn:
         # created_at is UTC ISO text (JobService.create_job), so comparing the text compares the times.
         row = conn.execute(
-            """SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN credits END), 0) AS today,
-                      COALESCE(SUM(CASE WHEN created_at >= ? THEN credits END), 0) AS days30,
-                      COALESCE(SUM(credits), 0) AS total
-               FROM jobs WHERE project = ? AND credits IS NOT NULL""",
+            """SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS today,
+                      COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS days30,
+                      COALESCE(SUM(cost), 0) AS total
+               FROM jobs WHERE project = ? AND cost IS NOT NULL""",
             (today.isoformat(), (today - timedelta(days=COST_DAYS - 1)).isoformat(), project),
         ).fetchone()
     return dict(row)
+
+
+def service_balances(app) -> list[tuple[str, int | None]]:
+    """Label and balance in micro-USD of each usable service, cached for 60 seconds; None when unknown."""
+    state = app.state
+    balances = []
+    with state.balance_lock:  # parallel page loads ask each service once
+        for service in usable_services(app):
+            now = state.clock()
+            read_at, credits = state.balance_cache.get(service, (None, None))
+            account = state.accounts.get(service)
+            if account is not None and (read_at is None or now - read_at >= BALANCE_CACHE):
+                try:
+                    credits = account.get_balance()
+                except AccountError:
+                    credits = None
+                state.balance_cache[service] = (state.clock(), credits)
+            balances.append((SERVICES[service].label, SERVICES[service].micros(credits)))
+    return balances
 
 
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)
@@ -504,37 +574,24 @@ def costs_page(request: Request, name: str) -> HTMLResponse:
         rows = [
             dict(row)
             for row in conn.execute(
-                """SELECT substr(created_at, 1, 7) AS month, model_id, channel, COUNT(*) AS jobs,
-                          SUM(credits) AS credits
-                   FROM jobs WHERE project = ? AND credits IS NOT NULL
-                   GROUP BY month, model_id, channel ORDER BY month DESC, model_id, channel""",
+                """SELECT substr(created_at, 1, 7) AS month, service, model_id, channel, COUNT(*) AS jobs,
+                          SUM(cost) AS cost
+                   FROM jobs WHERE project = ? AND cost IS NOT NULL
+                   GROUP BY month, service, model_id, channel ORDER BY month DESC, service, model_id, channel""",
                 (name,),
             )
         ]
         unknown = conn.execute(
-            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_credits), 0) AS estimate
-               FROM jobs WHERE project = ? AND status = 'unknown' AND credits IS NULL""",
+            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_cost), 0) AS estimate
+               FROM jobs WHERE project = ? AND status = 'unknown' AND cost IS NULL""",
             (name,),
         ).fetchone()
-    total = sum(row["credits"] for row in rows)
+    total = sum(row["cost"] for row in rows)
     return render(request, "costs.html", project=name, summary=summary, rows=rows, total=total,
-                  unknown=dict(unknown))
+                  unknown=dict(unknown), balances=service_balances(request.app))
 
 
 @router.get("/balance", response_class=HTMLResponse)
 def balance(request: Request) -> HTMLResponse:
-    """Credit balance for the header, cached for 60 seconds; "—" when unknown."""
-    state = request.app.state
-    cache = state.balance_cache
-    with state.balance_lock:  # parallel page loads ask reAPI once
-        now = state.clock()
-        if cache["at"] is None or now - cache["at"] >= BALANCE_CACHE:
-            value = None
-            if state.mcp is not None:
-                try:
-                    value = state.mcp.get_balance()
-                except McpError:
-                    value = None
-            cache.update(at=state.clock(), value=value)
-        value = cache["value"]
-    return render(request, "_balance.html", balance=value)
+    """Balance per service for the header."""
+    return render(request, "_balance.html", balances=service_balances(request.app))

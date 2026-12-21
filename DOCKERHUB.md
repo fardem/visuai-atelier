@@ -1,6 +1,6 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
+Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
 
 ![Generate page](https://raw.githubusercontent.com/fardem/visuai-atelier/main/docs/screenshots/generate.webp)
 
@@ -43,7 +43,7 @@ On the server, with Docker and the Compose plugin. The values below are the defa
    | `HOST_BASE_DIR` | `../projects` | Folder of the NAS share with the projects, for example `/mnt/nas/atelier` |
    | `HOST_DATA_DIR` | `./data` | Folder on the local disk for database and thumbnails. Not on the NAS: SQLite locking over SMB/NFS is unreliable |
    | `PUID`, `PGID` | `1000` | User and group that own new files on the share |
-   | `PUBLIC_BASE_URL` | `https://atelier.example.com` | Public HTTPS address of the app; reAPI fetches the reference images from it |
+   | `PUBLIC_BASE_URL` | `https://atelier.example.com` | Public HTTPS address of the app; the services fetch the reference images from it |
 
    A relative path counts from the folder with `docker-compose.yml` and starts with `./` or `../`. The comments in `.env` describe the other settings.
 
@@ -75,9 +75,9 @@ On the server, with Docker and the Compose plugin. The values below are the defa
    docker compose logs atelier
    ```
 
-7. Enter the reAPI key under Settings → reAPI.
+7. Enter the key of reAPI or kie.ai on the Settings page.
 
-Reverse proxy, Authelia and the public folder for reAPI: [Installation](https://github.com/fardem/visuai-atelier#installation) in the README.
+Reverse proxy, Authelia and the public folder for the services: [Installation](https://github.com/fardem/visuai-atelier#installation) in the README.
 
 ## docker-compose.yml
 
@@ -88,7 +88,7 @@ The downloaded file:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.13.1
+    image: fardem/visuai-atelier:0.14.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -149,8 +149,8 @@ Read the [changelog](https://github.com/fardem/visuai-atelier/blob/main/CHANGELO
 | `3060` | Web interface; `/healthz` shows the running version |
 
 - The container runs as `PUID:PGID` from `.env`, set by `user:` in `docker-compose.yml`. Without `user:` it runs as `10001:10001`.
-- reAPI fetches reference images from `PUBLIC_BASE_URL/webtemp/`. That path must be reachable from the internet over HTTPS; everything else needs the app's own login.
-- `atelier.db` in `/atelier/data` holds the reAPI key in plain text. Protect backups of this folder like a password.
+- The services fetch reference images from `PUBLIC_BASE_URL/webtemp/`. That path must be reachable from the internet over HTTPS; everything else needs the app's own login.
+- `atelier.db` in `/atelier/data` holds the keys of the services in plain text. Protect backups of this folder like a password.
 
 ## License
 
