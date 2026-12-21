@@ -178,9 +178,11 @@ kie.ai bekommt dieselben, soweit das Modell sie dort hat. Bei kie.ai nicht vorha
   Referenzen/   Start- und Endframes
   Shots/        fertige Videodateien
   Assets/       Gegenstände, Locations, Schmuck
-  Images/       extrahierte Frames und Bilder, die noch keine Referenz sind
+  Images/       aufgehobene Bilder, die keine Referenz sind, auch aus anderen Projekten
 ```
 
+- `Inbox` bleibt: Erzeugte Bilder landen dort und werden behalten oder verworfen. Behaltene gehen ohne andere Wahl nach
+  `Images`.
 - Diese vier Ordner sind die neue Vorgabe der Ordnervorlage. Sie bleibt in den Einstellungen änderbar.
 - Die Reihenfolge aus der Karte gilt überall: Ordnerbaum und Abschnitte der Galerie, Bibliothek auf Generieren,
   Zielordner beim Verschieben und beim Behalten. Die Karte heißt dann „Ordnerreihenfolge“.
@@ -231,9 +233,17 @@ Jeder Schritt mit Tests, die ganze Testsuite vor jedem Push.
 | Upload über kie.ai | entfällt: `webtemp` reicht |
 | Video-Modelle, Player, Frame extrahieren, Ordner `Shots/` | nächste Umbauphase; der Ordner `Shots/` wird schon angelegt |
 
-## 11. Offene Entscheidungen
+## 11. Vorschläge zur Freigabe
 
-1. Eingang: Erzeugte Bilder landen weiter in `Inbox` und werden von dort behalten (Vorschlag), oder direkt in `Images`.
-2. Vorgeschlagen, noch nicht bestätigt: Schalter „aktiv“ je Dienst; Guthaben in Kopfzeile und Kostenseite; `result_urls`
-   für die spätere Video-Phase; `economy` weglassen.
-3. Bezahlte Testaufträge mit kie.ai: Höchstbetrag, oder keine.
+1. Schalter „aktiv“ je Dienst: abschalten, ohne den Schlüssel zu löschen.
+2. Fehlt dem voreingestellten Dienst das Modell oder der Schlüssel, oder ist er abgeschaltet, gilt der andere.
+3. Guthaben je Dienst in der Kopfzeile und auf der Kostenseite.
+4. Beträge nur in Dollar, keine Credits mehr in der Anzeige.
+5. Gruppe GPT Image ab Werk auf reAPI, alle anderen Gruppen auf „Standard“.
+6. Stufe `economy` von kie.ai nicht anbieten.
+7. Vorhandene Projekte behalten ihre Ordner, `References` wird nicht umbenannt.
+8. Die Reihenfolge gilt für die obersten Ordner, Unterordner bleiben nach Namen sortiert.
+9. Alle 21 kie.ai-Modelle auf einmal, Version 0.14.0.
+10. Technik: `reapi/` bleibt am Platz, `kie/` daneben; Einstellungen in der vorhandenen Tabelle `settings`; Grenzen je
+    Dienst; `result_urls` für die spätere Video-Phase; Status bei kie.ai alle 5 s.
+11. Keine bezahlten Testaufträge ohne genannten Höchstbetrag.
