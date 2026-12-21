@@ -6,12 +6,12 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from PIL import Image, ImageOps
 
@@ -109,11 +109,12 @@ def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
     return sorted(images, key=lambda image: (-image.mtime, natural_key(image.name)))
 
 
-def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset()) -> TreeView:
+def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset(),
+              top_key: Callable[[str], Any] = natural_key) -> TreeView:
     """All images below a folder, one section per folder that holds images.
 
     Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox; without case, as
-    on SMB) are left out; symbolic links to folders are not followed.
+    on SMB) are left out; symbolic links to folders are not followed. `top_key` sorts the project's top folders.
     """
     top = list_folder(project_dir, rel)
     root = project_dir.resolve()
@@ -138,9 +139,15 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
         if images:
             sub = current[len(top.rel) + 1:] if top.rel else current
             sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort), total=len(images)))
-    # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
-    sections.sort(key=lambda section: (section.rel != top.rel, tuple(map(natural_key, section.rel.split("/")))))
-    return TreeView(rel=top.rel, subfolders=top.subfolders, sections=sections)
+
+    def tree_position(section: Section) -> tuple[Any, ...]:
+        # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
+        first, *rest = section.rel.split("/")
+        return section.rel != top.rel, (top_key(first), *map(natural_key, rest))
+
+    sections.sort(key=tree_position)
+    subfolders = top.subfolders if top.rel else sorted(top.subfolders, key=top_key)
+    return TreeView(rel=top.rel, subfolders=subfolders, sections=sections)
 
 
 def filter_sections(sections: list[Section], query: str) -> list[Section]:
@@ -179,8 +186,10 @@ class TreeNode:
     image_count: int  # images directly in the folder
 
 
-def folder_tree(project_dir: Path, skip: frozenset[str]) -> list[TreeNode]:
-    """The project folder, then each visible folder below it in tree order (natural order per level).
+def folder_tree(project_dir: Path, skip: frozenset[str],
+                top_key: Callable[[str], Any] = natural_key) -> list[TreeNode]:
+    """The project folder, then each visible folder below it in tree order (`top_key` for the top
+    folders, natural order below).
 
     Left out with all below them: hidden folders, symbolic links and `skip` (the inbox; without case, as on SMB)."""
     root = project_dir.resolve()
@@ -201,7 +210,8 @@ def folder_tree(project_dir: Path, skip: frozenset[str]) -> list[TreeNode]:
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:
             return
-        for entry in sorted(subfolders, key=lambda entry: natural_key(entry.name)):
+        by_name = natural_key if rel else top_key
+        for entry in sorted(subfolders, key=lambda entry: by_name(entry.name)):
             child = f"{rel}/{entry.name}" if rel else entry.name
             if child.casefold() not in skipped:
                 visit(Path(entry.path), child, depth + 1)

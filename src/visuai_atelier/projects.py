@@ -15,8 +15,9 @@ from .errors import UserError
 MAX_NAME_LENGTH = 64
 INVALID_CHARS = frozenset('<>:"/\\|?*')
 RESERVED_PREFIXES = ("_", ".", "@", "#")
-DEFAULT_FOLDER_TEMPLATE = ("References/Characters", "References/Locations", "References/Sheets",
-                           "Images/Startframes", "Images/Scenes/Intro", "Images/Scenes/Verse_1", "Images/Scenes/Chorus")
+DEFAULT_REFERENCES = "Referenzen"
+DEFAULT_FOLDER_TEMPLATE = ("References", "Shots", "Assets", "Images")  # the first is replaced by the references folder
+REFERENCES_SETTING = "ui.references_folder"
 FOLDER_TEMPLATE_SETTING = "ui.folder_template"
 
 
@@ -44,9 +45,9 @@ def validate_name(name: str) -> str:
 
 
 def standard_folders(settings: Settings) -> tuple[str, ...]:
+    """The folders every project has, besides its references folder."""
     return (
         settings.folder_inbox,
-        settings.folder_references,
         settings.folder_images,
         settings.folder_original,
         settings.folder_meta,
@@ -103,14 +104,17 @@ def ensure_structure(settings: Settings, name: str) -> Path:
     return path
 
 
-def create_project(settings: Settings, name: str, folders: Iterable[str] = ()) -> Path:
-    """A new project with the standard subfolders, then `folders` (paths such as `Images/Scenes`)."""
+def create_project(settings: Settings, name: str, folders: Iterable[str] = (), references: str = "") -> Path:
+    """A new project with the standard subfolders and the references folder, then `folders` (such as `Images/Scenes`).
+
+    `references` is the name of the references folder; empty: FOLDER_REFERENCES."""
     validate_name(name)
     path = settings.base_dir / name
     if any(entry.name.casefold() == name.casefold() for entry in settings.base_dir.iterdir()):  # SMB ignores case
         raise FileExistsError(name)
     path.mkdir()
     ensure_structure(settings, name)
+    (path / (references or settings.folder_references)).mkdir(exist_ok=True)
     for rel in folders:
         create_subfolder(path, rel)
     return path
@@ -136,25 +140,40 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return candidate
 
 
+def references_name(db: Database) -> str:
+    """Name of the references folder in new projects, from the Settings page."""
+    saved = db.get_setting(REFERENCES_SETTING)
+    return saved if isinstance(saved, str) and _is_valid(saved) else DEFAULT_REFERENCES
+
+
+def references_folder(db: Database, settings: Settings, project: Path) -> str:
+    """The folder that takes uploaded references: the one named in the settings, else an existing FOLDER_REFERENCES."""
+    name = references_name(db)
+    present = {entry.name.casefold(): entry.name for entry in project.iterdir() if entry.is_dir()}
+    return present.get(name.casefold()) or present.get(settings.folder_references.casefold()) or name
+
+
 def folder_template(db: Database, settings: Settings) -> list[str]:
-    """The folders that a new project gets when "Create folder template" is ticked: a leading `References` or
-    `Images` stands for the configured folder, and lines that fail parse_folder_template are left out."""
+    """The folders that a new project gets when "Create folder template" is ticked: a leading `References`,
+    FOLDER_REFERENCES or `Images` stands for the configured folder, and lines that fail parse_folder_template are left out."""
     saved = db.get_setting(FOLDER_TEMPLATE_SETTING)
-    tops = {"references": settings.folder_references, "images": settings.folder_images}
+    references = references_name(db)
+    tops = {"references": references, settings.folder_references.casefold(): references,
+            "images": settings.folder_images}
     usable: list[str] = []
     for rel in DEFAULT_FOLDER_TEMPLATE if saved is None else saved:
         top, slash, rest = rel.partition("/")
         try:
-            usable += parse_folder_template(tops.get(top.casefold(), top) + slash + rest, settings)
+            usable += parse_folder_template(tops.get(top.casefold(), top) + slash + rest, settings, references)
         except UserError:
             continue
-    return parse_folder_template("\n".join(usable), settings)
+    return parse_folder_template("\n".join(usable), settings, references)
 
 
-def parse_folder_template(text: str, settings: Settings) -> list[str]:
+def parse_folder_template(text: str, settings: Settings, references: str) -> list[str]:
     """Folder paths in a project, one per line, not in the inbox; blank and repeated lines are dropped, and a folder
     keeps its first spelling (SMB ignores case). UserError names the first line that cannot be used."""
-    spelling = {top.casefold(): top for top in (settings.folder_references, settings.folder_images)}
+    spelling = {top.casefold(): top for top in (references, settings.folder_images)}
     paths: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
         rel = line.strip().strip("/")

@@ -11,6 +11,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
+from ..folders import folder_order
 from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, list_tree, page_sections, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, save_form
@@ -23,6 +24,7 @@ from ..projects import (
     create_subfolder,
     ensure_structure,
     folder_template,
+    references_name,
     list_projects,
     list_unusable_folders,
     project_dir,
@@ -124,7 +126,7 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
     use_template = template == "1"
     folders = folder_template(request.app.state.db, request.app.state.settings) if use_template else ()
     try:
-        create_project(request.app.state.settings, name, folders)
+        create_project(request.app.state.settings, name, folders, references_name(request.app.state.db))
     except InvalidName:
         return _projects_page(request, 400, new_error="projects.error.invalid_name", new_name=name,
                               use_template=use_template)
@@ -207,9 +209,10 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     density = density if density in DENSITIES else DENSITIES[0]
     rel = path.strip("/")
     inbox = frozenset({settings.folder_inbox})
+    top_key = folder_order(db, settings).key
     skip = frozenset() if is_inbox(settings, rel) else inbox
     try:
-        view = list_tree(project, rel, sort, skip=skip)
+        view = list_tree(project, rel, sort, skip=skip, top_key=top_key)
     except NotFound:
         raise not_found() from None
     found = filter_sections(view.sections, query)
@@ -233,10 +236,10 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view=view,
         crumbs=crumbs,
         subfolders=subfolders,
-        tree=folder_tree(project, inbox),
+        tree=folder_tree(project, inbox, top_key),
         open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
-        targets=target_folders(settings, project) if can_manage and view.sections else [],
+        targets=target_folders(settings, project, top_key) if can_manage and view.sections else [],
         sort=sort,
         sorts=SORTS,
         density=density,

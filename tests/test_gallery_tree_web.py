@@ -23,8 +23,8 @@ def test_top_level_shows_all_folders_as_sections(web):
     image(web.project / "Inbox" / "new.png")
     image(web.project / "_original" / "raw.png")
     page = web.client.get("/projects/Film/gallery").text
-    assert section_titles(page) == ["Images / Scene 1", "References", "References / Characters"]
-    assert checkbox_values(page) == ["Images/Scene 1/s.png", "References/r.png", "References/Characters/c.png"]
+    assert section_titles(page) == ["References", "References / Characters", "Images / Scene 1"]
+    assert checkbox_values(page) == ["References/r.png", "References/Characters/c.png", "Images/Scene 1/s.png"]
     assert "new.png" not in page and "raw.png" not in page
 
 
@@ -190,8 +190,8 @@ def test_gallery_page_has_tree_search_and_hidden_bar(web):
     image(web.project / "_meta" / "x.png")
     page = web.client.get("/projects/Film/gallery?path=Images").text
     tree = block(page, r'<nav class="folder-tree".*?</nav>')
-    assert re.findall(r'data-drop-target="([^"]*)"', tree) == ["", "Images", "Images/Scenes", "References"]
-    assert re.findall(r'<span class="tree-count">(\d+)</span>', tree)[:4] == ["1", "0", "2", "0"]
+    assert re.findall(r'data-drop-target="([^"]*)"', tree) == ["", "References", "Images", "Images/Scenes"]
+    assert re.findall(r'<span class="tree-count">(\d+)</span>', tree)[:4] == ["1", "0", "0", "2"]
     assert re.search(r'<a href="/projects/Film/gallery\?path=Images" data-drop-target="Images" aria-current="page">',
                      tree)
     assert "Inbox" not in re.findall(r'data-drop-target="([^"]*)"', tree) and "_meta" not in tree
@@ -208,7 +208,7 @@ def test_tree_opens_the_folders_on_the_way_to_the_shown_one(web):
     page = web.client.get("/projects/Film/gallery?path=Images").text
     tree = block(page, r'<nav class="folder-tree".*?</nav>')
     shown = re.findall(r'<li class="tree-item"[^>]*data-rel="([^"]*)"(?![^>]* hidden)[^>]*>', tree)
-    assert shown == ["", "Images", "Images/Scenes", "References"]
+    assert shown == ["", "References", "Images", "Images/Scenes"]
     assert re.search(r'data-rel="References/Characters"[^>]* hidden', tree)
 
 
@@ -249,7 +249,7 @@ def test_subfolder_chips_replace_folder_tiles(web):
         ("/projects/Film/gallery?path=References/f2", "f2"), ("/projects/Film/gallery?path=References/F10", "F10")]
     top = web.client.get("/projects/Film/gallery").text
     chips = block(top, r'<nav class="subfolders".*?</nav>')
-    assert re.findall(r'<a class="chip" href="[^"]+">([^<]+)</a>', chips) == ["Images", "References"]
+    assert re.findall(r'<a class="chip" href="[^"]+">([^<]+)</a>', chips) == ["References", "Images"]
 
 
 def test_restore_notice_after_undo(web):

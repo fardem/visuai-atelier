@@ -19,6 +19,7 @@ from ..fileops import (
     rename_image,
     target_folders,
 )
+from ..folders import folder_order
 from ..projects import NotFound
 from .deps import json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
@@ -306,4 +307,5 @@ def target_options(request: Request, target_project: str) -> HTMLResponse:
     """Folders of the chosen project for the move form; reloaded when the project changes."""
     settings = request.app.state.settings
     project = project_or_404(request, target_project)
-    return render(request, "_target_options.html", folders=target_folders(settings, project))
+    return render(request, "_target_options.html", 
+                  folders=target_folders(settings, project, folder_order(request.app.state.db, settings).key))

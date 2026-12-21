@@ -17,13 +17,14 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
-from ..library import chosen_folders, filter_library, library_folders, library_lists
+from ..folders import chosen_folders, folder_order
+from ..library import filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
 from ..models import catalog
 from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
-from ..projects import NotFound, project_dir
+from ..projects import NotFound, project_dir, references_folder
 from ..service_choice import is_active, pick_service
 from ..services import SERVICES, AccountError, service_label
 from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, wants_json
@@ -171,7 +172,7 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
     sort = db.get_setting("ui.library_sort")
     sort = sort if sort in SORTS else SORTS[0]
     view = view if view in LIBRARY_VIEWS else LIBRARY_VIEWS[0]
-    refs, recent = library_lists(settings, project, sort, folders=chosen_folders(db))
+    refs, recent = library_lists(settings, project, sort, order=folder_order(db, settings), folders=chosen_folders(db))
     folders = library_folders(refs)
     folder = folder if folder in dict(folders) else ""
     found = filter_library(refs if view == "refs" else recent, folder, query)
@@ -217,7 +218,7 @@ def generate_page(
         client_token=uuid.uuid4().hex,
         selected_references=references or [],
         **library_context(request, name, project, "refs", "", "", 1),
-        references_folder=request.app.state.settings.folder_references,
+        references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
         max_references=fields["choice"].capabilities.max_references,
         **fields,
         error=error,
@@ -269,7 +270,7 @@ def library_part(request: Request, name: str, view: str = "", folder: str = "", 
     if (chosen := chosen_size(size)) is not None:
         db.keep_setting("ui.page_size", chosen)
     return render(request, "_library.html", project=name, selected_references=[],
-                  references_folder=request.app.state.settings.folder_references,
+                  references_folder=references_folder(db, request.app.state.settings, project),
                   **library_context(request, name, project, view, folder, q, page))
 
 
@@ -423,7 +424,7 @@ async def upload_references(request: Request, name: str) -> Response:
     refusal = length_refusal(request, limit)
     if refusal is not None:
         return _upload_refusal(request, name, *refusal)
-    folder = project / request.app.state.settings.folder_references
+    folder = project / references_folder(request.app.state.db, request.app.state.settings, project)
     folder.mkdir(exist_ok=True)
     try:
         staged = await stage_uploads(request, folder, limit)

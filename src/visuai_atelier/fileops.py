@@ -16,7 +16,7 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import is_image_name
+from .gallery import is_image_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside,
                        validate_name)
@@ -107,8 +107,8 @@ def create_folder(settings: Settings, project: Path, rel: str, name: str) -> str
     return f"{rel}/{name}" if rel else name
 
 
-def target_folders(settings: Settings, project: Path) -> list[str]:
-    """"" for the top level, then every visible folder depth-first, sorted per level; no Inbox."""
+def target_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
+    """"" for the top level, then every visible folder depth-first in the order of folder_tree; no Inbox."""
     found = [""]
 
     def walk(folder: str, rel: str) -> None:
@@ -116,7 +116,7 @@ def target_folders(settings: Settings, project: Path) -> list[str]:
         with os.scandir(folder) as listing:
             entries = sorted(
                 (entry for entry in listing if entry.is_dir(follow_symlinks=False)),
-                key=lambda entry: entry.name.casefold(),
+                key=lambda entry: (natural_key if rel else top_key)(entry.name),
             )
         for entry in entries:
             if len(found) >= MAX_TARGET_FOLDERS:

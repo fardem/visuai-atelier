@@ -11,9 +11,10 @@ from starlette.concurrency import run_in_threadpool
 from .. import __version__, totp
 from ..config import Settings
 from ..errors import UserError
-from ..library import (LIBRARY_FOLDERS_SETTING, chosen_folders, clean_library_folders, library_folder_names,
-                       recent_library)
-from ..projects import FOLDER_TEMPLATE_SETTING, folder_template, parse_folder_template
+from ..folders import LIBRARY_FOLDERS_SETTING, ORDER_SETTING, clean_folder_names, folder_rows
+from ..library import recent_library
+from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName, folder_template,
+                        parse_folder_template, references_name, standard_folders, validate_name)
 from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models.catalog import GROUPS
 from ..reapi.settings import env_leftovers
@@ -97,14 +98,14 @@ def settings_page_response(
     status_code: int = 200,
     services: dict[str, dict[str, Any]] | None = None,
     template_text: str | None = None,
+    references_text: str | None = None,
     **extra: Any,
 ) -> HTMLResponse:
-    """The whole page; `services` (see service_cards) and `template_text` hold what the user typed, shown again after
-    a refusal."""
+    """The whole page; `services` (see service_cards), `template_text` and `references_text` hold what the user
+    typed, shown again after a refusal."""
     state = request.app.state
     settings = state.settings
     project = current_project(request)
-    chosen = chosen_folders(state.db)  # first in library_folder_names, so they are the ticked rows
     images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
     with state.db.connect() as conn:
         access = [dict(row) for row in conn.execute(
@@ -139,9 +140,9 @@ def settings_page_response(
         two_factor_error=two_factor_error if two_factor_error in TWO_FACTOR_ERRORS else None,
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
-        library_rows=[(name, index < len(chosen)) for index, name in enumerate(library_folder_names(settings, chosen))],
-        library_saved=request.query_params.get("library") == "saved",
-        references_folder=settings.folder_references,
+        folder_rows=folder_rows(state.db, settings),
+        order_saved=request.query_params.get("order") == "saved",
+        references_folder=references_name(state.db) if references_text is None else references_text,
         images_folder=settings.folder_images,
         server_rows=server_rows(settings),
         ttl_minutes=settings.webtemp_ttl_minutes,
@@ -276,20 +277,35 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
 
 
 @router.post("/settings/folder-template", response_model=None)
-def save_folder_template(request: Request, folders: str = Form("")) -> HTMLResponse | RedirectResponse:
+def save_folder_template(request: Request, references: str | None = Form(None),
+                         folders: str = Form("")) -> HTMLResponse | RedirectResponse:
+    state = request.app.state
+    references = references_name(state.db) if references is None else references.strip()
     try:
-        paths = parse_folder_template(folders, request.app.state.settings)
+        if references.casefold() in {name.casefold() for name in standard_folders(state.settings)}:
+            raise InvalidName(references)
+        validate_name(references)
+    except InvalidName:
+        return settings_page_response(request, 400, template_text=folders, references_text=references,
+                                      references_error=True)
+    try:
+        paths = parse_folder_template(folders, state.settings, references)
     except UserError as exc:
-        return settings_page_response(request, 400, template_text=folders, template_error=exc)
-    request.app.state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
+        return settings_page_response(request, 400, template_text=folders, references_text=references,
+                                      template_error=exc)
+    state.db.set_setting(REFERENCES_SETTING, references)
+    state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
     return RedirectResponse("/settings?template=saved#folder-template", status_code=303)
 
 
-@router.post("/settings/library-folders")
-def save_library_folders(request: Request, folders: list[str] = Form([])) -> RedirectResponse:
-    names = clean_library_folders(folders, request.app.state.settings.folder_inbox)
-    request.app.state.db.set_setting(LIBRARY_FOLDERS_SETTING, names)
-    return RedirectResponse("/settings?library=saved#library-folders", status_code=303)
+@router.post("/settings/folder-order")
+def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([])) -> RedirectResponse:
+    """`order` holds every row, `folders` the ones ticked for the Library."""
+    state = request.app.state
+    inbox = state.settings.folder_inbox
+    state.db.set_setting(ORDER_SETTING, clean_folder_names(order, inbox))
+    state.db.set_setting(LIBRARY_FOLDERS_SETTING, clean_folder_names(folders, inbox))
+    return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 
 @router.post("/settings/webtemp-test", response_class=HTMLResponse)
