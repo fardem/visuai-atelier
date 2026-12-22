@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from visuai_atelier.kie import prices
-from visuai_atelier.kie.price_check import compare, expected_rows, fetch_rows, main
+from visuai_atelier.kie.price_check import Difference, compare, differences, expected_rows, fetch_rows, main
 
 
 def listed(**changed: float) -> list[dict]:
@@ -44,10 +44,24 @@ def test_a_price_that_left_the_list_is_named():
     assert compare(rows) == ["nano-banana-2-lite, 1k: no longer in the list"]
 
 
+@pytest.mark.parametrize("price", ["NaN", "Infinity"])
+def test_a_price_that_is_no_amount_counts_as_missing(price):
+    rows = listed()
+    rows[0]["creditPrice"] = price
+    assert [(d.theirs, d.listed) for d in differences(rows)] == [(None, True)]
+
+
 def test_an_unreadable_price_is_a_difference():
     rows = listed()
     rows[0]["creditPrice"] = ""
     assert len(compare(rows)) == 1
+
+
+def test_a_difference_holds_both_prices_and_whether_the_row_is_listed():
+    rows = [row for row in listed(**{"kling 4.5 preview": 1}) if not row["modelDescription"].startswith("nano-banana-2-lite")]
+    found = differences(rows)
+    assert Difference("nano-banana-2-lite, 1k", prices.FLAT["nano-banana-2-lite"], None, False) in found
+    assert {(d.theirs, d.listed) for d in found if d.name.startswith("kling 4.5 preview")} == {(1.0, True)}
 
 
 def test_every_table_is_covered():

@@ -40,4 +40,5 @@
     </div>
     <div id="test-{{ card.key }}" class="form-wide" aria-live="polite">{% with test = card.test %}{% include "_service_test.html" %}{% endwith %}</div>
   </form>
+  {% if card.check %}{% include "_service_check.html" %}{% endif %}
 </section>

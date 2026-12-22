@@ -1,0 +1,202 @@
+"""Daily comparison of what the services offer with the models and prices of this version. It only reports."""
+
+import hashlib
+import json
+import logging
+import re
+import threading
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
+from typing import Any
+
+from . import __version__
+from .clock import Clock
+from .connections import CONNECTORS
+from .db import Database
+from .kie.price_check import expected_rows
+from .models import get_adapter, services_with
+from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
+from .services import SERVICES, AccountError, without_key
+
+CHECK_EVERY = timedelta(hours=24)
+RESULTS_SETTING = "service_check"  # service → last result; every page reads it, so the baselines are kept apart
+BASELINE_SETTING = "service_check.baseline.{}"
+SCHEMA_NOISE = frozenset({"title", "default", "examples", "format"})
+# Some schemas state a limit only in the description, e.g. "720p, 1080p, or 4k".
+NUMBER = re.compile(r"\d+(?:[.:,]\d+)*(?:[kp]\b)?")
+logger = logging.getLogger("visuai_atelier")
+
+# ["new", id], ["gone", id], ["schema", id, field, hash or ""], ["price", row, ours, theirs or None] in credits, or
+# ["unlisted", row]
+Finding = list[Any]
+
+
+def built_in_ids() -> set[str]:
+    """The id at reAPI of every model and channel that this version can send."""
+    models = [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models
+              if "reapi" in services_with(model.family, model.variant)]
+    return {adapter.model_id(model.variant, channel)
+            for model in models for adapter in [get_adapter(model.family)] for channel in adapter.channels}
+
+
+def _rules(part: Any) -> Any:
+    """`part` of a schema without wording and order: they change no request."""
+    if isinstance(part, dict):
+        rules = {name: _rules(value) for name, value in part.items()
+                 if name not in SCHEMA_NOISE | {"description", "properties"}}
+        if numbers := NUMBER.findall(str(part.get("description", "")).lower()):
+            rules["description"] = sorted(set(numbers))
+        if "properties" in part:  # its names are fields, also one called "format"
+            rules["properties"] = {name: _rules(value) for name, value in part["properties"].items()}
+        return rules
+    if isinstance(part, list):
+        return sorted(map(_rules, part), key=lambda rules: json.dumps(rules, sort_keys=True))
+    return part
+
+
+def field_states(schema: Mapping[str, Any]) -> dict[str, str]:
+    """Field → hash of its rules; `additionalProperties` holds only whether other fields are refused.
+
+    Another way to hash makes every stored baseline differ: change BASELINE_SETTING with it.
+    """
+    required = schema.get("required") or ()
+    rules = {name: [_rules(rule), name in required] for name, rule in schema["properties"].items()}
+    rules["additionalProperties"] = schema.get("additionalProperties") is not False
+    return {name: hashlib.sha256(json.dumps(rule, sort_keys=True).encode()).hexdigest()[:12]
+            for name, rule in rules.items()}
+
+
+def _require_half(found: int, known: int, what: str) -> None:
+    """A list with other names or cut short is no news about each entry."""
+    if found * 2 < known:
+        raise AccountError(f"only {found} of {known} known {what} in the answer")
+
+
+def reapi_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[], bool]) -> list[Finding]:
+    """`baseline` holds the first answers and gets what it does not have yet."""
+    built_in = built_in_ids()
+    listed = {model["id"] for model in account.list_models() if model["endpoint"] in ("images", "videos")}
+    _require_half(len(built_in & listed), len(built_in), "models")
+    known = baseline.setdefault("models", sorted(listed))
+    findings = [["new", name] for name in sorted(listed - built_in - set(known))]
+    findings += [["gone", name] for name in sorted(built_in - listed)]
+    schemas = baseline.setdefault("schemas", {})
+    for name in sorted(built_in & listed):
+        if stopped():
+            break
+        now = field_states(account.get_model_schema(name))
+        before = schemas.setdefault(name, now)
+        findings += [["schema", name, field, now.get(field, "")] for field in sorted(before.keys() | now.keys())
+                     if before.get(field) != now.get(field)]
+    return findings
+
+
+def kie_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[], bool]) -> list[Finding]:
+    """Compared with kie/prices.py, so without a baseline."""
+    differences, known = account.price_differences(), len(expected_rows())
+    missing = sum(difference.theirs is None for difference in differences)  # a pattern can match several rows
+    _require_half(max(known - missing, 0), known, "prices")
+    return [["price", name, ours, theirs] if listed else ["unlisted", name]
+            for name, ours, theirs, listed in differences]
+
+
+FINDINGS = {"reapi": reapi_findings, "kie": kie_findings}
+
+
+def _unread(result: Mapping[str, Any]) -> list[Finding]:
+    read = set(map(tuple, result.get("read", [])))
+    return [finding for finding in result.get("findings", []) if tuple(finding) not in read]
+
+
+class ServiceCheck:
+    def __init__(self, db: Database, clock: Clock, accounts: Mapping[str, Any], usable: Callable[[], list[str]]) -> None:
+        """`usable` names the services that are switched on and have a key."""
+        self.db = db
+        self.clock = clock
+        self.accounts = accounts
+        self._usable = usable
+        self._lock = threading.Lock()  # held while a result is changed, not during the requests
+        self._stopping = threading.Event()
+
+    def _results(self) -> dict[str, dict[str, Any]]:
+        return self.db.get_setting(RESULTS_SETTING, {})
+
+    def due(self, service: str) -> bool:
+        """Once a day, also after a failed try, and once for each new version."""
+        result = self._results().get(service)
+        return (result is None or result["version"] != __version__
+                or self.clock() - datetime.fromisoformat(result["tried_at"]) >= CHECK_EVERY)
+
+    def run_due(self) -> None:
+        for service in self._usable():
+            if self.accounts.get(service) is not None and self.due(service) and not self._stopping.is_set():
+                self.run(service)
+
+    def run(self, service: str) -> None:
+        """Ask the service and store the result; a failed try leaves the last result as it is."""
+        api_key = CONNECTORS[service].load(self.db).api_key
+        baseline_setting = BASELINE_SETTING.format(service)
+        baseline = self.db.get_setting(baseline_setting, {})
+        findings, error, unexpected = [], None, None
+        try:
+            findings = FINDINGS[service](self.accounts[service], baseline, self._stopping.is_set)
+        except AccountError as exc:
+            error = without_key(str(exc), api_key)
+        except Exception as exc:
+            error, unexpected = "unexpected answer", exc
+        if self._stopping.is_set():
+            return  # shutdown closes the accounts; the check is still due at the next start
+        now = self.clock().isoformat()
+        with self._lock:
+            results = self._results()
+            last = results.get(service, {"findings": [], "read": [], "checked_at": None})
+            values: dict[str, Any] = {}
+            result = last | {"version": __version__, "tried_at": now, "error": error}
+            if error is None:
+                result |= {"checked_at": now, "findings": findings,
+                           "read": [finding for finding in last["read"] if finding in findings]}
+                values[baseline_setting] = baseline
+            self.db.set_settings(values | {RESULTS_SETTING: results | {service: result}})
+        if error is not None:
+            logger.warning("service check of %s failed: %s", service, error, exc_info=unexpected)
+        elif added := [finding for finding in findings if finding not in last["findings"]]:
+            logger.info("service check of %s: %s", service, added)
+
+    def view(self, service: str) -> dict[str, Any]:
+        """What _service_check.html shows: the last try, the last result and the findings that nobody marked as read."""
+        result = self._results().get(service, {"tried_at": None, "error": None, "checked_at": None})
+        found: dict[str, list[Finding]] = {}
+        for kind, *finding in _unread(result):
+            found.setdefault(kind, []).append(finding)
+        fields: dict[str, list[str]] = {}
+        for model, field, _ in found.get("schema", []):
+            fields.setdefault(model, []).append(field)
+        micros = SERVICES[service].micros
+        return {
+            "tried_at": result["tried_at"],
+            "error": result["error"],
+            "checked_at": result["checked_at"],
+            "unread": bool(found),
+            "new": [finding[0] for finding in found.get("new", [])],
+            "gone": [finding[0] for finding in found.get("gone", [])],
+            "fields": fields,
+            "prices": [(row, micros(ours), micros(theirs)) for row, ours, theirs in found.get("price", [])],
+            "unlisted": [finding[0] for finding in found.get("unlisted", [])],
+        }
+
+    def mark_read(self, service: str, checked_at: str) -> None:
+        """Hide the findings of the result of `checked_at`; nothing if a newer one is stored."""
+        with self._lock:
+            results = self._results()
+            result = results.get(service)
+            if result and result["checked_at"] == checked_at:
+                self.db.set_setting(RESULTS_SETTING, results | {service: result | {"read": result["findings"]}})
+
+    def unread(self) -> bool:
+        """Whether a usable service has findings that nobody marked as read."""
+        waiting = {service for service, result in self._results().items() if _unread(result)}
+        return bool(waiting) and not waiting.isdisjoint(self._usable())
+
+    def stop(self) -> None:
+        """A run in progress ends after its current request and stores nothing."""
+        self._stopping.set()

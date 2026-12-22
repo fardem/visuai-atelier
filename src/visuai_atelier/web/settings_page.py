@@ -20,7 +20,7 @@ from ..models import services_with
 from ..models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
 from ..reapi.settings import env_leftovers
 from ..service_choice import active_setting, group_services, is_active, save_choice
-from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url
+from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
 from .generate import run_in_worker, service_balance, usable_services
@@ -74,6 +74,7 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
 def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """What _service_card.html needs per service; `shown` holds what a request adds to the card of a service."""
     state = app.state
+    usable = usable_services(app)
     cards = []
     for key, connector in CONNECTORS.items():
         config = connector.load(state.db)
@@ -90,6 +91,7 @@ def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[s
             "error": None,
             "saved": False,
             "test": None,
+            "check": state.service_check.view(key) if key in usable else None,
         } | shown.get(key, {}))
     return cards
 
@@ -207,10 +209,7 @@ def _balance_check(service: str, account: Any, api_key: str) -> dict[str, Any]:
     try:
         credits = account.get_balance()
     except AccountError as exc:
-        error = str(exc)
-        if api_key:  # a server message may quote the key
-            error = error.replace(api_key, "••••")
-        return {"state": "failed", "error": error}
+        return {"state": "failed", "error": without_key(str(exc), api_key)}
     return {"state": "ok", "balance": SERVICES[service].micros(credits)}
 
 
@@ -303,6 +302,13 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
     config = connector.config(key, **addresses)
     result = await run_in_threadpool(_trial, service, app.state.factories[service], config)
     return render(request, "_service_test.html", test=result)
+
+
+@router.post("/settings/services/{service}/check/read")
+def mark_check_read(request: Request, service: str, checked_at: str = Form(...)) -> RedirectResponse:
+    """`checked_at` names the result on the page: the findings of a newer one stay unread."""
+    request.app.state.service_check.mark_read(_service_or_404(service), checked_at)
+    return RedirectResponse(f"/settings#service-{service}", status_code=303)
 
 
 @router.post("/settings/folder-template", response_model=None)

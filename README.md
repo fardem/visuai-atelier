@@ -189,6 +189,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 The page has three groups: Connection and account, Folders, Public links and server.
 
 - reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Balance shows the credits and dollars left. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+- Daily check: once a day the app compares the models of reAPI and the fields they accept with what the first check saw, and its own prices for kie.ai with the public price list. It only reports; models and prices change with an update. It creates no job and costs nothing. New findings put a yellow dot on Settings (on the phone also on More) until Mark as read. New models at kie.ai are not reported.
 - Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
@@ -619,7 +620,7 @@ Whether the kie.ai prices in the app still match its public price list:
 docker compose exec atelier python -m visuai_atelier.kie.price_check
 ```
 
-It lists every price that differs. A difference is corrected in `kie/prices.py`.
+It lists every price that differs. A difference is corrected in `kie/prices.py`. The daily check on the [Settings](#settings) page does the same once a day.
 
 ## Models
 
