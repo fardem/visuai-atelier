@@ -129,7 +129,9 @@
     });
     dialog.addEventListener("close", function () {
       toastsPlace.parentNode.insertBefore(toasts, toastsPlace);
-      button.focus();
+      if (document.activeElement === document.body) { // the dialog was open when the page came
+        button.focus();
+      }
     });
     // The answer to its form: open without JavaScript is not modal, and a reload must not send the form again.
     if (dialog.open) {
