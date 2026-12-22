@@ -39,5 +39,6 @@ testpaths = ["tests"]
 addopts = "-q -m 'not browser'"
 markers = [
     "real_scrypt: hash with the production scrypt cost instead of the small one from conftest.fast_scrypt",
+    "service_check: the first page starts the daily check of the services, which conftest.no_service_check prevents",
     "browser: drives the pages in Chromium; run with -m browser, needs the extra of that name",
 ]

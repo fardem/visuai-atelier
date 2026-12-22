@@ -263,6 +263,7 @@
   "settings.service.error.jobs_running": "Der Schlüssel kann nicht entfernt werden, solange Aufträge laufen. Warten, bis sie fertig sind.",
   "settings.check.title": "Tägliche Prüfung",
   "settings.check.never": "Noch nicht geprüft",
+  "settings.check.running": "Wird gerade geprüft …",
   "settings.check.none": "Geprüft am {date}: nichts Neues",
   "settings.check.found": "Geprüft am {date}: Bei {service} hat sich etwas geändert. Modelle und Preise der App ändern sich erst mit einem Update.",
   "settings.check.new": "Neue Modelle: {models}",

@@ -4,6 +4,41 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.17.0] - 2026-12-22
+
+A prompt begun on the PC goes on at the phone, the browser tells when a job ends, and the Inbox has the file name above each image. The database changes by itself at the first start; `.env` stays as it is.
+
+### Added
+
+- Prompt, references, roles, texts and settings of Generate are kept on the server, per project and for images and clips apart. Another device goes on where the last one stopped. If both have changed something, a line above the prompt lets you choose; nothing is overwritten before.
+- Message when a job ends, also for failed jobs. While the Atelier is in front, the app shows it with a link to the job; otherwise the browser shows it as a message of the operating system. It is switched on in Settings for each browser and needs https or localhost and an open tab. Without it, the title of the tab carries `●`.
+- Library: the tab Selected shows only the references of the prompt, in their order and from every folder.
+- Daily check of the services, started by the first page opened on a day. The app looks for new and missing models and changed fields at reAPI and compares its prices for kie.ai with the public price list. It creates no job and costs nothing. The result stands in the card of the service in Settings; a yellow dot on Settings marks what nobody has read. Models and prices still change only with an update.
+- Gallery: Upload also takes clips (MP4, MOV), together with images. The content decides, not the extension. A selection above `UPLOAD_MAX_MB` is refused before it is sent.
+- The pointer over the balance shows credits and dollars of each service. Settings shows the same in the card of the service.
+
+### Changed
+
+- Inbox: File name and Save stand above each image and Folder stands once in the head row of the job. The button Keep and its panel are gone.
+- The suggested file name follows the name saved last in the project, with the next free number in the folder: `boat_night_v2.png` leads to `boat_night_v3.png`. After each Save the other images show the next free name. If a name is taken, the field shows the next free one.
+- Large view: fields, buttons and details are smaller, and Discard has no filled background. Folder and File name are the ones of the Inbox page.
+- When an image in the trash is deleted for good, its original in `_original/` goes too. This also applies to images already in the trash at the update.
+- `atelier.db` and its copies in `DATA_DIR` are readable by `PUID` and root only (mode 600), whatever `UMASK` says. A backup that runs under another account can no longer read them.
+- Result files are downloaded only from public https addresses; each redirect is checked, too.
+- The Undo after Clear and after Repeat with these settings stays for 10 seconds.
+
+### Fixed
+
+- After saving a key or address with an invisible character in Settings, the app did not start any more. Such a value is refused now, and one already stored only switches its service off.
+- Key, addresses and Active of a service are stored together or not at all.
+- Two images saved quickly one after the other no longer ask for the same suggested name.
+- An image saved in the large view leaves the Inbox page also when another image is shown before the answer arrives.
+- The button in a message no longer wraps when the text is long.
+
+### Removed
+
+- The field ID when saving results.
+
 ## [0.16.0] - 2026-12-22
 
 Presets set model, settings and texts with one click, snippets put stored text into the prompt, and each reference has a role that is sent to the model. The database changes by itself at the first start; `.env` stays as it is.

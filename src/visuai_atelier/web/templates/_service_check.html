@@ -1,8 +1,9 @@
 {% set check = card.check %}
-<div class="service-check">
+<div class="service-check"{% if check.running %} hx-get="/settings/services/{{ card.key }}/check" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
   <h4 class="form-label">{{ t('settings.check.title') }}</h4>
+  {% if check.running %}<p>{{ t('settings.check.running') }}</p>{% endif %}
   {% if check.error %}<p>{{ t('settings.check.failed', date=check.tried_at[:10], error=check.error) }}</p>{% endif %}
-  {% if not check.error or check.checked_at %}
+  {% if check.checked_at or not (check.error or check.running) %}
   <p>
     {% if check.unread %}{{ t('settings.check.found', date=check.checked_at[:10], service=card.label) }}
     {% elif check.checked_at %}{{ t('settings.check.none', date=check.checked_at[:10]) }}

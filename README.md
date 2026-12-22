@@ -189,7 +189,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 The page has three groups: Connection and account, Folders, Public links and server.
 
 - reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Balance shows the credits and dollars left. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
-- Daily check: once a day the app compares the models of reAPI and the fields they accept with what the first check saw, and its own prices for kie.ai with the public price list. It only reports; models and prices change with an update. It creates no job and costs nothing. New findings put a yellow dot on Settings (on the phone also on More) until Mark as read. New models at kie.ai are not reported.
+- Daily check: the first page opened on a day starts it in the background. The app compares the models of reAPI and the fields they accept with what the first check saw, and its own prices for kie.ai with the public price list. It only reports; models and prices change with an update. It creates no job and costs nothing. After an error the next page an hour later tries again. New findings put a yellow dot on Settings (on the phone also on More) until Mark as read. New models at kie.ai are not reported.
 - Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
@@ -301,7 +301,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.16.0
+    image: fardem/visuai-atelier:0.17.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -402,7 +402,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.16.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.17.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -494,7 +494,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.16.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.17.0`.
 2. Download the image and restart:
 
    ```bash
@@ -541,7 +541,7 @@ At the first start the database is migrated from version 3 to 9. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.16.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.17.0`, then:
 
    ```bash
    docker compose up -d
@@ -562,7 +562,7 @@ At the first start the database is migrated from version 3 to 9. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.16.0"`.
+   The answer contains `"version":"0.17.0"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -586,13 +586,13 @@ test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.16.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.17.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.16.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.17.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -620,7 +620,7 @@ Whether the kie.ai prices in the app still match its public price list:
 docker compose exec atelier python -m visuai_atelier.kie.price_check
 ```
 
-It lists every price that differs. A difference is corrected in `kie/prices.py`. The daily check on the [Settings](#settings) page does the same once a day.
+It lists every price that differs. A difference is corrected in `kie/prices.py`. The daily check on the [Settings](#settings) page does the same.
 
 ## Models
 
@@ -747,15 +747,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.16.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.17.0`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.16.0
+  git tag v0.17.0
   ```
 
   ```bash
-  git push origin v0.16.0
+  git push origin v0.17.0
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.

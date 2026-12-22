@@ -19,7 +19,6 @@ from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
 from .reapi.mcp import McpToolError
 from .services import SERVICES, AccountError, without_key
 
-CHECK_EVERY = timedelta(hours=24)
 RETRY_AFTER = timedelta(hours=1)  # after a failed try
 RESULTS_SETTING = "service_check"  # service → last result; every page reads it, so the baselines are kept apart
 BASELINE_SETTING = "service_check.baseline.{}"
@@ -126,21 +125,48 @@ class ServiceCheck:
         self._usable = usable
         self._lock = threading.Lock()  # held while a result is changed, not during the requests
         self._stopping = threading.Event()
+        self._thread = threading.Lock()  # held from the start of a thread to its end
+        self._waiting: set[str] = set()  # services that the thread still has to ask
 
     def _results(self) -> dict[str, dict[str, Any]]:
         return self.db.get_setting(RESULTS_SETTING, {})
 
-    def due(self, service: str) -> bool:
-        """Once a day, an hour after a failed try, and once for each new version."""
-        result = self._results().get(service)
-        return (result is None or result["version"] != __version__
-                or self.clock() - datetime.fromisoformat(result["tried_at"])
-                >= (RETRY_AFTER if result["error"] else CHECK_EVERY))
+    def _due(self, result: Mapping[str, Any] | None) -> bool:
+        """Once a day (UTC), an hour after a failed try, and once for each new version."""
+        if result is None or result["version"] != __version__:
+            return True
+        now, tried_at = self.clock(), datetime.fromisoformat(result["tried_at"])
+        return now - tried_at >= RETRY_AFTER if result["error"] else now.date() > tried_at.date()
+
+    def due(self) -> list[str]:
+        results = self._results()
+        services = [service for service in FINDINGS if self._due(results.get(service))]
+        usable = self._usable() if services else []
+        return [service for service in services if service in usable and self.accounts.get(service) is not None]
+
+    def start_due(self) -> None:
+        """Do the checks that are due in a thread of their own, so that the page that asks for it does not wait."""
+        due = self.due()
+        if not due or self._stopping.is_set() or not self._thread.acquire(blocking=False):
+            return
+        self._waiting = set(due)
+        threading.Thread(target=self._run_and_release, name="service-check", daemon=True).start()
+
+    def _run_and_release(self) -> None:
+        try:
+            self.run_due()
+        except Exception:
+            logger.exception("service check failed")
+        finally:
+            self._waiting = set()
+            self._thread.release()
 
     def run_due(self) -> None:
-        for service in self._usable():
-            if self.accounts.get(service) is not None and self.due(service) and not self._stopping.is_set():
-                self.run(service)
+        for service in self.due():
+            if self._stopping.is_set():
+                return
+            self.run(service)
+            self._waiting.discard(service)
 
     def run(self, service: str) -> None:
         """Ask the service and store the result; a failed try leaves the last result as it is."""
@@ -186,6 +212,7 @@ class ServiceCheck:
             "tried_at": result["tried_at"],
             "error": result["error"],
             "checked_at": result["checked_at"],
+            "running": service in self._waiting,
             "unread": bool(found),
             "new": [finding[0] for finding in found.get("new", [])],
             "gone": [finding[0] for finding in found.get("gone", [])],

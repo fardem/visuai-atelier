@@ -263,6 +263,7 @@
   "settings.service.error.jobs_running": "İşler çalışırken anahtar kaldırılamaz. Bitmelerini bekleyin.",
   "settings.check.title": "Günlük kontrol",
   "settings.check.never": "Henüz kontrol edilmedi",
+  "settings.check.running": "Şimdi kontrol ediliyor …",
   "settings.check.none": "{date} tarihinde kontrol edildi: yeni bir şey yok",
   "settings.check.found": "{date} tarihinde kontrol edildi: {service} değişti. Uygulamadaki modeller ve fiyatlar ancak bir güncellemeyle değişir.",
   "settings.check.new": "Yeni modeller: {models}",

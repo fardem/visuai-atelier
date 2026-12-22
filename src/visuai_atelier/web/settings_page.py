@@ -128,6 +128,7 @@ def settings_page_response(
     """The whole page; `services` (see service_cards), `template_text` and `references_text` hold what the user
     typed, shown again after a refusal."""
     state = request.app.state
+    state.service_check.start_due()  # before the cards are read: they say that a check is running
     settings = state.settings
     project = current_project(request)
     images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
@@ -302,6 +303,13 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
     config = connector.config(key, **addresses)
     result = await run_in_threadpool(_trial, service, app.state.factories[service], config)
     return render(request, "_service_test.html", test=result)
+
+
+@router.get("/settings/services/{service}/check", response_class=HTMLResponse)
+def check_state(request: Request, service: str) -> HTMLResponse:
+    """Asked by the card while the check runs."""
+    check = request.app.state.service_check.view(_service_or_404(service))
+    return render(request, "_service_check.html", card={"key": service, "label": SERVICES[service].label, "check": check})
 
 
 @router.post("/settings/services/{service}/check/read")

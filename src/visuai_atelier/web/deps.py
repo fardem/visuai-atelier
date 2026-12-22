@@ -210,6 +210,9 @@ def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
 def page_context(request: Request) -> dict[str, Any]:
     """What base.html shows around every page."""
     project = current_project(request)
+    user = getattr(request.state, "user", None)
+    if user is not None:
+        request.app.state.service_check.start_due()
     return {
         "language_names": LANGUAGE_NAMES,
         "projects": list_projects(request.app.state.settings),
@@ -219,7 +222,7 @@ def page_context(request: Request) -> dict[str, Any]:
         "chip_page": chip_page(request.url.path),
         "check_unread": request.app.state.service_check.unread(),
         "version": __version__,
-        "user": getattr(request.state, "user", None),
+        "user": user,
     }
 
 

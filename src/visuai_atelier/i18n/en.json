@@ -263,6 +263,7 @@
   "settings.service.error.jobs_running": "The key cannot be removed while jobs are running. Wait until they are finished.",
   "settings.check.title": "Daily check",
   "settings.check.never": "Not checked yet",
+  "settings.check.running": "Checking now …",
   "settings.check.none": "Checked on {date}: nothing new",
   "settings.check.found": "Checked on {date}: {service} has changed. Models and prices in the app change only with an update.",
   "settings.check.new": "New models: {models}",

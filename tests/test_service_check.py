@@ -4,9 +4,12 @@ import copy
 import json
 import logging
 import re
+import threading
 import time
+from datetime import UTC, datetime
 
 import pytest
+from fastapi.testclient import TestClient
 
 from visuai_atelier import __version__, main, service_check
 from visuai_atelier.db import Database
@@ -225,26 +228,27 @@ def test_a_list_without_any_price_is_an_error(check, kie):
 # ---- When it runs ----
 
 def test_a_check_is_due_once_a_day(check, db, clock):
-    assert check.due("kie")
+    assert "kie" in check.due()
+    clock.now = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
     check.run("kie")
-    assert not check.due("kie")
-    again = ServiceCheck(db, clock, {}, list)  # after a restart
-    clock.advance(hours=23, minutes=59)
-    assert not again.due("kie")
-    clock.advance(minutes=1)
-    assert again.due("kie")
+    assert "kie" not in check.due()
+    again = ServiceCheck(db, clock, check.accounts, lambda: ["kie"])  # after a restart
+    clock.now = datetime(2026, 12, 17, 23, 59, tzinfo=UTC)
+    assert "kie" not in again.due()
+    clock.now = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)  # the first page of the day, though less than 24 hours later
+    assert "kie" in again.due()
 
 
 def test_a_new_version_checks_at_once_and_a_failure_an_hour_later(check, reapi, clock, monkeypatch):
     check.run("reapi")
     monkeypatch.setattr(service_check, "__version__", __version__ + ".1")
-    assert check.due("reapi")
+    assert "reapi" in check.due()
     reapi.error = McpError("MCP HTTP 503")
     check.run("reapi")
     clock.advance(minutes=59)
-    assert not check.due("reapi")
+    assert "reapi" not in check.due()
     clock.advance(minutes=1)
-    assert check.due("reapi")
+    assert "reapi" in check.due()
 
 
 def test_only_due_services_that_take_jobs_are_asked(check, reapi, kie, usable):
@@ -257,7 +261,7 @@ def test_only_due_services_that_take_jobs_are_asked(check, reapi, kie, usable):
 def test_a_service_without_an_account_is_skipped(db, clock):
     check = ServiceCheck(db, clock, {"reapi": None}, lambda: ["reapi", "kie"])
     check.run_due()
-    assert check.due("reapi")
+    assert check.due() == [] and check.view("reapi")["tried_at"] is None
 
 
 # ---- Failures ----
@@ -384,7 +388,7 @@ def test_a_stopped_run_stores_nothing(check, reapi, db, clock, caplog, then):
     reapi.get_model_schema = closing
     check.run_due()
     assert len(reapi.asked) == 2 and everything_stored(db) == before
-    assert caplog.text == "" and check.due("reapi")
+    assert caplog.text == "" and "reapi" in check.due()
 
 
 # ---- Settings page and the mark in the header ----
@@ -481,13 +485,52 @@ def test_unknown_service_is_not_found(web):
     assert web.post("/settings/services/other/check/read", data={"checked_at": "x"}).status_code == 404
 
 
-def test_a_running_app_does_the_checks_that_are_due(settings, clock, kie, monkeypatch):
-    monkeypatch.setattr(main, "SERVICE_CHECK_INTERVAL_SECONDS", 0.01)
-    with signed_in(main.create_app(settings, clock, connections={"kie": (FakeClient(), kie)})):
-        end = time.monotonic() + 5
-        while not kie.asked and time.monotonic() < end:
-            time.sleep(0.01)
+def until(condition, seconds=5):
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.01)
+    assert condition()
+
+
+@pytest.mark.service_check
+def test_the_first_page_of_the_day_starts_the_check(web, kie, clock):
+    gate = threading.Event()
+    kie.price_differences = lambda: gate.wait(5) and Kie.price_differences(kie)
+    assert "Checking now" in card(web)  # the page is there while the service has not answered yet
+    assert web.get("/projects").status_code == 200
+    fragment = web.get("/settings/services/kie/check").text
+    assert "Checking now" in fragment and "<html" not in fragment
+    gate.set()
+    until(lambda: "nothing new" in web.get("/settings/services/kie/check").text)
+    assert "hx-get" not in web.get("/settings/services/kie/check").text  # no more questions
+    web.get("/projects")
     assert kie.asked == 1
+    clock.advance(days=1)
+    web.get("/projects")
+    until(lambda: kie.asked == 2)
+
+
+@pytest.mark.service_check
+def test_only_a_page_after_the_sign_in_starts_the_check(settings, clock, kie):
+    app = main.create_app(settings, clock, connections={"kie": (FakeClient(), kie)})
+    with signed_in(app) as client:
+        started = []
+        app.state.service_check.start_due = lambda: started.append(1)
+        client.get("/settings/services/kie/check")
+        TestClient(app).get("/login")
+        assert started == []
+        client.get("/projects")
+        assert started == [1]
+
+
+@pytest.mark.service_check
+def test_a_failure_in_the_thread_does_not_block_the_next_check(check, kie, usable, monkeypatch, caplog):
+    monkeypatch.setattr(check, "run", lambda service: 1 / 0)
+    check.start_due()
+    until(lambda: "service check failed" in caplog.text and not check.view("kie")["running"])
+    monkeypatch.undo()
+    check.start_due()
+    until(lambda: kie.asked == 1)
 
 
 def test_shutdown_stops_the_check(settings, clock, reapi, kie):

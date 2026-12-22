@@ -34,7 +34,6 @@ from .web.generate import run_in_worker, usable_services
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
-SERVICE_CHECK_INTERVAL_SECONDS = 600  # how often a check is looked for that is due
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -56,16 +55,6 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
             logger.exception("housekeeping failed")
-
-
-async def service_check_loop(check: ServiceCheck) -> None:
-    """Run the daily checks that are due, until cancelled."""
-    while True:
-        await asyncio.sleep(SERVICE_CHECK_INTERVAL_SECONDS)
-        try:
-            await asyncio.to_thread(check.run_due)
-        except Exception:
-            logger.exception("service check failed")
 
 
 def create_app(
@@ -109,7 +98,6 @@ def create_app(
             logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
-        checker = asyncio.create_task(service_check_loop(app.state.service_check))
         workers: set[asyncio.Future] = app.state.workers
         for key, client in jobs.clients.items():
             if client is not None:
@@ -117,7 +105,7 @@ def create_app(
         try:
             yield
         finally:
-            for task in (purger, keeper, checker):
+            for task in (purger, keeper):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task

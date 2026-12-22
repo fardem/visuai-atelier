@@ -13,6 +13,7 @@ from PIL import Image
 from visuai_atelier import users
 from visuai_atelier.config import Settings
 from visuai_atelier.main import create_app
+from visuai_atelier.service_check import ServiceCheck
 
 
 class FakeClock:
@@ -54,6 +55,13 @@ def fast_scrypt(request, monkeypatch):
     """Hash with a small scrypt cost; a test marked real_scrypt keeps the production value."""
     if request.node.get_closest_marker("real_scrypt") is None:
         monkeypatch.setattr(users, "SCRYPT_N", 2**10)
+
+
+@pytest.fixture(autouse=True)
+def no_service_check(request, monkeypatch):
+    """A page would start a thread that asks the fake accounts for models and prices."""
+    if request.node.get_closest_marker("service_check") is None:
+        monkeypatch.setattr(ServiceCheck, "start_due", lambda self: None)
 
 
 @pytest.fixture
