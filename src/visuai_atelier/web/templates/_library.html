@@ -38,16 +38,6 @@
         {% endfor %}
       </div>
     </div>
-    <div class="chip size-chip" data-chip="library-size">
-      <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-size-panel">
-        <span class="chip-label">{{ t('paging.size') }}</span>
-        <span class="chip-value">{{ library_page.size }}</span>
-      </button>
-      <div class="chip-panel is-end" id="library-size-panel" hidden>
-        {% for n in page_sizes %}<label><input type="radio" name="library-size" value="{{ n }}" data-label="{{ n }}"{% if n == library_page.size %} checked{% endif %}>{{ n }}</label>
-        {% endfor %}
-      </div>
-    </div>
     <form class="library-upload" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data">
       <label class="btn">{{ icon_upload() }}{{ t('generate.upload_button') }}<input type="file" name="files" multiple id="library-files" class="visually-hidden" accept="image/png,image/jpeg,image/webp"></label>
       <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
@@ -60,7 +50,19 @@
   <div class="library-grid">
     {% for image in library_images %}{{ library_tile(image, library_view) }}{% endfor %}
   </div>
-  {{ pager(library_page) }}
+  {% set size_chip %}
+  <div class="chip size-chip" data-chip="library-size">
+    <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-size-panel">
+      <span class="chip-label">{{ t('paging.size') }}</span>
+      <span class="chip-value">{{ library_page.size }}</span>
+    </button>
+    <div class="chip-panel is-up" id="library-size-panel" hidden>
+      {% for n in page_sizes %}<label><input type="radio" name="library-size" value="{{ n }}" data-label="{{ n }}"{% if n == library_page.size %} checked{% endif %}>{{ n }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endset %}
+  {{ pager(library_page, beside=size_chip) }}
   {% endif %}
   <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
 </aside>

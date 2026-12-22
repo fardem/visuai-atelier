@@ -14,7 +14,9 @@ from visuai_atelier.inbox import get_result
 from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
+from visuai_atelier.reference_roles import remember_roles, roles_of
 from visuai_atelier.services import TaskState
+from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 
 from .conftest import make_clip, make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
@@ -161,6 +163,31 @@ def test_refused_forms_send_nothing(web, clip_file, changes):
     response = web.client.post("/projects/Film/generate", data=form(**changes))
     assert response.status_code == 400 and 'data-kind="video"' in response.text
     assert web.reapi.submits == []
+
+
+def test_frames_send_the_typed_text(web):
+    refs = ["References/a.png", "References/b.png"]
+    remember_roles(web.app.state.db, "Film", {refs[1]: "the lake"}, [])
+    job = run(web, references=refs, roles=["red boat", ""], roles_cleared=["", "1"], prompt_after="Duration: 3 s")
+    assert web.reapi.submits[0]["prompt"] == job["prompt"] == "Waves roll in\n\nDuration: 3 s"
+    assert job["roles"] == ["red boat", ""]  # back as soon as the images are references again
+    assert roles_of(web.app.state.db, "Film") == {refs[1]: "the lake"}
+
+
+def test_references_send_their_roles_in_the_spelling_of_the_model(web):
+    refs = ["References/a.png", "References/b.png"]
+    job = run(web, provider="pixverse", model="pixverse-v7", inputs="references", references=refs,
+              roles=["the red boat", "the lake"], roles_cleared=["", ""])
+    assert web.reapi.submits[0]["prompt"] == job["prompt"] == (
+        "@Image1 is the red boat\n@Image2 is the lake\n\nWaves roll in")
+    assert roles_of(web.app.state.db, "Film") == dict(zip(refs, ["the red boat", "the lake"], strict=True))
+    assert set(web.app.state.db.get_setting("ui.last_video")) == set(VIDEO_DEFAULTS) | set(job["options"])
+
+
+def test_refusal_keeps_a_length_by_hand(web):
+    response = web.client.post("/projects/Film/generate", data=form(prompt=" ", length_by_hand="1"))
+    assert response.status_code == 400
+    assert '<input type="hidden" name="length_by_hand" value="1">' in response.text
 
 
 def test_unreadable_download_fails_the_job(web, tmp_path):

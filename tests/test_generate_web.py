@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from datetime import timedelta
+from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -20,6 +21,8 @@ from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.models.catalog import model_key_for, resolve_choice
 from visuai_atelier.projects import create_project
+from visuai_atelier.reference_roles import remember_roles, roles_of
+from visuai_atelier.service_choice import save_choice, set_active
 from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
@@ -120,6 +123,11 @@ def checked(page: str, name: str) -> str:
     """The value of the one checked radio of a group; "" when none or several are checked."""
     found = [value for radio, value, rest in RADIO.findall(page) if radio == name and re.search(r"\bchecked\b", rest)]
     return found[0] if len(found) == 1 else ""
+
+
+def prompt_field(page: str) -> str:
+    """The opening tag of the prompt's text field."""
+    return re.search(r'<textarea[^>]*\bname="prompt"[^>]*>', page)[0]
 
 
 def main_part(page: str) -> str:
@@ -915,7 +923,8 @@ def test_all_template_keys_exist():
     catalog = json.loads(CATALOG.read_text("utf-8"))
     used = set()
     for template in TEMPLATES.glob("*.html"):
-        used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", template.read_text("utf-8")))
+        # without the beginning of a key that the template composes with ~
+        used |= set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"](?!\s*~)""", template.read_text("utf-8")))
     missing = sorted(key for key in used if key not in catalog)
     assert not missing, missing
 
@@ -1333,7 +1342,7 @@ def test_odd_reference_paths_round_trip(web):
 def test_reference_order_hint_translated(web, lang, expected):
     web.client.post("/language", data={"lang": lang})
     page = web.client.get("/projects/Film/generate").text
-    assert expected in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
+    assert expected in prompt_field(page)
 
 
 def test_generate_page_loads_its_script_outside_swapped_part(web):
@@ -1343,7 +1352,7 @@ def test_generate_page_loads_its_script_outside_swapped_part(web):
     # the script sits after the swapped part, so an htmx swap never loads it twice
     main = page.index('<div id="generate-main">')
     assert main < page.index("</form>", main) < script
-    assert re.search(r'<textarea name="prompt"[^>]*data-autogrow', page)
+    assert 'id="prompt"' in prompt_field(page)
 
 
 def test_selected_reference_tiles_have_no_arrow_buttons(web):
@@ -1813,7 +1822,7 @@ def test_prompt_line_breaks_count_once(web, monkeypatch):
 
 def test_generate_button_sits_under_the_prompt(web):
     page = main_part(web.client.get("/projects/Film/generate").text)
-    prompt = page.index('<textarea name="prompt"')
+    prompt = page.index(prompt_field(page))
     assert prompt < page.index('id="prompt-over"') < page.index('id="selected-references"')
     row = page.index('<div id="output-row"')
     assert row < page.index('<div id="price"') < page.index('<button type="submit"', row)
@@ -1822,7 +1831,7 @@ def test_generate_button_sits_under_the_prompt(web):
 def test_prompt_field_has_no_maxlength(web):
     # maxlength would cut a pasted prompt silently; the note under the prompt and the server say it instead.
     page = web.client.get("/projects/Film/generate").text
-    assert "maxlength" not in re.search(r'<textarea name="prompt"[^>]*>', page).group(0)
+    assert "maxlength" not in prompt_field(page)
     assert "maxlength" not in (Path(__file__).parents[1] / "src/visuai_atelier/web/static/generate.js").read_text()
 
 
@@ -2173,3 +2182,239 @@ def test_generate_ignores_an_estimate_that_is_not_a_number(web):
     for estimate in ("\u00b2", "9" * 5000):
         job = wait_final(web.app, generate(web, estimated_cost=estimate))
         assert job["estimated_cost"] is None
+
+
+# --- roles and the texts before and after the prompt ---------------------------------------
+
+
+def add_images(web, *names: str) -> list[str]:
+    for name in names:
+        (web.project / "References" / name).write_bytes(png_bytes())
+    return [f"References/{name}" for name in names]
+
+
+def refusal(web, **overrides) -> str:
+    """The page after a refused form; nothing is stored or sent."""
+    before = job_rows(web.app)
+    response = web.client.post("/projects/Film/generate", data=form(**overrides), follow_redirects=False)
+    assert response.status_code == 400, response.status_code
+    assert job_rows(web.app) == before and web.reapi.submits == []
+    return main_part(response.text)
+
+
+def texts(page: str, name: str) -> list[str]:
+    """The contents of the text fields with this name, without the one in the template for new tiles."""
+    shown = re.sub(r"<template.*?</template>", "", page, flags=re.S)
+    found = re.findall(rf'<textarea[^>]*\bname="{name}"[^>]*>(.*?)</textarea>', shown, re.S)
+    return [unescape(text.removeprefix("\n")) for text in found]  # as the browser does
+
+
+def hidden(page: str, name: str) -> list[str]:
+    shown = re.sub(r"<template.*?</template>", "", page, flags=re.S)
+    return re.findall(rf'<input type="hidden" name="{name}" value="([^"]*)">', shown)
+
+
+def remembered(web) -> dict[str, str]:
+    return roles_of(web.app.state.db, "Film")
+
+
+def test_form_of_015_sends_the_typed_text(web):
+    typed = "  A boat\n\n\n\tat night \n"
+    job = wait_final(web.app, generate(web, prompt=typed, references=["References/sheet.png"]))
+    assert web.reapi.submits[0]["prompt"] == job["prompt"] == job["typed_prompt"] == typed
+    assert (job["prompt_before"], job["prompt_after"], job["roles"], job["send_roles"]) == ("", "", [""], True)
+    assert remembered(web) == {}
+
+
+def test_roles_and_texts_are_sent_around_the_prompt(web):
+    refs = add_images(web, "a.png", "b.png", "c.png")
+    job = wait_final(web.app, generate(
+        web, prompt=" A boat\r\nat night ", references=refs, roles=["red boat,\r\nshape", "", "light only"],
+        roles_cleared=["", "", ""], prompt_before="Film still.\r\n", prompt_after=" No text."))
+    assert web.reapi.submits[0]["prompt"] == job["prompt"] == (
+        "Image 1: red boat, shape\nImage 3: light only\n\nFilm still.\n\n A boat\nat night \n\nNo text.")
+    assert (job["typed_prompt"], job["prompt_before"], job["prompt_after"], job["roles"]) == (
+        " A boat\nat night ", "Film still.", "No text.", ["red boat, shape", "", "light only"])
+    last = web.app.state.db.get_setting("ui.last_generation")
+    assert set(last) == set(generate_module.DEFAULTS) | set(job["options"])
+
+
+def test_empty_prompt_with_a_text_before_is_refused(web):
+    page = refusal(web, prompt=" \r\n", prompt_before="Film still.", references=["References/sheet.png"],
+                   roles=["red boat"])
+    assert "The prompt is empty" in page
+
+
+def test_limit_counts_the_whole_sent_text(web):
+    model = {"provider": "alibaba", "model": "qwen-image-2", "references": ["References/sheet.png"]}
+    page = refusal(web, **model, prompt="a" * 790, roles=["red boat"])  # "Image 1: red boat" and a blank line: 19
+    assert "has 809 characters, 19 of them from roles and preset. This model takes 800 at most." in page
+    assert "809" not in refusal(web, **model, prompt="a" * 801, roles=[""])
+    job = wait_final(web.app, generate(web, **model, prompt="a" * 781, roles=["red boat"]))
+    assert len(job["prompt"]) == 800
+
+
+@pytest.mark.parametrize("overrides, error", [
+    ({"roles": ["r" * 301]}, "A role may have at most 300 characters."),
+    ({"roles": ["r" * 301], "send_roles": "0"}, "A role may have at most 300 characters."),
+    ({"prompt_before": "t" * 4001}, "A text may have at most 4000 characters."),
+    ({"prompt_after": "t" * 4001}, "A text may have at most 4000 characters."),
+])
+def test_role_and_text_have_a_limit(web, overrides, error):
+    assert error in refusal(web, references=["References/sheet.png"], **overrides)
+
+
+def test_limits_count_the_cleaned_text(web):
+    job = wait_final(web.app, generate(web, references=["References/sheet.png"], roles=["🎬" * 300 + "\r\n"],
+                                       prompt_after="t" * 4000 + "\r\n"))
+    assert (len(job["roles"][0]), len(job["prompt_after"])) == (300, 4000)
+
+
+@pytest.mark.parametrize("fields", [{"roles": ["a", "b"]}, {"roles": ["a", "b", "c", "d"]}, {"roles_cleared": ["1"]}])
+def test_roles_have_to_fit_the_references(web, fields):
+    refs = add_images(web, "a.png", "b.png", "c.png")
+    page = refusal(web, references=refs, **fields)
+    assert "The form is incomplete" in page and texts(page, "roles") == ["", "", ""]
+
+
+def test_same_token_with_another_role_is_refused(web):
+    fields = {"references": ["References/sheet.png"], "prompt_after": "No text."}
+    first = generate(web, **fields, roles=["red boat"])
+    assert generate(web, **fields, roles=[" red  boat "]) == first  # the same text
+    response = web.client.post("/projects/Film/generate", data=form(**fields, roles=["blue boat"]))
+    assert response.status_code == 409 and job_rows(web.app) == 1
+    page = main_part(response.text)
+    assert texts(page, "roles") == ["blue boat"] and texts(page, "prompt_after") == ["No text."]
+    wait_final(web.app, first)
+
+
+def test_switched_off_roles_are_kept_but_not_sent(web):
+    job = wait_final(web.app, generate(web, references=["References/sheet.png"], roles=["red boat"], send_roles="0"))
+    assert job["prompt"] == job["typed_prompt"] == "F1 at the harbour"
+    assert (job["roles"], job["send_roles"]) == (["red boat"], False)
+    page = web.client.get(f"/projects/Film/generate?from={job['id']}").text
+    assert texts(page, "roles") == ["red boat"] and hidden(page, "send_roles") == ["0"]
+
+
+def test_omitted_text_is_not_sent_and_stays_in_the_form(web):
+    fields = {"prompt_before": "Film still.", "omit_before": "1", "prompt_after": "No text."}
+    page = refusal(web, **fields, count="11")
+    assert texts(page, "prompt_before") == ["Film still."] and hidden(page, "omit_before") == ["1"]
+    assert texts(page, "prompt_after") == ["No text."] and hidden(page, "omit_after") == [""]
+    job = wait_final(web.app, generate(web, **fields))
+    assert (job["prompt"], job["prompt_before"]) == ("F1 at the harbour\n\nNo text.", "")
+
+
+def test_refusal_shows_roles_switch_and_preset_service_again(web):
+    refs = add_images(web, "a.png", "b.png")
+    page = refusal(web, prompt=" ", references=refs, roles=["<b>red</b>", ""], roles_cleared=["", "1"], send_roles="0",
+                   fixed_service="gpt-image:reapi")
+    assert texts(page, "roles") == ["<b>red</b>", ""] and hidden(page, "roles_cleared") == ["", "1"]
+    assert hidden(page, "send_roles") == ["0"] and hidden(page, "fixed_service") == ["gpt-image:reapi"]
+    assert "<b>red</b>" not in page
+
+
+def test_price_does_not_read_the_texts(web):
+    page = web.client.post("/projects/Film/estimate", data=form(
+        provider="alibaba", model="qwen-image-2", prompt="a" * 801, references=["References/sheet.png"],
+        roles=["a", "b"], prompt_before="t" * 5000)).text
+    assert "$0.010" in page
+    [(_, payload)] = web.mcp.estimates
+    assert payload["prompt"] == "-"
+
+
+def test_from_job_restores_the_parts_as_sent(web):
+    job_id = generate(web, prompt="A boat ", references=["References/sheet.png"], roles=["red boat"],
+                      prompt_before="Film still.", prompt_after="No text.", omit_after="1")
+    wait_final(web.app, job_id)
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert texts(page, "prompt") == ["A boat "] and texts(page, "roles") == ["red boat"]
+    assert texts(page, "prompt_before") == ["Film still."] and texts(page, "prompt_after") == [""]
+    assert hidden(page, "send_roles") == ["1"] and hidden(page, "roles_cleared") == [""]
+    assert (hidden(page, "service_for"), hidden(page, "service_from")) == (["gpt-image"], ["job"])
+
+
+def test_from_job_of_015(web):
+    job_id = make_job(web, prompt="Image 1: a boat", references=["References/sheet.png"])
+    with web.app.state.db.connect() as conn:
+        row = conn.execute("SELECT typed_prompt, prompt_before, prompt_after, roles_json FROM jobs").fetchone()
+    assert tuple(row) == (None, None, None, None)
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert texts(page, "prompt") == ["Image 1: a boat"] and texts(page, "roles") == [""]
+    assert texts(page, "prompt_before") == [""] and hidden(page, "send_roles") == ["1"]
+
+
+@pytest.mark.parametrize("roles, notice", [
+    (["one", "two", "three"], "References/b.png. Their roles are left out too."),
+    (["one", "", "three"], "References/b.png</p>")])
+def test_from_job_keeps_each_role_at_its_image(web, roles, notice):
+    refs = add_images(web, "a.png", "b.png", "c.png")
+    job_id = generate(web, references=refs, roles=roles)
+    wait_final(web.app, job_id)
+    (web.project / "References" / "b.png").unlink()
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert hidden(page, "references") == [refs[0], refs[2]] and texts(page, "roles") == ["one", "three"]
+    assert notice in page
+
+
+def test_sent_roles_are_remembered(web):
+    a, b = add_images(web, "a.png", "b.png")
+    first = generate(web, references=[a, b], roles=["red  boat", ""], roles_cleared=["", ""])
+    assert remembered(web) == {a: "red boat"}
+    generate(web, client_token="tok-2", references=[a, b], roles=["blue boat", "light"], roles_cleared=["", ""])
+    assert generate(web, references=[a, b], roles=["red boat", ""], roles_cleared=["", ""]) == first  # sent again
+    assert remembered(web) == {a: "blue boat", b: "light"}
+    generate(web, client_token="tok-3", references=[a, b], roles=["", ""], roles_cleared=["1", ""])
+    assert remembered(web) == {b: "light"}
+
+
+@pytest.mark.parametrize("overrides", [{"send_roles": "0"}, {"prompt": " "}, {"roles": [], "roles_cleared": []}])
+def test_roles_that_were_not_sent_change_nothing(web, overrides):
+    fields = {"references": ["References/sheet.png"], "roles": [""], "roles_cleared": ["1"]}
+    remember_roles(web.app.state.db, "Film", {"References/sheet.png": "red boat"}, [])
+    web.client.post("/projects/Film/generate", data=form(**fields | overrides))
+    assert remembered(web) == {"References/sheet.png": "red boat"}
+
+
+# --- which service the form shows ------------------------------------------------------------
+
+
+@pytest.fixture
+def with_kie(web):
+    web.app.state.jobs.clients["kie"] = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 4)])
+    return web
+
+
+def shown_service(page: str) -> tuple[str, str, str]:
+    return checked(page, "service"), hidden(page, "service_for")[0], hidden(page, "service_from")[0]
+
+
+@pytest.mark.parametrize("fields, shown", [
+    ({}, ("reapi", "", "")),
+    ({"fixed_service": "nano-banana:kie"}, ("kie", "", "")),
+    ({"fixed_service": "nano-banana:kie", "service": "reapi", "service_for": "nano-banana", "service_from": "hand"},
+     ("reapi", "nano-banana", "hand")),
+    ({"service": "kie", "service_for": "nano-banana", "service_from": "job"}, ("kie", "nano-banana", "job")),
+    ({"service": "kie", "service_for": "nano-banana"}, ("kie", "nano-banana", "hand")),  # a page without service_from
+    ({"service": "kie", "service_for": "gpt-image", "service_from": "job"}, ("reapi", "", "")),
+    ({"fixed_service": "gpt-image:kie"}, ("reapi", "", "")),
+    ({"fixed_service": "nano-banana:gone"}, ("reapi", "", "")),
+])
+def test_service_by_hand_goes_before_preset_and_settings(with_kie, fields, shown):
+    page = model_fields(with_kie, provider="google", model="nano-banana-3", **fields)
+    assert shown_service(page) == shown
+    assert hidden(page, "fixed_service") == [fields.get("fixed_service", "")]
+    assert 'data-first-channel="standard"' in page
+
+
+def test_fixed_service_without_a_key_is_replaced(web):
+    page = model_fields(web, provider="google", model="nano-banana-3", fixed_service="nano-banana:kie")
+    assert shown_service(page) == ("reapi", "", "") and hidden(page, "fixed_service") == ["nano-banana:kie"]
+
+
+def test_refusal_shows_the_service_that_was_sent(with_kie):
+    save_choice(with_kie.app.state.db, {"gpt-image": "kie"})
+    assert shown_service(refusal(with_kie, count="11")) == ("reapi", "", "")
+    set_active(with_kie.app.state.db, "reapi", False)
+    response = with_kie.client.post("/projects/Film/generate", data=form())
+    assert response.status_code == 409 and shown_service(response.text) == ("kie", "", "")

@@ -1,0 +1,85 @@
+{# Presets and snippets as tags, filled by entries.js; below 1100 px the rows stand in #head-tags and #snippet-slot. #}
+{% from "_icons.html" import icon_plus, icon_rename, icon_grip %}
+{% macro tag_row(id, title, first, manage, new) %}
+<div class="tag-row" id="{{ id }}" role="group" aria-label="{{ title }}">
+  <button type="button" class="tag" data-first hidden>{{ icon_plus() }}{{ first }}</button>
+  <span class="tags"></span>
+  <span class="pop"><button type="button" class="tag is-control" data-all aria-expanded="false" title="{{ manage }}">{{ icon_rename() }}<span></span></button></span>
+  <span class="pop"><button type="button" class="tag is-control is-icon" data-new title="{{ new }}" aria-label="{{ new }}">{{ icon_plus() }}</button></span>
+</div>
+{% endmacro %}
+<div class="shelf" id="shelf" hidden>
+  <span class="shelf-name" aria-hidden="true">{{ t('preset.title') }}</span>
+  <div id="preset-place">{{ tag_row('preset-row', t('preset.title'), t('preset.first'), t('preset.manage'), t('preset.new')) }}</div>
+  <span class="shelf-name" aria-hidden="true">{{ t('snippet.title') }}</span>
+  <div id="snippet-place">{{ tag_row('snippet-row', t('snippet.title'), t('snippet.first'), t('snippet.manage'), t('snippet.new')) }}</div>
+</div>
+<template id="tag-template"><span class="pop"><button type="button" class="tag"><span></span><span class="visually-hidden"></span></button></span></template>
+<template id="menu-template"><div class="chip-panel menu-panel"><p class="note"></p></div></template>
+<template id="list-template">
+  <div class="chip-panel list-panel">
+    <input type="search" class="list-filter" placeholder="{{ t('entry.filter') }}" aria-label="{{ t('entry.filter') }}" autocomplete="off">
+    <div class="list-rows"></div>
+    <p class="note" hidden>{{ t('entry.no_match') }}</p>
+    <hr>
+    <button type="button" class="new">{{ icon_plus() }}<span></span></button>
+  </div>
+</template>
+<template id="list-row-template">
+  <div class="list-row">
+    <button type="button" class="pick"><span><span></span><em></em></span><small></small></button>
+    <span class="grip" title="{{ t('entry.drag') }}">{{ icon_grip() }}</span>
+    <button type="button" class="edit">{{ icon_rename() }}</button>
+  </div>
+</template>
+<script type="application/json" id="entry-data">{{ entry_data | tojson }}</script>
+{% set entry_texts = {
+  'all': t('entry.all', count='{count}'),
+  'noProject': t('entry.no_project'),
+  'onlyProject': t('entry.only_project', project=project),
+  'editNamed': t('entry.edit_named', name='{name}'),
+  'edit': t('entry.edit'),
+  'delete': t('entry.delete'),
+  'copyName': t('entry.copy_name', name='{name}'),
+  'reload': t('entry.reload'),
+  'undo': t('undo'),
+  'inputs': {'frames': t('generate.inputs_frames'), 'references': t('generate.inputs_references')},
+  'preset': {
+    'new': t('preset.new'),
+    'newTitle': t('preset.new_title'),
+    'editTitle': t('preset.edit_title'),
+    'changed': t('preset.changed', changes='{changes}'),
+    'changedState': t('preset.changed_state'),
+    'before': t('preset.changed_before'),
+    'after': t('preset.changed_after'),
+    'inPreset': t('preset.in_preset', value='{value}'),
+    'lengthFromText': t('preset.length_from_text', length='{length}'),
+    'update': t('preset.update'),
+    'saveAs': t('preset.save_as'),
+    'reset': t('preset.reset'),
+    'chosen': t('preset.chosen', name='{name}'),
+    'wasReset': t('preset.was_reset', name='{name}'),
+    'updated': t('preset.updated', name='{name}'),
+    'saved': t('preset.saved', name='{name}'),
+    'deleted': t('preset.deleted', name='{name}'),
+    'serviceMoved': t('preset.service_moved', **{'from': '{from}', 'to': '{to}'}),
+    'serviceReplaced': t('preset.service_replaced', fixed='{fixed}', used='{used}'),
+    'valueReplaced': t('preset.value_replaced', label='{label}', wanted='{wanted}', set='{set}'),
+    'stale': t('preset.stale', name='{name}'),
+    'applyAgain': t('preset.apply_again'),
+  },
+  'snippet': {
+    'new': t('snippet.new'),
+    'newTitle': t('snippet.new_title'),
+    'editTitle': t('snippet.edit_title'),
+    'saved': t('snippet.saved', name='{name}'),
+    'deleted': t('snippet.deleted', name='{name}'),
+    'removed': t('snippet.removed', name='{name}'),
+    'inBefore': t('snippet.in_before', name='{name}'),
+    'inAfter': t('snippet.in_after', name='{name}'),
+    'insertAnyway': t('snippet.insert_anyway'),
+    'oldInPrompt': t('snippet.old_in_prompt'),
+    'replaceInPrompt': t('snippet.replace_in_prompt'),
+  },
+} %}
+<script type="application/json" id="entry-texts">{{ entry_texts | tojson }}</script>

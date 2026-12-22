@@ -12,7 +12,7 @@
 {% set over_references_text = t('generate.over_no_frames') if not max_references else t('generate.over_frames', max='{max}', extra='{extra}') %}
 {% else %}
 {% set refs_empty = t('generate.refs_empty') %}
-{% set refs_hint = t('generate.mention_hint', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) %}
+{% set refs_hint = t('generate.mention_hint', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) if kind == 'video' else t('generate.refs_hint') %}
 {% if max_references == 1 %}
 {% set limit_text = t('generate.reference_limit_one') %}
 {% set over_references_text = t('generate.over_references_one', extra='{extra}') %}
@@ -40,6 +40,8 @@
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
      data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
+     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}"
+     {% if kind != 'video' %}data-prompt-placeholder="{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}"{% endif %}
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">
@@ -79,14 +81,16 @@
       <span class="chip-value">{{ service | service_label }}</span>
     </button>
     <div class="chip-panel" id="service-panel" hidden>
-      {% for key in offered_services %}<label><input type="radio" name="service" value="{{ key }}" data-label="{{ key | service_label }}" {{ refresh }} hx-vals='{"service_for": "{{ choice.model.group }}"}'{% if key == service %} checked{% endif %}{% if key not in usable_services and key != service %} disabled{% endif %}>{{ key | service_label }}{% if key in usable_services %}<small id="service-price-{{ key }}">…</small>{% else %}<small>{{ t('generate.service_off') }}</small>{% endif %}</label>
+      {% for key in offered_services %}<label><input type="radio" name="service" value="{{ key }}" data-label="{{ key | service_label }}" {{ refresh }} hx-vals='{"service_for": "{{ choice.model.group }}", "service_from": "hand"}'{% if key == service %} checked{% endif %}{% if key not in usable_services and key != service %} disabled{% endif %}>{{ key | service_label }}{% if key in usable_services %}<small id="service-price-{{ key }}">…</small>{% else %}<small>{{ t('generate.service_off') }}</small>{% endif %}</label>
       {% endfor %}
       <p class="chip-note">{{ t('generate.service_hint') }}</p>
     </div>
   </div>
   <input type="hidden" name="service_for" value="{{ values.service_for }}">
+  <input type="hidden" name="service_from" value="{{ values.service_from }}">
+  <input type="hidden" name="fixed_service" value="{{ values.fixed_service }}">
   {% for setting in caps.settings %}{% set label_key = 'generate.' ~ setting.name %}
-  <div class="chip" data-chip="{{ setting.name }}">
+  <div class="chip" data-chip="{{ setting.name }}" data-default="{{ setting.default }}">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="setting-{{ setting.name }}">
       <span class="chip-label">{{ t(label_key) }}</span>
       <span class="chip-value">{{ values[setting.name] }}</span>

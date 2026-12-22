@@ -459,7 +459,6 @@
   "files.no_image_selected": "Klipler referans olamaz. En az bir görsel seçin.",
   "generate.start": "Baş",
   "generate.end": "Son",
-  "generate.refs_called": "Aşağıdaki referansların adları {first}, {second}, …",
   "generate.prompt_before": "Prompt'tan önce",
   "generate.prompt_after": "Prompt'tan sonra",
   "generate.around_edit": "Düzenle, yalnızca bu iş için",

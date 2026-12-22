@@ -1,0 +1,11 @@
+{# part: "before" or "after"; the browser drops the first line break in a textarea #}
+{% set text = values['prompt_' ~ part] %}{% set omitted = values['omit_' ~ part] == '1' %}{% set label = t('generate.prompt_' ~ part) %}
+<div class="around is-{{ part }}{% if omitted %} is-omitted{% endif %}" id="around-{{ part }}"{% if not text %} hidden{% endif %}>
+  <b>{{ label }}</b>
+  <button type="button" class="line" aria-expanded="false" title="{{ t('generate.around_edit') }}">{{ text }}</button>
+  <textarea name="prompt_{{ part }}" rows="1" maxlength="{{ max_text_chars }}" aria-label="{{ label }}">
+{{ text }}</textarea>
+  <input type="hidden" name="omit_{{ part }}" value="{{ values['omit_' ~ part] }}">
+  <button type="button" class="omit" data-action="omit" title="{{ t('generate.omit_hint') }}">{{ t('generate.omit') }}</button>
+  <button type="button" class="omit" data-action="put-back">{{ t('generate.put_back') }}</button>
+</div>

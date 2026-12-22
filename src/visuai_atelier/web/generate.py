@@ -477,7 +477,7 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
 async def estimate(request: Request, name: str) -> HTMLResponse:
-    """The price at the chosen service, and per service for the service chip."""
+    """The price at the chosen service, and at each usable one for the service chip."""
     project_or_404(request, name)
     app = request.app
     form = await read_generation_form(request)
@@ -485,6 +485,8 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     _, model = resolve_model(values["provider"], values["model"], "video" if is_video(values) else "image")
     offered = services_with(model.family, model.variant)
     chosen = values["service"] if values["service"] in offered else offered[0]
+    usable = [service for service in offered if service in usable_services(app)]
+    asked = list(dict.fromkeys([chosen, *usable]))
 
     async def at_other(service: str):
         try:
@@ -493,11 +495,11 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
             return None, None
 
     results = await asyncio.gather(*(estimate_at(app, name, values, references, service) if service == chosen
-                                     else at_other(service) for service in offered))
-    prices = dict(zip(offered, results, strict=True))
+                                     else at_other(service) for service in asked))
+    prices = dict(zip(asked, results, strict=True))
     cost, size = prices[chosen]
     return render(request, "_price.html", cost=cost, size=size,
-                  service_costs={service: price for service, (price, _) in prices.items()})
+                  service_costs={service: prices[service][0] for service in usable})
 
 
 @router.post("/projects/{name}/generate", response_model=None)

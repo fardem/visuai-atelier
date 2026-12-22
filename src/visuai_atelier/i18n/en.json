@@ -459,7 +459,6 @@
   "files.no_image_selected": "Clips cannot be references. Select at least one image.",
   "generate.start": "Start",
   "generate.end": "End",
-  "generate.refs_called": "The references below are called {first}, {second}, …",
   "generate.prompt_before": "Before the prompt",
   "generate.prompt_after": "After the prompt",
   "generate.around_edit": "Edit, only for this job",

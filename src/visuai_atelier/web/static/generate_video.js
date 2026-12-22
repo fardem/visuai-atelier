@@ -1,4 +1,4 @@
-// Generate page in video mode: length (number, slider, from the prompt), what depends on the number of chosen
+// Generate page in video mode: length (number, slider, from the texts), what depends on the number of chosen
 // images (data-rules of #output-row), the H.265 note and the question before sending.
 (function () {
   "use strict";
@@ -6,9 +6,8 @@
   var HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0"'; // Main 10, which the services deliver
   var playsHevc = document.createElement("video").canPlayType(HEVC) !== "";
   var texts = JSON.parse(document.getElementById("generate-texts").textContent);
-  var BY_HAND = "data-length-by-hand"; // on the form: the length is chosen by hand; generate.js keeps it in the draft
-  var named = null; // seconds the prompt names (prompt_length.js)
-  var follows = false; // the length is the one the prompt names, and changes with the model's limits
+  var named = null; // seconds the texts name (prompt_length.js)
+  var follows = false; // the length is the one the texts name, and changes with the model's limits
 
   function row() {
     return document.getElementById("output-row");
@@ -44,18 +43,22 @@
     setLength(allowed(isNaN(wanted) ? 0 : wanted, Math.round));
   }
 
-  function form() {
-    return document.querySelector("form.job-card");
+  function byHand() {
+    return document.querySelector("form.job-card").elements.length_by_hand;
   }
 
-  // Reads the prompt; true when it names another length than before.
-  function readPrompt() {
+  // The prompt goes first, then the text after it, then the one before it; never the roles, whose times belong to the
+  // images. True when they name another length than before.
+  function readTexts() {
     var before = named;
-    named = window.promptLength(document.querySelector("textarea[data-autogrow]").value);
+    var around = window.promptCard.texts();
+    named = window.promptLength(document.getElementById("prompt").value) ||
+      (around.omitAfter ? null : window.promptLength(around.after)) ||
+      (around.omitBefore ? null : window.promptLength(around.before));
     return named !== before;
   }
 
-  function followPrompt() {
+  function followTexts() {
     if (follows) {
       setLength(allowed(named, Math.ceil));
     }
@@ -63,6 +66,11 @@
     var note = document.getElementById("length-note");
     note.hidden = named === null || named <= max;
     note.textContent = note.hidden ? "" : texts.overLength.replace("{length}", named).replace("{max}", max);
+  }
+
+  function follow() {
+    readTexts();
+    follows = named !== null && byHand().value !== "1";
   }
 
   function applyRules(restoring) {
@@ -79,14 +87,14 @@
     field.readOnly = fixed;
     range.hidden = fixed;
     fitLength();
-    readPrompt();
-    // A draft or an earlier job brings its own length, which follows the prompt only if it is the one named there.
-    // Before the draft is back, the field still shows another length.
-    if (!restoring) {
-      follows = named !== null && !form().hasAttribute(BY_HAND) &&
-        (follows || Number(field.value) === allowed(named, Math.ceil));
+    readTexts();
+    // A draft or an earlier job brings its own length, which follows the texts only if it is the one named there; else
+    // it counts as chosen by hand. Before the draft is back, the field still shows another length.
+    if (!restoring && !follows && named !== null) {
+      byHand().value = Number(field.value) === allowed(named, Math.ceil) && byHand().value !== "1" ? "" : "1";
+      follow();
     }
-    followPrompt();
+    followTexts();
     row().querySelector('[data-chip="aspect"]').hidden = !rules().aspect[Math.min(images, 1)];
   }
 
@@ -94,19 +102,42 @@
     var id = event.target.id;
     if (id === "duration" || id === "duration-range") {
       document.getElementById(id === "duration" ? "duration-range" : "duration").value = event.target.value;
-      form().setAttribute(BY_HAND, "");
+      byHand().value = "1";
       follows = false;
-    } else if (event.target.matches("textarea[data-autogrow]") && readPrompt()) {
-      var field = document.getElementById("duration");
-      var before = field.value;
-      form().removeAttribute(BY_HAND);
-      follows = named !== null;
-      followPrompt();
-      if (field.value !== before) {
-        field.dispatchEvent(new Event("change", { bubbles: true })); // the price is asked for again
-      }
     }
   });
+
+  // Other times in the texts end a length by hand; without any the length of the chosen preset counts again.
+  document.addEventListener("card:changed", function (event) {
+    if (!event.detail.user || (event.detail.what !== "prompt" && event.detail.what !== "texts") || !readTexts()) {
+      return;
+    }
+    var field = document.getElementById("duration");
+    var before = field.value;
+    var preset = window.atelierCard.chosen;
+    byHand().value = "";
+    follow();
+    if (named === null && preset && preset.duration) {
+      setLength(preset.duration);
+      fitLength();
+    }
+    followTexts();
+    if (field.value !== before) {
+      field.dispatchEvent(new Event("change", { bubbles: true })); // the price is asked for again
+    }
+  });
+
+  window.clipLength = {
+    follow: follow,
+    // A draft is put back: its length is compared with the texts once its values are there.
+    restart: function () {
+      follows = false;
+    },
+    // The length while it follows the texts, else null.
+    fromText: function () {
+      return follows ? Number(document.getElementById("duration").value) : null;
+    },
+  };
 
   // Capture phase: the corrected length has to be there before htmx asks for the price.
   document.addEventListener("change", function (event) {

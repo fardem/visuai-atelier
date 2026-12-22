@@ -1,18 +1,18 @@
-// Generate page: job card, library, uploads from the file explorer and a draft per project; handlers
-// sit on the document because htmx replaces #model-row, #output-row and #generate-main.
+// Generate page: job card, library, uploads from the file explorer and a draft per project; handlers sit on the document
+// because htmx replaces #model-row, #output-row and #generate-main. roles.js holds the roles of the references,
+// prompt_card.js the texts around the prompt, the counter and the height, entries.js presets and snippets.
 (function () {
   "use strict";
 
-  var HEIGHT_KEY = "atelier.promptHeight";
   var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
   var CARD_MIN_PX = 600; // as the default width in app.css; narrower, the model chip cuts the model name
   var LIBRARY_MIN_PX = 420; // two columns of library tiles
   var DRAFT_PREFIX = { image: "atelier.draft.", video: "atelier.videoDraft." };
   var SAVE_MS = 300; // the draft is written at most this often
-  var PROMPT_LINES = 12; // the prompt grows up to this many lines, then scrolls
   var HOLD_MS = 250; // a finger holds a reference this long before it can be dragged
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
+  var DRAG_EDGE = 28; // pixels: a reference dragged this close to the end of a scrolling row scrolls it
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
   var LIBRARY_DELAY_MS = 300; // the library filter asks the server this long after the last keystroke
 
@@ -20,12 +20,14 @@
   var ready = false; // false while a draft is being put back: no saving in between
   var saveTimer = null;
   var drag = null;
-  var lastHeight = null;
   var pendingFocus = null;
   var dropTimer = null;
   var innerDrag = false;
   var librarySeq = 0;
   var libraryTimer = null;
+  var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
+  var locked = false; // Generate waits for the values of a preset or a draft
+  var chosen = null; // the chosen preset: {id, version, duration}
 
   /* ---- Lookups ---- */
 
@@ -46,7 +48,7 @@
   }
 
   function promptField() {
-    return document.querySelector("textarea[data-autogrow]");
+    return document.getElementById("prompt");
   }
 
   function tiles() {
@@ -107,6 +109,11 @@
     }
   }
 
+  // For entries.js and generate_video.js; user: the user changed it, not a script.
+  function notify(what, user) {
+    document.dispatchEvent(new CustomEvent("card:changed", { detail: { what: what, user: user } }));
+  }
+
   function showNote(id, text) {
     var note = document.getElementById(id);
     if (note) {
@@ -117,10 +124,13 @@
 
   /* ---- Limits, numbers and the Generate button ---- */
 
-  // "Start" and "End" for a clip's frames, else the image's number.
+  // "Start" and "End" for a clip's frames, else the name the model knows the image by.
   function placeName(index) {
-    var frames = modelRow().getAttribute("data-frames") === "true";
-    return !frames ? String(index + 1) : index ? texts.end : texts.start;
+    var fields = modelRow();
+    if (fields.getAttribute("data-frames") === "true" && index < maximum()) {
+      return index ? texts.end : texts.start;
+    }
+    return window.promptText.mentionName(fields.getAttribute("data-mention"), index + 1);
   }
 
   // The chosen model's reference limit and texts onto the row and the library note.
@@ -142,7 +152,10 @@
     strip.classList.toggle("is-frames", frames);
     var add = strip.querySelector(".ref-add");
     add.querySelector("span").textContent = !frames ? texts.chooseFiles : tiles().length ? texts.endFrame : texts.startFrame;
-    add.hidden = frames && tiles().length >= maximum();
+    add.hidden = maximum() > 0 && tiles().length >= maximum();
+    if (fields.hasAttribute("data-prompt-placeholder")) {
+      promptField().placeholder = fields.getAttribute("data-prompt-placeholder");
+    }
   }
 
   // Only a button this script disabled is enabled again: without an API key it stays disabled.
@@ -182,18 +195,20 @@
     if (missingNote) {
       missingNote.hidden = !missing;
     }
-    var field = promptField();
     var maxPrompt = parseInt(fields.getAttribute("data-max-prompt"), 10);
-    var length = field ? Array.from(field.value).length : 0; // characters as the server counts them
-    var tooLong = !isNaN(maxPrompt) && length > maxPrompt;
+    var length = window.promptCard.lengths();
+    var tooLong = length.sent > maxPrompt;
+    var added = length.sent - length.typed;
+    var values = { length: grouped(length.sent), added: grouped(added), max: grouped(maxPrompt) };
     showNote("prompt-over",
-      tooLong ? fill(fields.getAttribute("data-over-prompt-text"), { length: length, max: maxPrompt }) : "");
+      tooLong ? fill(added ? texts.overSent : fields.getAttribute("data-over-prompt-text"), values) : "");
     var count = document.getElementById("prompt-count");
-    if (count && !isNaN(maxPrompt)) {
-      count.textContent = grouped(length) + " / " + grouped(maxPrompt);
-      count.classList.toggle("is-over", tooLong);
+    count.textContent = values.length + " / " + values.max;
+    count.classList.toggle("is-over", tooLong);
+    if (!document.getElementById("sent-panel").hidden) {
+      window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || missing || tooLong);
+    blockSubmit(extra > 0 || missing || tooLong || locked);
   }
 
   function showClear() {
@@ -239,10 +254,10 @@
       counter.textContent = list.length + "/" + max;
     }
     var strip = current.closest(".ref-strip");
-    if (strip) {
-      strip.classList.toggle("is-empty", list.length === 0);
-      strip.classList.toggle("no-references", max === 0);
-    }
+    strip.classList.toggle("is-empty", list.length === 0);
+    strip.classList.toggle("no-references", max === 0);
+    current.style.setProperty("--columns", Math.min(list.length, 5)); // so few tiles leave their room to .ref-add
+    window.cardRoles.draw(texts);
     showClear();
     checkLimits();
     document.dispatchEvent(new CustomEvent("references:changed", // generate_video.js, before the price is asked for
@@ -250,6 +265,8 @@
     if (setChanged && form()) {
       form().dispatchEvent(new Event("change", { bubbles: true }));
     }
+    window.promptCard.layout();
+    notify("references", setChanged === true && ready);
     scheduleSave();
   }
 
@@ -294,6 +311,7 @@
     tile.querySelector('input[name="references"]').value = path;
     tile.querySelector(".name").textContent = path;
     tile.querySelector("img").src = src || thumbUrl(path);
+    window.cardRoles.fillTile(tile);
     return tile;
   }
 
@@ -424,10 +442,9 @@
     ghost.classList.add("ref-ghost");
     ghost.removeAttribute("tabindex");
     ghost.setAttribute("aria-hidden", "true");
-    var field = ghost.querySelector('input[name="references"]');
-    if (field) {
-      field.remove();
-    }
+    Array.prototype.forEach.call(ghost.querySelectorAll("[name]"), function (field) {
+      field.removeAttribute("name");
+    });
     ghost.style.left = box.left + "px";
     ghost.style.top = box.top + "px";
     ghost.style.width = box.width + "px";
@@ -444,6 +461,19 @@
     follow();
   }
 
+  // The row scrolls while the pointer rests at its upper or lower end.
+  function scrollRow() {
+    clearTimeout(drag.scrollTimer);
+    var line = row().parentNode;
+    var box = line.getBoundingClientRect();
+    var step = drag.lastY < box.top + DRAG_EDGE ? -8 : drag.lastY > box.bottom - DRAG_EDGE ? 8 : 0;
+    var before = line.scrollTop;
+    line.scrollTop += step;
+    if (line.scrollTop !== before) {
+      drag.scrollTimer = setTimeout(follow, 16);
+    }
+  }
+
   function follow() {
     drag.ghost.style.transform = "translate(" + (drag.lastX - drag.x) + "px, " + (drag.lastY - drag.y) + "px)";
     var current = row();
@@ -454,6 +484,7 @@
     if (drag.lastY < area.top - 60 || drag.lastY > area.bottom + 60) {
       return; // far from the row: the reference keeps its place
     }
+    scrollRow();
     var nearest = null;
     var best = Infinity;
     tiles().forEach(function (tile) {
@@ -483,6 +514,7 @@
       return;
     }
     clearTimeout(drag.timer);
+    clearTimeout(drag.scrollTimer);
     if (drag.active) {
       drag.ghost.remove();
       drag.tile.classList.remove("dragging");
@@ -497,7 +529,7 @@
     var current = row();
     var tile = event.target.closest ? event.target.closest(".ref-tile") : null;
     if (drag || !current || !tile || tile.parentNode !== current || event.button !== 0 ||
-        event.target.closest("button")) {
+        event.target.closest("button, textarea")) {
       return;
     }
     drag = {
@@ -510,6 +542,7 @@
       lastY: event.clientY,
       active: false,
       timer: null,
+      scrollTimer: null,
     };
     if (drag.touch) {
       drag.timer = setTimeout(function () {
@@ -559,55 +592,46 @@
   }, { passive: false });
 
   document.addEventListener("contextmenu", function (event) {
-    if (drag && event.target.closest && event.target.closest(".ref-tile")) {
+    if (drag && event.target.closest && event.target.closest(".ref-tile") && !event.target.closest("textarea")) {
       event.preventDefault();
     }
   });
 
   /* ---- Prompt ---- */
 
-  function savedHeight() {
-    try {
-      return parseFloat(window.localStorage.getItem(HEIGHT_KEY)) || 0;
-    } catch (error) {
-      return 0;
-    }
-  }
-
-  function saveHeight(height) {
-    try {
-      window.localStorage.setItem(HEIGHT_KEY, String(Math.round(height)));
-    } catch (error) {
-      // private mode: the height is simply not remembered
-    }
-  }
-
-  // Grows with the text from its base height up to PROMPT_LINES lines; a height dragged by hand is the new base.
-  function grow(field) {
-    var style = window.getComputedStyle(field);
-    var base = savedHeight() || parseFloat(field.getAttribute("data-start-height"));
-    var frame = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + field.offsetHeight - field.clientHeight;
-    var cap = Math.max(base, PROMPT_LINES * (parseFloat(style.lineHeight) || 22) + frame);
-    field.style.height = "auto";
-    var wanted = field.scrollHeight + field.offsetHeight - field.clientHeight;
-    field.style.height = Math.min(Math.max(wanted, base), cap) + "px";
-    lastHeight = field.offsetHeight;
+  function textChanged() {
+    showClear();
+    checkLimits();
+    window.promptCard.layout();
+    scheduleSave();
   }
 
   document.addEventListener("input", function (event) {
-    if (event.target.matches && event.target.matches("textarea[data-autogrow]")) {
-      grow(event.target);
-      showClear();
-      checkLimits();
-      scheduleSave();
+    if (event.target === promptField()) {
+      textChanged();
+      notify("prompt", true);
     }
   });
 
-  document.addEventListener("pointerup", function () {
-    var field = promptField();
-    if (field && lastHeight !== null && Math.abs(field.offsetHeight - lastHeight) > 2) {
-      saveHeight(field.offsetHeight);
-      lastHeight = field.offsetHeight;
+  document.addEventListener("texts:changed", function (event) { // prompt_card.js
+    textChanged();
+    notify("texts", event.detail.user);
+  });
+
+  document.addEventListener("roles:changed", textChanged); // roles.js
+
+  // Before ui.js opens the panel.
+  document.addEventListener("click", function (event) {
+    if (event.target.closest(".count-chip > .chip-button")) {
+      window.promptCard.drawSent(texts.parts);
+      window.promptCard.placeSent();
+    }
+  }, true);
+
+  // A choice in a chip or a length by hand; a length set by generate_video.js is no choice of the user.
+  document.addEventListener("change", function (event) {
+    if (event.target.closest("#model-row, #output-row")) {
+      notify("values", event.isTrusted || event.target.type === "radio");
     }
   });
 
@@ -887,15 +911,16 @@
     }
   }
 
-  // The service is chosen anew from the settings each time, so the draft leaves it out.
-  var NOT_IN_DRAFT = ["service", "service_for", "estimated_cost"];
+  // The service comes from the settings or from the chosen preset (fixed_service) each time, so the draft leaves it out.
+  var NOT_IN_DRAFT = ["service", "service_for", "service_from"];
 
+  // The named values of both chip rows.
   function chipFields() {
     var fields = {};
     ["model-row", "output-row"].forEach(function (id) {
       var part = document.getElementById(id);
       Array.prototype.forEach.call(part ? part.querySelectorAll("input[name]") : [], function (input) {
-        if (NOT_IN_DRAFT.indexOf(input.name) < 0 && (input.type !== "radio" || input.checked)) {
+        if (input.name !== "estimated_cost" && (input.type !== "radio" || input.checked)) {
           fields[input.name] = input.value;
         }
       });
@@ -903,17 +928,34 @@
     return fields;
   }
 
+  function lengthByHand() {
+    var field = form().elements.length_by_hand; // clips only
+    return !!field && field.value === "1";
+  }
+
+  function setLengthByHand(on) {
+    if (window.clipLength) {
+      form().elements.length_by_hand.value = on ? "1" : "";
+      window.clipLength.follow();
+    }
+  }
+
   function currentDraft() {
-    var field = promptField();
-    return {
-      prompt: field ? field.value : "",
+    var fields = chipFields();
+    NOT_IN_DRAFT.forEach(function (name) {
+      delete fields[name];
+    });
+    return Object.assign({
+      prompt: promptField().value,
       references: tiles().map(function (tile) {
         return tile.getAttribute("data-path");
       }),
-      fields: chipFields(),
+      fields: fields,
       folder: checkedValue("library-folder"),
-      lengthByHand: form().hasAttribute("data-length-by-hand"), // generate_video.js
-    };
+      lengthByHand: lengthByHand(),
+      texts: window.promptCard.texts(),
+      chosen: chosen,
+    }, window.cardRoles.draft());
   }
 
   function saveNow() {
@@ -930,24 +972,73 @@
     }
   }
 
-  // Prompt, references and library folder at once; the chip values come from the server, which
-  // corrects a model that is gone or values outside its limits.
   function applyContent(draft) {
-    var field = promptField();
-    field.value = typeof draft.prompt === "string" ? draft.prompt : "";
-    form().toggleAttribute("data-length-by-hand", draft.lengthByHand === true);
-    grow(field);
+    promptField().value = typeof draft.prompt === "string" ? draft.prompt : "";
+    window.cardRoles.takeDraft(draft);
     setReferences(Array.isArray(draft.references) ? draft.references : []);
+    window.cardRoles.fillFromDraft(draft);
+  }
+
+  // Prompt, references, roles, texts and library folder at once; the chip values come from the server, which
+  // corrects a model that is gone or values outside its limits.
+  function applyDraft(draft) {
+    ready = false;
+    locked = true; // until the values of the draft are there
+    lockRows();
+    applyContent(draft);
+    window.cardRoles.setSwitch(draft.sendRoles !== false);
+    window.promptCard.setTexts(draft.texts && typeof draft.texts === "object" ? draft.texts : {});
+    setLengthByHand(draft.lengthByHand === true);
+    if (window.clipLength) {
+      window.clipLength.restart();
+    }
+    chosen = draft.chosen && typeof draft.chosen === "object" ? draft.chosen : null;
     if (typeof draft.folder === "string") {
       setFolder(draft.folder);
     }
+    refresh(false);
+    return loadRows(draft.fields && typeof draft.fields === "object" ? draft.fields : {}).then(function (loaded) {
+      ready = true;
+      locked = false;
+      lockRows();
+      verifyTiles();
+      refresh(!loaded); // rows from the server load their price themselves
+      saveNow();
+      notify("draft", false);
+    });
   }
 
-  function applyDraft(draft) {
-    ready = false;
-    applyContent(draft);
+  /* ---- Chip rows from the server ---- */
+
+  // Puts both rows of an answer into the card. What depends on them is set before htmx gets to know them, because the
+  // price is asked for at that moment.
+  function swapRows(html) {
+    var part = document.createElement("template");
+    part.innerHTML = html;
+    var rows = ["model-row", "output-row"].map(function (id) {
+      var next = part.content.getElementById(id);
+      next.removeAttribute("hx-swap-oob");
+      document.getElementById(id).replaceWith(next);
+      return next;
+    });
+    window.promptCard.start();
     refresh(false);
-    var fields = draft.fields && typeof draft.fields === "object" ? draft.fields : {};
+    rows.forEach(function (next) {
+      htmx.process(next);
+    });
+    lockRows();
+    notify("rows", false);
+  }
+
+  function abortRows() {
+    rowsSeq += 1;
+    htmx.trigger(modelRow(), "htmx:abort"); // a request of a chip, hx-sync="#model-row:replace"
+  }
+
+  // Resolves to false when the server gave no rows; before() runs right before they are put in.
+  function loadRows(fields, before) {
+    abortRows();
+    var seq = rowsSeq;
     var query = new URLSearchParams();
     Object.keys(fields).forEach(function (key) {
       if (typeof fields[key] === "string") {
@@ -955,21 +1046,117 @@
       }
     });
     var source = modelRow().querySelector("[hx-get]");
-    // a swapped image row loads its price itself; after a failed request refresh(true) asks again
-    return htmx.ajax("GET", source.getAttribute("hx-get") + "?" + query.toString(),
-      { target: "#model-row", swap: "outerHTML" })
-      .then(function () {
-        return false;
+    return fetch(source.getAttribute("hx-get") + "?" + query.toString(), { credentials: "same-origin" })
+      .then(function (response) {
+        return response.ok ? response.text() : null;
       }, function () {
-        return true;
+        return null;
       })
-      .then(function (failed) {
-        ready = true;
-        verifyTiles();
-        refresh(failed);
-        saveNow();
+      .then(function (html) {
+        if (html === null || seq !== rowsSeq) {
+          return false;
+        }
+        if (before) {
+          before();
+        }
+        swapRows(html);
+        return true;
       });
   }
+
+  function lockRows() {
+    [modelRow(), document.getElementById("output-row")].forEach(function (part) {
+      part.inert = locked;
+    });
+    checkLimits();
+  }
+
+  /* ---- For entries.js ---- */
+
+  function valuesForPreset() {
+    var defaults = {};
+    var hidden = Array.prototype.map.call(document.querySelectorAll("#output-row [data-chip][hidden]"), function (chip) {
+      return chip.getAttribute("data-chip");
+    });
+    if (!document.querySelector('#model-row input[type="radio"][name="channel"]')) {
+      hidden.push("channel");
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("#model-row [data-default]"), function (chip) {
+      defaults[chip.getAttribute("data-chip")] = chip.getAttribute("data-default");
+    });
+    var fields = modelRow();
+    return {
+      fields: chipFields(),
+      firstChannel: fields.getAttribute("data-first-channel"),
+      defaults: defaults,
+      hidden: hidden,
+      texts: window.promptCard.texts(),
+      lengthFromText: window.clipLength ? window.clipLength.fromText() : null,
+      group: fields.getAttribute("data-group"),
+      usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
+      offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
+        return radio.value;
+      }),
+    };
+  }
+
+  function choose(entry) {
+    chosen = entry ? { id: entry.id, version: entry.version, duration: entry.values.duration || "" } : null;
+    scheduleSave();
+  }
+
+  function snapshot() {
+    return { fields: chipFields(), texts: window.promptCard.texts(), chosen: chosen, lengthByHand: lengthByHand() };
+  }
+
+  function restoreSnapshot(old) {
+    return loadRows(old.fields, function () {
+      window.promptCard.setTexts(old.texts);
+      chosen = old.chosen;
+      setLengthByHand(old.lengthByHand);
+    });
+  }
+
+  window.atelierCard = {
+    get kind() {
+      return form().getAttribute("data-kind");
+    },
+    get project() {
+      return form().getAttribute("data-project");
+    },
+    get chosen() {
+      return chosen;
+    },
+    references: function () {
+      return tiles().length;
+    },
+    fields: chipFields,
+    form: valuesForPreset,
+    snapshot: snapshot,
+    restore: restoreSnapshot,
+    swap: swapRows,
+    abort: abortRows,
+    lock: function (on) {
+      locked = on;
+      lockRows();
+    },
+    texts: window.promptCard.texts,
+    setTexts: window.promptCard.setTexts,
+    lengthByHand: setLengthByHand,
+    choose: choose,
+    // The service a deleted preset has set stays, as one chosen by hand.
+    keepService: function () {
+      var fields = form().elements;
+      if (fields.fixed_service.value) {
+        fields.fixed_service.value = "";
+        fields.service_for.value = modelRow().getAttribute("data-group");
+        fields.service_from.value = "hand";
+      }
+    },
+    save: saveNow,
+  };
+
+  /* ---- Opening the page ---- */
 
   // ?ref= (any number) joins the row after the draft; these and ?from=, ?start=, ?tier= then leave the address,
   // so that a reload shows the draft.
@@ -1028,12 +1215,13 @@
       return;
     }
     var old = currentDraft();
-    applyContent({ prompt: "", references: [] });
+    applyContent({}); // the roles typed go too, the texts around the prompt stay like the chips
     refresh(true);
     saveNow();
     promptField().focus();
     toast(texts.cleared, { action: { label: texts.undo, onClick: function () {
       applyContent(old);
+      window.cardRoles.setSwitch(old.sendRoles);
       verifyTiles();
       refresh(true);
     } } });
@@ -1121,8 +1309,12 @@
       return;
     }
     var tile = tileFor(event.detail.old);
+    var role = tile ? tile.querySelector(".role").value : "";
+    window.cardRoles.renamed(event.detail.old, event.detail.path);
     if (tile) {
-      tile.replaceWith(newTile(event.detail.path));
+      var next = newTile(event.detail.path);
+      next.querySelector(".role").value = role;
+      tile.replaceWith(next);
       refresh(true);
     }
     reloadLibrary();
@@ -1293,11 +1485,7 @@
   /* ---- Start ---- */
 
   function init() {
-    var field = promptField();
-    if (field && !field.getAttribute("data-start-height")) {
-      field.setAttribute("data-start-height", String(field.offsetHeight));
-      grow(field);
-    }
+    window.promptCard.start();
     verifyTiles();
     refresh(false);
   }
@@ -1306,15 +1494,17 @@
     var source = document.getElementById("generate-texts");
     texts = source ? JSON.parse(source.textContent) : {};
     if (form()) {
+      window.cardRoles.start();
       init();
       restore();
       restoreShare();
     }
   });
 
-  document.addEventListener("htmx:load", function () {
-    if (form()) {
+  document.addEventListener("htmx:load", function (event) {
+    if (event.target.matches("#generate-main, #model-row, #output-row")) {
       init();
+      notify("rows", false);
     }
   });
 })();
