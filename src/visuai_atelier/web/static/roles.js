@@ -87,15 +87,16 @@
     });
   }
 
-  // The role an image had in the draft goes before the one remembered since.
-  function fillFromDraft(old) {
+  // The role an image had in the draft goes before the one remembered since. newer: the draft was written elsewhere
+  // after this page was opened, so its roles are also the ones to remember.
+  function fillFromDraft(old, newer) {
     var texts = old.roles && typeof old.roles === "object" ? old.roles : {};
     tiles().forEach(function (tile) {
       var key = path(tile);
       if (typeof texts[key] === "string") {
         field(tile).value = texts[key];
-        if (!(key in typed) && !(key in remembered)) {
-          remembered[key] = texts[key]; // sent from another device since this page was opened
+        if (newer && !(key in typed)) {
+          remembered[key] = texts[key];
         }
       }
     });

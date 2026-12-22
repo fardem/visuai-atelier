@@ -248,9 +248,25 @@
 
   // Folders and typed names outlast Undo, Open job and Back in this tab.
   var KEPT = "atelier.inbox." + inbox.getAttribute("data-suggest");
+  var kept = {}; // also of tiles that are gone: Undo brings them back
+
+  function keep() {
+    var set = function (key, value, typed) {
+      if (typed) {
+        kept[key] = value;
+      } else {
+        delete kept[key];
+      }
+    };
+    each(inbox.querySelectorAll(".inbox-folder input"), function (field) {
+      set(field.id, field.value, field.value !== field.defaultValue);
+    });
+    each(inbox.querySelectorAll(".tile"), function (tile) {
+      set(tile.getAttribute("data-result"), nameField(tile).value, !isSuggested(nameField(tile)));
+    });
+  }
 
   function putBack() {
-    var kept = {};
     try {
       kept = JSON.parse(window.sessionStorage.getItem(KEPT)) || {};
     } catch (error) {
@@ -274,17 +290,7 @@
   }
 
   window.addEventListener("pagehide", function () {
-    var kept = {};
-    each(inbox.querySelectorAll(".inbox-folder input"), function (field) {
-      if (field.value !== field.defaultValue) {
-        kept[field.id] = field.value;
-      }
-    });
-    each(inbox.querySelectorAll(".tile"), function (tile) {
-      if (!isSuggested(nameField(tile))) {
-        kept[tile.getAttribute("data-result")] = nameField(tile).value;
-      }
-    });
+    keep();
     try {
       window.sessionStorage.setItem(KEPT, JSON.stringify(kept));
     } catch (error) {
@@ -376,6 +382,7 @@
     var done = status >= 200 && status <= 299;
     var next = done && isShown(form);
     if (done && tile) {
+      keep();
       tile.remove();
       countDown();
       tidy();

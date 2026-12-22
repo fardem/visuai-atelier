@@ -124,7 +124,9 @@ def toast(request: Request, status_code: int, text_key: str, error: bool = False
 
 @router.get("/projects/{name}/inbox", response_class=HTMLResponse)
 def inbox(request: Request, name: str) -> HTMLResponse:
-    return inbox_page(request, name)
+    response = inbox_page(request, name)
+    response.headers["Cache-Control"] = "no-store"  # Back would show images again that inbox.js has removed
+    return response
 
 
 @router.get("/projects/{name}/suggest")

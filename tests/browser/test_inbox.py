@@ -364,6 +364,38 @@ def test_the_number_in_the_navigation_follows(page, film):
     expect(badge).to_be_hidden()
 
 
+@pytest.mark.parametrize("how", ["tile", "selection"])
+def test_folder_and_typed_name_come_back_with_the_last_image_of_a_job(page, film, how):
+    page.goto("/projects/Film/inbox")
+    folder(page).fill("Images")
+    name_of(page, "r1").fill("pier_v5.png")
+    if how == "tile":
+        for result in ("r2", "r3", "r1"):
+            tile = page.locator(f".tile[data-result={result}]")
+            tile.hover()
+            tile.get_by_role("button", name="Discard").click()
+            expect(tile).to_have_count(0)
+        toast(page, "Discarded").last.get_by_role("button", name="Undo").click()
+    else:
+        for box in page.locator(".tile [name=ids]").all():
+            box.check(force=True)
+        page.locator("#discard-form").get_by_role("button", name="Discard").click()
+        page.locator(".notice").get_by_role("button", name="Undo").click()
+    expect(name_of(page, "r1")).to_have_value("pier_v5.png")
+    expect(folder(page)).to_have_value("Images")
+
+
+def test_back_does_not_bring_a_saved_image_back(page, film):
+    page.goto("/projects/Film/inbox")
+    save(page, "r1")
+    expect(name_of(page, "r2")).to_have_value("boat_v3.png")
+    page.get_by_role("link", name="Open job").click()
+    page.wait_for_url("**/jobs/**")
+    page.go_back()
+    expect(page.locator(".tile")).to_have_count(2)
+    expect(page.locator(".inbox-count").first).to_have_text("2")
+
+
 def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
     page.goto("/projects/Film/inbox")
     folder(page).fill("Images")

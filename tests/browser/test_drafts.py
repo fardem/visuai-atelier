@@ -719,6 +719,63 @@ def test_a_role_from_the_pc_comes_back_with_its_image_on_the_phone(page, phone):
     expect(role).to_have_value("red boat")
 
 
+def send_with_role(page: Page, role: str) -> None:
+    page.locator(".ref-tile .role").fill(role)
+    page.get_by_role("button", name="Generate").click()
+    page.wait_for_function("atelierCard.draft().typedRoles.length === 0")
+    page.wait_for_timeout(SAVED_MS)
+
+
+@pytest.mark.parametrize("role", ["blue boat", ""])
+def test_the_newer_role_of_the_pc_counts_on_the_phone(page, phone, role):
+    open_page(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    prompt(page).fill("Night.")
+    send_with_role(page, "red boat")
+    open_page(phone)
+    field = phone.locator(".ref-tile .role")
+    expect(field).to_have_value("red boat")
+    send_with_role(page, role)
+    come_back(phone)
+    expect(field).to_have_value(role)
+    phone.wait_for_function("!atelierCard.loading")
+    phone.locator("[data-action=clear-draft]").click()
+    phone.locator(".tile.pick[data-path='References/a.png']").click()
+    expect(field).to_have_value(role)
+
+
+def test_a_role_forgotten_since_does_not_come_back_from_an_old_draft(page, studio):
+    open_page(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    prompt(page).fill("Night.")
+    send_with_role(page, "red boat")
+    with studio.app.state.db.connect() as conn:
+        conn.execute("DELETE FROM reference_roles")
+    page.reload()
+    ready(page)
+    page.locator("[data-action=clear-draft]").click()
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    expect(page.locator(".ref-tile .role")).to_have_value("")
+
+
+def test_the_service_of_a_repeated_job_stays_when_a_newer_version_is_loaded(page, phone):
+    open_page(page)
+    pick_service(page, "kie.ai")
+    prompt(page).fill("One.")
+    page.get_by_role("button", name="Generate").click()
+    link = page.locator(".toast", has_text="Job started").get_by_role("link").get_attribute("href")
+    page.goto(f"/projects/Film/generate?from={link.rsplit('/', 1)[1]}")
+    ready(page)
+    page.wait_for_timeout(SAVED_MS)
+    open_page(phone)
+    prompt(phone).fill("Night.")
+    expect_stored(phone, "Night.")
+    come_back(page)
+    expect(prompt(page)).to_have_value("Night.")
+    page.wait_for_function("!atelierCard.loading")
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("kie.ai")
+
+
 # --- two tabs, Clear, an earlier job, an earlier version -----------------------------------------
 
 

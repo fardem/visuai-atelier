@@ -1051,15 +1051,15 @@
     }
   }
 
-  function applyContent(draft) {
+  function applyContent(draft, newer) {
     promptField().value = typeof draft.prompt === "string" ? draft.prompt : "";
     window.cardRoles.takeDraft(draft);
     setReferences(Array.isArray(draft.references) ? draft.references : []);
-    window.cardRoles.fillFromDraft(draft);
+    window.cardRoles.fillFromDraft(draft, newer);
   }
 
-  // Adds what the draft leaves out: the service of `old`, the chips it was written with, else one chosen by hand on
-  // this page. A preset in the draft that has another service goes first.
+  // Adds what the draft leaves out: the service of the chips `old`, else one chosen by hand on this page. A preset in
+  // the draft that has another service goes first.
   function withService(fields, old) {
     var now = old || chipFields();
     if ((old ? !old.service_from : now.service_from !== "hand") || (fields.fixed_service || "") !== now.fixed_service) {
@@ -1073,12 +1073,13 @@
 
   // Prompt, references, roles, texts and library folder at once; the chip values come from the server, which
   // corrects a model that is gone or values outside its limits. stored: the server has this draft; nothing is sent
-  // unless the user changes something. old: see withService.
+  // unless the user changes something. old: the chips whose service stays.
   function applyDraft(draft, stored, old) {
+    var newer = stored && ready; // not the draft that the page opens with
     ready = false;
     locked = true; // until the values of the draft are there
     lockRows();
-    applyContent(draft);
+    applyContent(draft, newer);
     window.cardRoles.setSwitch(draft.sendRoles !== false);
     window.promptCard.setTexts(draft.texts && typeof draft.texts === "object" ? draft.texts : {});
     setLengthByHand(draft.lengthByHand === true);

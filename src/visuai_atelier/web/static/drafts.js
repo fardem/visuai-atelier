@@ -244,7 +244,7 @@
     onlyOwnChanges();
     dropMessage();
     var fields = card.fields(); // with the service, which the draft leaves out
-    card.show(stored.draft, true);
+    card.show(stored.draft, true, fields);
     if (mine) {
       var undo = function () {
         card.show(mine, false, fields);
