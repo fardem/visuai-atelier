@@ -8,6 +8,7 @@ from visuai_atelier import __version__
 from visuai_atelier.fileops import list_trash
 from visuai_atelier.web.deps import file_size
 
+from .conftest import make_clip
 from .test_generate_web import JSON, form, generate, png_bytes, wait_final, web  # noqa: F401
 
 
@@ -34,6 +35,25 @@ def test_details_of_an_upload_have_no_job_link(web):
     assert "?from=" not in response.text
     assert "16 × 16" in response.text
     assert 'data-use-reference="References/sheet.png"' in response.text
+
+
+@pytest.mark.parametrize("lang,label,this,last", [
+    ("en", "Save:", ("Save this frame", "This frame"), ("Save last frame", "Last frame")),
+    ("de", "Frame speichern:", ("Diesen Frame speichern", "Diesen"), ("Letzten Frame speichern", "Letzten")),
+    ("tr", "Kaydet:", ("Bu kareyi kaydet", "Bu kare"), ("Son kareyi kaydet", "Son kare"))])
+def test_the_buttons_that_save_a_frame(web, lang, label, this, last):
+    make_clip(web.project / "Shots" / "S01.mp4", size=(1440, 1080), frames=2)
+    web.client.post("/language", data={"lang": lang})
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert f">{label}</span>" in panel
+    assert re.findall(r'data-frame-save="\w+" aria-label="([^"]+)">([^<]+)<', panel) == [this, last]
+
+
+def test_a_small_clip_has_the_counter_but_no_buttons_to_save(web):
+    make_clip(web.project / "Shots" / "S01.mp4", size=(1280, 720), frames=2)
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert panel.count("data-frame-step") == 2 and "clip-time" in panel
+    assert "data-frame-save" not in panel and "Save:" not in panel and "Frames can be saved from 1080p on." in panel
 
 
 @pytest.mark.parametrize("path", ["../x.png", "_meta/a.json", "_meta/a.png", "References/../../x.png",
