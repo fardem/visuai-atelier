@@ -502,15 +502,15 @@ def test_every_kind_of_finding_has_a_line(web, reapi, kie):
     assert "No longer offered: veo3.1-fast" in text
     assert f"Changed fields of {MODEL}: quality" in text and f"New optional fields of {MODEL}: seed" in text
     text = card(web)
-    assert "Price taken over: qwen3, $0.0450 instead of $0.0400" in text
-    assert "Price not taken over: nano-banana-2-lite, 1k, $0.0400 in the app, $0.0475 at kie.ai" in text
-    assert "z-image, $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
+    assert "qwen3: $0.0450 instead of $0.0400, taken over" in text
+    assert "nano-banana-2-lite, 1k: $0.0400 in the app, $0.0475 at kie.ai, not taken over" in text
+    assert "z-image: $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
 
 
 def test_prices_that_differ_by_a_hundredth_of_a_credit_look_different(web, kie):
     kie.found = [Difference("seedream 5 Flash, text to image, 1K", 3.24, 3.23, True, 3.23, "seedream/5-flash")]
     web.app.state.service_check.run("kie")
-    assert "1K, $0.016150 instead of $0.016200" in card(web)
+    assert "1K: $0.016150 instead of $0.016200" in card(web)
 
 
 def test_generate_warns_of_a_model_that_changed_or_is_gone(web, settings, reapi):
@@ -560,7 +560,7 @@ def test_a_price_taken_over_counts_for_the_next_estimate(settings, clock):
         assert "≈ $0.040" in estimate()
         app.state.service_check.run("kie")
         assert "≈ $0.050" in estimate()
-        assert "Price taken over: nano-banana-2-lite, 1k, $0.0250 instead of $0.0200" in card(client)
+        assert "nano-banana-2-lite, 1k: $0.0250 instead of $0.0200, taken over" in card(client)
 
 
 def test_mark_as_read_removes_the_notice_and_the_mark(web, kie):
