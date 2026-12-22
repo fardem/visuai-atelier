@@ -1,0 +1,27 @@
+{% set check = card.check %}
+<div class="service-check">
+  <h4 class="form-label">{{ t('settings.check.title') }}</h4>
+  {% if check.error %}<p>{{ t('settings.check.failed', date=check.tried_at[:10], error=check.error) }}</p>{% endif %}
+  {% if not check.error or check.checked_at %}
+  <p>
+    {% if check.unread %}{{ t('settings.check.found', date=check.checked_at[:10], service=card.label) }}
+    {% elif check.checked_at %}{{ t('settings.check.none', date=check.checked_at[:10]) }}
+    {% else %}{{ t('settings.check.never') }}{% endif %}
+  </p>
+  {% endif %}
+  {% if check.unread %}
+  <div class="notice">
+    <ul>
+      {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
+      {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
+      {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
+      {% for name, ours, theirs in check.prices %}<li>{{ t('settings.check.price', name=name, ours=ours | usd(4), theirs=theirs | usd(4) if theirs is not none else '–', service=card.label) }}</li>{% endfor %}
+      {% for name in check.unlisted %}<li>{{ t('settings.check.unlisted', name=name) }}</li>{% endfor %}
+    </ul>
+    <form class="undo" method="post" action="/settings/services/{{ card.key }}/check/read">
+      <input type="hidden" name="checked_at" value="{{ check.checked_at }}">
+      <button type="submit" class="btn">{{ t('settings.check.read') }}</button>
+    </form>
+  </div>
+  {% endif %}
+</div>

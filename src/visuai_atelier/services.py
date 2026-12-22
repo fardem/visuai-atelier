@@ -167,6 +167,11 @@ def validate_key(key: str) -> str:
     return key
 
 
+def without_key(text: str, api_key: str) -> str:
+    """`text` of a service for the page or the log: it may quote the key."""
+    return text.replace(api_key, "••••") if api_key else text
+
+
 URL_ERROR_KEY = "settings.service.error.url"
 _NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")

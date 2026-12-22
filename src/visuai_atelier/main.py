@@ -24,15 +24,17 @@ from .maintenance import housekeeping
 from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .reapi.settings import import_reapi_from_env
+from .service_check import ServiceCheck
 from .users import UserStore
 from .web import (auth, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
                   webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
-from .web.generate import run_in_worker
+from .web.generate import run_in_worker, usable_services
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
+SERVICE_CHECK_INTERVAL_SECONDS = 600  # how often a check is looked for that is due
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -54,6 +56,16 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
             logger.exception("housekeeping failed")
+
+
+async def service_check_loop(check: ServiceCheck) -> None:
+    """Run the daily checks that are due, until cancelled."""
+    while True:
+        await asyncio.sleep(SERVICE_CHECK_INTERVAL_SECONDS)
+        try:
+            await asyncio.to_thread(check.run_due)
+        except Exception:
+            logger.exception("service check failed")
 
 
 def create_app(
@@ -97,6 +109,7 @@ def create_app(
             logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
+        checker = asyncio.create_task(service_check_loop(app.state.service_check))
         workers: set[asyncio.Future] = app.state.workers
         for key, client in jobs.clients.items():
             if client is not None:
@@ -104,11 +117,12 @@ def create_app(
         try:
             yield
         finally:
-            for task in (purger, keeper):
+            for task in (purger, keeper, checker):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
             jobs.stop()  # running jobs stop polling and are resumed at the next start
+            app.state.service_check.stop()
             if workers:
                 await asyncio.wait(workers, timeout=10)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
@@ -138,6 +152,7 @@ def create_app(
     app.state.code_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
     app.state.accounts = {key: account for key, (_, account) in connected.items()}
+    app.state.service_check = ServiceCheck(db, clock, app.state.accounts, lambda: usable_services(app))
     app.state.factories = factories
     # An RLock: connections.py apply_config takes it again inside web/settings_page.py _save_and_apply.
     app.state.service_lock = threading.RLock()
