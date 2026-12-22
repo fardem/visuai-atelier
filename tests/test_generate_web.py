@@ -28,7 +28,7 @@ from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
-from .conftest import make_settings, signed_in
+from .conftest import make_clip, make_settings, signed_in
 from .fake_models import use_no_reference_model, use_small_model
 from .test_jobs import CDN, FakeClient
 
@@ -492,6 +492,13 @@ def test_json_upload_refuses_non_image(web):
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
 
 
+def test_the_library_takes_no_clips(web, tmp_path):
+    clip = make_clip(tmp_path / "S01.mp4").read_bytes()
+    response = web.client.post("/projects/Film/references", files=[("files", ("S01.mp4", clip, "video/mp4"))], headers=JSON)
+    assert response.status_code == 400 and "S01.mp4 is not a PNG, JPEG or WebP image." in response.json()["error"]
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
+
+
 def test_json_upload_error_is_translated(web):
     web.client.post("/language", data={"lang": "de"})
     files = [("files", ("evil.png", b"<script>", "image/png"))]
@@ -693,7 +700,7 @@ def test_job_results_open_the_lightbox(web):
         assert f'data-details="/projects/Film/details?path={inbox}&amp;from=job"' in link
         assert f'data-delete="/results/{result["id"]}/discard"' in link
         assert 'data-restore="/projects/Film/trash/restore"' in link
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     link = lightbox_link(web.client.get(f"/jobs/{job_id}").text, job_id)
     assert 'data-src="/files/Film/Images/F1_v1.png"' in link
     assert 'data-delete="/projects/Film/images/delete"' in link
@@ -717,28 +724,37 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    (web.project / "References" / "F1_v1.png").write_bytes(png_bytes())
-    web.app.state.db.set_setting("ui.last_asset_id", "F1")
-    page = web.client.get("/projects/Film/inbox").text
-    assert 'name="asset_id" value="F1"' in page
-    assert 'name="filename" value="F1_v2.png"' in page
+    assert 'name="filename" value="" title="" placeholder="name_v1.png"' in web.client.get("/projects/Film/inbox").text
+    (web.project / "References" / "boat_v1.png").write_bytes(png_bytes())
+    web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
+    assert 'name="filename" value="boat_v2.png" title="boat_v2.png"' in web.client.get("/projects/Film/inbox").text
 
 
 def test_suggest_endpoint(web):
-    (web.project / "Images" / "F1-K1_v1.png").write_bytes(png_bytes())
-    response = web.client.get("/projects/Film/suggest", params={"asset_id": "F1-K1", "target": "Images"})
-    assert 'value="F1-K1_v2.png"' in response.text
-    bad = web.client.get("/projects/Film/suggest", params={"asset_id": "a/b", "target": "Images"})
-    assert bad.status_code == 200 and 'value=""' in bad.text
+    def name(**params) -> str:
+        response = web.client.get("/projects/Film/suggest", params=params)
+        assert response.status_code == 200 and list(response.json()) == ["name"]
+        return response.json()["name"]
+
+    assert name(target="Images") == ""
+    (web.project / "Images" / "boat_v1.png").write_bytes(png_bytes())
+    (web.project / "Images" / "pier_v4.png").write_bytes(png_bytes())
+    web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
+    assert name(target="Images") == "boat_v2.png"
+    assert name(target="Shots", extension="mp4") == "boat_v1.mp4"
+    assert name(target="Images", like="pier_v4.png") == "pier_v5.png"
+    assert name(target="Images", extension="exe") == "boat_v2.png"
+    assert name(target="../Other") == ""
+    assert web.client.get("/projects/Nope/suggest", params={"target": "Images"}).status_code == 404
 
 
 def test_save_route_moves_file(web):
     result = completed_result(web)
     response = web.client.post(f"/results/{result['id']}/save",
-                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
+                               data={"target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
     assert response.status_code == 303
     assert (web.project / "Images" / "F1_v1.png").is_file()
-    assert web.app.state.db.get_setting("ui.last_asset_id") == "F1"
+    assert web.app.state.db.get_setting("ui.last_name.Film") == "F1_v1.png"
     assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
 
 
@@ -766,7 +782,7 @@ def test_download_label_translated(web, lang, label):
 
 def test_job_status_page_hides_moved_results(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     create_project(web.settings, "Other")
     assert "Images/F1_v1.png" in web.client.get(f"/jobs/{result['job_id']}/status").text
     response = web.client.post("/projects/Film/gallery/move", follow_redirects=False, data={
@@ -778,7 +794,7 @@ def test_job_status_page_hides_moved_results(web):
 
 def test_job_status_page_hides_deleted_results(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     response = web.client.post("/projects/Film/gallery/delete", follow_redirects=False,
                                data={"path": "Images", "names": ["F1_v1.png"]})
     assert response.status_code == 303
@@ -787,7 +803,7 @@ def test_job_status_page_hides_deleted_results(web):
 
 def test_job_status_page_shows_result_again_after_moving_back(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     create_project(web.settings, "Other")
     for source, target in (("Film", "Other"), ("Other", "Film")):
         web.client.post(f"/projects/{source}/gallery/move", data={
@@ -803,7 +819,7 @@ def test_save_file_system_error_is_explained(web, monkeypatch):
 
     monkeypatch.setattr("visuai_atelier.web.inbox.save_result", refused)
     response = web.client.post(f"/results/{result['id']}/save",
-                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+                               data={"target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 500
     assert "The file system refused the change" in response.text
 
@@ -821,14 +837,14 @@ def test_reference_upload_without_length_has_its_own_message(web):
 def test_save_route_existing_name_shows_error(web):
     result = completed_result(web)
     (web.project / "Images" / "F1_v1.png").write_bytes(b"keep")
-    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    response = web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 409
     assert (web.project / "Images" / "F1_v1.png").read_bytes() == b"keep"
 
 
 def test_save_route_invalid_target(web):
     result = completed_result(web)
-    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "../x", "filename": "F1_v1.png"})
+    response = web.client.post(f"/results/{result['id']}/save", data={"target": "../x", "filename": "F1_v1.png"})
     assert response.status_code == 400
 
 
@@ -943,6 +959,20 @@ def test_cross_site_post_rejected(web, headers):
 def test_same_origin_post_allowed(web, headers):
     response = web.client.post("/language", data={"lang": "de"}, headers=headers, follow_redirects=False)
     assert response.status_code == 303
+
+
+@pytest.mark.parametrize("shown, target", [
+    ("/projects/Film/gallery?path=Images", "/projects/Film/gallery?path=Images"),
+    ("/settings/services/reapi", "/settings"),
+    ("/projects/Film/gallery/upload", "/projects/Film/gallery"),
+    ("/projects/A%20%26%20B/trash/7/restore", "/projects/A%20%26%20B/trash"),
+    ("/results/r1/save", "/"),
+])
+def test_language_leads_back_to_a_page_that_can_be_opened(web, shown, target):
+    """A refused form is answered at its own address, which takes only POST."""
+    response = web.client.post("/language", data={"lang": "de"}, headers={"Referer": f"http://testserver{shown}"},
+                               follow_redirects=False)
+    assert response.headers["location"] == target
 
 
 def test_webtemp_get_not_affected_by_origin_check(web):
@@ -1534,6 +1564,42 @@ def test_library_empty_view_says_so(web):
     (web.project / "References" / "sheet.png").unlink()
     html = library_part(web)
     assert '<p class="library-empty">' in html and "library-none" not in html
+
+
+def test_library_selected_shows_the_references_sent_with_it(web):
+    (web.project / "Images" / "frame.png").write_bytes(png_bytes())
+    (web.project / "Inbox" / "new.png").write_bytes(png_bytes())
+    chosen = ["Inbox/new.png", "References/gone.png", "Images/frame.png"]
+    html = library_part(web, view="selected", ref=chosen, folder="References", sort="name", size="25", page="2")
+    assert checked(html, "library-view") == "selected"
+    assert library_paths(html) == ["Inbox/new.png", "Images/frame.png"]
+    seg = re.search(r'<div class="seg"[^>]*>(.*?)</div>', html, re.S).group(1)
+    assert [int(n) for n in re.findall(r'<span class="mono"[^>]*>(\d+)</span>', seg)] == [2, 3, 3]
+    assert 'data-chip="library-folder" hidden' in html and 'data-chip="library-sort" hidden' in html
+    assert checked(html, "library-folder") == "References"  # for the way back to the other tabs
+    assert '<nav class="pager"' not in html
+    assert library_paths(library_part(web, view="selected", ref=chosen, q="FRAME")) == ["Images/frame.png"]
+    assert "No image matches." in library_part(web, view="selected", ref=chosen, q="zzz")
+
+
+def test_library_selected_without_a_reference_says_so(web):
+    html = library_part(web, view="selected")
+    assert re.search(r'<p class="library-empty">([^<]*)</p>', html).group(1) == "No image selected."
+    assert library_paths(html) == []
+
+
+def test_library_selected_shows_all_references_on_one_page(web):
+    paths = [f"References/r{number:02}.png" for number in range(30)]
+    for path in paths:
+        (web.project / path).write_bytes(png_bytes())
+    assert library_paths(library_part(web, view="selected", ref=paths, size="25")) == paths
+
+
+def test_the_page_opens_with_the_references_and_counts_the_selected(web):
+    job_id = generate(web, references=["References/sheet.png"])
+    page = web.client.get("/projects/Film/generate", params={"from": job_id}).text
+    assert checked(page, "library-view") == "refs"
+    assert re.search(r'value="selected"[^>]*>Selected\s*<span class="mono" id="selected-count">1</span>', page)
 
 
 def test_library_ignores_nonsense_parameters(web):

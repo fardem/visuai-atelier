@@ -1,0 +1,62 @@
+"""The draft of the Generate page as JSON, for drafts.js."""
+
+import json
+from typing import Any, Self
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, Field, StrictInt, model_validator
+
+from ..drafts import MAX_DRAFT_CHARS, Draft
+from ..presets import KINDS
+from ..projects import InvalidName, validate_name
+from .deps import json_error
+from .pages import not_found
+
+router = APIRouter()
+
+
+class DraftSave(BaseModel):
+    """The arguments of Drafts.save."""
+
+    base: StrictInt
+    page: str = Field(max_length=40)
+    pages: dict[str, StrictInt]
+    draft: dict[str, Any]
+
+    @model_validator(mode="after")
+    def names_its_own_change(self) -> Self:
+        if self.page not in self.pages:
+            raise ValueError("the change of the page itself is missing")
+        return self
+
+
+def checked(name: str, kind: str) -> None:
+    """Without a look at the share, where each access takes milliseconds."""
+    try:
+        validate_name(name)
+    except InvalidName:
+        raise not_found() from None
+    if kind not in KINDS:
+        raise not_found()
+
+
+def draft_json(draft: Draft | None, status_code: int = 200) -> Response:
+    # Not JSONResponse: it cannot encode half an emoji, which a text field can contain.
+    return Response(json.dumps(draft and draft.as_json()), status_code, media_type="application/json")
+
+
+@router.get("/projects/{name}/drafts/{kind}")
+def stored_draft(request: Request, name: str, kind: str) -> Response:
+    checked(name, kind)
+    return draft_json(request.app.state.drafts.get(request.state.user.id, name, kind))
+
+
+@router.post("/projects/{name}/drafts/{kind}", response_model=None)
+def save_draft(request: Request, name: str, kind: str, body: DraftSave) -> Response | dict[str, int]:
+    """409 with the stored draft if another page has changed it."""
+    checked(name, kind)
+    if len(json.dumps(body.draft)) > MAX_DRAFT_CHARS:
+        return json_error(request, 413, "error.form_incomplete")
+    done, draft = request.app.state.drafts.save(request.state.user.id, name, kind, body.base, body.page, body.pages,
+                                                body.draft)
+    return {"version": draft.version} if done else draft_json(draft, 409)

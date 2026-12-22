@@ -102,6 +102,22 @@ def library_lists(settings: Settings, project: Path, sort: str = SORTS[0], limit
     return [image for images in tops for image in sorted_images(images, sort)], recent
 
 
+def chosen_images(settings: Settings, project: Path, paths: list[str]) -> list[LibraryImage]:
+    """The images at `paths` in that order; a path that is no image file of the project is left out."""
+    images = []
+    for path in dict.fromkeys(paths):
+        try:
+            file = resolve_inside(project, path)
+            if not is_image_name(path) or not file.is_file():
+                continue
+            mtime = file.stat().st_mtime
+        except (NotFound, OSError, ValueError):  # ValueError: a null character in the path
+            continue
+        folder, _, name = path.rpartition("/")
+        images.append(LibraryImage(path, name, folder, mtime, is_inbox(settings, path)))
+    return images
+
+
 def filter_library(images: list[LibraryImage], folder: str, query: str) -> list[LibraryImage]:
     """Images of one folder (all for ""), whose name or folder contains the query, without case."""
     needle = query.strip().casefold()

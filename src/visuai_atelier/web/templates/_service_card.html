@@ -20,6 +20,10 @@
       <span class="key-value muted">{{ t('settings.service.no_key') }}</span>
       {% endif %}
     </div>
+    {% if card.config.has_key %}
+    <span class="form-label">{{ t('header.balance') }}</span>
+    <span class="key-value" hx-get="/settings/services/{{ card.key }}/balance" hx-trigger="load">…</span>
+    {% endif %}
     <label class="form-label" for="{{ card.key }}-api_key">{{ t('settings.service.new_key') }}</label>
     <input type="password" name="api_key" autocomplete="new-password" id="{{ card.key }}-api_key" spellcheck="false" autocapitalize="none" placeholder="{{ t('settings.service.new_key_hint') }}">
     {% for field, value in card.form.items() %}{% set id = card.key ~ '-' ~ field %}{% set label_key = 'settings.service.' ~ field %}
@@ -36,4 +40,5 @@
     </div>
     <div id="test-{{ card.key }}" class="form-wide" aria-live="polite">{% with test = card.test %}{% include "_service_test.html" %}{% endwith %}</div>
   </form>
+  {% if card.check %}{% include "_service_check.html" %}{% endif %}
 </section>

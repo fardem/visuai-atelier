@@ -8,7 +8,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Contents
 
-- [Pages](#pages): [Generate](#generate), [Presets and snippets](#presets-and-snippets), [Video](#video), [Library and Large view](#library-and-large-view), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
+- [Pages](#pages): [Generate](#generate), [Presets and snippets](#presets-and-snippets), [Video](#video), [Library and Large view](#library-and-large-view), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Message when a job ends](#message-when-a-job-ends), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
 - [On the phone](#on-the-phone)
 - [How it works](#how-it-works)
 - [Folders](#folders)
@@ -21,7 +21,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Pages
 
-The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The balance is cached for 60 seconds.
+The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The pointer over the balance shows the credits as well as the dollars. The balance is cached for 60 seconds.
 
 ### Generate
 
@@ -40,12 +40,13 @@ The screenshot at the top shows this page.
 - The app remembers the role last sent with an image and fills it in the next time. To make it forget a role, empty the field and send.
 - The counter counts the whole text that is sent: roles, text before the prompt, prompt, text after it. A click on it shows the parts. Without roles and texts the prompt is sent exactly as typed.
 - Aspect ratios: 16:9, 9:16, 4:3, 3:4, 1:1, 21:9. Sizes: XGA (1024×768) to 4K UHD (3840×2160).
-- The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai from a price list in the app (`kie/prices.py`). "Price unknown" means there is no estimate for the job.
+- The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai from a price list in the app (`kie/prices.py`), in which the daily check on the [Settings](#settings) page replaces changed prices. "Price unknown" means there is no estimate for the job.
+- If reAPI no longer offers the chosen model or has changed its fields, a line below the model says so. The job can still be sent. The line about changed fields goes away with Mark as read in Settings.
 - Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The message after sending and the line Last job name the service.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
-Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are kept per project in this browser, the width of the card for all projects.
+Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are saved on the server within 3 seconds, per user, project and kind of job, so another device goes on with them; without a connection they stay in the browser until the server has them. If a prompt was changed in two places, a line above the card offers both versions. A second tab of the same browser does not change the text in the first. The width of the card is kept in the browser.
 
 Each image leaves three files in the project:
 
@@ -83,11 +84,12 @@ They stand as tags above the Library; below 1100 px window width, the presets st
 
 ### Library and Large view
 
-The Library has two tabs. References lists the images of the folders ticked under Folder order on the [Settings](#settings) page. With none ticked it lists every folder that the gallery shows, except `Inbox/`. The folders stand in the order of that card. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Filter and Folder narrow the list.
+The Library has three tabs. References lists the images of the folders ticked under Folder order on the [Settings](#settings) page. With none ticked it lists every folder that the gallery shows, except `Inbox/`. The folders stand in the order of that card. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Selected shows the references of the card in their order, from every folder and `Inbox/`. Filter and Folder narrow the list; Selected has no Folder.
 
 - Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. The folder order comes before the sorting.
 - Per page: 25, 50 (default) or 100, next to the pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
 - A chosen reference stays in the row when its tile is on another page.
+- An image deselected under Selected stays there until the list is loaded again.
 - Tiles show the name without its extension; the extension stands next to the folder. After an upload the Library shows page 1.
 
 - A click on an image adds it to the reference row; a second click removes it.
@@ -110,7 +112,7 @@ The actions depend on the page:
 
 - Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
 - Rename (pencil next to the name): for images in the folders of the gallery, not in the Inbox or the Trash. The extension stays.
-- Inbox: the same actions without Delete, plus the Keep form and Discard in the details. After Keep or Discard the next image opens.
+- Inbox: the same actions without Delete, plus File name, Folder, Save and Discard in the details. Folder and File name are the ones of the Inbox page. After Save or Discard the next image opens.
 - Trash: no Use as reference, no Repeat with these settings and no Delete.
 
 ### Projects
@@ -127,9 +129,11 @@ The actions depend on the page:
 
 ![Inbox page](docs/screenshots/inbox.webp)
 
-- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to the references folder, for clips to `Shots`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
-- Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
-- Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
+- Folder stands in the head of each job and counts for all its images. It defaults to the references folder, for clips to `Shots`. A click into the field lists all folders; a new path is created.
+- File name stands above each image. The suggestion follows the name saved last in the project, with the next free number in the folder: `boat_night_v2.png` leads to `boat_night_v3.png`, `boat.png` to `boat_v2.png`. Additions after the number, as in `boat_night_v2_C3.png`, are left out. Before the first Save the field is empty. A name too long for the field shows its end.
+- A name typed by hand stays when the folder changes or another image is saved. An emptied field takes the suggestion again.
+- Save, or Enter in the field, moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused, and the field shows the next free one; nothing is overwritten.
+- Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. The JSON stays, the file in `_original/` until the image is removed for good ([Trash](#trash)).
 
 ### Gallery and files
 
@@ -141,7 +145,7 @@ The gallery manages the images and clips of a project, also from outside the hom
 - The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
 - Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small; Per page: 25, 50 or 100, counted across the sections. Sort, View and Per page are kept.
 - Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
-- Upload (button, or drop files anywhere on the page) puts images into the open folder (clips come in over SMB), with the rules of the [Library upload](#library-and-large-view).
+- Upload (button, or drop files anywhere on the page) puts images (PNG, JPEG, WebP) and clips (MP4, MOV) into the open folder, checked by content. The other rules are those of the [Library upload](#library-and-large-view).
 - New folder creates one folder in the open folder. Folder names follow the rules for project names.
 - Ticked images (Select all works per section, on the shown page) open the selection bar: Move to, Use as reference, Delete.
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
@@ -164,11 +168,27 @@ The app does not delete or rename folders; use SMB for that.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
 - Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to the other one: check the task list at the service first.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
+- Results are fetched only from public `https://` addresses, also after a redirect. If a service names another address, the job fails and shows its host.
 - After a restart, jobs with a task ID are polled again. Jobs without one are marked failed or unknown and never sent again.
 
 ![Costs page](docs/screenshots/costs.webp)
 
 Costs shows what the services charged for the project's jobs in US dollars: Today (UTC), Last 30 days, All time, the balance of each service, and a table per month, service, model and channel. 1 credit is $0.001 at reAPI and $0.005 at kie.ai. A line below gives the number of jobs with unknown cost and their estimate.
+
+### Message when a job ends
+
+The message names the state, the project, the number and kind of the results and the start of the prompt.
+
+- While a page of the Atelier is in front, the message appears in the app with a link to the job. It is left out where the job itself is shown: on its page, in the list of jobs and in the line Last job.
+- Otherwise the browser shows it as a message of the operating system. A click opens the job. Switch this on under Settings, Message when a job ends, in each browser that should show it.
+- If it is off or not possible, the title of the tab carries `●` until the tab is in front; then the message appears in the app.
+
+Limits:
+
+- A tab of the Atelier has to be open.
+- A page knows the jobs that ran when it was opened and those sent from this browser since. A job sent from another device is reported after the next change of page.
+- Messages of the browser need https or `localhost`. Chrome on Android and Safari on the iPhone do not offer them to a page.
+- In the background browsers slow a tab down: the message comes up to a minute late, and from a tab put to sleep only once it is opened again.
 
 ### Trash
 
@@ -178,6 +198,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 - Restore puts an image back. A missing folder is created again, and a name taken meanwhile gets `-2`. A discarded inbox result returns to the inbox.
 - Delete for good (trash icon on the tile, confirmed) removes the image at once.
 - After `TRASH_DAYS` days (default 30), the housekeeping removes deleted images. It runs at start and every hour.
+- When a generated image is removed for good, its file in `_original/` goes too. The original of an image that was moved into another project and deleted there stays.
 - On the NAS the trash is the hidden folder `_trash` in the project, one folder per day, with the folder path kept: `_trash/2026-12-18/Images/F1.png`. A generated image's JSON goes into `_trash/<day>/_meta/`, and the image disappears from its job page; restored, it counts as saved again.
 
 ### Settings
@@ -186,12 +207,14 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 
 The page has three groups: Connection and account, Folders, Public links and server.
 
-- reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Test connection shows the balance. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+- reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Balance shows the credits and dollars left. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+- Daily check: the first page opened on a day starts it in the background. The app compares the models of reAPI and the fields they accept with what the first check saw, and its own prices for kie.ai with the public price list. It creates no job and costs nothing. A changed price is taken over and counts for the next estimate. Only reported are: the prices of GPT Image 2.6, which kie.ai lists per token, a price that is more than three times the one in use or less than a third of it, and a row without a clear price. New models and changed fields need an update of the app. After an error the next page an hour later tries again. New findings put a yellow dot on Settings (on the phone also on More) until Mark as read. New models at kie.ai are not reported.
 - Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
+- Message when a job ends: Switch on asks the browser for permission and shows a test message. It applies to this browser only; see [Message when a job ends](#message-when-a-job-ends).
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
-- Folder order: the order of the top folders in the gallery, on Generate, in Move to and in Keep, for every project. A folder moves by dragging or with ↑ and ↓. Subfolders stand below their folder by name. Ticked folders appear in the Library; none ticked: all.
+- Folder order: the order of the top folders in the gallery, on Generate, in Move to and in the Inbox, for every project. A folder moves by dragging or with ↑ and ↓. Subfolders stand below their folder by name. Ticked folders appear in the Library; none ticked: all.
 - Server: the values from `.env`, read-only. Changes apply after a restart.
 - Test public link: see [First test](#first-test).
 - Recent public access: the newest 10 requests to `/webtemp`. Show all lists the last 50.
@@ -256,12 +279,12 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     _meta/                   one JSON file per generated image or clip
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
-  atelier.db                 SQLite: users, sessions, jobs, presets, settings, trash, access log
+  atelier.db                 SQLite: users, sessions, jobs, presets, drafts, settings, trash, access log
   atelier.db.v<number>       copy from before a database change, see Updating
   thumbs/                    thumbnail cache
 ```
 
-`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
+`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text. The app gives them mode 600, whatever `UMASK` says: only `PUID` and root can read them. Protect backups of `DATA_DIR` like a password.
 
 ## Installation
 
@@ -298,7 +321,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.16.0
+    image: fardem/visuai-atelier:0.17.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -353,7 +376,7 @@ services:
    | `UMASK` | empty: `022` | Permission mask for new files and folders. `002` lets the group write too (files 664, folders 775), as Samba does |
    | `UPLOAD_MAX_MB` | `200` | Largest upload per request, all files together |
    | `WEBTEMP_TTL_MINUTES` | `60` | Minutes until a public reference link expires (1 to 1440) |
-   | `TRASH_DAYS` | `30` | Days until deleted images are removed for good |
+   | `TRASH_DAYS` | `30` | Days until deleted images and their originals are removed for good |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | `30` | Days to keep the access log and unused thumbnails |
    | `THUMBNAIL_WORKERS` | `2` | Thumbnails rendered at the same time |
    | `BASE_DIR_MARKER` | `.visuai-atelier` | Marker file on the share (step 3). Empty: no check |
@@ -399,7 +422,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.16.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.17.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -491,7 +514,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.16.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.17.0`.
 2. Download the image and restart:
 
    ```bash
@@ -504,21 +527,21 @@ If a version changes the database, the app first copies it to `atelier.db.v<numb
 
 Going back to an older version: if the database has not changed since then, step 2 is enough. Otherwise the older version needs the copy. Jobs since the update are then missing from the database; their images stay on the share.
 
-1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 8; as root, leave out `sudo`):
+1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 9; as root, leave out `sudo`):
 
    ```bash
    docker compose stop
    ```
 
    ```bash
-   sudo cp -a data/atelier.db.v8 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
+   sudo cp -a data/atelier.db.v9 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
    ```
 
 2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
 
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 9. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 10. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
@@ -538,7 +561,7 @@ At the first start the database is migrated from version 3 to 9. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.16.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.17.0`, then:
 
    ```bash
    docker compose up -d
@@ -559,7 +582,7 @@ At the first start the database is migrated from version 3 to 9. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.16.0"`.
+   The answer contains `"version":"0.17.0"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -583,13 +606,13 @@ test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.16.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.17.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.16.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.17.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -617,7 +640,7 @@ Whether the kie.ai prices in the app still match its public price list:
 docker compose exec atelier python -m visuai_atelier.kie.price_check
 ```
 
-It lists every price that differs. A difference is corrected in `kie/prices.py`.
+It lists every price that differs from `kie/prices.py`, also those that the daily check has taken over, and changes nothing.
 
 ## Models
 
@@ -744,15 +767,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.16.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.17.0`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.16.0
+  git tag v0.17.0
   ```
 
   ```bash
-  git push origin v0.16.0
+  git push origin v0.17.0
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.

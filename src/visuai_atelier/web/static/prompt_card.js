@@ -106,6 +106,9 @@
   function setTexts(next) {
     setText("before", next.before || "", next.omitBefore);
     setText("after", next.after || "", next.omitAfter);
+    ["before", "after"].forEach(function (part) {
+      line(part).setAttribute("data-text", area(part).value); // an open line must not bring back the text replaced here
+    });
     notify(false);
   }
 
@@ -145,7 +148,7 @@
     }
     box.classList.remove("is-open");
     box.querySelector(".line").setAttribute("aria-expanded", "false");
-    if (!window.promptText.cleanText(field.value)) {
+    if (!window.promptText.cleanText(field.value) && box.getAttribute("data-text")) {
       setText(part, box.getAttribute("data-text"), true);
       notify(true);
     }

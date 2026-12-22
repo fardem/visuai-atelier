@@ -1,0 +1,120 @@
+"""Upload in the gallery: the note while it runs, one upload at a time, the size checked before sending."""
+
+import json
+import threading
+from types import SimpleNamespace
+
+import pytest
+from playwright.sync_api import Page, expect
+from starlette.concurrency import run_in_threadpool
+
+from visuai_atelier.web import gallery_actions
+
+from ..conftest import make_clip
+from ..test_gallery_actions import listing, png_bytes
+
+pytestmark = pytest.mark.browser
+
+SHOTS = "/projects/Film/gallery?path=Shots"
+CHOICE = "#upload-form input[type=file]"
+# A real drop needs a file manager; the page sees the same events.
+DROP = """([name, bytes]) => {
+  const data = new DataTransfer();
+  data.items.add(new File([new Uint8Array(bytes)], name));
+  for (const type of ["dragenter", "dragover", "drop"]) {
+    document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+  }
+}"""
+# Playwright reaches a page only after its upload, so the page writes down each change of its messages itself.
+WATCH = """() => {
+  const seen = [""];
+  setInterval(() => {
+    const now = [...document.querySelectorAll("#toasts .toast")].map(toast => toast.textContent).join("|");
+    if (now !== seen.at(-1)) {
+      seen.push(now);
+      sessionStorage.setItem("seen", JSON.stringify(seen));
+    }
+  }, 50);
+}"""
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """Every upload waits at the server until go is set; count is how many arrived."""
+    stage, state = gallery_actions.stage_uploads, SimpleNamespace(count=0, go=threading.Event())
+
+    async def wait(*args):
+        state.count += 1
+        await run_in_threadpool(state.go.wait, 20)
+        return await stage(*args)
+
+    monkeypatch.setattr(gallery_actions, "stage_uploads", wait)
+    yield state
+    state.go.set()
+
+
+def choose(page: Page, *files: tuple[str, bytes]) -> None:
+    page.locator(CHOICE).set_input_files(
+        [{"name": name, "mimeType": "application/octet-stream", "buffer": content} for name, content in files])
+
+
+def test_one_upload_runs_at_a_time_and_is_shown(page, studio, held, tmp_path):
+    page.goto(SHOTS)
+    page.evaluate(WATCH)
+    page.evaluate(f"file => setTimeout({DROP}, 1000, file)", ["second.png", list(png_bytes())])
+    clip = make_clip(tmp_path / "clip.mov", container="mov").read_bytes()
+    choose(page, ("S02.mov", clip), ("sheet.png", png_bytes()))
+    page.wait_for_timeout(5000)  # longer than any other message without a button stays
+    held.go.set()
+    expect(page.locator("body")).to_contain_text("Files uploaded: 2.")
+    assert held.count == 1
+    assert json.loads(page.evaluate("sessionStorage.getItem('seen')")) == ["", "Uploading …"]
+    assert listing(studio.project / "Shots") == ["S01.mp4", "S02.mov", "sheet.png"]
+
+
+def test_a_dropped_file_is_uploaded_into_the_open_folder(page, studio):
+    page.goto(SHOTS)
+    page.evaluate(DROP, ["sheet.png", list(png_bytes())])
+    expect(page.locator("body")).to_contain_text("Files uploaded: 1.")
+    assert listing(studio.project / "Shots") == ["S01.mp4", "sheet.png"]
+
+
+def test_a_selection_above_the_limit_is_not_sent(page, studio, held, monkeypatch):
+    monkeypatch.setattr(studio.app.state.settings, "upload_max_mb", 1)
+    held.go.set()
+    page.goto(SHOTS)
+    half = png_bytes() + bytes(600 * 1024)
+    choose(page, ("a.png", half), ("b.png", half))
+    expect(page.locator("#toasts .toast", has_text="larger than 1 MB")).to_be_visible()
+    expect(page.locator(CHOICE)).to_have_value("")  # else a browser does not report the same choice again
+    assert held.count == 0
+    choose(page, ("a.png", half))
+    expect(page.locator("body")).to_contain_text("Files uploaded: 1.")
+    assert held.count == 1
+
+
+def test_a_refused_file_is_named_and_another_can_be_chosen(page, studio, problems):
+    page.goto(SHOTS)
+    choose(page, ("sheet.png", png_bytes()), ("notes.mp4", b"no clip"))
+    expect(page.locator("body")).to_contain_text("notes.mp4 is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV).")
+    assert any("400" in problem for problem in problems)
+    problems.clear()
+    assert listing(studio.project / "Shots") == ["S01.mp4"]
+    choose(page, ("sheet.png", png_bytes()))
+    expect(page.locator("body")).to_contain_text("Files uploaded: 1.")
+
+
+def test_a_page_left_during_an_upload_is_ready_for_the_next(page, held):
+    # The event stands for Back: Playwright switches off the cache that keeps a page for it.
+    page.goto(SHOTS)
+    page.evaluate(f"""file => setTimeout(() => {{
+      dispatchEvent(new PageTransitionEvent("pagehide", {{ persisted: true }}));
+      sessionStorage.setItem("choice", document.querySelector("{CHOICE}").value);
+      ({DROP})(file);
+    }}, 1000)""", ["b.png", list(png_bytes())])
+    choose(page, ("a.png", png_bytes()))
+    page.wait_for_timeout(2000)
+    held.go.set()
+    expect(page.locator("body")).to_contain_text("Files uploaded: 1.")
+    assert held.count == 2
+    assert page.evaluate("sessionStorage.getItem('choice')") == ""

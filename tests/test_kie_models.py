@@ -3,7 +3,7 @@
 import pytest
 
 from visuai_atelier.errors import UserError
-from visuai_atelier.kie.prices import credits_for
+from visuai_atelier.kie.prices import LISTED, credits_for
 from visuai_atelier.models import GenerationSpec, get_adapter, services_with
 from visuai_atelier.models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
 from visuai_atelier.models.sizes import SIZE_OPTIONS, find_size
@@ -33,6 +33,13 @@ def test_every_model_belongs_to_a_group():
     assert {model.group for model in models} == keys and len(keys) == 14
 
 
+def follows_a_change(payload: dict) -> bool:
+    """Whether twice the price in the list doubles the estimate; that of GPT Image 2.6 is not in the list."""
+    changed = credits_for(payload["model"], payload["input"], {key: 2 * credits for key, credits in LISTED.items()})
+    factor = 1 if payload["model"].startswith("gpt-image-2-6/") else 2
+    return changed == pytest.approx(factor * credits_for(payload["model"], payload["input"]), abs=0.011)
+
+
 @pytest.mark.parametrize("model", ON_KIE, ids=lambda model: model.key)
 def test_every_model_and_size_has_a_payload_and_a_price(model):
     limit = get_adapter(model.family, "kie").capabilities(model.variant, "standard").max_references
@@ -41,6 +48,7 @@ def test_every_model_and_size_has_a_payload_and_a_price(model):
             for payload in payloads(model.family, model.variant, (option.aspect, option.tier), references, count=2):
                 assert set(payload) == {"model", "input"}
                 assert credits_for(payload["model"], payload["input"]) > 0
+                assert follows_a_change(payload)
 
 
 @pytest.mark.parametrize("family,variant,references,model,fields,credits", [

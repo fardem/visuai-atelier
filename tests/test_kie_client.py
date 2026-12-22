@@ -161,6 +161,38 @@ def test_balance_error(answer):
     assert "kie-secret" not in str(caught.value)
 
 
+def test_price_differences_are_read_without_the_key():
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        rows = [{"modelDescription": "nano-banana-2-lite, 1k", "creditPrice": "99"}]
+        return envelope({"total": 1, "records": rows})
+
+    account = KieAccount(BASE, KEY, transport=httpx.MockTransport(handle))
+    found = {difference.name: difference for difference in account.price_differences()}
+    assert found["nano-banana-2-lite, 1k"].theirs == 99 and found["nano-banana-2-lite, 1k"].listed
+    assert [request.url.host for request in requests] == ["api.kie.test"]
+    assert "authorization" not in requests[0].headers
+
+
+def test_estimates_use_the_prices_taken_over_from_the_list():
+    changed = {}
+    account = KieAccount(BASE, KEY, prices=lambda: changed)
+    task = {"input": {"aspect_ratio": "16:9"}}
+    assert account.estimate_cost("nano-banana-2-lite", task) == 4
+    changed["nano-banana-2-lite"] = 5.5  # by a check while the app runs
+    assert account.estimate_cost("nano-banana-2-lite", task) == 5.5
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(503), httpx.Response(200, text="<html>"), envelope({}),
+                                    httpx.ConnectError("refused")])
+def test_unreadable_price_list_is_an_account_error(answer):
+    with pytest.raises(AccountError, match="price list not readable") as caught:
+        account_for(answer).price_differences()
+    assert "\n" not in str(caught.value)
+
+
 def test_key_is_not_in_the_representation():
     assert "secret" not in repr(client_for(envelope())[0]) + repr(account_for(envelope()))
 

@@ -1,6 +1,6 @@
-"""Minimal client for reAPI's MCP endpoint: price estimate and balance only.
+"""Minimal client for reAPI's MCP endpoint: price estimate, balance, models and their schemas.
 
-The OpenAPI spec has no REST endpoint for either, so the app calls two MCP
+The OpenAPI spec has no REST endpoint for these, so the app calls four MCP
 tools. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
 
@@ -24,6 +24,10 @@ PROTOCOL_VERSION = "2025-06-18"
 
 class McpError(AccountError):
     pass
+
+
+class McpToolError(McpError):
+    """The server answered, but not with what was asked for."""
 
 
 def _messages_from_sse(text: str) -> list[dict[str, Any]]:
@@ -54,6 +58,7 @@ class ReapiMcp:
         transport: httpx.BaseTransport | None = None,
         timeout: float = 20.0,
     ) -> None:
+        httpx.URL(url)  # raises for an address that no request can go to, as httpx.Client does with base_url
         self.url = url
         self._http = httpx.Client(
             headers={
@@ -87,6 +92,22 @@ class ReapiMcp:
         except (KeyError, TypeError, ValueError) as exc:
             raise McpError("get_balance: unreadable result") from exc
 
+    def list_models(self) -> list[dict[str, str]]:
+        """Every model with at least its `id` and `endpoint` (images, videos, audio, text)."""
+        models = self._call_tool("list_models", {}).get("models")
+        if not isinstance(models, list) or not all(
+                isinstance(model, dict) and isinstance(model.get("id"), str) and isinstance(model.get("endpoint"), str)
+                for model in models):
+            raise McpError("list_models: unreadable result")
+        return models
+
+    def get_model_schema(self, model: str) -> dict[str, Any]:
+        """The JSON schema of the request body, always with `properties`."""
+        schema = self._call_tool("get_model_schema", {"model": model}).get("input_schema")
+        if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
+            raise McpToolError(f"get_model_schema {model}: unreadable result")
+        return schema
+
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         params = {"name": name, "arguments": arguments}
         try:
@@ -97,7 +118,7 @@ class ReapiMcp:
             self._initialize()
             result = self._request("tools/call", params)
         if result.get("isError"):
-            raise McpError(self._text(result) or f"{name} failed")
+            raise McpToolError(self._text(result) or f"{name} failed")
         data = result.get("structuredContent")
         if data is None:
             try:

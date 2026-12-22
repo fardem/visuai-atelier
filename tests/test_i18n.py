@@ -62,10 +62,10 @@ def test_language_redirects_to_same_origin_referer(client):
     response = client.post(
         "/language",
         data={"lang": "tr"},
-        headers={"referer": "http://testserver/some/page?x=1"},
+        headers={"referer": "http://testserver/projects?x=1"},
         follow_redirects=False,
     )
-    assert response.headers["location"] == "/some/page?x=1"
+    assert response.headers["location"] == "/projects?x=1"
 
 
 def test_language_redirect_ignores_foreign_referer(client):

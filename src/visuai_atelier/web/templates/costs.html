@@ -16,7 +16,7 @@
   {{ cost_card(t('costs.today'), summary.today) }}
   {{ cost_card(t('costs.days30'), summary.days30) }}
   {{ cost_card(t('costs.all_time'), summary.total) }}
-  {% for label, amount in balances %}{{ cost_card(t('costs.balance', service=label), amount, 2) }}
+  {% for balance in balances %}{{ cost_card(t('costs.balance', service=balance.label), balance.amount, 2) }}
   {% endfor %}
 </div>
 <p class="muted">{{ t('costs.hint') }}</p>

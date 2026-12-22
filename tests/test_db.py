@@ -1,3 +1,7 @@
+import os
+import sqlite3
+from pathlib import Path
+
 import pytest
 
 from visuai_atelier.db import MIGRATIONS, Database
@@ -30,6 +34,20 @@ def test_setting_roundtrip(tmp_path):
     assert db.get_setting("ui.test") == {"a": 1}
     db.set_setting("ui.test", "de")
     assert db.get_setting("ui.test") == "de"
+
+
+def test_settings_are_stored_together_or_not_at_all(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    db.set_setting("a", 1)
+    with db.connect() as conn:
+        conn.execute("CREATE TRIGGER fail BEFORE INSERT ON settings WHEN NEW.key = 'b' "
+                     "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.set_settings({"a": 2, "b": 3})
+    assert (db.get_setting("a"), db.get_setting("b")) == (1, None)
+    db.set_settings({"a": 2, "c": 3})
+    assert (db.get_setting("a"), db.get_setting("c")) == (2, 3)
 
 
 def test_missing_setting_returns_default(tmp_path):
@@ -172,12 +190,60 @@ def test_migrate_replaces_a_copy_that_was_cut_off(tmp_path):
     assert not partial.exists()
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o640])
-def test_the_copy_has_the_permissions_of_the_database(tmp_path, mode):
+OPEN_FILES = ("atelier.db", "atelier.db-shm", "atelier.db-wal")  # while a connection is open
+
+
+def modes(folder: Path) -> dict[str, int]:
+    return {path.name: path.stat().st_mode & 0o777 for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize("mask", [0o022, 0o002])
+def test_a_new_database_is_for_the_owner_only(tmp_path, mask):
+    before = os.umask(mask)
+    try:
+        db = Database(tmp_path / "atelier.db")
+        db.migrate()
+        with db.connect() as conn:
+            conn.execute("INSERT INTO settings VALUES ('ui.test', '1')")
+            assert modes(tmp_path) == dict.fromkeys(OPEN_FILES, 0o600)
+    finally:
+        os.umask(before)
+
+
+def test_an_older_database_and_every_copy_are_for_the_owner_only(tmp_path):
     db = old_database(tmp_path / "atelier.db", 7)
-    db.path.chmod(mode)
+    for name in ("atelier.db.v5", "atelier.db.bak", "notes.txt"):
+        (tmp_path / name).write_bytes(b"x")
+    for path in tmp_path.iterdir():
+        path.chmod(0o644)
     db.migrate()
-    assert (tmp_path / "atelier.db.v7").stat().st_mode & 0o777 == mode
+    assert modes(tmp_path) == {"atelier.db": 0o600, "atelier.db.v5": 0o600, "atelier.db.v7": 0o600,
+                               "atelier.db.bak": 0o600, "notes.txt": 0o644}
+
+
+def test_a_wal_file_left_by_a_killed_app_is_for_the_owner_only(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    with db.connect() as conn:  # keeps -wal and -shm, as a killed app does
+        conn.execute("INSERT INTO settings VALUES ('ui.test', '1')")
+        conn.commit()
+        for name in OPEN_FILES:
+            (tmp_path / name).chmod(0o644)
+        db.migrate()
+        assert modes(tmp_path) == dict.fromkeys(OPEN_FILES, 0o600)
+    assert db.get_setting("ui.test") == 1
+
+
+def test_a_database_whose_mode_cannot_be_changed_is_used_all_the_same(tmp_path, monkeypatch, caplog):
+    db = old_database(tmp_path / "atelier.db", 7)
+    db.path.chmod(0o644)
+
+    def refused(path, mode):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "chmod", refused)
+    assert db.migrate() == len(MIGRATIONS)
+    assert f"{db.path} stays readable by others: " in caplog.text
 
 
 def test_no_copy_without_a_migration(tmp_path):

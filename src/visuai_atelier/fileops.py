@@ -538,6 +538,8 @@ def _record_trash(db: Database, project_name: str, original_path: str, trash_pat
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
     """The role is copied: the original path keeps it for a new file of that name."""
     with db.connect() as conn:
+        # An image that someone took out of the trash on the share left its row; it would claim the new file.
+        conn.execute("DELETE FROM trash WHERE project = ? AND trash_path = ?", (project_name, trash_path))
         cursor = conn.execute(
             """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at,
                                   role)
@@ -644,19 +646,31 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
         raise
 
 
-def _in_trash(settings: Settings, project: Path, rel: str | None) -> Path | None:
-    """A path from the trash list, only if it lies in the project's trash folder (rows are never trusted blindly)."""
+def _in_folder(project: Path, folder: str, rel: str | None) -> Path | None:
+    """A path from the database, only if it lies in this top folder of the project (rows are never trusted blindly)."""
     if not rel:
         return None
     parts = PurePosixPath(rel).parts
-    if len(parts) < 2 or parts[0] != settings.folder_trash or ".." in parts:
+    if len(parts) < 2 or parts[0] != folder or ".." in parts:
         return None
     try:
         path = resolve_inside(project, rel)
     except NotFound:
         return None
-    trash = (project / settings.folder_trash).resolve()
-    return path if path.is_relative_to(trash) and path != trash else None
+    top = (project / folder).resolve()
+    return path if path.is_relative_to(top) and path != top else None
+
+
+def _in_trash(settings: Settings, project: Path, rel: str | None) -> Path | None:
+    return _in_folder(project, settings.folder_trash, rel)
+
+
+def _original(settings: Settings, db: Database, project: Path, result_id: str | None) -> Path | None:
+    """The original of a deleted or discarded result. None for a clip, whose original_path is its inbox file."""
+    with db.connect() as conn:
+        found = conn.execute("SELECT original_path FROM results WHERE id = ? AND status IN ('deleted', 'discarded')",
+                             (result_id,)).fetchone()
+    return _in_folder(project, settings.folder_original, found["original_path"]) if found else None
 
 
 def _trash_row(db: Database, project_name: str, trash_id: int) -> Any:
@@ -820,8 +834,9 @@ def restore_several(settings: Settings, db: Database, project_name: str, trash_i
 
 
 def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
-    """Delete an image in the trash for good, with its meta file; returns the name it had.
+    """Delete an image in the trash for good, with its meta file and its original; returns the name it had.
 
+    The original stays if the image is not in the trash any more: someone may have taken it back on the share.
     The result stays marked deleted.
     """
     project = project_dir(settings, project_name).resolve()
@@ -829,6 +844,9 @@ def discard_trashed(settings: Settings, db: Database, project_name: str, trash_i
     source = _in_trash(settings, project, found["trash_path"]) if found is not None else None
     if found is None or source is None:
         raise NotFound(str(trash_id))
+    original = _original(settings, db, project, found["result_id"]) if source.is_file() else None
+    if original is not None:
+        original.unlink(missing_ok=True)  # first: after an abort the image is still listed, and the next run ends the work
     source.unlink(missing_ok=True)
     meta = _in_trash(settings, project, found["meta_trash"])
     if meta is not None:

@@ -15,8 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .clock import Clock, utcnow
 from .config import Settings, load_settings
-from .connections import CONNECTORS, Factory, close_quietly
+from .connections import CONNECTORS, Factory, close_quietly, connect_stored
 from .db import Database
+from .drafts import Drafts
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
@@ -24,12 +25,13 @@ from .maintenance import housekeeping
 from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .reapi.settings import import_reapi_from_env
+from .service_check import ServiceCheck
 from .users import UserStore
-from .web import (auth, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
+from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
                   webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
-from .web.generate import run_in_worker
+from .web.generate import run_in_worker, usable_services
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
@@ -76,7 +78,7 @@ def create_app(
     factories = {key: connector.build for key, connector in CONNECTORS.items()} | dict(factories or {})
     given = dict(connections or {})
     injected = [obj for pair in given.values() for obj in pair]  # the caller closes these
-    connected = {key: given[key] if key in given else factories[key](connector.load(db))
+    connected = {key: given[key] if key in given else connect_stored(key, factories[key], connector.load(db))
                  for key, connector in CONNECTORS.items()}
     clients = {key: client for key, (client, _) in connected.items()}
     overview = OverviewCache(clock=clock)
@@ -109,6 +111,7 @@ def create_app(
                 with suppress(asyncio.CancelledError):
                     await task
             jobs.stop()  # running jobs stop polling and are resumed at the next start
+            app.state.service_check.stop()
             if workers:
                 await asyncio.wait(workers, timeout=10)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
@@ -132,12 +135,14 @@ def create_app(
     app.state.users = users
     app.state.presets = Presets(settings, db, clock)
     app.state.snippets = Snippets(settings, db, clock)
+    app.state.drafts = Drafts(db)
     app.state.login_throttle = LoginThrottle(clock)
     app.state.pending_logins = PendingLogins(clock)
     # wrong second-factor codes per user: only someone with the password gets that far
     app.state.code_throttle = LoginThrottle(clock)
     app.state.setup_code = setup_code
     app.state.accounts = {key: account for key, (_, account) in connected.items()}
+    app.state.service_check = ServiceCheck(db, clock, app.state.accounts, lambda: usable_services(app))
     app.state.factories = factories
     # An RLock: connections.py apply_config takes it again inside web/settings_page.py _save_and_apply.
     app.state.service_lock = threading.RLock()
@@ -172,5 +177,6 @@ def create_app(
     app.include_router(trash.router)
     app.include_router(generate.router)
     app.include_router(presets.router)
+    app.include_router(drafts.router)
     app.include_router(inbox.router)
     return app

@@ -3,6 +3,7 @@
 GPT Image 2.6 is billed by tokens; its values are kie.ai's estimates per size and quality.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 GPT26_QUALITIES = ("low", "medium", "high", "xhigh", "max")
@@ -26,10 +27,9 @@ GPT26_REFERENCE = 2.2
 GPT_TIERS = {"1K": 6.0, "2K": 10.0, "4K": 16.0}
 NANO_BANANA_TIERS = {"1K": 4.0, "2K": 6.0, "4K": 9.0}
 SEEDREAM_55_TIERS = {"1K": 3.6, "1.5K": 3.6, "2K": 6.3, "3K": 14.2}
-MINIMAX_SMALL_PIXELS = 4_500_000  # up to here the lower price
-MINIMAX_SMALL, MINIMAX_LARGE, MINIMAX_REFERENCE = 1.8, 5.5, 0.5
-SEEDREAM_5_PRO = {"basic": 7.0, "high": 14.0}
-SEEDREAM_5_PRO_REFERENCE = 0.5  # from the second reference on
+MINIMAX_SMALL_PIXELS = 4_500_000  # up to here the price "small"
+MINIMAX = {"small": 1.8, "large": 5.5, "reference": 0.5}
+SEEDREAM_5_PRO = {"basic": 7.0, "high": 14.0, "reference": 0.5}  # reference: from the second one on
 
 # Model without the text-to-image or image-to-image ending → (input field, credits per value, credits per reference)
 TIERED: dict[str, tuple[str, dict[str, float], float]] = {
@@ -72,6 +72,27 @@ _ENDINGS = ("-text-to-image", "-image-to-image", "/text-to-image", "/image-to-im
             "-edit-image", "/text-to-video", "/image-to-video", "/reference-to-video", "/transition")
 
 
+def _listed() -> dict[str, float]:
+    """"<model> <value>" → credits, for every price that kie.ai's list names as it is; GPT Image 2.6 is not among them.
+
+    The prices taken over from the list (kie/settings.py KEY_PRICES) are stored under the same names.
+    """
+    tables = {model: tiers | ({"reference": per_reference} if per_reference else {})
+              for model, (_, tiers, per_reference) in TIERED.items()}
+    tables |= {model: seconds for model, (_, seconds) in VIDEO_SECONDS.items()}
+    tables |= {
+        "pixverse-v6": {f"{size} {sound}": credits for size, pair in PIXVERSE_6_SECOND.items()
+                        for sound, credits in zip(("silent", "sound"), pair, strict=True)},
+        "veo-3-1": VEO_LITE_CLIP,
+        "minimax-h3": MINIMAX,
+        "seedream/5-pro": SEEDREAM_5_PRO,
+    }
+    return FLAT | {f"{model} {value}": credits for model, table in tables.items() for value, credits in table.items()}
+
+
+LISTED = _listed()
+
+
 def _base(model: str) -> str:
     return next((model.removesuffix(ending) for ending in _ENDINGS if model.endswith(ending)), model)
 
@@ -85,32 +106,34 @@ def _gpt26(input: dict[str, Any], references: int) -> float | None:
             + GPT26_REFERENCE * references)
 
 
-def credits_for(model: str, input: dict[str, Any]) -> float | None:
-    """Credits for one task, or None when the list has no price for it."""
+def credits_for(model: str, input: dict[str, Any], changed: Mapping[str, float] | None = None) -> float | None:
+    """Credits for one task, or None when the list has no price for it. `changed` replaces prices of LISTED."""
     base = _base(model)
+    price = LISTED | dict(changed or {})
     references = next((len(input[field]) for field in REFERENCE_FIELDS if input.get(field)), 0)
     images = input.get("n") or input.get("count") or input.get("num_images") or 1
     if base.startswith("gpt-image-2-6/"):
         credits = _gpt26(input, references)
     elif base == "minimax-h3":
         small = input["width"] * input["height"] <= MINIMAX_SMALL_PIXELS
-        credits = (MINIMAX_SMALL if small else MINIMAX_LARGE) + MINIMAX_REFERENCE * references
+        credits = price[f"{base} {'small' if small else 'large'}"] + price[f"{base} reference"] * references
     elif base == "seedream/5-pro":
-        credits = SEEDREAM_5_PRO[input["quality"]] + SEEDREAM_5_PRO_REFERENCE * max(references - 1, 0)
+        credits = price[f"{base} {input['quality']}"] + price[f"{base} reference"] * max(references - 1, 0)
     elif base in VIDEO_SECONDS:
-        field, seconds = VIDEO_SECONDS[base]
-        credits = seconds[input[field]] * input["duration"]
+        field, _ = VIDEO_SECONDS[base]
+        credits = price[f"{base} {input[field]}"] * input["duration"]
     elif base == "pixverse-v6":
-        credits = PIXVERSE_6_SECOND[input["quality"]][input["generate_audio_switch"]] * input["duration"]
+        sound = "sound" if input["generate_audio_switch"] else "silent"
+        credits = price[f"{base} {input['quality']} {sound}"] * input["duration"]
     elif base == "veo-3-1":
-        credits = VEO_LITE_CLIP[input["resolution"]]
+        credits = price[f"{base} {input['resolution']}"]
     elif base in TIERED:
-        field, tiers, per_reference = TIERED[base]
-        credits = tiers.get(input.get(field, ""))
+        field, _, _ = TIERED[base]
+        credits = price.get(f"{base} {input.get(field, '')}")
         if credits is not None:
-            credits = credits * images + per_reference * references
+            credits = credits * images + price.get(f"{base} reference", 0) * references
     else:
-        credits = FLAT.get(base)
+        credits = price.get(base)
         if credits is not None:
             credits *= images
     return None if credits is None else round(credits, 2)

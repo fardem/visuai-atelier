@@ -77,12 +77,22 @@ class TaskState:
     error: ServiceError | None = None
 
 
+def _require_public(request: httpx.Request) -> None:
+    try:
+        validate_service_url(str(request.url))
+    except UserError:
+        raise ServiceError(http_status=200, message="download refused, no public https address: "
+                                                    f"{request.url.scheme}://{request.url.host}") from None
+
+
 class FileDownloader:
     """Fetches result files with a client of its own: the API key never goes to the file host."""
 
     def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], None] = time.sleep,
                  ) -> None:
-        self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True)
+        # The hook runs before each request, so also before each redirect is followed.
+        self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True,
+                                   event_hooks={"request": [_require_public]})
         self._sleep = sleep
 
     def close(self) -> None:
@@ -93,6 +103,7 @@ class FileDownloader:
 
         A failed download leaves nothing behind. Reading is free, so retrying is safe.
         """
+        url = re.sub(r"^http:", "https:", url)  # refused as http, and the result is paid already
         error: ServiceError | None = None
         for attempt in range(GET_ATTEMPTS):
             if attempt:
@@ -148,6 +159,19 @@ class KeyConfig:
         return SecretStr(self.api_key)
 
 
+def validate_key(key: str) -> str:
+    """The trimmed key, or raise if it cannot be sent: a header takes only printable ASCII."""
+    key = key.strip()
+    if not key.isascii() or not key.isprintable():
+        raise UserError("the key has characters that no key has", "settings.service.error.key")
+    return key
+
+
+def without_key(text: str, api_key: str) -> str:
+    """`text` of a service for the page or the log: it may quote the key."""
+    return text.replace(api_key, "••••") if api_key else text
+
+
 URL_ERROR_KEY = "settings.service.error.url"
 _NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
@@ -163,10 +187,12 @@ def validate_service_url(url: str) -> str:
     try:
         parts = urlsplit(cleaned)
         _ = parts.port  # raises ValueError for a broken port
-    except ValueError:
+        httpx.URL(cleaned)  # refuses a host that no client can be built with, e.g. in typographic quotes
+    except (ValueError, httpx.InvalidURL):
         raise _url_error(url) from None
     host = (parts.hostname or "").rstrip(".").lower()
-    if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None:
+    if (parts.scheme != "https" or not host or parts.username is not None or parts.password is not None
+            or not cleaned.isprintable()):
         raise _url_error(url)
     try:
         address = ipaddress.ip_address(host)

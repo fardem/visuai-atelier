@@ -2,7 +2,7 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 21.12.2026.
+Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 22.12.2026.
 
 Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18. Video steht in Abschnitt 19.
 
@@ -29,6 +29,7 @@ Entscheidungen (22.12.2026):
 - Jeder Auftrag zeigt überall seinen Dienst und seine Bearbeitungszeit: vom Absenden, bis das Ergebnis auf dem Server liegt oder der Auftrag scheitert.
 - Presets und Bausteine stehen als Tags über der Bibliothek. Ein Preset ändert nie Prompt, Referenzen oder Rollen.
 - Der getippte Prompt wird nie umgeschrieben. Rollen und Texte des Presets kommen beim Senden dazu.
+- Der Entwurf auf „Generieren“ liegt je Benutzer, Projekt und Art auf dem Server, damit ein am PC begonnener Prompt am Handy weitergeht. Ist er an zwei Stellen geändert, wählt der Nutzer den Stand.
 
 ## 1. Ziel
 
@@ -88,7 +89,8 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
 - Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
 - Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
-- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Behalten. Unterordner stehen nach Namen.
+- Der Reiter „Gewählt“ der Bibliothek zeigt die Referenzen der Karte in ihrer Reihenfolge, aus jedem Ordner und aus dem Eingang. `generate.js` schickt ihre Pfade mit; dafür wird kein Ordner zusätzlich gelesen.
+- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen.
 
 ## 5. Ablauf in der Oberfläche
 
@@ -100,9 +102,9 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
    - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
 4. Prompt schreiben, Bausteine per Klick einfügen. Die App setzt die Rollen davor, je Bild eine Zeile „Image 1: …“ in der Schreibweise des Modells. Ein Klick auf den Zähler zeigt den ganzen gesendeten Text. Rollen werden am Bild bearbeitet und sind abschaltbar.
 5. Der Preis wird angezeigt, dann „Generieren“.
-6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau.
+6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau. Das Ende meldet die App; ist sie nicht im Vordergrund, der Browser.
 7. Pro Ergebnis gibt es drei Möglichkeiten:
-   - **Speichern:** benennen (Vorschlag nach Namensschema), Zielordner wählen, speichern.
+   - **Speichern:** benennen (Vorschlag nach dem zuletzt gespeicherten Namen), Zielordner wählen, speichern.
    - **Verwerfen.**
    - **Als Referenz übernehmen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
 8. Freigeben: Die Datei bekommt `_APPROVED` im Namen, wird schreibgeschützt und nie überschrieben. Eine neue Version bekommt eine neue Nummer.
@@ -149,7 +151,7 @@ Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hoc
 - Modelle ohne Formatfeld (Nano Banana 2.1, Nano Banana Pro): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
   - Nano Banana 2.1 liefert laut Doku JPEG.
   - Nano Banana Pro: Das Doku-Beispiel zeigt PNG, ausdrücklich beschrieben ist es nicht.
-- Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann.
+- Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann. Es wird erst gelöscht, wenn die App das Bild endgültig löscht.
 
 ## 7. Modelle und Einstellungen
 
@@ -493,9 +495,9 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ## 10. Dateinamen
 
-- Namensschema mit Platzhaltern, z. B. `{id}_v{n}` → `F1-K1_v2.png`. Freigegeben: `F1-K1_v2_APPROVED.png`.
-- ID-Schema aus der Drehbuch-Vorlage: F = Figur, F1-K1 = Outfit, R = Raum mit Blickrichtung -A/-B, O = Ort außen, G = Gegenstand, S = Sequenz.
-- Die App schlägt die nächste freie Versionsnummer vor und verhindert Überschreiben.
+- Der Vorschlag folgt dem zuletzt gespeicherten Namen des Projekts: `boat_night_v2.png` → `boat_night_v3.png`, mit der nächsten freien Nummer im gewählten Ordner. Freigegeben: `boat_night_v2_APPROVED.png`.
+- Was hinter der Nummer steht, zählt als vergeben und wird nicht übernommen.
+- Überschrieben wird nie. Ist ein Name vergeben, trägt die App den nächsten freien ein.
 
 ## 11. Kosten und Kontrolle
 
@@ -510,6 +512,16 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
 - reAPI-Credits verfallen nicht (laut reAPI-Doku).
 
+### Tägliche Prüfung der Dienste
+
+- Einmal am Tag (UTC) und nach jeder neuen Version, je Dienst mit Schlüssel und „Aktiv“. Den Lauf startet der erste Seitenaufruf nach dem Anmelden; er läuft im Hintergrund. Ohne Seitenaufruf fragt die App nichts ab. Nach einem Fehler folgt der nächste Versuch frühestens eine Stunde später. Kein Auftrag, keine Kosten.
+- reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
+- reAPI: Für ein entfallenes Modell und für geänderte Felder warnt „Generate“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
+- kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste. Ein geänderter Preis wird in der Datenbank gespeichert (`kie.prices`) und gilt ab der nächsten Schätzung. Nur gemeldet werden die Token-Preise von GPT Image 2.6, ein Preis über dem Dreifachen oder unter einem Drittel des bisher verwendeten und eine Zeile ohne eindeutigen Preis.
+- Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
+- Fehlt mehr als die Hälfte der bekannten Modelle, Schemas oder Preise, gilt die Antwort als Fehler. Ein einzelnes nicht lesbares Schema wird übergangen.
+- Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai.
+
 ## 12. reAPI – technische Eckdaten
 
 - Authentifizierung: `Authorization: Bearer <REAPI_API_KEY>`.
@@ -519,14 +531,14 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Limits: 50 Anfragen pro Sekunde (Abfragen eingerechnet), 100 gleichzeitige Aufträge. Bei HTTP 429 `Retry-After` beachten, sonst exponentiell warten.
 - Fehlercodes: `20003` ungültiger Parameterwert, `20004` Modell nicht unterstützt, `30001` Guthaben reicht nicht, `40001` Auftrag nicht gefunden, `50001`/`50002` Limit erreicht (HTTP 429).
 - `Idempotency-Key` verhindert keine doppelten Aufträge. Jeder angenommene POST wird berechnet.
-- MCP-Endpunkt für Preis und Guthaben: `https://api.reapi.ai/api/mcp`.
+- MCP-Endpunkt für Preis, Guthaben, Modelle und Schemas: `https://api.reapi.ai/api/mcp`.
   - Streamable HTTP, zustandslos, genau eine JSON-RPC-Nachricht pro HTTP-Anfrage (keine Batches).
   - Gleicher Schlüssel wie die REST-API: `Authorization: Bearer <REAPI_API_KEY>`.
-  - Die App ruft nur `estimate_cost` und `get_balance` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
+  - Die App ruft nur `estimate_cost`, `get_balance`, `list_models` und `get_model_schema` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
   - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Antwortformat (JSON oder SSE) und ob vorher ein `initialize` nötig ist, beim Bau mit einem Testaufruf prüfen.
   - Ist der MCP-Endpunkt nicht erreichbar, zeigt die App „Preis unbekannt“ statt eines geratenen Werts.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
-- Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen.
+- Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen, und nur von öffentlichen `https`-Adressen, auch nach einer Weiterleitung.
 - Doku: https://reapi.ai/docs. Modellseiten: `https://reapi.ai/docs/<modell>`. Schemas und Preise: `https://reapi.ai/models/<slug>/llms.txt`.
 
 ## 13. Sprache
@@ -539,7 +551,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 14. Technik (Vorschlag)
 
 - Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
-- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Sie liegen im Klartext in der Datenbank, deshalb haben die Datenbank und ihre Kopien die Rechte 600. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
 - Eigene Anmeldung (vorerst ein Benutzer, Sitzungen 30 Tage); Authelia bleibt davor.
@@ -620,12 +632,12 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 - Absenden: `POST https://api.kie.ai/api/v1/jobs/createTask` mit `model` und `input`. Status: `GET /api/v1/jobs/recordInfo?taskId=…`, alle 5 Sekunden. Guthaben: `GET /api/v1/chat/credit`.
 - Fehler kommen auch mit HTTP 200; maßgeblich ist `code` im Antworttext.
 - Limit: 20 neue Aufgaben je 10 Sekunden.
-- 1 Credit = 0,005 $. Preise vor dem Senden stehen als Tabelle in `kie/prices.py`, abgerechnet wird nach `creditsConsumed`.
+- 1 Credit = 0,005 $. Preise vor dem Senden stehen als Tabelle in `kie/prices.py`, geänderte übernimmt die tägliche Prüfung; abgerechnet wird nach `creditsConsumed`.
 - Referenzen gehen wie bei reAPI als Links aus `webtemp` hinaus.
 
 ### Modelle
 
-21 der 23 Modelle; MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 26 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -653,12 +665,12 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 
 Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Modelle, Längen und Grenzen stehen in der README unter „Video models“.
 
-- Ergebnisse landen in `Inbox/`. Beim Behalten ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
+- Ergebnisse landen in `Inbox/`. Beim Speichern ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
 - Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080p.
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
-- Später: Video- und Audio-Referenzen, Presets.
+- Später: Video- und Audio-Referenzen.
 
 Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der Schätzung überein; Kling bei reAPI lag 2 Credits darunter.
 

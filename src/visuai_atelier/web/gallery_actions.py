@@ -1,6 +1,7 @@
 """File management in the gallery: new folder, upload, move, rename, delete. Every action is a POST."""
 
 import logging
+from functools import partial
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Form, Request, Response
@@ -23,7 +24,7 @@ from ..folders import folder_order
 from ..projects import NotFound
 from .deps import json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
-from .uploads import length_refusal, stage_uploads, upload_stem
+from .uploads import length_refusal, media_extension, stage_uploads, upload_stem
 
 router = APIRouter()
 logger = logging.getLogger("visuai_atelier.files")
@@ -34,7 +35,6 @@ STATUS_BY_KEY = {
     "error.folder_readonly": 403,
     "error.upload_too_large": 413,
 }
-UPLOAD_FALLBACK_STEM = "image"
 REPORT_NAMES = 20  # names per list in the notice after moving; the rest is a count
 UNDO_IDS = 200  # more trash ids would make the redirect too long for a reverse proxy (nginx: 8 KB request line)
 
@@ -162,7 +162,9 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
         status, error = refusal
         return _refused(request, name, rel, status, error)
     try:
-        staged = await stage_uploads(request, folder, limit)
+        staged = await stage_uploads(request, folder, limit,
+                                     partial(media_extension, request.app.state.jobs.clips),
+                                     "error.upload_not_media")
     except UserError as exc:
         return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
@@ -170,7 +172,8 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     try:
         for index, (temp, filename, extension) in enumerate(staged):
             await run_in_threadpool(place_without_overwrite, temp, folder,
-                                    upload_stem(filename, UPLOAD_FALLBACK_STEM), extension)
+                                    upload_stem(filename, "clip" if extension in ("mp4", "mov") else "image"),
+                                    extension)
     except OSError as exc:
         for temp, _, _ in staged[index:]:
             temp.unlink(missing_ok=True)

@@ -37,9 +37,14 @@ def usd(micros: int, digits: int = 3) -> str:
     return f"${micros / MICROS_PER_USD:.{digits}f}"
 
 
-def grouped(number: int) -> str:
+def grouped(number: float) -> str:
     """Digits in groups of three with a narrow no-break space ("32 000"), the same in every language."""
     return f"{number:,}".replace(",", "\u202f")
+
+
+def credit_count(credits: float) -> str:
+    """At most two decimals, as kie.ai charges fractions of a credit."""
+    return grouped(round(credits, 2)).removesuffix(".0")
 
 
 DECIMAL_COMMA_LANGUAGES = frozenset({"de", "tr"})
@@ -109,6 +114,7 @@ TEMPLATES.env.filters["seconds"] = seconds
 TEMPLATES.env.globals["option_text"] = option_text
 TEMPLATES.env.filters["usd"] = usd
 TEMPLATES.env.filters["grouped"] = grouped
+TEMPLATES.env.filters["credit_count"] = credit_count
 TEMPLATES.env.filters["service_label"] = service_label
 TEMPLATES.env.filters["file_size"] = file_size
 
@@ -204,15 +210,20 @@ def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
 def page_context(request: Request) -> dict[str, Any]:
     """What base.html shows around every page."""
     project = current_project(request)
+    user = getattr(request.state, "user", None)
+    if user is not None:
+        request.app.state.service_check.start_due()
     return {
         "language_names": LANGUAGE_NAMES,
         "projects": list_projects(request.app.state.settings),
         "current_project": project,
         "active_nav": active_nav(request.url.path),
         "inbox_count": inbox_count(request, project),
+        "running_jobs": request.app.state.jobs.running_ids(),
         "chip_page": chip_page(request.url.path),
+        "check_unread": request.app.state.service_check.unread(),
         "version": __version__,
-        "user": getattr(request.state, "user", None),
+        "user": user,
     }
 
 

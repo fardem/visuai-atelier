@@ -1,4 +1,4 @@
-// Gallery: folder tree, selection bar (#move-form), tiles dragged onto a tree folder, images dropped
+// Gallery: folder tree, selection bar (#move-form), tiles dragged onto a tree folder, files dropped
 // from the file manager (uploaded into the shown folder), dialogs New folder and Rename; deleting asks in confirm.js.
 (function () {
   "use strict";
@@ -275,13 +275,35 @@
     mark(null);
   });
 
-  /* ---- Images dropped from the file manager: upload into the shown folder ---- */
+  /* ---- Upload into the shown folder: files chosen or dropped from the file manager ---- */
 
   var upload = document.getElementById("upload-form");
   var zone = document.getElementById("drop-zone");
   var input = upload ? upload.querySelector('input[type="file"]') : null;
 
+  var uploading = false; // a second submit would end the first
+  var UPLOAD_NOTE_MS = 3600000;
+
   function sendUpload() {
+    var size = 0;
+    each(input.files, function (file) {
+      size += file.size;
+    });
+    if (uploading) {
+      return;
+    }
+    if (size > Number(upload.getAttribute("data-max-mb")) * 1024 * 1024) {
+      upload.reset(); // else the same file again is no change
+      toast(upload.getAttribute("data-too-large"));
+      return;
+    }
+    uploading = true;
+    var removeNote = window.atelierToast(upload.getAttribute("data-uploading"), { ms: UPLOAD_NOTE_MS });
+    window.addEventListener("pagehide", function () { // the Back button can show this page again
+      uploading = false;
+      upload.reset();
+      removeNote();
+    }, { once: true });
     if (upload.requestSubmit) {
       upload.requestSubmit();
     } else {

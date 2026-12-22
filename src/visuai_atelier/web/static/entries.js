@@ -1076,8 +1076,21 @@
     refresh();
   });
 
-  // The draft names the version of the preset it was written with.
+  // The draft of another device can name a preset, or a version of one, that this page does not have yet.
   function checkDraft() {
+    var known = card.chosen ? find("presets", card.chosen.id) : null;
+    if (!card.chosen || (known && known.version >= card.chosen.version)) {
+      followDraft();
+      return;
+    }
+    request("presets?kind=" + card.kind).then(function (answer) {
+      take("presets", answer.entries);
+      followDraft();
+    }, function () {}); // the choice stays as the draft has it
+  }
+
+  // The draft names the version of the preset it was written with.
+  function followDraft() {
     dropMissing();
     var preset = current();
     if (preset && preset.version !== card.chosen.version) {

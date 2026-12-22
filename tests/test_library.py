@@ -4,8 +4,8 @@ from PIL import Image
 
 from visuai_atelier import library
 from visuai_atelier.folders import FolderOrder
-from visuai_atelier.library import (LibraryImage, filter_library, library_folders, library_lists, recent_library,
-                                    reference_library)
+from visuai_atelier.library import (LibraryImage, chosen_images, filter_library, library_folders, library_lists,
+                                    recent_library, reference_library)
 from visuai_atelier.projects import create_project
 
 ORDER = FolderOrder({"references": 0, "images": 1}, {})
@@ -160,3 +160,35 @@ def test_library_lists_scan_each_folder_once(settings, monkeypatch):
     monkeypatch.undo()
     assert refs == reference_library(settings, project, "name")
     assert recent == recent_library(settings, project)
+
+
+def test_chosen_images_come_from_any_folder_in_the_given_order(settings):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(project, "Inbox/i.png", 200)
+    add(project, "loose.png", 300)
+    assert chosen_images(settings, project, ["loose.png", "Inbox/i.png", "References/a.png", "Inbox/i.png"]) == [
+        LibraryImage("loose.png", "loose.png", "", 300),
+        LibraryImage("Inbox/i.png", "i.png", "Inbox", 200, in_inbox=True),
+        LibraryImage("References/a.png", "a.png", "References", 100)]
+
+
+def test_chosen_images_leave_out_what_is_no_image_of_the_project(settings, tmp_path):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    add(create_project(settings, "Other"), "References/b.png", 100)
+    (project / "References" / "notes.txt").write_text("x")
+    (project / "References" / "clip.mp4").write_bytes(b"x")
+    (project / "References" / "folder.png").mkdir()
+    (project / "References" / "link.png").symlink_to(project.parent / "Other" / "References" / "b.png")
+    paths = ["../Other/References/b.png", str(project / "References/a.png"), "References/link.png", "References/gone.png",
+             "References/notes.txt", "References/clip.mp4", "References/folder.png", "", "References/\0.png",
+             "References/" + "x" * 300 + ".png", "References/a.png"]
+    assert [image.rel_path for image in chosen_images(settings, project, paths)] == ["References/a.png"]
+
+
+def test_chosen_images_read_no_folder(settings, monkeypatch):
+    project = create_project(settings, "Film")
+    add(project, "References/a.png", 100)
+    monkeypatch.setattr(library, "list_folder", None)
+    assert len(chosen_images(settings, project, ["References/a.png"])) == 1

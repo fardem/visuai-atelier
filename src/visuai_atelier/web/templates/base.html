@@ -15,11 +15,14 @@
   <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
+  <script src="{{ static('finished.js') }}" defer></script>
 </head>
-<body>
+<body data-running-jobs="{{ running_jobs | join(' ') }}">
   {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
+  {% set settings_title = t('nav.settings') ~ (' – ' ~ t('settings.check.unread') if check_unread else '') %}
+  {% macro check_dot() %}{% if check_unread %}<span class="dot"><span class="visually-hidden">{{ t('settings.check.unread') }}</span></span>{% endif %}{% endmacro %}
   <header class="topbar">
     <a class="brand" href="/" aria-label="{{ t('app.name') }}">
       <img src="{{ static('logo.svg') }}" alt="" width="28" height="28">
@@ -51,7 +54,7 @@
       <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
       {% endif %}
     </nav>
-    <span class="balance" hx-get="/balance" hx-trigger="load"><span class="balance-label">{{ t('header.balance') }}</span> <b>…</b></span>
+    <span class="balance" hx-get="/balance" hx-trigger="load" hx-swap="outerHTML"><span class="balance-label">{{ t('header.balance') }}</span> <b>…</b></span>
     <div class="topbar-tools">
       <div class="chip lang-chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="lang-panel" title="{{ t('language.label') }}" aria-label="{{ t('language.label') }}: {{ language_names[lang] }}">
@@ -65,7 +68,7 @@
           </form>
         </div>
       </div>
-      <a class="icon-btn" href="/settings" title="{{ t('nav.settings') }}" aria-label="{{ t('nav.settings') }}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ icon_settings() }}</a>
+      <a class="icon-btn" href="/settings" title="{{ settings_title }}" aria-label="{{ settings_title }}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ icon_settings() }}{{ check_dot() }}</a>
       <form method="post" action="/logout">
         <button type="submit" class="icon-btn" title="{{ t('nav.logout') }}" aria-label="{{ t('nav.logout') }}">{{ icon_logout() }}</button>
       </form>
@@ -83,14 +86,14 @@
     <a class="tab" href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ icon_gallery() }}<span>{{ t('nav.gallery') }}</span></a>
     {% endif %}
     <div class="chip tab-more" data-chip>
-      <button type="button" class="tab chip-button{% if active_nav in ('jobs', 'settings') %} is-active{% endif %}" aria-expanded="false" aria-controls="more-panel">{{ icon_more() }}<span>{{ t('nav.more') }}</span></button>
+      <button type="button" class="tab chip-button{% if active_nav in ('jobs', 'settings') %} is-active{% endif %}" aria-expanded="false" aria-controls="more-panel">{{ icon_more() }}<span>{{ t('nav.more') }}</span>{{ check_dot() }}</button>
       <div class="chip-panel is-up is-end" id="more-panel" hidden>
         {% if current_project %}
         <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' and leaf == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
         <a href="{{ project_url }}/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
         <a href="{{ project_url }}/trash"{% if active_nav == 'gallery' and leaf == 'trash' %} aria-current="page"{% endif %}>{{ t('trash.title') }}</a>
         {% endif %}
-        <a href="/settings"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ t('nav.settings') }}</a>
+        <a href="/settings"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ t('nav.settings') }}{{ check_dot() }}</a>
         <hr>
         <form method="post" action="/language">
           {% for code, name in language_names.items() %}
@@ -104,7 +107,7 @@
       </div>
     </div>
   </nav>
-  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}">{% block toasts %}{% endblock %}</div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
     <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-buttons">

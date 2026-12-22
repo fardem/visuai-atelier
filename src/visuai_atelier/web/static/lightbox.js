@@ -512,7 +512,7 @@
   });
 
   // Capture phase: while the lightbox is open, these keys reach nothing on the page behind it.
-  // In a text field of the details (Keep in the inbox) ← and → move the caret.
+  // In a text field of the details (file name in the inbox) ← and → move the caret.
   document.addEventListener("keydown", function (event) {
     if (!dialog.open || details.querySelector("dialog[open]")) {
       return;

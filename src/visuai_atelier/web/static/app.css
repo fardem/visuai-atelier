@@ -606,6 +606,26 @@ button.danger:not(.icon):hover {
   height: 18px;
 }
 
+/* Something unread behind a link or button. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+.icon-btn:has(> .dot) {
+  position: relative;
+}
+
+.icon-btn > .dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+
 /* A small icon button over an image (tile tools). */
 .icon {
   display: inline-flex;
@@ -739,14 +759,31 @@ button.danger:not(.icon):hover {
   animation: fade-in var(--dur) var(--ease);
 }
 
-/* the list of the Keep folder field (data-combobox, ui.js), aligned to the field's right edge */
-.keep-target {
+/* a field with a list (data-combobox, ui.js) */
+.combo {
   position: relative;
 }
 
+.combo::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  right: 0.7rem;
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.combo > input {
+  width: 100%;
+  padding-right: 1.7rem;
+  text-overflow: ellipsis;
+}
+
 .combo-panel {
-  right: 0;
-  left: auto;
   max-height: min(40vh, 18rem);
 }
 
@@ -913,11 +950,6 @@ button.danger:not(.icon):hover {
   transform: translateY(-2px);
 }
 
-/* an open Keep panel holds its tile in place, so its fields do not move while the user types */
-.tile:has(details[open]):hover {
-  transform: none;
-}
-
 .tile.is-selected,
 .tile.pick:has(> input:checked),
 .tile.managed:has(> input:checked) {
@@ -1081,6 +1113,7 @@ button.danger:not(.icon):hover {
 
 /* the action in a message ("Undo", "Open") */
 .toast :where(a, button) {
+  flex: none;
   min-height: 0;
   margin-left: auto;
   padding: 0.15rem 0.3rem;
@@ -1343,7 +1376,7 @@ dialog.lightbox::backdrop {
   min-height: 0;
   overflow-y: auto;
   padding: 4px 18px 18px;
-  font-size: 13.5px;
+  font-size: 12.5px;
   background: var(--bg-panel);
   border-left: 1px solid var(--border-hairline);
 }
@@ -1654,6 +1687,12 @@ a.brand:hover {
   height: 1.1rem;
   padding: 0 0.3rem;
   font-size: 10px;
+}
+
+.tabbar .tab > .dot {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 9px);
 }
 
 .tabbar .chip-panel {
@@ -1976,6 +2015,26 @@ label.check {
 
 .last-job {
   margin: 0;
+  font-size: 13px;
+}
+
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 13.5px;
+}
+
+.draft-note > span {
+  margin-right: 0.4rem;
+}
+
+.draft-note .btn {
+  min-height: 30px;
+  padding: 0 0.75rem;
   font-size: 13px;
 }
 
@@ -2983,7 +3042,7 @@ body.ref-dragging * {
   font-weight: 700;
 }
 
-/* Library: References | Recent, filter, folder, upload; chosen tiles carry their number */
+/* Library: References | Recent | Selected, filter, folder, upload; chosen tiles carry their number */
 .library {
   position: relative;
   display: flex;
@@ -3354,6 +3413,25 @@ body.ref-dragging * {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* Upload shows only its icon where the row would otherwise break */
+@media (min-width: 1100px) and (max-width: 1649px) {
+  .shelf:not([hidden]) ~ .library .library-search {
+    flex-basis: 5rem;
+  }
+
+  .library-upload .btn {
+    padding-inline: 0.7rem;
+  }
+
+  .library-upload .btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .pager .size-chip {
@@ -4251,7 +4329,7 @@ tr.total > th {
   transform: none;
 }
 
-/* ---- Inbox: a group per job, tiles as in the gallery, Keep opens a panel under the tile ---- */
+/* ---- Inbox: a group per job with its folder in the head, file name and Save above each image ---- */
 
 .inbox-group {
   margin-bottom: 1.5rem;
@@ -4259,12 +4337,24 @@ tr.total > th {
 
 .inbox-group-head {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem 0.9rem;
-  min-width: 0;
   margin-bottom: 0.6rem;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.inbox-folder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 0.2rem;
+}
+
+.inbox-folder .combo {
+  flex: 1;
+  width: 12rem;
 }
 
 .inbox-model {
@@ -4286,58 +4376,57 @@ tr.total > th {
 
 .inbox-group-head > a {
   flex: none;
+  margin-left: auto;
   font-weight: 600;
 }
 
-.tile-foot {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.45rem 0.45rem 0.6rem;
+/* prompt and Open job in a second row */
+@media (max-width: 1099px) {
+  .inbox-group-head > .inbox-prompt {
+    flex-basis: 60%;
+  }
 }
 
-.tile-foot > .name {
+.inbox-grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); /* a name of 24 characters fits */
+}
+
+.tile-save {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.4rem;
+}
+
+.tile-save input {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-inline: 0.45rem;
 }
 
-.keep > summary {
-  min-height: 28px;
+:is(.inbox-folder, .tile-save) input {
+  min-height: 30px;
+  padding-block: 0;
+  font-size: 13px;
+}
+
+.tile-save .btn {
+  min-height: 30px;
   padding: 0 0.7rem;
   font-size: 13px;
-  list-style: none;
 }
 
-.keep > summary::-webkit-details-marker {
-  display: none;
+/* top auto: below the row with the file name, at the top of the image */
+.inbox-grid .tile.managed > input[type="checkbox"] {
+  top: auto;
+  margin-top: 0.5rem;
 }
 
-.keep[open] > summary {
-  color: var(--accent);
-  border-color: var(--accent);
+.inbox-grid .tile :is(.tile-image > a, img) {
+  border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px);
 }
 
-.keep-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: -1px;
-  left: -1px;
-  z-index: 30;
-  padding: 0.65rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  animation: fade-in var(--dur) var(--ease);
-}
-
-/* Keep form, on a tile and in the lightbox details */
+/* File name, folder, Save and Discard in the lightbox details */
 .keep-form {
   display: flex;
   flex-direction: column;
@@ -4345,34 +4434,36 @@ tr.total > th {
   margin: 0;
 }
 
-.keep-form :is(label, .keep-target) {
+.keep-form label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-  font-size: 12.5px;
+  gap: 0.2rem;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--text-muted);
 }
 
 .keep-form input {
-  width: 100%;
-  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .keep-row {
-  display: grid;
-  grid-template-columns: minmax(4.5rem, 1fr) 2fr;
-  gap: 0.5rem;
-}
-
-.keep-buttons {
   display: flex;
-  gap: 0.5rem;
+  align-items: flex-end;
+  gap: 0.4rem;
 }
 
-.keep-buttons .btn {
+.keep-folder {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.keep-row .btn-danger:not(:hover) {
+  background: none;
+  border-color: var(--border-hairline);
 }
 
 .details-inbox {
@@ -4927,6 +5018,35 @@ body:has(.selection-bar:not([hidden])) .toasts {
   line-height: 1.3;
 }
 
+/* Result of the daily check at the end of the card of a service */
+.service-check {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.service-check :is(h4, p) {
+  margin: 0 0 0.35rem;
+}
+
+.service-check > .notice {
+  margin: 0.6rem 0 0;
+}
+
+.service-check ul {
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-check li + li {
+  margin-top: 0.3rem;
+}
+
 .values-columns {
   display: grid;
   gap: 0.5rem 1rem;
@@ -5220,6 +5340,7 @@ body.row-dragging * {
   grid-template-columns: max-content 1fr;
   gap: 6px 16px;
   margin: 0 0 16px;
+  line-height: 1.5;
 }
 
 .details dt {
@@ -5228,7 +5349,20 @@ body.row-dragging * {
 
 .details dd {
   margin: 0;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
+}
+
+/* not the dialog for saving a frame, which stands in the details as well */
+.details :is(.keep-form, .clip-buttons, .rename-inline, .details-actions) :is(.btn, input) {
+  min-height: 30px;
+  padding-block: 0;
+  font-size: 13px;
+}
+
+.details :is(.keep-form, .clip-buttons, .rename-inline, .details-actions) .btn {
+  padding-inline: 0.75rem;
+  font-size: 12.5px;
 }
 
 .details-prompt {
@@ -5477,6 +5611,10 @@ body.row-dragging * {
       max(14px, env(safe-area-inset-left, 0px));
     border-top: 1px solid var(--border-hairline);
     border-left: 0;
+  }
+
+  .details :is(.keep-form, .clip-buttons, .rename-inline, .details-actions) :is(.btn, input) {
+    min-height: 40px;
   }
 
   .footer {
@@ -5830,14 +5968,14 @@ body.row-dragging * {
     display: none;
   }
 
-  /* Inbox: two tiles per row; an opened Keep panel scrolls into view above the tab bar */
+  /* Inbox: two tiles per row, Save below the file name, the folder in a row of its own */
   .inbox-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
   }
 
   .inbox-group-head {
-    flex-wrap: wrap;
+    column-gap: 0.6rem;
   }
 
   .inbox-group-head > .inbox-prompt {
@@ -5845,12 +5983,18 @@ body.row-dragging * {
     flex-basis: 100%;
   }
 
-  .keep-row {
-    grid-template-columns: minmax(0, 1fr);
+  .inbox-folder {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0.1rem 0 0.15rem;
   }
 
-  .keep-panel {
-    scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  .tile-save {
+    flex-direction: column;
+  }
+
+  :is(.inbox-folder, .tile-save) :is(input, .btn) {
+    min-height: 36px;
   }
 
   /* Gallery: two tiles per row (three when small); the selection bar sits above the tab bar */

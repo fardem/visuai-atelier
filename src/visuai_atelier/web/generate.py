@@ -4,11 +4,12 @@ import asyncio
 import json
 import uuid
 from collections import Counter
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -21,7 +22,7 @@ from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
-from ..library import filter_library, library_folders, library_lists
+from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
 from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, model_label, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
@@ -68,6 +69,8 @@ PER_REFERENCE = ("references", "roles", "roles_cleared")
 OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
+MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
+MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
@@ -244,6 +247,8 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "offered_services": offered,
         "usable_services": usable,
         "can_generate": service in usable,
+        "model_warning": app.state.service_check.warning(
+            service, get_adapter(model.family, service).model_id(model.variant, choice.channel)),
         "first_channel": choice.channels[0],
     }
     if kind == "video":
@@ -257,12 +262,15 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     return context | {"aspects": aspects(), "tiers": tiers(values["aspect"])}
 
 
-LIBRARY_VIEWS = ("refs", "recent")  # first = default
+LIBRARY_VIEWS = ("refs", "recent", "selected")  # first = default
 
 
 def library_context(request: Request, name: str, project: Path, view: str, folder: str, query: str,
-                    number: object) -> dict[str, Any]:
-    """What _library.html needs for one page of one view; unknown values fall back to the first."""
+                    number: object, references: list[str]) -> dict[str, Any]:
+    """What _library.html needs for one page of one view; unknown values fall back to the first.
+
+    `references` are the images of the view selected, which has no pages.
+    """
     settings = request.app.state.settings
     db = request.app.state.db
     sort = db.get_setting("ui.library_sort")
@@ -271,12 +279,15 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
     refs, recent = library_lists(settings, project, sort, order=folder_order(db, settings), folders=chosen_folders(db))
     folders = library_folders(refs)
     folder = folder if folder in dict(folders) else ""
-    found = filter_library(refs if view == "refs" else recent, folder, query)
+    if view == "selected":
+        found = filter_library(chosen_images(settings, project, references), "", query)
+    else:
+        found = filter_library(refs if view == "refs" else recent, folder, query)
     page = page_of(len(found), number, page_size(db.get_setting("ui.page_size")))
     return {
         "library_view": view,
-        "library_images": found[page.start:page.end],
-        "library_counts": {"refs": len(refs), "recent": len(recent)},
+        "library_images": found if view == "selected" else found[page.start:page.end],
+        "library_counts": {"refs": len(refs), "recent": len(recent), "selected": len(references)},
         "library_folders": folders,
         "library_folder": folder,
         "library_query": query,
@@ -312,6 +323,7 @@ def generate_page(
     images = len(form.references)
     fields = model_fields_context(request.app, dict(form.values), images, service)
     request.app.state.db.keep_setting("ui.generate_mode", fields["kind"])
+    draft = request.app.state.drafts.get(request.state.user.id, name, fields["kind"])
     response = render(
         request,
         "generate.html",
@@ -322,7 +334,7 @@ def generate_page(
         # Another number of roles is refused; shown by position, they would stand at the wrong images.
         selected_roles=form.roles if len(form.roles) == images else [""] * images,
         selected_cleared=form.cleared if len(form.cleared) == images else [False] * images,
-        **library_context(request, name, project, "refs", "", "", 1),
+        **library_context(request, name, project, "refs", "", "", 1, form.references),
         references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
         **fields,
         error=error,
@@ -333,6 +345,7 @@ def generate_page(
         missing_roles=missing_roles,
         end_frame=end_frame,
         entry_data=page_entries(request, name, fields["kind"]),
+        draft_data={"user": request.state.user.id, "stored": draft and draft.as_json()},
     )
     response.headers["Cache-Control"] = "no-store"  # Back would show the presets and roles of the first visit
     return response
@@ -387,7 +400,7 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)
 def library_part(request: Request, name: str, view: str = "", folder: str = "", q: str = "", sort: str = "",
-                 page: str = "1", size: str = "") -> HTMLResponse:
+                 page: str = "1", size: str = "", ref: list[str] = Query([])) -> HTMLResponse:
     """The library alone, for generate.js, which also writes the limit note; a valid sort or size is kept."""
     project = project_or_404(request, name)
     db = request.app.state.db
@@ -397,7 +410,7 @@ def library_part(request: Request, name: str, view: str = "", folder: str = "", 
         db.keep_setting("ui.page_size", chosen)
     return render(request, "_library.html", project=name, selected_references=[],
                   references_folder=references_folder(db, request.app.state.settings, project),
-                  **library_context(request, name, project, view, folder, q, page))
+                  **library_context(request, name, project, view, folder, q, page, ref))
 
 
 @router.get("/projects/{name}/last-job", response_class=HTMLResponse)
@@ -632,6 +645,41 @@ def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, b
     return states
 
 
+def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
+    """What finished.js needs of a job: nothing more while it runs, then the message about its end."""
+    if row["status"] in ACTIVE:
+        return {"running": True}
+    count = row["results"] or row["count"]
+    if row["kind"] == "video":
+        kind = t("jobs.clip", seconds=row["duration"])
+    else:
+        kind = t("jobs.image") if count == 1 else t("jobs.images", count=count)
+    part = partly_failed(row["error_message"])
+    missing = t("job.partly_failed", failed=part[0], total=part[1]) if part else ""
+    prompt = " ".join(row["prompt"].split())
+    if len(prompt) > MESSAGE_PROMPT_CHARS:
+        prompt = prompt[:MESSAGE_PROMPT_CHARS - 1].rstrip() + "…"
+    return {"running": False, "failed": row["status"] != "completed", "finished_at": row["finished_at"],
+            "title": f"{t(f'status.{row['status']}')} · {row['project']}",
+            "text": " · ".join(filter(None, (kind, missing, prompt))), "url": f"/jobs/{row['id']}"}
+
+
+# Stands before /jobs/{job_id}, which matches this address too.
+@router.get("/jobs/state")
+def job_states(request: Request, ids: list[str] = Query([], alias="id", max_length=MAX_STATE_IDS)) -> dict[str, Any]:
+    """The state of each job asked for; None for one that does not exist."""
+    with request.app.state.db.connect() as conn:
+        rows = conn.execute(
+            f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
+                       error_message, finished_at,
+                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results
+                FROM jobs WHERE id IN ({",".join("?" * len(ids))})""",
+            ids,
+        ).fetchall()
+    t = partial(request.app.state.translator.t, current_language(request))
+    return {"jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
+
+
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = _job_or_404(request, job_id)
@@ -700,23 +748,30 @@ def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
     return dict(row)
 
 
-def service_balances(app) -> list[tuple[str, int | None]]:
-    """Label and balance in micro-USD of each usable service, cached for 60 seconds; None when unknown."""
+class Balance(NamedTuple):
+    label: str
+    amount: int | None  # micro-USD; None when unknown, as the credits
+    credits: float | None
+
+
+def service_balance(app, service: str) -> Balance:
+    """What is left at a service, cached for 60 seconds."""
     state = app.state
-    balances = []
     with state.balance_lock:  # parallel page loads ask each service once
-        for service in usable_services(app):
-            now = state.clock()
-            read_at, credits = state.balance_cache.get(service, (None, None))
-            account = state.accounts.get(service)
-            if account is not None and (read_at is None or now - read_at >= BALANCE_CACHE):
-                try:
-                    credits = account.get_balance()
-                except AccountError:
-                    credits = None
-                state.balance_cache[service] = (state.clock(), credits)
-            balances.append((SERVICES[service].label, SERVICES[service].micros(credits)))
-    return balances
+        now = state.clock()
+        read_at, credits = state.balance_cache.get(service, (None, None))
+        account = state.accounts.get(service)
+        if account is not None and (read_at is None or now - read_at >= BALANCE_CACHE):
+            try:
+                credits = account.get_balance()
+            except AccountError:
+                credits = None
+            state.balance_cache[service] = (state.clock(), credits)
+    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits)
+
+
+def service_balances(app) -> list[Balance]:
+    return [service_balance(app, service) for service in usable_services(app)]
 
 
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)

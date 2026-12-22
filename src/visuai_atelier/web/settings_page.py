@@ -19,11 +19,11 @@ from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models import services_with
 from ..models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
 from ..reapi.settings import env_leftovers
-from ..service_choice import group_services, is_active, save_choice, set_active
-from ..services import SERVICES, AccountError, KeyConfig, validate_service_url
+from ..service_choice import active_setting, group_services, is_active, save_choice
+from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
-from .generate import run_in_worker, usable_services
+from .generate import run_in_worker, service_balance, usable_services
 from .pages import image_or_404, not_found
 
 router = APIRouter()
@@ -74,6 +74,7 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
 def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """What _service_card.html needs per service; `shown` holds what a request adds to the card of a service."""
     state = app.state
+    usable = usable_services(app)
     cards = []
     for key, connector in CONNECTORS.items():
         config = connector.load(state.db)
@@ -90,6 +91,7 @@ def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[s
             "error": None,
             "saved": False,
             "test": None,
+            "check": state.service_check.view(key) if key in usable else None,
         } | shown.get(key, {}))
     return cards
 
@@ -126,6 +128,7 @@ def settings_page_response(
     """The whole page; `services` (see service_cards), `template_text` and `references_text` hold what the user
     typed, shown again after a refusal."""
     state = request.app.state
+    state.service_check.start_due()  # before the cards are read: they say that a check is running
     settings = state.settings
     project = current_project(request)
     images = [image.rel_path for image in recent_library(settings, settings.base_dir / project, TEST_IMAGE_LIMIT)] if project else []
@@ -187,8 +190,8 @@ def _url_errors(form: dict[str, str]) -> dict[str, str]:
     return errors
 
 
-def _save_and_apply(app: FastAPI, service: str, api_key: str | None,
-                    addresses: dict[str, str]) -> tuple[KeyConfig | None, bool]:
+def _save_and_apply(app: FastAPI, service: str, api_key: str | None, addresses: dict[str, str],
+                    active: bool) -> tuple[KeyConfig | None, bool]:
     """The saved config and apply_config's result; (None, False) and nothing saved if jobs of the service run while
     the key is to be removed.
     """
@@ -197,7 +200,7 @@ def _save_and_apply(app: FastAPI, service: str, api_key: str | None,
     with state.service_lock:
         if api_key == "" and state.jobs.active_count(service) > 0:
             return None, False
-        config = CONNECTORS[service].save(state.db, api_key, **addresses)
+        config = CONNECTORS[service].save(state.db, api_key, **addresses, also={active_setting(service): active})
         return config, apply_config(app, service, config)
 
 
@@ -207,10 +210,7 @@ def _balance_check(service: str, account: Any, api_key: str) -> dict[str, Any]:
     try:
         credits = account.get_balance()
     except AccountError as exc:
-        error = str(exc)
-        if api_key:  # a server message may quote the key
-            error = error.replace(api_key, "••••")
-        return {"state": "failed", "error": error}
+        return {"state": "failed", "error": without_key(str(exc), api_key)}
     return {"state": "ok", "balance": SERVICES[service].micros(credits)}
 
 
@@ -260,17 +260,28 @@ async def save_service(
     if url_errors:
         shown = {"form": form, "url_errors": url_errors, "active": active_now}
         return settings_page_response(request, 400, services={service: shown})
-    new_key = "" if removing else api_key.strip() or None
-    config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)
+    try:
+        new_key = "" if removing else validate_key(api_key) or None
+        if new_key is None:
+            validate_key(stored.api_key)
+    except UserError as exc:
+        shown = {"form": form, "active": active_now, "error": exc.key}
+        return settings_page_response(request, 400, services={service: shown})
+    config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form, active_now)
     if config is None:
         return settings_page_response(request, 409, services={service: {"error": "settings.service.error.jobs_running"}})
-    set_active(app.state.db, service, active_now)
     if first_client:
         run_in_worker(app, app.state.jobs.resume_pending, service)
     result = None
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
     return settings_page_response(request, services={service: {"saved": True, "test": result}})
+
+
+@router.get("/settings/services/{service}/balance", response_class=HTMLResponse)
+def balance_left(request: Request, service: str) -> HTMLResponse:
+    _service_or_404(service)
+    return render(request, "_service_balance.html", balance=service_balance(request.app, service))
 
 
 @router.post("/settings/services/{service}/test", response_class=HTMLResponse)
@@ -285,9 +296,27 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
             addresses[field] = validate_service_url(str(sent.get(field, "")))
         except UserError as exc:
             return render(request, "_service_test.html", test={"state": "bad_url", "field": field, "key": exc.key})
-    config = connector.config(api_key.strip() or connector.load(app.state.db).api_key, **addresses)
+    try:
+        key = validate_key(api_key.strip() or connector.load(app.state.db).api_key)
+    except UserError as exc:
+        return render(request, "_service_test.html", test={"state": "bad_key", "key": exc.key})
+    config = connector.config(key, **addresses)
     result = await run_in_threadpool(_trial, service, app.state.factories[service], config)
     return render(request, "_service_test.html", test=result)
+
+
+@router.get("/settings/services/{service}/check", response_class=HTMLResponse)
+def check_state(request: Request, service: str) -> HTMLResponse:
+    """Asked by the card while the check runs."""
+    check = request.app.state.service_check.view(_service_or_404(service))
+    return render(request, "_service_check.html", card={"key": service, "label": SERVICES[service].label, "check": check})
+
+
+@router.post("/settings/services/{service}/check/read")
+def mark_check_read(request: Request, service: str, checked_at: str = Form(...)) -> RedirectResponse:
+    """`checked_at` names the result on the page: the findings of a newer one stay unread."""
+    request.app.state.service_check.mark_read(_service_or_404(service), checked_at)
+    return RedirectResponse(f"/settings#service-{service}", status_code=303)
 
 
 @router.post("/settings/folder-template", response_model=None)
@@ -307,8 +336,7 @@ def save_folder_template(request: Request, references: str | None = Form(None),
     except UserError as exc:
         return settings_page_response(request, 400, template_text=folders, references_text=references,
                                       template_error=exc)
-    state.db.set_setting(REFERENCES_SETTING, references)
-    state.db.set_setting(FOLDER_TEMPLATE_SETTING, paths)
+    state.db.set_settings({REFERENCES_SETTING: references, FOLDER_TEMPLATE_SETTING: paths})
     return RedirectResponse("/settings?template=saved#folder-template", status_code=303)
 
 
@@ -317,8 +345,8 @@ def save_folder_order(request: Request, order: list[str] = Form([]), folders: li
     """`order` holds every row, `folders` the ones ticked for the Library."""
     state = request.app.state
     inbox = state.settings.folder_inbox
-    state.db.set_setting(ORDER_SETTING, clean_folder_names(order, inbox))
-    state.db.set_setting(LIBRARY_FOLDERS_SETTING, clean_folder_names(folders, inbox))
+    state.db.set_settings({ORDER_SETTING: clean_folder_names(order, inbox),
+                           LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox)})
     return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 

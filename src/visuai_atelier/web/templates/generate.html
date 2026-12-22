@@ -12,13 +12,15 @@
   <div class="head-tags" id="head-tags"></div>
   <div id="last-job" hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="load, job-started from:body" hx-swap="innerHTML"></div>
 </div>
+<div id="draft-note" class="notice draft-note" role="status" hidden><span>{{ t('generate.draft_other') }}</span><button type="button" class="btn" data-draft="show">{{ t('generate.draft_show') }}</button><button type="button" class="btn" data-draft="keep">{{ t('generate.draft_keep') }}</button></div>
 <div class="generate-grid">
 <div id="generate-main">
 {% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing_roles' if missing_roles else 'generate.from_job_missing', paths=missing_from_job | join(', ')) }}{% if end_frame %}<br>{{ t('generate.from_job_end_frame', path=end_frame) }}{% endif %}</p>{% endif %}
 {% if not usable_services %}<p class="error">{{ t('generate.no_key') }} <a href="/settings">{{ t('nav.settings') }}</a></p>{% endif %}
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
-<form class="job-card" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
+{# autocomplete: after Back the browser would put its old values over the draft, also those of hidden fields #}
+<form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
       hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-sync="this:drop" hx-disinherit="*">
   <input type="hidden" name="client_token" value="{{ client_token }}">
@@ -76,6 +78,7 @@
   'undo': t('undo'),
   'fromJob': t('generate.from_job_applied'),
   'cleared': t('generate.draft_cleared'),
+  'draftTaken': t('generate.draft_taken'),
   'drop': t('generate.drop', folder=references_folder),
   'uploading': t('generate.uploading'),
   'uploaded': t('generate.uploaded', count='{count}', folder=references_folder),
@@ -97,11 +100,13 @@
   'parts': {'roles': t('generate.roles'), 'before': t('generate.prompt_before'), 'prompt': t('generate.prompt'), 'after': t('generate.prompt_after')},
 } %}
 <script type="application/json" id="generate-texts">{{ texts | tojson }}</script>
+<script type="application/json" id="draft-data">{{ draft_data | tojson }}</script>
 <script src="{{ static('prompt_text.js') }}" defer></script>
 <script src="{{ static('preset_values.js') }}" defer></script>
 {% if kind == 'video' %}<script src="{{ static('prompt_length.js') }}" defer></script>{% endif %}
 <script src="{{ static('roles.js') }}" defer></script>
 <script src="{{ static('prompt_card.js') }}" defer></script>
+<script src="{{ static('drafts.js') }}" defer></script>
 <script src="{{ static('generate.js') }}" defer></script>
 {% if kind == 'video' %}
 <dialog id="send-dialog" class="form-dialog" aria-labelledby="send-dialog-title">

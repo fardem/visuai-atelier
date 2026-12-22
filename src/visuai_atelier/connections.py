@@ -1,9 +1,11 @@
 """How each service is configured and connected, and swapping a connection while the app runs."""
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from fastapi import FastAPI
 
 from .db import Database
@@ -14,6 +16,8 @@ from .reapi import settings as reapi_settings
 from .reapi.client import ReapiClient
 from .reapi.mcp import ReapiMcp
 from .services import KeyConfig
+
+logger = logging.getLogger("visuai_atelier")
 
 # From a config: the client for jobs and the account for price and balance; both None without a key.
 Factory = Callable[[Any], tuple[Any | None, Any | None]]
@@ -37,7 +41,7 @@ def build_reapi(config: reapi_settings.ReapiConfig) -> tuple[ReapiClient | None,
 def build_kie(config: kie_settings.KieConfig) -> tuple[KieClient | None, KieAccount | None]:
     if not config.has_key:
         return None, None
-    return KieClient(config.base_url, config.secret()), KieAccount(config.base_url, config.secret())
+    return KieClient(config.base_url, config.secret()), KieAccount(config.base_url, config.secret(), prices=config.prices)
 
 
 CONNECTORS: dict[str, Connector] = {
@@ -48,6 +52,16 @@ CONNECTORS: dict[str, Connector] = {
         {"base_url": kie_settings.DEFAULT_BASE_URL},
         kie_settings.KieConfig, kie_settings.load_kie_config, kie_settings.save_kie_config, build_kie),
 }
+
+
+def connect_stored(service: str, factory: Factory, config: KeyConfig) -> tuple[Any | None, Any | None]:
+    """Both None if no client can be built with the stored key or address: the app has to start to correct them."""
+    try:
+        return factory(config)
+    except (ValueError, httpx.InvalidURL) as exc:
+        logger.error("%s is off: its key or address cannot be used (%s). Enter it again in Settings", service,
+                     type(exc).__name__)
+        return None, None
 
 
 def close_quietly(obj: Any) -> None:
