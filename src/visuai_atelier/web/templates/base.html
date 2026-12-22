@@ -16,7 +16,7 @@
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
 </head>
-<body>
+<body data-running-jobs="{{ running_jobs | join(' ') }}">
   {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}

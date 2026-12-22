@@ -210,6 +210,7 @@ def page_context(request: Request) -> dict[str, Any]:
         "current_project": project,
         "active_nav": active_nav(request.url.path),
         "inbox_count": inbox_count(request, project),
+        "running_jobs": request.app.state.jobs.running_ids(),
         "chip_page": chip_page(request.url.path),
         "version": __version__,
         "user": getattr(request.state, "user", None),
