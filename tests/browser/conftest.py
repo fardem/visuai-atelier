@@ -1,5 +1,6 @@
 """The app on a local port with fake services, opened in Chromium by Playwright."""
 
+import json
 import os
 import shutil
 import threading
@@ -22,6 +23,10 @@ from ..test_generate_web import FakeMcp
 from ..test_jobs import CDN, FakeClient
 
 WAIT_MS = 5000
+# htmx logs these two when hx-sync ends a price request for a newer one.
+ABORTED = ("htmx:afterRequest", "htmx:sendAbort")
+# Written while the page is left, because the page keeps its own draft then.
+KEEP_DRAFT = """([key, draft]) => addEventListener("pagehide", () => localStorage.setItem(key, draft))"""
 
 if find_spec("playwright") is None:
     collect_ignore_glob = ["test_*.py"]
@@ -116,7 +121,8 @@ def visitor(studio, chromium, problems) -> Iterator:
     page = context.new_page()
     page.set_default_timeout(WAIT_MS)
     page.on("pageerror", lambda error: problems.append(f"script error: {error}"))
-    page.on("console", lambda message: message.type == "error" and problems.append(f"console: {message.text}"))
+    page.on("console", lambda message: message.type == "error" and not message.text.startswith(ABORTED)
+            and problems.append(f"console: {message.text}"))
     page.on("request", lambda request: request.url.startswith((studio.url, "data:", "blob:"))
             or problems.append(f"foreign server: {request.url}"))
     yield page
@@ -131,3 +137,14 @@ def page(studio, visitor):
     assert visitor.request.post("/login", form=form).ok
     assert visitor.request.post("/projects/Film/select").ok
     return visitor
+
+
+def open_with_draft(page, draft: dict) -> None:
+    """The page Generate with this draft and the price that belongs to it."""
+    kind = draft["fields"]["kind"]
+    page.goto(f"/projects/Film/generate?mode={kind}")
+    key = "atelier.videoDraft.Film" if kind == "video" else "atelier.draft.Film"
+    page.evaluate(KEEP_DRAFT, [key, json.dumps(draft)])
+    page.reload()
+    page.wait_for_function("window.atelierCard && !atelierCard.loading")
+    page.locator("#price > span:not(.muted)").wait_for()

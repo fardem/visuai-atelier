@@ -7,9 +7,9 @@ limits follow the kie.ai docs read on 21.12.2026, image sizes the test jobs of t
 from typing import Any
 
 from ..errors import UserError
-from . import Capabilities, GenerationSpec, Setting, checked_options
+from . import MENTION, Capabilities, GenerationSpec, Setting, checked_options
 from .gpt_image import COMPLEXITY, QUALITY_FULL
-from .minimax import MINIMAX_MAX_PIXELS, MINIMAX_MIN_PIXELS
+from .minimax import MINIMAX_MAX_PIXELS, MINIMAX_MENTION, MINIMAX_MIN_PIXELS
 from .qwen import PROMPT_EXTEND_OFF, PROMPT_EXTEND_ON, QWEN2_RATIOS_WITH_REFERENCE, QWEN2_RATIOS_WITHOUT_REFERENCE
 from .sizes import SizeOption, closest_ratio, fit_pixel_range, smallest_tier
 from .wan import THINKING_MODE
@@ -60,6 +60,7 @@ class _KieAdapter:
     max_count = MAX_COUNT
     max_pixels: int | None = None
     settings: tuple[Setting, ...] = ()
+    mention = MENTION
     reference_field = "image_urls"
     count_field = ""  # the field for several images in one task; empty: one task per image
 
@@ -77,7 +78,8 @@ class _KieAdapter:
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
-                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels)
+                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels,
+                            mention=self.mention)
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         """The input fields besides prompt, references and count."""
@@ -202,6 +204,7 @@ class KieSeedream50LiteAdapter(_KieSeedreamAdapter):
 class KieMiniMaxH3Adapter(_KieAdapter):
     family = "minimax-h3-image"
     models = {"": ("minimax-h3/text-to-image", "minimax-h3/image-edit")}
+    mention = MINIMAX_MENTION
     max_reference_bytes = 20 * MB
     max_references = 16
     settings = (PROMPT_ENHANCEMENT,)
@@ -287,6 +290,7 @@ class KieZImageAdapter(_KieAdapter):
 class KieKlingImage4Adapter(_KieAdapter):
     family = "kling-image-4-0"
     models = {"": ("kling-4-0/image", "kling-4-0/image")}
+    mention = "@image_{n}"
     max_reference_bytes = 20 * MB
     reference_formats = ("png", "jpg")
     max_references = 10

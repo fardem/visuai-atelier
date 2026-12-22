@@ -1,4 +1,4 @@
-"""Which service a new job goes to: active services and the preset per model group."""
+"""Which service a new job goes to: active services and the assigned one per model group."""
 
 from collections.abc import Collection
 
@@ -25,7 +25,7 @@ def _fallback(db: Database) -> str:
 
 
 def group_services(db: Database) -> dict[str, str]:
-    """Model group → its preset service, for every group."""
+    """Model group → its assigned service, for every group."""
     saved, fallback = db.get_setting(GROUPS_SETTING), _fallback(db)
     saved = saved if isinstance(saved, dict) else {}
     return {key: saved[key] if saved.get(key) in SERVICES else fallback for key, _, _ in GROUPS}
@@ -37,16 +37,16 @@ def save_choice(db: Database, groups: dict[str, str]) -> None:
                    | {key: service for key, service in groups.items() if service in SERVICES})
 
 
-def preset_service(db: Database, model: CatalogModel) -> str:
+def assigned_service(db: Database, model: CatalogModel) -> str:
     return group_services(db).get(model.group) or _fallback(db)
 
 
 def pick_service(db: Database, model: CatalogModel, usable: Collection[str], wanted: str = "") -> str:
-    """`wanted` if the model can be sent there, else the preset service, else the other one.
+    """`wanted` if the model can be sent there, else the assigned service, else the other one.
 
     Without a usable service the answer is one that has the model, so that the form can still be shown.
     """
     offered = services_with(model.family, model.variant)
-    preset = preset_service(db, model)
-    order = [service for service in (wanted, preset, *offered) if service in offered]
+    assigned = assigned_service(db, model)
+    order = [service for service in (wanted, assigned, *offered) if service in offered]
     return next((service for service in order if service in usable), order[0])

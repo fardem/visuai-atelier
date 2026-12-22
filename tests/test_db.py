@@ -99,6 +99,40 @@ def test_old_jobs_become_reapi_jobs_with_costs_in_micro_dollars(tmp_path):
     assert tasks == [("done", "reapi", "task_done", 40_000), ("running", "reapi", "task_running", None)]
 
 
+def test_jobs_and_trash_from_before_roles_keep_their_values(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    with db.connect() as conn:
+        conn.executescript("".join(MIGRATIONS[:8]))
+        conn.execute("""INSERT INTO jobs (id, client_token, project, family, variant, service, model_id, channel, prompt,
+                            references_json, options_json, aspect, tier, target_width, target_height, count, status,
+                            created_at)
+                        VALUES ('a', 'a', 'Film', 'gpt-image-2', '', 'kie', 'gpt-image-2', 'standard', ' sunset\n',
+                            '["b.png"]', '{}', '16:9', 'Full HD', 1920, 1080, 1, 'completed', 'then')""")
+        conn.execute("""INSERT INTO results (id, job_id, idx, original_path, meta_path, width, height, status, created_at)
+                        VALUES ('r', 'a', 0, 'o.png', 'm.json', 1920, 1080, 'inbox', 'then')""")
+        conn.execute("""INSERT INTO trash (project, original_path, trash_path, deleted_at)
+                        VALUES ('Film', 'a.png', '_trash/x/a.png', 'then')""")
+        before = [dict(row) for table in ("jobs", "results", "trash") for row in conn.execute(f"SELECT * FROM {table}")]
+        conn.execute("PRAGMA user_version = 8")
+    db.migrate()
+    with db.connect() as conn:
+        after = [dict(row) for table in ("jobs", "results", "trash") for row in conn.execute(f"SELECT * FROM {table}")]
+    unused = {"typed_prompt": None, "prompt_before": None, "prompt_after": None, "roles_json": None}
+    assert after == [before[0] | unused, before[1], before[2] | {"role": None}]
+
+
+@pytest.mark.parametrize("table", ["presets", "snippets"])
+def test_entry_ids_are_never_used_twice(tmp_path, table):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    columns, values = ("kind, name, position, values_json", "'image', 'a', 0, '{}'") if table == "presets" else (
+        "name, text, position", "'a', 'b', 0")
+    with db.connect() as conn:
+        first = conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({values})").lastrowid
+        conn.execute(f"DELETE FROM {table}")
+        assert conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({values})").lastrowid == first + 1
+
+
 def old_database(path, version: int) -> Database:
     """A database as an earlier release left it, with one setting."""
     db = Database(path)

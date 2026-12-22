@@ -154,6 +154,18 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
     return path
 
 
+def existing_spelling(project: Path, rel: str) -> str:
+    """`rel` with each folder that differs from an existing one only in case written like that one."""
+    path, parts = project, []
+    for part in rel.split("/"):
+        present = folder_names(read_existing(path))
+        if part not in present:
+            part = next((name for name in present if name.casefold() == part.casefold()), part)
+        parts.append(part)
+        path = path / part
+    return "/".join(parts)
+
+
 def create_subfolder(project: Path, rel: str) -> Path:
     """Create a nested folder such as `Shots/S01`; every segment is validated."""
     path = project

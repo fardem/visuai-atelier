@@ -11,6 +11,7 @@ from ..errors import UserError
 from . import Capabilities, GenerationSpec, Setting, checked_options
 from .sizes import fit_pixel_range
 
+MINIMAX_MENTION = "<Picture {n}>"
 MINIMAX_MIN_PIXELS = 655_360
 MINIMAX_MAX_PIXELS = 20_000_000
 MAX_REFERENCES = 16
@@ -38,7 +39,7 @@ class MiniMaxH3Adapter:
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return Capabilities(max_references=MAX_REFERENCES, max_prompt_chars=MAX_PROMPT_CHARS, max_count=MAX_COUNT,
-                            settings=(PROMPT_ENHANCEMENT,))
+                            settings=(PROMPT_ENHANCEMENT,), mention=MINIMAX_MENTION)
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)

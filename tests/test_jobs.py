@@ -7,7 +7,7 @@ from PIL import Image
 
 from visuai_atelier.db import Database
 from visuai_atelier.handover import Publication
-from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService
+from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService, sent_roles
 from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
@@ -577,3 +577,49 @@ def test_poll_interval_of_the_client_counts(settings, db, project, handover, clo
     service = JobService(settings, db, handover, {"kie": client}, clock, sleep=waits.append)
     run(service, request(service="kie"))
     assert waits == [5.0]
+
+
+REFS = ["References/F1 sheet.png", "References/jacket.png"]
+PARTS = {"references": REFS, "typed_prompt": "A boat", "prompt_before": "Film still.", "prompt_after": "",
+         "roles": ["", "Gölge <b>"], "prompt": "Image 2: Gölge <b>\n\nFilm still.\n\nA boat"}
+
+
+def stored_meta(project, job) -> dict:
+    return json.loads((project / job["results"][0]["meta_path"]).read_text("utf-8"))
+
+
+def test_parts_of_the_prompt_are_stored(settings, db, project, handover, clock):
+    client = FakeClient()
+    job = run(make_service(settings, db, handover, client, clock), request(**PARTS))
+    assert {name: job[name] for name in PARTS} == PARTS and job["send_roles"] is True
+    assert client.submits[0]["prompt"] == PARTS["prompt"]
+    meta = stored_meta(project, job)
+    assert (meta["prompt"], meta["typed_prompt"], meta["prompt_before"]) == (PARTS["prompt"], "A boat", "Film still.")
+    assert meta["reference_roles"] == PARTS["roles"] and "prompt_after" not in meta
+
+
+@pytest.mark.parametrize("parts", [
+    {}, {"typed_prompt": "A boat", "prompt": "A boat"},
+    {"typed_prompt": "A boat", "prompt": "A boat", "roles": ["x", ""], "send_roles": False}])
+def test_meta_names_only_parts_that_were_sent(settings, db, project, handover, clock, parts):
+    job = run(make_service(settings, db, handover, FakeClient(), clock), request(references=REFS, **parts))
+    assert not {"typed_prompt", "prompt_before", "prompt_after", "reference_roles"} & set(stored_meta(project, job))
+
+
+def test_job_without_parts_reads_as_typed(settings, db, project, handover, clock):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    job = service.get_job(service.create_job(request(references=REFS), "tok"))
+    assert (job["typed_prompt"], job["prompt_before"], job["prompt_after"]) == (job["prompt"], "", "")
+    assert (job["roles"], job["send_roles"]) == (["", ""], True)
+    with db.connect() as conn:
+        row = conn.execute("SELECT typed_prompt, prompt_before, prompt_after, roles_json FROM jobs").fetchone()
+    assert tuple(row) == (None, None, None, None)
+
+
+@pytest.mark.parametrize("job, sent", [
+    ({}, ["a", ""]), ({"send_roles": False}, ["", ""]), ({"kind": "video"}, ["", ""]),
+    ({"kind": "video", "options": {"inputs": "frames"}}, ["", ""]),
+    ({"kind": "video", "options": {"inputs": "references"}}, ["a", ""]),
+])
+def test_sent_roles(job, sent):
+    assert sent_roles(vars(request(references=REFS, roles=["a", ""], **job))) == sent

@@ -1,0 +1,53 @@
+{# Dialogs for a preset and for a snippet, filled and opened by entries.js; outside the job card, forms cannot be nested. #}
+{% macro choices(name, label, options) %}
+<span id="{{ name }}-label">{{ label }}</span>
+<div class="seg" role="radiogroup" aria-labelledby="{{ name }}-label">
+  {% for value, text in options %}<label><input type="radio" name="{{ name }}" value="{{ value }}">{{ text }}</label>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% macro dialog_end() %}
+<div class="error" role="alert" hidden>
+  <span></span>
+  <button type="button" class="btn" data-overwrite>{{ t('entry.overwrite') }}</button>
+  <button type="button" class="btn" data-reload>{{ t('entry.reload') }}</button>
+</div>
+<div class="dialog-buttons">
+  <button type="button" class="btn quiet is-danger" data-delete>{{ t('entry.delete') }}</button>
+  <button type="button" class="btn quiet" data-duplicate>{{ t('entry.duplicate') }}</button>
+  <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
+  <button type="submit" class="btn btn-primary">{{ t('entry.save') }}</button>
+</div>
+{% endmacro %}
+{% set scopes = [('', t('entry.all_projects')), (project, t('entry.one_project', project=project))] %}
+<dialog id="preset-dialog" class="form-dialog entry-dialog" aria-labelledby="preset-dialog-title">
+  <form method="dialog">
+    <h2 id="preset-dialog-title"></h2>
+    <div class="entry-rows">
+      <label for="preset-name">{{ t('entry.name') }}</label>
+      <input type="text" id="preset-name" maxlength="60" placeholder="{{ t('preset.name_example') }}" autocomplete="off">
+      <label for="preset-before" class="is-top">{{ t('generate.prompt_before') }}</label>
+      <textarea id="preset-before" rows="1"></textarea>
+      <label for="preset-after" class="is-top">{{ t('generate.prompt_after') }}</label>
+      <textarea id="preset-after" rows="1"></textarea>
+      <span class="is-top">{{ t('preset.values') }}</span>
+      <div class="entry-values"><p></p><button type="button" data-take>{{ t('preset.take_current') }}</button></div>
+      {{ choices('preset-service', t('generate.service'), [('', t('preset.service_settings')), ('reapi', t('preset.service_always', service='reapi' | service_label)), ('kie', t('preset.service_always', service='kie' | service_label))]) }}
+      {{ choices('preset-project', t('entry.applies_to'), scopes) }}
+    </div>
+    {{ dialog_end() }}
+  </form>
+</dialog>
+<dialog id="snippet-dialog" class="form-dialog entry-dialog" aria-labelledby="snippet-dialog-title">
+  <form method="dialog">
+    <h2 id="snippet-dialog-title"></h2>
+    <div class="entry-rows">
+      <label for="snippet-name">{{ t('entry.name') }}</label>
+      <input type="text" id="snippet-name" maxlength="60" placeholder="{{ t('snippet.name_example') }}" autocomplete="off">
+      <label for="snippet-text" class="is-top">{{ t('snippet.text') }}</label>
+      <textarea id="snippet-text" rows="3"></textarea>
+      {{ choices('snippet-project', t('entry.applies_to'), scopes) }}
+    </div>
+    {{ dialog_end() }}
+  </form>
+</dialog>

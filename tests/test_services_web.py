@@ -116,7 +116,7 @@ def test_switched_off_service_is_not_offered(both):
     assert both.kie.submits == [] and both.reapi.submits == []
 
 
-def test_model_missing_at_the_preset_service_uses_the_other(both):
+def test_model_missing_at_the_assigned_service_uses_the_other(both):
     choose(both, "kie")
     text = fields(both, provider="minimax", model="minimax-h3-image:highspeed")
     assert radio_values(text, "service") == ["reapi"] and checked(text, "service") == "reapi"
@@ -160,15 +160,15 @@ def test_estimate_shows_both_prices(both):
     text = both.client.post("/projects/Film/estimate", data=form(
         provider="google", model="nano-banana-3", service="kie", count="2")).text
     assert "≈ $0.060" in text and 'name="estimated_cost" value="60000"' in text  # two tasks of 6 credits
-    assert 'id="service-price-reapi" hx-swap-oob="true">≈ $0.020<' in text
-    assert 'id="service-price-kie" hx-swap-oob="true">≈ $0.060<' in text
+    assert 'data-service-price="reapi">≈ $0.020<' in text
+    assert 'data-service-price="kie">≈ $0.060<' in text
 
 
 def test_estimate_failure_of_one_service_keeps_the_other(both):
     both.accounts.reapi.error = AccountError("down")
     text = both.client.post("/projects/Film/estimate", data=form(
         provider="google", model="nano-banana-3", service="kie")).text
-    assert "≈ $0.030" in text and 'id="service-price-reapi" hx-swap-oob="true">—<' in text
+    assert "≈ $0.030" in text and 'data-service-price="reapi">—<' in text
 
 
 def test_kie_job_from_form_to_costs(both):

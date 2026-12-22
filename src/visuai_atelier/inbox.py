@@ -19,6 +19,7 @@ from .projects import (
     InvalidName,
     NotFound,
     create_subfolder,
+    existing_spelling,
     folder_names,
     project_dir,
     read_existing,
@@ -27,6 +28,7 @@ from .projects import (
     resolve_inside,
     validate_name,
 )
+from .reference_roles import move_role
 
 DEFAULT_NAME_PATTERN = "{id}_v{n}"
 ASSET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -175,7 +177,7 @@ def _description(meta: Path) -> dict[str, Any] | None:
 
 
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
-    """Move the inbox file to target_rel/filename and rename its meta file along. Never overwrites.
+    """Move the inbox file to target_rel/filename; meta file and role follow. Never overwrites.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -186,6 +188,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
         raise ValueError(f"invalid target folder: {target_rel}")
     target_rel = target_rel.strip("/")
     try:
+        target_rel = existing_spelling(project, target_rel)  # the paths of roles and results tell case apart
         create_subfolder(project, target_rel)
         folder = resolve_inside(project, target_rel)  # also catches symlinks leading out
     except (InvalidName, NotFound) as exc:
@@ -211,6 +214,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
                       meta_path=new_meta.relative_to(project).as_posix())
         undo.append(lambda: update_result(db, result_id, status="inbox", saved_path=None,
                                           inbox_path=result["inbox_path"], meta_path=result["meta_path"]))
+        undo.append(move_role(db, result["project"], result["inbox_path"], result["project"], saved_rel))
         if old_meta != new_meta:
             old_meta.unlink(missing_ok=True)  # last: up to here it describes the image
     except BaseException:

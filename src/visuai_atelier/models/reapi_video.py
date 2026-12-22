@@ -3,6 +3,7 @@
 from dataclasses import replace
 from typing import Any
 
+from . import MENTION
 from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, PIXVERSE_6, PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS,
                     REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31, Lengths, VideoAdapter,
                     VideoCapabilities, VideoSpec, WIDE_RATIOS, named_references)
@@ -68,7 +69,7 @@ class HappyWanAdapter(_ReapiVideo):
 
     def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
         self.model_id(variant, channel)
-        return replace(HAPPYWAN_PRIME if variant == "prime" else HAPPYWAN, mention="Image 1")
+        return replace(HAPPYWAN_PRIME if variant == "prime" else HAPPYWAN, mention=MENTION)
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.upper(), "audio": audio}

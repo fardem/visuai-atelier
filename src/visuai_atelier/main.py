@@ -22,9 +22,11 @@ from .i18n import Translator
 from .jobs import JobService
 from .maintenance import housekeeping
 from .overview import OverviewCache
+from .presets import Presets, Snippets
 from .reapi.settings import import_reapi_from_env
 from .users import UserStore
-from .web import auth, frames, gallery_actions, generate, inbox, pages, settings_page, trash, two_factor, webtemp_routes
+from .web import (auth, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
+                  webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
 from .web.generate import run_in_worker
@@ -128,6 +130,8 @@ def create_app(
     app.state.jobs = jobs
     app.state.overview = overview
     app.state.users = users
+    app.state.presets = Presets(settings, db, clock)
+    app.state.snippets = Snippets(settings, db, clock)
     app.state.login_throttle = LoginThrottle(clock)
     app.state.pending_logins = PendingLogins(clock)
     # wrong second-factor codes per user: only someone with the password gets that far
@@ -167,5 +171,6 @@ def create_app(
     app.include_router(frames.router)
     app.include_router(trash.router)
     app.include_router(generate.router)
+    app.include_router(presets.router)
     app.include_router(inbox.router)
     return app

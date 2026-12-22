@@ -1,5 +1,5 @@
-// Job page: Copy puts the prompt on the clipboard, or selects it where the browser offers no clipboard
-// (plain http outside localhost); after an Undo in the lightbox the results section loads again.
+// Job page: a Copy button puts its text on the clipboard, or shows and selects it where the browser offers no
+// clipboard (plain http outside localhost); after an Undo in the lightbox the results section loads again.
 (function () {
   "use strict";
 
@@ -24,6 +24,7 @@
       return;
     }
     var selectInstead = function () {
+      source.hidden = false;
       select(source);
       toast(button.getAttribute("data-copy-selected"));
     };

@@ -9,11 +9,12 @@
     <a href="/projects/{{ project | urlencode }}/generate?mode=image"{% if kind != 'video' %} aria-current="page"{% endif %}>{{ t('generate.mode_image') }}</a>
     <a href="/projects/{{ project | urlencode }}/generate?mode=video"{% if kind == 'video' %} aria-current="page"{% endif %}>{{ t('generate.mode_video') }}</a>
   </nav>
+  <div class="head-tags" id="head-tags"></div>
   <div id="last-job" hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="load, job-started from:body" hx-swap="innerHTML"></div>
 </div>
 <div class="generate-grid">
 <div id="generate-main">
-{% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing', paths=missing_from_job | join(', ')) }}</p>{% endif %}
+{% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing_roles' if missing_roles else 'generate.from_job_missing', paths=missing_from_job | join(', ')) }}{% if end_frame %}<br>{{ t('generate.from_job_end_frame', path=end_frame) }}{% endif %}</p>{% endif %}
 {% if not usable_services %}<p class="error">{{ t('generate.no_key') }} <a href="/settings">{{ t('nav.settings') }}</a></p>{% endif %}
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
@@ -23,33 +24,52 @@
   <input type="hidden" name="client_token" value="{{ client_token }}">
   {% include "_model_row.html" %}
   <div class="job-body">
-    <textarea name="prompt" rows="6" required data-autogrow aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder') }}">{{ values.prompt }}</textarea>
-    <button type="button" class="prompt-clear" data-action="clear-draft" title="{{ t('generate.clear_draft') }}" aria-label="{{ t('generate.clear_draft') }}" hidden>✕</button>
-    <div class="prompt-meta">
-      <p id="prompt-over" class="job-note" hidden></p>
-      <span id="prompt-count" class="mono">{{ values.prompt | length }} / {{ caps.max_prompt_chars | grouped }}</span>
+    {% with part='before' %}{% include "_around.html" %}{% endwith %}
+    <div class="prompt-box">
+      <textarea id="prompt" name="prompt" rows="6" required aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}">
+{{ values.prompt }}</textarea>
+      <button type="button" class="prompt-clear" data-action="clear-draft" title="{{ t('generate.clear_draft') }}" aria-label="{{ t('generate.clear_draft') }}" hidden>✕</button>
     </div>
-    <div class="ref-strip{% if not selected_references %} is-empty{% endif %}{% if not max_references %} no-references{% endif %}">
-      <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
-        {% for path in selected_references %}{% with number=loop.index %}{% include "_ref_tile.html" %}{% endwith %}
-        {% endfor %}
+    <div class="prompt-meta">
+      {% with part='after' %}{% include "_around.html" %}{% endwith %}
+      <div class="snippet-slot" id="snippet-slot"></div>
+      <div class="chip count-chip" data-chip>
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="sent-panel" title="{{ t('generate.sent_text') }}"><span id="prompt-count" class="mono">{{ values.prompt | length }} / {{ caps.max_prompt_chars | grouped }}</span></button>
+        <div class="chip-panel sent-panel is-end" id="sent-panel" role="region" aria-label="{{ t('generate.sent_text') }}" tabindex="0" hidden><dl></dl></div>
       </div>
-      <label class="ref-add" for="library-files" title="{{ t('generate.choose_files') }}">{{ icon_plus() }}<span>{{ t('generate.choose_files') }}</span></label>
+      <p id="prompt-over" class="job-note" hidden></p>
+    </div>
+    {% if kind == 'video' %}<p id="hevc-note" class="job-hint" role="status" hidden>{{ t('generate.hevc_unplayable') }}</p>{% endif %}
+    <div class="ref-strip{% if not selected_references %} is-empty{% endif %}{% if not max_references %} no-references{% endif %}">
+      <div class="ref-line">
+        <div id="selected-references" class="ref-row" data-max="{{ max_references }}">
+          {% for path in selected_references %}{% with number=loop.index, role=selected_roles[loop.index0], cleared=selected_cleared[loop.index0] %}{% include "_ref_tile.html" %}{% endwith %}
+          {% endfor %}
+        </div>
+        <label class="ref-add" for="library-files" title="{{ t('generate.choose_files') }}">{{ icon_plus() }}<span>{{ t('generate.choose_files') }}</span></label>
+      </div>
       <p class="ref-hint"><span class="if-empty">{{ t('generate.refs_empty') }}</span><span class="if-filled">{{ t('generate.refs_hint') }}</span><span class="if-none">{{ t('generate.no_frames') if kind == 'video' else t('generate.no_references') }}</span></p>
+      <label class="role-switch"><input type="checkbox" id="roles-on"{% if values.send_roles != '0' %} checked{% endif %}>{{ t('generate.send_roles') }}</label>
+      <input type="hidden" name="send_roles" value="{{ values.send_roles }}">
       <span id="reference-count" class="mono">{{ selected_references | length }}/{{ max_references }}</span>
       <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
     </div>
-    <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
+    <template id="ref-tile-template">{% with path='', number='', role='', cleared=False %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
-    {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>{% endif %}
+    {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>
+    <input type="hidden" name="length_by_hand" value="{{ values.length_by_hand }}">{% endif %}
   </div>
   {% if kind == 'video' %}{% include "_video_row.html" %}{% else %}{% include "_image_row.html" %}{% endif %}
 </form>
 <div class="split-handle" role="separator" aria-orientation="vertical" tabindex="0" aria-label="{{ t('generate.split') }}" title="{{ t('generate.split_hint') }}" aria-valuemin="0" aria-valuemax="100"></div>
 </div>
+<div class="library-column">
+{% include "_shelf.html" %}
 {% include "_library.html" %}
 </div>
+</div>
+{% include "_entry_dialogs.html" %}
 {% set texts = {
   'started': t('generate.started'),
   'open': t('details.job'),
@@ -71,8 +91,17 @@
   'priceLoading': t('generate.price_loading'),
   'priceUnknown': t('generate.price_unknown'),
   'overLength': t('generate.over_length', length='{length}', max='{max}'),
+  'overSent': t('generate.over_sent', length='{length}', added='{added}', max='{max}'),
+  'roleOf': t('generate.role_of', number='{number}'),
+  'sendRolesHint': t('generate.send_roles_hint', line='{line}'),
+  'parts': {'roles': t('generate.roles'), 'before': t('generate.prompt_before'), 'prompt': t('generate.prompt'), 'after': t('generate.prompt_after')},
 } %}
 <script type="application/json" id="generate-texts">{{ texts | tojson }}</script>
+<script src="{{ static('prompt_text.js') }}" defer></script>
+<script src="{{ static('preset_values.js') }}" defer></script>
+{% if kind == 'video' %}<script src="{{ static('prompt_length.js') }}" defer></script>{% endif %}
+<script src="{{ static('roles.js') }}" defer></script>
+<script src="{{ static('prompt_card.js') }}" defer></script>
 <script src="{{ static('generate.js') }}" defer></script>
 {% if kind == 'video' %}
 <dialog id="send-dialog" class="form-dialog" aria-labelledby="send-dialog-title">
@@ -86,16 +115,8 @@
     </div>
   </form>
 </dialog>
-<dialog id="hevc-dialog" class="form-dialog" aria-labelledby="hevc-dialog-title">
-  <form method="dialog">
-    <h2 id="hevc-dialog-title">{{ t('generate.hevc_title') }}</h2>
-    <p>{{ t('generate.hevc_text') }}</p>
-    <p class="hevc-yes" hidden>{{ t('generate.hevc_yes') }}</p>
-    <p class="hevc-no" hidden>{{ t('generate.hevc_no') }}</p>
-    <div class="dialog-buttons"><button type="submit" class="btn btn-primary" autofocus>{{ t('dialog.ok') }}</button></div>
-  </form>
-</dialog>
-<script src="{{ static('prompt_length.js') }}" defer></script>
 <script src="{{ static('generate_video.js') }}" defer></script>
 {% endif %}
+<script src="{{ static('tag_rows.js') }}" defer></script>
+<script src="{{ static('entries.js') }}" defer></script>
 {% endblock %}

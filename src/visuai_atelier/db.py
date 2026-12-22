@@ -202,6 +202,43 @@ MIGRATIONS: list[str] = [
         has_audio INTEGER NOT NULL
     );
     """,
+    # 9: presets and snippets of the Generate page, the role last sent with each image, and the parts of a job's text;
+    # NULL in the new columns of jobs: a job from before, whose prompt was sent as typed
+    """
+    CREATE TABLE presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        project TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL,
+        values_json TEXT NOT NULL,
+        service TEXT NOT NULL DEFAULT '',
+        prompt_before TEXT NOT NULL DEFAULT '',
+        prompt_after TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT
+    );
+    CREATE TABLE snippets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        project TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT
+    );
+    CREATE TABLE reference_roles (
+        project TEXT NOT NULL,
+        path TEXT NOT NULL,
+        role TEXT NOT NULL,
+        PRIMARY KEY (project, path)
+    );
+    ALTER TABLE trash ADD COLUMN role TEXT;
+    ALTER TABLE jobs ADD COLUMN typed_prompt TEXT;
+    ALTER TABLE jobs ADD COLUMN prompt_before TEXT;
+    ALTER TABLE jobs ADD COLUMN prompt_after TEXT;
+    ALTER TABLE jobs ADD COLUMN roles_json TEXT;
+    """,
 ]
 
 

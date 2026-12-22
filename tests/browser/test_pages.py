@@ -45,7 +45,8 @@ def test_send_a_job_and_follow_it(page, studio):
 
 def references(page: Page) -> list[str]:
     return page.locator("#selected-references .ref-tile").evaluate_all(
-        "tiles => tiles.map(tile => tile.dataset.path.slice(11, 12) + tile.querySelector('.ref-number').textContent)")
+        "tiles => tiles.map(tile => tile.dataset.path.slice(11, 12)"
+        " + tile.querySelector('.ref-number').textContent.replace('Image ', ''))")
 
 
 def test_references_are_added_sorted_and_removed(page):

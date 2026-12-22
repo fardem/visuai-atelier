@@ -370,29 +370,38 @@
     }, LEAVE_MS);
   }
 
-  function schedule(toast) {
-    if (toast.hasAttribute("data-timed")) {
-      return;
-    }
+  // Returns a function that removes the toast at once.
+  function schedule(toast, ms) {
     toast.setAttribute("data-timed", "");
-    var timer = setTimeout(leave, TOAST_MS, toast);
+    var timer = setTimeout(leave, ms, toast);
     var hold = function () {
       clearTimeout(timer);
     };
     var release = function () {
       clearTimeout(timer);
-      timer = setTimeout(leave, TOAST_MS, toast);
+      timer = setTimeout(leave, ms, toast);
     };
     toast.addEventListener("mouseenter", hold);
     toast.addEventListener("focusin", hold);
     toast.addEventListener("mouseleave", release);
     toast.addEventListener("focusout", release);
+    return function () {
+      toast.remove(); // a focused button sends focusout here, which starts the timer again
+      hold();
+    };
   }
 
+  function scheduleNew(toast) {
+    if (!toast.hasAttribute("data-timed")) {
+      schedule(toast, TOAST_MS);
+    }
+  }
+
+  // Options: ms (how long it stays), action ({ label, onClick or href }), error. Returns a function that removes it.
   window.atelierToast = function (text, options) {
     options = options || {};
     if (!region) {
-      return null;
+      return function () {};
     }
     var toast = document.createElement("div");
     toast.className = options.error ? "toast is-error" : "toast";
@@ -413,12 +422,11 @@
           action.onClick(event);
         }
         leave(toast);
-      });
+      }, { once: true }); // it stays clickable while it fades
       toast.appendChild(control);
     }
     region.appendChild(toast);
-    schedule(toast);
-    return toast;
+    return schedule(toast, options.ms || TOAST_MS);
   };
 
   // One message per failed htmx request, except for a poll (hx-trigger "every …"), which asks again by itself;
@@ -439,12 +447,12 @@
   document.addEventListener("htmx:sendError", requestFailed);
 
   if (region) {
-    Array.prototype.forEach.call(region.querySelectorAll(".toast"), schedule);
+    Array.prototype.forEach.call(region.querySelectorAll(".toast"), scheduleNew);
     new MutationObserver(function (records) {
       records.forEach(function (record) {
         Array.prototype.forEach.call(record.addedNodes, function (node) {
           if (node.nodeType === 1 && node.classList.contains("toast")) {
-            schedule(node);
+            scheduleNew(node);
           }
         });
       });

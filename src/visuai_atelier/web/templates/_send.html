@@ -1,7 +1,7 @@
 <div class="send">
-  {# Radios with hx-get bring a new output row, whose price loads itself; the prompt does not change the price. #}
+  {# Radios with hx-get bring a new output row, whose price loads itself; no text changes the price. #}
   <div id="price" class="price" hx-post="/projects/{{ project | urlencode }}/estimate" hx-sync="this:replace"
-       hx-trigger="load, change[!target.hasAttribute('hx-get') && target.name !== 'prompt'] from:closest form">
+       hx-trigger="load, change[!target.hasAttribute('hx-get') && target.tagName !== 'TEXTAREA' && target.id !== 'roles-on'] from:closest form">
     <span class="muted">{{ t('generate.price_loading') }}</span>
     <input type="hidden" name="estimated_cost" value="">
   </div>

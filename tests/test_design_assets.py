@@ -57,6 +57,15 @@ def test_colours_and_radii_come_from_the_token_block():
         assert set(plain) <= {"0", "999px", "50%", "inherit"}, value
 
 
+def test_every_variable_is_defined():
+    """In app.css itself, or set by a script or a style attribute (--w, --at-x)."""
+    css = APP_CSS.read_text("utf-8")
+    files = [path for path in STATIC.parent.rglob("*") if path.suffix in (".js", ".html")]
+    elsewhere = "".join(path.read_text("utf-8") for path in files)
+    used = set(re.findall(r"var\((--[\w-]+)", css))
+    assert {name for name in used if f"{name}:" not in css and name not in elsewhere} == set()
+
+
 def test_hidden_always_hides():
     assert re.search(r"\[hidden\]\s*\{[^}]*display:\s*none\s*!important", APP_CSS.read_text("utf-8"))
 

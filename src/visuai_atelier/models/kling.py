@@ -34,7 +34,7 @@ class KlingImage4Adapter:
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
-                            max_count=self.max_count, settings=(), max_pixels=None)
+                            max_count=self.max_count, settings=(), max_pixels=None, mention="@Image{n}")
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)

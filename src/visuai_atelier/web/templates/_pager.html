@@ -5,9 +5,10 @@
 {% elif url %}<a class="pager-step" href="{{ url }}{{ number }}" aria-label="{{ label }}" title="{{ label }}">{{ icon() }}</a>
 {% else %}<button type="button" class="pager-step" aria-label="{{ label }}" title="{{ label }}" data-page="{{ number }}">{{ icon() }}</button>{% endif %}
 {% endmacro %}
-{% macro pager(page, url=None) %}
+{% macro pager(page, url=None, beside='') %}
 <nav class="pager" aria-label="{{ t('paging.label') }}">
   <span class="pager-range mono">{{ t('paging.range', start=page.first, end=page.last, total=page.total) }}</span>
+  {{ beside }}
   {% if page.pages > 1 %}
   <span class="pager-pages">
     {{ step(page, page.number - 1, t('paging.previous'), icon_previous, url) }}

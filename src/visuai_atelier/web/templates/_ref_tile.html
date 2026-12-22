@@ -5,4 +5,6 @@
   <button type="button" class="ref-number" data-action="first" title="{{ t('generate.make_first') }}" aria-label="{{ t('generate.make_first') }}">{{ number }}</button>
   <button type="button" class="ref-remove" data-action="remove" title="{{ t('generate.remove_reference') }}" aria-label="{{ t('generate.remove_reference') }}">✕</button>
   <span class="name">{{ path }}</span>
+  <textarea name="roles" class="role" rows="2" maxlength="{{ max_role_chars }}" placeholder="{{ t('generate.role_placeholder') }}" aria-label="{{ t('generate.role') }}">{{ role }}</textarea>
+  <input type="hidden" name="roles_cleared" value="{{ '1' if cleared }}">
 </div>
