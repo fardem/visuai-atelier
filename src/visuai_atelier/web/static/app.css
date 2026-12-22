@@ -2008,6 +2008,36 @@ label.check {
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
+/* The model row takes one line for every model: chips smaller than elsewhere, 11 to 12 px with the width of the card.
+   Below 700 px the labels of provider and service go too. */
+@media (min-width: 640px) {
+  .job-card {
+    container: job-card / inline-size;
+    z-index: 2; /* a container is a stacking context in some browsers: keeps open panels above the Library */
+  }
+
+  #model-row {
+    gap: 0.25rem;
+  }
+
+  #model-row > :not(.info-chip) > .chip-button {
+    gap: 0.3rem;
+    min-height: 30px;
+    padding: 0 0.4rem 0 0.45rem;
+    font-size: clamp(11px, 1.58cqi, 12px);
+  }
+}
+
+@container job-card (max-width: 699px) {
+  #model-row > :not(.info-chip) > .chip-button {
+    font-size: clamp(11px, 1.83cqi, 12px);
+  }
+
+  #model-row :is(.model-provider, .service-chip .chip-label) {
+    display: none;
+  }
+}
+
 #model-chip,
 #model-chip .chip-button,
 #model-chip .chip-value {
@@ -3003,7 +3033,7 @@ body.ref-dragging * {
 
 .job-list .job-row {
   display: grid;
-  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 3.5rem 5.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 7.25rem 5.5rem 4rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.9rem;
   padding: 0.6rem 0.9rem;
@@ -3048,9 +3078,15 @@ body.ref-dragging * {
   white-space: nowrap;
 }
 
+.job-service,
 .job-count,
+.job-took,
 .job-cost {
   white-space: nowrap;
+}
+
+.job-list .job-took {
+  font-size: 12.5px;
 }
 
 .job-cost {
@@ -3058,11 +3094,11 @@ body.ref-dragging * {
   font-variant-numeric: tabular-nums;
 }
 
-/* below 900 px a row takes three lines: status, time and cost; the prompt; model, service and count */
-@media (max-width: 899px) {
+/* below 1200 px a row takes three lines: status, date and cost; the prompt; model, service, count and time taken */
+@media (max-width: 1199px) {
   .job-list .job-row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "status time cost cost" "prompt prompt prompt prompt" "model model service count";
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "status time time cost cost" "prompt prompt prompt prompt prompt" "model model service count took";
     gap: 0.3rem 0.75rem;
     padding: 0.65rem 0.8rem;
   }
@@ -3073,6 +3109,11 @@ body.ref-dragging * {
 
   .job-time {
     grid-area: time;
+    color: var(--text-muted);
+  }
+
+  .job-took {
+    grid-area: took;
     color: var(--text-muted);
   }
 
@@ -3865,6 +3906,72 @@ body:has(.selection-bar:not([hidden])) .toasts {
 
 .settings-group:first-child {
   margin-top: 0;
+}
+
+/* Service per model group: every group as a tag at each service, the assigned ones in the accent colour */
+.tag-cloud {
+  min-width: 0;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+.tag-cloud legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font: 600 14px/1.4 var(--font-sans);
+  color: var(--text-primary);
+}
+
+.tag-cloud legend :is(.tag-count, small) {
+  margin-left: 0.35rem;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 0.75rem;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--text-muted);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.tag input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tag:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.tag:has(input:checked) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+}
+
+.tag:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .settings .card > h3 {

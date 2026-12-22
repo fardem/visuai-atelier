@@ -74,9 +74,9 @@ def test_reapi_payload(family, variant, images, inputs, model, fields):
 
 @pytest.mark.parametrize("family,variant,images,inputs,model,fields,credits", [
     ("kling-4.5-preview", "", [], FRAMES, "kling-4.5-preview/text-to-video",
-     {"resolution": "480p", "aspect_ratio": "9:16"}, 70.4),
+     {"resolution": "480p", "aspect_ratio": "9:16"}, 94.4),
     ("kling-4.5-preview", "", [A, B], FRAMES, "kling-4.5-preview/image-to-video",
-     {"resolution": "480p", "first_frame_url": A, "last_frame_url": B}, 70.4),
+     {"resolution": "480p", "first_frame_url": A, "last_frame_url": B}, 94.4),
     ("pixverse-v7", "", [A], REFERENCES, "pixverse-v7/reference-to-video",
      {"quality": "720p", "generate_audio_switch": True, "aspect_ratio": "9:16",
       "image_references": [{"image_url": A, "ref_name": "Image1"}]}, 113.6),

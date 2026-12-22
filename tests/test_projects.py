@@ -179,13 +179,6 @@ def test_select_existing_folder_adds_missing_subfolders(client, settings):
     assert (project / "Images" / "keep.png").read_bytes() == b"data"
 
 
-def test_select_from_header_form(client, settings):
-    (settings.base_dir / "Old").mkdir()
-    response = client.post("/projects/select", data={"name": "Old"}, follow_redirects=False)
-    assert response.status_code == 303
-    assert client.app.state.db.get_setting("ui.current_project") == "Old"
-
-
 def test_select_unknown_project_404(client):
     assert client.post("/projects/Missing/select").status_code == 404
 
@@ -200,19 +193,6 @@ def test_current_project_persists(client, settings, clock):
     client.post("/projects/Film/select")
     with signed_in(create_app(settings, clock)) as fresh:
         assert '<span class="chip-value">Film</span>' in fresh.get("/").text
-
-
-def test_create_subfolder_via_web(client, settings):
-    create_project(settings, "Film")
-    response = client.post("/projects/Film/folders", data={"path": "Shots/S01"}, follow_redirects=False)
-    assert response.status_code == 303
-    assert (settings.base_dir / "Film" / "Shots" / "S01").is_dir()
-
-
-def test_create_subfolder_invalid_via_web(client, settings):
-    create_project(settings, "Film")
-    assert client.post("/projects/Film/folders", data={"path": "../evil"}).status_code == 400
-    assert not (settings.base_dir / "evil").exists()
 
 
 def test_unusable_folders_listed_with_reason(settings):
@@ -424,13 +404,6 @@ def test_select_ignores_foreign_next(client, settings, next_url):
     assert response.headers["location"] == "/projects/Film/gallery?path=Images"
     response = client.post("/projects/Film/select", data={"next": next_url}, follow_redirects=False)
     assert response.headers["location"] == "/"
-
-
-def test_select_from_header_form_follows_next(client, settings):
-    create_project(settings, "Film")
-    response = client.post("/projects/select", data={"name": "Film", "next": "/projects/Film/inbox"},
-                           follow_redirects=False)
-    assert response.headers["location"] == "/projects/Film/inbox"
 
 
 def test_projects_page_without_projects_shows_the_empty_state(client):

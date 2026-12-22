@@ -1,5 +1,6 @@
 """Video jobs from the form to the project, clips in every list, and saving frames."""
 
+import io
 import json
 import re
 import shutil
@@ -221,6 +222,20 @@ def test_clips_in_gallery_library_and_project_card(web, clip_file):
     assert "S01.mp4" not in web.client.get("/projects/Film/library?view=recent").text
     web.app.state.overview.forget("Film")
     assert "3 files" in web.client.get("/projects").text
+
+
+def edge(response) -> int:
+    with Image.open(io.BytesIO(response.content)) as img:
+        return max(img.size)
+
+
+def test_large_thumbnail_for_the_player(web):
+    make_clip(web.project / "Shots" / "S02.mp4", size=(1920, 1080), frames=2)
+    make_clip(web.project / "Shots" / "small.mp4", size=(640, 360), frames=2)
+    url = "/thumbs/Film/Shots/S02.mp4"
+    assert (edge(web.client.get(url)), edge(web.client.get(url, params={"size": "large"}))) == (384, 1280)
+    assert edge(web.client.get("/thumbs/Film/Shots/small.mp4", params={"size": "large"})) == 640
+    assert edge(web.client.get(url, params={"size": "huge"})) == 384
 
 
 def test_file_and_thumbnail_routes(web, clip_file):

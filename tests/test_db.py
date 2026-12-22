@@ -1,3 +1,5 @@
+import pytest
+
 from visuai_atelier.db import MIGRATIONS, Database
 
 
@@ -95,3 +97,66 @@ def test_old_jobs_become_reapi_jobs_with_costs_in_micro_dollars(tmp_path):
         tasks = [tuple(row) for row in conn.execute("SELECT job_id, service, task_id, cost FROM job_tasks ORDER BY rowid")]
     assert jobs == [("done", "reapi", 42_000, 40_000), ("running", "reapi", 42_000, None)]
     assert tasks == [("done", "reapi", "task_done", 40_000), ("running", "reapi", "task_running", None)]
+
+
+def old_database(path, version: int) -> Database:
+    """A database as an earlier release left it, with one setting."""
+    db = Database(path)
+    with db.connect() as conn:
+        for script in MIGRATIONS[:version]:
+            conn.executescript(script)
+        conn.execute(f"PRAGMA user_version = {version}")
+    db.set_setting("ui.test", "before")
+    return db
+
+
+def version_of(db: Database) -> int:
+    with db.connect() as conn:
+        return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def test_migrate_keeps_a_copy_of_the_old_database(tmp_path):
+    db = old_database(tmp_path / "atelier.db", 6)
+    db.migrate()
+    copy = Database(tmp_path / "atelier.db.v6")
+    assert (version_of(db), version_of(copy)) == (len(MIGRATIONS), 6)
+    assert copy.get_setting("ui.test") == "before"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["atelier.db", "atelier.db.v6"]
+
+
+def test_migrate_replaces_an_older_copy_of_the_same_version(tmp_path):
+    (tmp_path / "atelier.db.v7").write_bytes(b"older copy")
+    old_database(tmp_path / "atelier.db", 7).migrate()
+    assert Database(tmp_path / "atelier.db.v7").get_setting("ui.test") == "before"
+
+
+def test_migrate_replaces_a_copy_that_was_cut_off(tmp_path):
+    partial = tmp_path / "atelier.db.v7.partial"
+    partial.write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    old_database(tmp_path / "atelier.db", 7).migrate()
+    assert Database(tmp_path / "atelier.db.v7").get_setting("ui.test") == "before"
+    assert not partial.exists()
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o640])
+def test_the_copy_has_the_permissions_of_the_database(tmp_path, mode):
+    db = old_database(tmp_path / "atelier.db", 7)
+    db.path.chmod(mode)
+    db.migrate()
+    assert (tmp_path / "atelier.db.v7").stat().st_mode & 0o777 == mode
+
+
+def test_no_copy_without_a_migration(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    db.migrate()
+    assert [path.name for path in tmp_path.iterdir()] == ["atelier.db"]
+
+
+def test_without_a_copy_nothing_is_migrated(tmp_path):
+    db = old_database(tmp_path / "atelier.db", 7)
+    (tmp_path / "atelier.db.v7").mkdir()  # the copy cannot be put in place
+    with pytest.raises(OSError):
+        db.migrate()
+    assert version_of(db) == 7 and db.get_setting("ui.test") == "before"
+    assert not (tmp_path / "atelier.db.v7.partial").exists()

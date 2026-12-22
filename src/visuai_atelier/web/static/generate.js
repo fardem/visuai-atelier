@@ -1032,7 +1032,7 @@
     if (current && detail.token) {
       current.elements.client_token.value = detail.token;
     }
-    toast(texts.started, detail.url ? { action: { label: texts.open, href: detail.url } } : {});
+    toast(fill(texts.started, { service: detail.service }), detail.url ? { action: { label: texts.open, href: detail.url } } : {});
   });
 
   // htmx enables the button again after the request, whatever blocked it before

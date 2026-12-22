@@ -38,7 +38,7 @@ The screenshot at the top shows this page.
 - Drag a reference to reorder; on a touch screen, hold it first. A click on its number makes it image 1. ✕ removes it.
 - Aspect ratios: 16:9, 9:16, 4:3, 3:4, 1:1, 21:9. Sizes: XGA (1024×768) to 4K UHD (3840×2160).
 - The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai from a price list in the app (`kie/prices.py`). "Price unknown" means there is no estimate for the job.
-- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click.
+- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The message after sending and the line Last job name the service.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
@@ -81,7 +81,7 @@ The Large view opens from every image tile: ⤢ (Show large) on a Library image,
 
 ![Large view](docs/screenshots/lightbox.webp)
 
-A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
+The details show the service, the processing time and the cost of a generated image or clip. A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
 
 - `<` and `>` (keys `,` and `.`) step one frame.
 - Save this frame and Save last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
@@ -140,8 +140,9 @@ The app does not delete or rename folders; use SMB for that.
 
 ![Jobs page](docs/screenshots/jobs.webp)
 
-- Jobs lists the latest 200 jobs of the project, running ones first, each with a status chip. While a job runs, the list reloads every 3 seconds.
-- A job page shows the status (updated every 2 seconds), the prompt with Copy, the settings, the references and the results with Download. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
+- Jobs lists the latest 200 jobs of the project, running ones first, each with a status chip, the service and the processing time. The chip of a failed job shows the message on hover. While a job runs, the list reloads every 3 seconds.
+- A job page shows the status (updated every 2 seconds), the service, the processing time, the prompt with Copy, the settings, the references and the results with Download. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
+- Processing time runs from sending until the results are stored on the server, or until the job ends with an error. After Check again it runs until that fetch.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
 - Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to the other one: check the task list at the service first.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
@@ -168,7 +169,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 The page has three groups: Connection and account, Folders, Public links and server.
 
 - reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Test connection shows the balance. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
-- Service per model group: the service preselected on Generate, for each of the 14 model groups. Default stands for the Default service. If the preselected service does not have the model, has no key or is off, the other one is preselected.
+- Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
@@ -238,10 +239,11 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
   atelier.db                 SQLite: users, sessions, jobs, settings, trash, access log
+  atelier.db.v<number>       copy from before a database change, see Updating
   thumbs/                    thumbnail cache
 ```
 
-`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` holds the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
+`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
 
 ## Installation
 
@@ -278,7 +280,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.15.0
+    image: fardem/visuai-atelier:0.15.1
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -379,7 +381,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.15.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.15.1"}` with the running version.
 
 ### First user and forgotten password
 
@@ -471,7 +473,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.1`.
 2. Download the image and restart:
 
    ```bash
@@ -480,9 +482,25 @@ Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `do
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
+If a version changes the database, the app first copies it to `atelier.db.v<number>` in `DATA_DIR`; the number is the old database version. [CHANGELOG.md](CHANGELOG.md) names the versions that change the database.
+
+Going back to an older version: if the database has not changed since then, step 2 is enough. Otherwise the older version needs the copy. Jobs since the update are then missing from the database; their images stay on the share.
+
+1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 8; as root, leave out `sudo`):
+
+   ```bash
+   docker compose stop
+   ```
+
+   ```bash
+   sudo cp -a data/atelier.db.v8 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
+   ```
+
+2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
+
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 7. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 8. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
@@ -502,7 +520,7 @@ At the first start the database is migrated from version 3 to 7. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.1`, then:
 
    ```bash
    docker compose up -d
@@ -523,7 +541,7 @@ At the first start the database is migrated from version 3 to 7. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.15.0"`.
+   The answer contains `"version":"0.15.1"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -540,20 +558,20 @@ git checkout <commit>
 ```
 
 ```bash
-sudo rm -rf data && sudo cp -a data-0.8.0 data
+test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 ```
 
 ```bash
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.1` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -574,6 +592,14 @@ docker compose exec atelier python -m visuai_atelier.reapi.mcp
 ```
 
 It prints the credit balance and the price of one GPT Image 2.6 Sunburst image at 1920×1088. Neither costs anything.
+
+Whether the kie.ai prices in the app still match its public price list:
+
+```bash
+docker compose exec atelier python -m visuai_atelier.kie.price_check
+```
+
+It lists every price that differs. A difference is corrected in `kie/prices.py`.
 
 ## Models
 
@@ -700,15 +726,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.15.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.15.1`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.15.0
+  git tag v0.15.1
   ```
 
   ```bash
-  git push origin v0.15.0
+  git push origin v0.15.1
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.
@@ -722,11 +748,21 @@ python3 -m venv .venv
 ```
 
 ```bash
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install -c constraints.txt -e '.[dev]'
 ```
 
 ```bash
 timeout 600 .venv/bin/pytest
+```
+
+`constraints.txt` holds the package versions of the image and the tests. To update them, install the newest ones, run the tests, then write the file again:
+
+```bash
+.venv/bin/pip install -U --upgrade-strategy eager -e '.[dev]'
+```
+
+```bash
+.venv/bin/pip freeze --exclude-editable > constraints.txt
 ```
 
 Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders, with the marker file in `BASE_DIR` or `BASE_DIR_MARKER=` empty:

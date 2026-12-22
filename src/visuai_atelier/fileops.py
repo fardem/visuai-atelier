@@ -35,6 +35,26 @@ def free_name(folder: Path, stem: str, extension: str) -> Path:
     return folder / candidate
 
 
+def move_to_reserved(source: Path, target: Path) -> None:
+    """Move source onto the empty file that reserves target's name; the empty file goes if the move fails.
+
+    A share can report an error for a rename it did. A target with content is therefore never removed.
+    """
+    try:
+        source.replace(target)
+    except OSError:
+        try:
+            with open(target, "rb") as file:  # stat may answer from the cache of the share, reading does not
+                filled = bool(file.read(1))
+            if not filled:
+                target.unlink()
+        except OSError:
+            logger.exception("could not check or remove %s", target)
+            filled = False
+        if not filled or source.exists():
+            raise
+
+
 def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str) -> Path:
     """Move temp to the next free name; the name is reserved atomically, so nothing is overwritten."""
     for _ in range(NAME_ATTEMPTS):
@@ -44,11 +64,7 @@ def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str)
                 pass  # reserved: fails if someone took the name since the check
         except FileExistsError:
             continue
-        try:
-            temp.replace(target)
-        except BaseException:
-            target.unlink(missing_ok=True)  # drop the empty placeholder, keep temp for the caller
-            raise
+        move_to_reserved(temp, target)
         return target
     raise OSError(f"no free name for {stem}.{extension}")
 
@@ -245,8 +261,8 @@ def image_record(settings: Settings, db: Database, project_name: str, project: P
     return ImageRecord(found["id"], found["status"], _read_meta(project / found["meta_path"]))
 
 
-def _update_result(db: Database, result_id: str, **columns: object) -> None:
-    """Set columns of one result row (column names come from this module only)."""
+def update_result(db: Database, result_id: str, **columns: object) -> None:
+    """Set columns of one result row (column names come from the code only)."""
     assignments = ", ".join(f"{column} = ?" for column in columns)
     with db.connect() as conn:
         conn.execute(f"UPDATE results SET {assignments} WHERE id = ?", (*columns.values(), result_id))
@@ -263,7 +279,7 @@ def _write_bytes(path: Path, content: bytes) -> None:
         raise
 
 
-def _undo(steps: list[Callable[[], object]]) -> None:
+def undo_steps(steps: list[Callable[[], object]]) -> None:
     """Run undo steps newest first; a failing step is logged and does not stop the others."""
     for step in reversed(steps):
         try:
@@ -286,9 +302,8 @@ def _rename_case_safe(source: Path, target: Path) -> None:
         step.replace(source)
         raise
     try:
-        step.replace(target)
+        move_to_reserved(step, target)
     except BaseException:
-        target.unlink(missing_ok=True)
         step.replace(source)
         raise
 
@@ -297,7 +312,7 @@ def _same_name(a: Path, b: Path) -> bool:
     return a.parent == b.parent and a.name.casefold() == b.name.casefold()
 
 
-def _put_back(current: Path, original: Path) -> None:
+def put_back(current: Path, original: Path) -> None:
     """Move an image back after its meta file or result row could not follow. Never overwrites."""
     try:
         if _same_name(current, original):
@@ -305,11 +320,7 @@ def _put_back(current: Path, original: Path) -> None:
             return
         with open(original, "xb"):
             pass  # a file at the old name fails here; the image then stays where it is
-        try:
-            current.replace(original)
-        except BaseException:
-            original.unlink(missing_ok=True)
-            raise
+        move_to_reserved(current, original)
     except Exception:
         logger.exception("could not move %s back to %s", current, original)
 
@@ -351,13 +362,13 @@ def _follow_within(settings: Settings, db: Database, project: Path, companion: _
                 undo.append(lambda: target.unlink(missing_ok=True))
             meta_rel = target.relative_to(project).as_posix()
         if companion.result_id is not None:
-            _update_result(db, companion.result_id, saved_path=new_rel, meta_path=meta_rel)
-            undo.append(lambda: _update_result(db, companion.result_id, saved_path=old_rel,
+            update_result(db, companion.result_id, saved_path=new_rel, meta_path=meta_rel)
+            undo.append(lambda: update_result(db, companion.result_id, saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
         if meta is not None and target is not None and not _same_name(target, meta):
             meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
 
 
@@ -375,8 +386,8 @@ def _return_home(db: Database, meta_data: dict[str, Any], project_name: str, sav
         ).fetchone()
     if found is None:
         return
-    _update_result(db, found["id"], status="saved", saved_path=saved_rel, meta_path=meta_rel)
-    undo.append(lambda: _update_result(db, found["id"], status="moved", saved_path=None,
+    update_result(db, found["id"], status="saved", saved_path=saved_rel, meta_path=meta_rel)
+    undo.append(lambda: update_result(db, found["id"], status="moved", saved_path=None,
                                        meta_path=found["meta_path"]))
 
 
@@ -407,12 +418,12 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
             undo.append(lambda: _write_bytes(meta, original))
             copied = (copy, copy_path.relative_to(target_project).as_posix())
         if companion.result_id is not None:
-            _update_result(db, companion.result_id, status="moved", saved_path=None)
-            undo.append(lambda: _update_result(db, companion.result_id, status="saved", saved_path=old_rel))
+            update_result(db, companion.result_id, status="moved", saved_path=None)
+            undo.append(lambda: update_result(db, companion.result_id, status="saved", saved_path=old_rel))
         if copied is not None:
             _return_home(db, copied[0], target_name, new_rel, copied[1], undo)
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
 
 
@@ -447,14 +458,10 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
             report.skipped.append(name)
             continue
         try:
-            (source / name).replace(dest)
+            move_to_reserved(source / name, dest)
         except FileNotFoundError:
-            dest.unlink(missing_ok=True)
             report.missing.append(name)
             continue
-        except BaseException:
-            dest.unlink(missing_ok=True)  # drop the empty placeholder
-            raise
         taken.add(name.casefold())
         try:
             if target_root == project:
@@ -462,7 +469,7 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
             else:
                 _follow_across(settings, db, companion, project_name, old_rel, target_project, target_root, new_rel)
         except BaseException:
-            _put_back(dest, source / name)
+            put_back(dest, source / name)
             raise
         report.moved.append(name)
     return report
@@ -513,17 +520,13 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         except FileExistsError:
             raise UserError("a file with this name exists", "error.name_exists", name=new_name) from None
         try:
-            source.replace(dest)
+            move_to_reserved(source, dest)
         except FileNotFoundError:
-            dest.unlink(missing_ok=True)
             raise NotFound(name) from None
-        except BaseException:
-            dest.unlink(missing_ok=True)  # drop the empty placeholder
-            raise
     try:
         _follow_within(settings, db, project, companion, old_rel, new_rel)
     except BaseException:
-        _put_back(dest, source)
+        put_back(dest, source)
         raise
     return new_name
 
@@ -559,17 +562,17 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
             meta_dir = day / settings.folder_meta
             meta_dir.mkdir(parents=True, exist_ok=True)
             moved = place_without_overwrite(meta, meta_dir, trashed.stem, "json")
-            undo.append(lambda: _put_back(moved, meta))
+            undo.append(lambda: put_back(moved, meta))
             meta_original = meta.relative_to(project).as_posix()
             meta_rel = meta_trash = moved.relative_to(project).as_posix()
         if companion.result_id is not None:
-            _update_result(db, companion.result_id, status="deleted", saved_path=None, meta_path=meta_rel)
-            undo.append(lambda: _update_result(db, companion.result_id, status="saved", saved_path=old_rel,
+            update_result(db, companion.result_id, status="deleted", saved_path=None, meta_path=meta_rel)
+            undo.append(lambda: update_result(db, companion.result_id, status="saved", saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
         return _record_trash(db, project_name, old_rel, trashed.relative_to(project).as_posix(), meta_original,
                              meta_trash, companion.result_id, now)
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
 
 
@@ -603,7 +606,7 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
         try:
             trash_id = _trash_follow(settings, db, project_name, project, companion, day, trashed, old_rel, now)
         except BaseException:
-            _put_back(trashed, source / name)
+            put_back(trashed, source / name)
             raise
         report.deleted.append(name)
         report.trash_ids.append(trash_id)
@@ -625,16 +628,16 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
     try:
         trashed = place_without_overwrite(source, folder, stem, extension)
     except FileNotFoundError:
-        _update_result(db, result_id, status="discarded", inbox_path=None)
+        update_result(db, result_id, status="discarded", inbox_path=None)
         return None
-    undo: list[Callable[[], object]] = [lambda: _put_back(trashed, source)]
+    undo: list[Callable[[], object]] = [lambda: put_back(trashed, source)]
     try:
-        _update_result(db, result_id, status="discarded", inbox_path=None)
-        undo.append(lambda: _update_result(db, result_id, status="inbox", inbox_path=inbox_rel))
+        update_result(db, result_id, status="discarded", inbox_path=None)
+        undo.append(lambda: update_result(db, result_id, status="inbox", inbox_path=inbox_rel))
         return _record_trash(db, project_name, inbox_rel, trashed.relative_to(project).as_posix(), None, None,
                              result_id, now)
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
 
 
@@ -720,13 +723,13 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
     stem, extension = PurePosixPath(found["original_path"]).name.rsplit(".", 1)
     restored = place_without_overwrite(source, folder, stem, extension)
     new_rel = restored.relative_to(project).as_posix()
-    undo: list[Callable[[], object]] = [lambda: _put_back(restored, source)]
+    undo: list[Callable[[], object]] = [lambda: put_back(restored, source)]
     try:
-        _update_result(db, result_id, status="inbox", inbox_path=new_rel, saved_path=None)
-        undo.append(lambda: _update_result(db, result_id, status="discarded", inbox_path=None))
+        update_result(db, result_id, status="inbox", inbox_path=new_rel, saved_path=None)
+        undo.append(lambda: update_result(db, result_id, status="discarded", inbox_path=None))
         _drop_trash_row(db, found["id"])
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
     return new_rel
 
@@ -762,7 +765,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     stem, extension = original.name.rsplit(".", 1)
     restored = place_without_overwrite(source, folder, stem, extension)
     new_rel = restored.relative_to(project).as_posix()
-    undo: list[Callable[[], object]] = [lambda: _put_back(restored, source)]
+    undo: list[Callable[[], object]] = [lambda: put_back(restored, source)]
     try:
         meta_trash = _in_trash(settings, project, found["meta_trash"])
         data = _read_meta(meta_trash) if meta_trash is not None and meta_trash.is_file() else None
@@ -780,13 +783,13 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
             with db.connect() as conn:
                 result = conn.execute("SELECT status, meta_path FROM results WHERE id = ?", (result_id,)).fetchone()
             if result is not None and result["status"] == "deleted":
-                _update_result(db, result_id, status="saved", saved_path=new_rel,
+                update_result(db, result_id, status="saved", saved_path=new_rel,
                                meta_path=meta_rel or result["meta_path"])
-                undo.append(lambda: _update_result(db, result_id, status="deleted", saved_path=None,
+                undo.append(lambda: update_result(db, result_id, status="deleted", saved_path=None,
                                                    meta_path=result["meta_path"]))
         _drop_trash_row(db, trash_id)
     except BaseException:
-        _undo(undo)
+        undo_steps(undo)
         raise
     if meta_rel is not None and meta_trash is not None:
         meta_trash.unlink(missing_ok=True)  # last: up to here it describes the image

@@ -113,6 +113,23 @@
     video.load(); // ends the download
   }
 
+  // The tile's thumbnail shows at once; this one replaces it, also where the browser cannot play the clip.
+  function loadPoster(thumbUrl) {
+    var clip = src;
+    var large = new Image();
+    large.addEventListener("load", function () {
+      if (src !== clip) {
+        return;
+      }
+      if (!video.hidden) {
+        video.poster = large.src;
+      } else if (unplayable) {
+        image.src = large.src;
+      }
+    });
+    large.src = thumbUrl + "?size=large";
+  }
+
   function showMedia(member) {
     unplayable = false;
     if (!isClip()) {
@@ -127,6 +144,9 @@
     video.poster = thumb ? thumb.src : "";
     setRatio(thumb && thumb.naturalWidth ? thumb.naturalWidth / thumb.naturalHeight : 16 / 9);
     video.src = src;
+    if (thumb) {
+      loadPoster(thumb.src);
+    }
   }
 
   function show(member, at, total) {

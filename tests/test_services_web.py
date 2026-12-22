@@ -7,7 +7,8 @@ import pytest
 
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
-from visuai_atelier.service_choice import default_service, group_services, set_active
+from visuai_atelier.models.catalog import GROUPS
+from visuai_atelier.service_choice import DEFAULT_SETTING, GROUPS_SETTING, group_services, set_active
 from visuai_atelier.services import AccountError, ServiceError, TaskState
 
 from .conftest import make_settings, signed_in
@@ -36,10 +37,24 @@ def both(tmp_path, clock):
                               accounts=accounts, settings=settings)
 
 
-def choose(both, default="reapi", **groups):
-    data = {"default": default} | {f"group-{key.replace('_', '-')}": value for key, value in groups.items()}
-    response = both.client.post("/settings/services/choice", data=data, follow_redirects=False)
-    assert response.status_code == 303
+def choose(both, everything="", **groups):
+    """Assign groups as a click in the card does; `everything` first gives all groups to one service."""
+    values = {key: everything for key, _, _ in GROUPS if everything}
+    values |= {key.replace("_", "-"): value for key, value in groups.items()}
+    response = both.client.post("/settings/services/choice", data={f"group-{key}": v for key, v in values.items()})
+    assert response.status_code == 204
+
+
+def choice_card(both) -> str:
+    page = both.client.get("/settings").text
+    return page[page.index('id="service-choice"'):page.index('id="account"')]
+
+
+def assigned(card: str) -> dict[str, str]:
+    """Group → service of the checked tag; fails if a group is checked twice."""
+    found = re.findall(r'name="group-([\w-]+)" value="(\w+)" checked', card)
+    assert len(found) == len(dict(found))
+    return dict(found)
 
 
 def fields(both, **query):
@@ -53,12 +68,12 @@ def nano(**query):
 
 
 def test_first_start_uses_reapi_everywhere(both):
-    assert default_service(both.db) == "reapi" and group_services(both.db)["gpt-image"] == "reapi"
+    assert set(group_services(both.db).values()) == {"reapi"} and len(group_services(both.db)) == len(GROUPS)
     page = both.client.get("/projects/Film/generate").text
     assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
 
 
-def test_group_setting_wins_over_the_default(both):
+def test_each_group_has_its_own_service(both):
     choose(both, "kie", gpt_image="reapi")
     assert checked(both.client.get("/projects/Film/generate").text, "service") == "reapi"
     assert checked(fields(both, **nano()), "service") == "kie"
@@ -243,11 +258,47 @@ def test_running_job_blocks_only_its_own_service(both):
     assert both.client.post("/settings/services/reapi", data={"remove_key": "1"}).status_code == 200
 
 
-def test_choice_is_shown_and_ignores_unknown_values(both):
-    choose(both, "kie", seedream="kie", wan="other")
-    page = both.client.get("/settings").text
-    card = page[page.index('id="service-choice"'):page.index('id="account"')]
-    assert re.search(r'name="default".*?value="kie" selected', card, re.S)
-    assert re.search(r'name="group-seedream".*?value="kie" selected', card, re.S)
-    assert group_services(both.db)["wan"] == "" and group_services(both.db)["gpt-image"] == ""
-    assert card.count("<select") == 15
+def test_choice_card_shows_every_group_at_each_service(both):
+    choose(both, seedream="kie", wan="kie")
+    card = choice_card(both)
+    assert card.count('type="radio"') == 2 * len(GROUPS) and "<select" not in card
+    services = assigned(card)
+    assert set(services) == {key for key, _, _ in GROUPS}
+    assert {key for key, service in services.items() if service == "kie"} == {"seedream", "wan"}
+    assert re.search(r'data-count-of="reapi">12<', card) and re.search(r'data-count-of="kie">2<', card)
+    assert "Default" not in card and "no key or off" not in card
+
+
+def test_choice_changes_only_what_it_names(both):
+    choose(both, seedream="kie")
+    choose(both, veo="kie", wan="other")
+    services = group_services(both.db)
+    assert (services["seedream"], services["veo"], services["wan"]) == ("kie", "kie", "reapi")
+
+
+def test_settings_from_before_the_cards_change_keep_their_effect(both):
+    both.db.set_setting(DEFAULT_SETTING, "kie")
+    both.db.set_setting(GROUPS_SETTING, {"gpt-image": "reapi", "wan": "gone"})
+    services = group_services(both.db)
+    assert services.pop("gpt-image") == "reapi" and set(services.values()) == {"kie"}
+    choose(both, veo="reapi")
+    services = group_services(both.db)
+    assert [key for key, service in services.items() if service == "reapi"] == ["gpt-image", "veo"]
+
+
+def test_choice_card_names_a_service_that_takes_no_jobs(both):
+    set_active(both.db, "kie", False)
+    card = choice_card(both)
+    reapi, kie = card.split('data-count-of="kie"')
+    assert "no key or off" in kie and "no key or off" not in reapi
+
+
+def test_choice_card_names_models_that_a_service_does_not_have(both):
+    tags = dict(re.findall(r'<label class="tag" title="([^"]+)"><input type="radio" name="group-([\w-]+)"', choice_card(both)))
+    assert tags == {
+        "Not at reAPI: FLUX 3 Klein": "flux",
+        "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
+        "Not at kie.ai: Z-Image Pro": "z-image",
+        "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
+        "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
+    }

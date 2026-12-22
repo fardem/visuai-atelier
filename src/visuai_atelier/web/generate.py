@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,14 +21,14 @@ from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partl
 from ..folders import chosen_folders, folder_order
 from ..library import filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
-from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, resolve_choice, resolve_model
+from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, model_label, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
 from ..service_choice import is_active, pick_service
 from ..services import SERVICES, AccountError, service_label
-from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, wants_json
+from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
 from .pages import not_found, project_or_404
@@ -312,7 +313,7 @@ def last_job(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
     with request.app.state.db.connect() as conn:
         job = conn.execute(
-            """SELECT id, status, created_at,
+            """SELECT id, status, service, channel, family, variant, kind, model_id, created_at, finished_at,
                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id AND status = 'inbox') AS inbox
                FROM jobs WHERE project = ? ORDER BY created_at DESC LIMIT 1""",
             (name,),
@@ -321,6 +322,7 @@ def last_job(request: Request, name: str) -> HTMLResponse:
         return HTMLResponse("")
     age_key, age_number = age_parts(request.app.state.clock(), datetime.fromisoformat(job["created_at"]))
     return render(request, "_last_job.html", project=name, job=dict(job), running=job["status"] in ACTIVE,
+                  model=model_label(job["family"], job["variant"], job["kind"]) or job["model_id"],
                   age_key=age_key, age_number=age_number)
 
 
@@ -376,14 +378,17 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
         return None, None
     try:
         payloads, size = estimate_payloads(app, name, values, references, service)
-        prices = []
-        for payload in payloads:
-            prices.append(await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload))
+        equal = Counter(json.dumps(payload, sort_keys=True) for payload in payloads)  # one task per image
+        total = 0
+        for text, count in equal.items():
+            payload = json.loads(text)
+            price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
+            if price is None:
+                return None, size
+            total += price * count
     except (ValueError, AccountError):
         return None, None
-    if any(price is None for price in prices):
-        return None, size
-    return SERVICES[service].micros(sum(prices)), size
+    return SERVICES[service].micros(total), size
 
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
@@ -437,7 +442,8 @@ async def submit_generation(request: Request, name: str) -> Response:
                                      {key: values.get(key, "") for key in remembered} | req.options)
     target = f"/jobs/{job_id}"
     if request.headers.get("hx-request"):
-        event = {"job-started": {"id": job_id, "url": target, "token": uuid.uuid4().hex}}
+        event = {"job-started": {"id": job_id, "url": target, "token": uuid.uuid4().hex,
+                                 "service": service_and_channel(req.service, req.channel)}}
         return Response(status_code=204, headers={"HX-Trigger": json.dumps(event)})
     return RedirectResponse(target, status_code=303)
 
@@ -562,7 +568,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
         rows = [
             dict(row)
             for row in conn.execute(
-                f"""SELECT id, status, service, model_id, kind, count, duration, prompt, cost, estimated_cost, created_at
+                f"""SELECT id, status, service, channel, model_id, kind, count, duration, prompt, cost, estimated_cost,
+                           error_message, created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

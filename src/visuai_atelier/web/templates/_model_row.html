@@ -44,7 +44,7 @@
   <div class="chip model-chip" id="model-chip" data-chip="model">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="model-panel" title="{{ choice.provider.label }} · {{ choice.model.label }} · {{ choice.channel }}">
       <span class="visually-hidden">{{ t('generate.model') }}:</span>
-      <span class="chip-label">{{ choice.provider.label }} ·</span>
+      <span class="chip-label model-provider">{{ choice.provider.label }} ·</span>
       <span class="chip-value">{{ choice.model.label }}</span>
       {% if choice.channels | length > 1 %}<span class="chip-label">· {{ choice.channel }}</span>{% endif %}
     </button>

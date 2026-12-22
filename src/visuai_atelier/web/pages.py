@@ -13,9 +13,11 @@ from ..clips import ClipError
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
-from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, is_media_name, list_tree, page_sections, thumbnail
+from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, filter_sections, folder_tree, is_image_name, is_media_name,
+                       list_tree, page_sections, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_form
+from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
 from ..models import offers_resolution
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
@@ -23,7 +25,6 @@ from ..projects import (
     InvalidName,
     NotFound,
     create_project,
-    create_subfolder,
     ensure_structure,
     folder_template,
     references_folder,
@@ -34,7 +35,7 @@ from ..projects import (
     resolve_inside,
 )
 from .auth import safe_next
-from .deps import age_parts, current_project, decimal, render
+from .deps import age_parts, current_project, decimal, duration_text, render
 
 router = APIRouter()
 
@@ -79,7 +80,7 @@ def safe_back_url(request: Request) -> str:
     return "/"
 
 
-def _projects_page(request: Request, status_code: int = 200, error: str | None = None, new_error: str | None = None,
+def _projects_page(request: Request, status_code: int = 200, new_error: str | None = None,
                    new_name: str = "", use_template: bool = True) -> HTMLResponse:
     """The project cards; with `new_error`, the "New project" dialog opens again with what was sent."""
     state = request.app.state
@@ -99,7 +100,6 @@ def _projects_page(request: Request, status_code: int = 200, error: str | None =
         cards=cards,
         unusable=list_unusable_folders(state.settings),
         template_folders=folder_template(state.db, state.settings),
-        error=error,
         new_error=new_error,
         new_name=new_name,
         use_template=use_template,
@@ -146,7 +146,8 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
-def _select(request: Request, name: str, next_url: str | None) -> RedirectResponse:
+@router.post("/projects/{name}/select")
+def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
     """To `next_url` if it is a path on this site, else back to the page the form was on."""
     try:
         ensure_structure(request.app.state.settings, name)
@@ -157,27 +158,6 @@ def _select(request: Request, name: str, next_url: str | None) -> RedirectRespon
     if target != next_url:
         target = safe_back_url(request)
     return RedirectResponse(target, status_code=303)
-
-
-@router.post("/projects/select")
-def select_project_from_form(request: Request, name: str = Form(...),
-                             next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    return _select(request, name, next_url)
-
-
-@router.post("/projects/{name}/select")
-def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    return _select(request, name, next_url)
-
-
-@router.post("/projects/{name}/folders", response_model=None)
-def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLResponse | RedirectResponse:
-    project = project_or_404(request, name)
-    try:
-        create_subfolder(project, path.strip().strip("/"))
-    except InvalidName:
-        return _projects_page(request, 400, "folders.error.invalid_name")
-    return RedirectResponse(safe_back_url(request), status_code=303)
 
 
 NOTICES = frozenset({"folder", "upload", "move", "rename", "delete", "restore"})
@@ -288,13 +268,27 @@ def project_file(request: Request, name: str, path: str, download: bool = False)
 
 
 @router.get("/thumbs/{name}/{path:path}")
-def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
+def project_thumbnail(request: Request, name: str, path: str, size: str = "") -> FileResponse:
+    """The tile's thumbnail; with ?size=large the start picture of the player."""
     file = media_or_404(request, name, path)
+    edge = POSTER_MAX_EDGE if size == "large" else THUMB_MAX_EDGE
     try:
-        thumb = thumbnail(request.app.state.settings.data_dir, file, slots=request.app.state.thumb_slots)
+        thumb = thumbnail(request.app.state.settings.data_dir, file, edge, slots=request.app.state.thumb_slots)
     except (UnidentifiedImageError, ClipError, OSError, Image.DecompressionBombError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
+
+
+def processing_time(state, info: ImageDetails) -> str | None:
+    """How long the job of an image or clip took; without its row in the database from the times in its description."""
+    job = state.jobs.get_job(info.job_id) if info.job_id else None
+    if job is not None and job["finished_at"]:
+        return duration_text(job_seconds(job, state.clock()))
+    try:
+        stored, created = (datetime.fromisoformat(info.meta[key]) for key in ("stored_at", "created_at"))
+        return duration_text((stored - created).total_seconds())
+    except (KeyError, TypeError, ValueError):  # no description, no or broken times
+        return None
 
 
 def clip_frames(state, project: Path, info: ImageDetails) -> dict[str, Any]:
@@ -330,4 +324,5 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
                   frames=clip_frames(state, project, info) if info.clip and not in_trash else None,
                   repeat=not in_trash and info.job_id is not None,
+                  processing_time=processing_time(state, info),
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

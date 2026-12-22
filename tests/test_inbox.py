@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from visuai_atelier import inbox
 from visuai_atelier.db import Database
 from visuai_atelier.fileops import list_trash, restore_trashed
 from visuai_atelier.inbox import (
@@ -185,6 +186,117 @@ def test_save_twice_is_rejected(settings, db, project):
     save_result(settings, db, result_id, "Images", "F1_v1.png")
     with pytest.raises(ValueError):
         save_result(settings, db, result_id, "Images", "F1_v2.png")
+
+
+def assert_untouched(db, project: Path, result_id: str, image: bytes, meta: bytes) -> None:
+    """The result is in the inbox as before Keep, and the target folder has nothing of it."""
+    assert (project / "Inbox" / "a1b2c3d4_1.png").read_bytes() == image
+    assert [path.name for path in (project / "_meta").iterdir()] == ["a1b2c3d4_1.json"]
+    assert (project / "_meta" / "a1b2c3d4_1.json").read_bytes() == meta
+    assert list((project / "Images").iterdir()) == []
+    row = get_result(db, result_id)
+    assert (row["status"], row["inbox_path"], row["saved_path"], row["meta_path"]) == (
+        "inbox", "Inbox/a1b2c3d4_1.png", None, "_meta/a1b2c3d4_1.json")
+
+
+@pytest.mark.parametrize("step", ["write_meta", "update_result"])
+def test_save_is_undone_when_a_later_step_fails(settings, db, project, monkeypatch, step):
+    result_id = add_result(db, project)
+    image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()
+    meta = (project / "_meta" / "a1b2c3d4_1.json").read_bytes()
+
+    def fail(*args, **kwargs):
+        raise OSError("share gone")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inbox, step, fail)
+        with pytest.raises(OSError, match="share gone"):
+            save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert_untouched(db, project, result_id, image, meta)
+    save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert (project / "Images" / "F1_v1.png").read_bytes() == image
+    assert get_result(db, result_id)["status"] == "saved"
+
+
+def test_save_is_undone_when_the_old_meta_file_cannot_go(settings, db, project, monkeypatch):
+    result_id = add_result(db, project)
+    image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()
+    old_meta = project / "_meta" / "a1b2c3d4_1.json"
+    meta = old_meta.read_bytes()
+    unlink = Path.unlink
+
+    def refuse(path, missing_ok=False):
+        if path.name == old_meta.name:
+            raise PermissionError("locked")
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        with pytest.raises(PermissionError):
+            save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert_untouched(db, project, result_id, image, meta)
+
+
+def test_save_never_overwrites_a_file_made_after_the_check(settings, db, project, monkeypatch):
+    result_id = add_result(db, project)
+    image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()
+    meta = (project / "_meta" / "a1b2c3d4_1.json").read_bytes()
+    other = project / "Images" / "F1_v1.png"
+    iterdir = Path.iterdir
+
+    def then_someone_saves(folder):
+        entries = list(iterdir(folder))
+        if folder.name == "Images":
+            other.write_bytes(b"someone else")
+        return iter(entries)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", then_someone_saves)
+        with pytest.raises(FileExistsError):
+            save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert other.read_bytes() == b"someone else"
+    other.unlink()
+    assert_untouched(db, project, result_id, image, meta)
+
+
+def test_save_of_a_missing_image_leaves_no_empty_file(settings, db, project):
+    result_id = add_result(db, project)
+    (project / "Inbox" / "a1b2c3d4_1.png").unlink()
+    with pytest.raises(FileNotFoundError):
+        save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert list((project / "Images").iterdir()) == []
+
+
+@pytest.mark.parametrize("error", [OSError(5, "share gone"), FileNotFoundError("Inbox/a1b2c3d4_1.png")])
+def test_save_when_the_share_reports_an_error_for_a_rename_it_did(settings, db, project, monkeypatch, error):
+    result_id = add_result(db, project)
+    image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()
+    replace = Path.replace
+
+    def renamed_but_failed(path, target):
+        moved = replace(path, target)
+        if path.parent.name == "Inbox":
+            raise error
+        return moved
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", renamed_but_failed)
+        save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert (project / "Images" / "F1_v1.png").read_bytes() == image
+    row = get_result(db, result_id)
+    assert (row["status"], row["saved_path"], row["inbox_path"]) == ("saved", "Images/F1_v1.png", None)
+
+
+@pytest.mark.parametrize("broken", [b'{"prompt": ', b"\xff\xfe", b"[]"])
+def test_save_leaves_an_unreadable_meta_file_as_it_is(settings, db, project, broken):
+    result_id = add_result(db, project)
+    meta = project / "_meta" / "a1b2c3d4_1.json"
+    meta.write_bytes(broken)
+    save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert [path.name for path in (project / "Images").iterdir()] == ["F1_v1.png"]
+    assert [path.name for path in (project / "_meta").iterdir()] == [meta.name] and meta.read_bytes() == broken
+    row = get_result(db, result_id)
+    assert (row["status"], row["meta_path"]) == ("saved", "_meta/a1b2c3d4_1.json")
 
 
 def test_meta_name_collision_keeps_both(settings, db, project):

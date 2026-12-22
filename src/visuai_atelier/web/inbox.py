@@ -16,7 +16,7 @@ from ..folders import folder_order
 from ..gallery import is_media_name
 from ..inbox import (discard_result, file_extension, get_result, keep_folder, save_folders, save_form, save_result,
                      suggestion, validate_asset_id)
-from .deps import age_parts, decimal, json_error, render, wants_json
+from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
 
@@ -32,6 +32,7 @@ class JobGroup:
 
     job_id: str
     model_id: str
+    service: str  # as deps.service_and_channel
     format: str
     prompt: str
     age: tuple[str, int]  # translation key and number, see deps.age_parts
@@ -49,8 +50,8 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
         rows = [
             dict(row) | {"extension": file_extension(row["inbox_path"])}
             for row in conn.execute(
-                """SELECT results.*, jobs.prompt, jobs.model_id, jobs.aspect, jobs.tier, jobs.duration,
-                          jobs.created_at AS job_created_at
+                """SELECT results.*, jobs.prompt, jobs.model_id, jobs.service, jobs.channel, jobs.aspect,
+                          jobs.tier, jobs.duration, jobs.created_at AS job_created_at
                    FROM results JOIN jobs ON jobs.id = results.job_id
                    WHERE jobs.project = ? AND results.status = 'inbox'
                    ORDER BY jobs.created_at DESC, jobs.id, results.idx""",
@@ -62,7 +63,8 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
     for job_id, members in groupby(rows, key=lambda row: row["job_id"]):
         results = list(members)
         job = results[0]
-        groups.append(JobGroup(job_id, job["model_id"], format_text(job), job["prompt"],
+        groups.append(JobGroup(job_id, job["model_id"], service_and_channel(job["service"], job["channel"]),
+                               format_text(job), job["prompt"],
                                age_parts(now, datetime.fromisoformat(job["job_created_at"])), results))
     return groups
 
