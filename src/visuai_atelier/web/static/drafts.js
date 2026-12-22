@@ -20,7 +20,8 @@
   var sending = null; // the card as it is on its way
   var other = null; // a version from elsewhere that waits for the user's choice
   var asking = false;
-  var timer = null;
+  var timer = null; // of a change
+  var retry = null; // of a request that failed
   var active = Date.now();
   var dropMessage = function () {}; // takes the message of show() away
   var card = null; // window.atelierCard
@@ -92,8 +93,14 @@
 
   /* ---- Comparing ---- */
 
-  function hasText(draft) {
-    return !!String(draft.prompt || "").trim() || (draft.references || []).length > 0;
+  // Whether something typed or chosen is lost when `next` takes the place of the draft; Clear leaves the texts around
+  // the prompt, so only another one counts.
+  function hasText(draft, next) {
+    var around = draft.texts || {};
+    return !!String(draft.prompt || "").trim() || (draft.references || []).length > 0 ||
+      ["before", "after"].some(function (part) {
+        return around[part] && around[part] !== (next.texts || {})[part];
+      });
   }
 
   // What the user types and chooses, without the values of the chips.
@@ -154,6 +161,7 @@
   // One save at a time; only a page that is being left does not wait for the answer.
   function send(leaving) {
     clearTimeout(timer);
+    clearTimeout(retry);
     timer = null;
     var now = text();
     if (other || now === known || now === sending || (sending !== null && !leaving)) {
@@ -174,7 +182,7 @@
         onlyOwnChanges();
         changed();
       } else if (result.status !== 413) { // too long: tried again with the next change
-        timer = timer || setTimeout(send, RETRY_MS);
+        retry = setTimeout(send, RETRY_MS);
       }
     });
   }
@@ -192,16 +200,17 @@
     var mine = card.draft();
     var now = text();
     var unsent = now !== known && !(now === kept && isIn({ page: page, pages: pages }, stored.pages));
-    var typed = unsent && hasText(mine);
+    var typed = unsent && hasText(mine, stored.draft);
     setOther(null);
     if (goesOnFrom({ base: base, pages: pages }, stored) ||
-        (typed && (same(stored.draft, mine) || !hasText(stored.draft)))) {
+        (typed && (same(stored.draft, mine) || !hasText(stored.draft, mine)))) {
       base = stored.version;
       send();
     } else if (typed) {
       ask(stored);
     } else {
-      show(stored, unsent || hasText(mine) ? mine : null);
+      card.holdGenerate();
+      show(stored, unsent || hasText(mine, stored.draft) ? mine : null);
     }
   }
 
@@ -312,7 +321,7 @@
         return later !== record && isIn(record, later.pages);
       }) || (stored && isIn(record, stored.pages));
       if (done || (stored && !goesOnFrom(record, stored) &&
-          (same(stored.draft, record.draft) || !hasText(record.draft)))) {
+          (same(stored.draft, record.draft) || !hasText(record.draft, stored.draft)))) {
         remove(record.key);
       } else {
         mine = mine || record; // another one comes up when the page is opened the next time
@@ -321,7 +330,7 @@
     if (!mine) {
       return stored && { draft: stored.draft, stored: true };
     }
-    var asks = stored && !goesOnFrom(mine, stored) && hasText(stored.draft);
+    var asks = stored && !goesOnFrom(mine, stored) && hasText(stored.draft, mine.draft);
     Object.assign(pages, mine.pages);
     base = asks ? mine.base : base;
     remove(mine.key);
@@ -332,5 +341,5 @@
     return { draft: mine.draft, stored: false };
   }
 
-  window.cardDrafts = { start: start, changed: changed, settled: settled, same: same };
+  window.cardDrafts = { start: start, changed: changed, settled: settled };
 })();
