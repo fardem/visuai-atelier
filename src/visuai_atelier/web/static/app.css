@@ -4970,6 +4970,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
 
 .service-block {
   margin-bottom: 1.1rem;
+  scroll-margin-top: 1rem;
 }
 
 .service-head {
@@ -4982,6 +4983,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
 
 .service-head h4 {
   grid-area: name;
+  min-width: max-content;
   margin: 0;
   font: 600 14px/1.4 var(--font-sans);
   white-space: nowrap;
@@ -5060,7 +5062,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
 /* Name and key in the first line, tick and balance in the second */
 @container (max-width: 520px) {
   .service-head {
-    grid-template: "name key" "active balance" / auto 1fr;
+    grid-template: "name name key" "active balance balance" / auto 1fr auto;
   }
 
   .service-key,
@@ -5075,12 +5077,12 @@ body:has(.selection-bar:not([hidden])) .toasts {
 
 .service-block .notice {
   margin: 0 0 0.6rem;
-  overflow-wrap: anywhere;
 }
 
 .service-block .notice,
 .service-dialog :is(.notice, .error) {
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .service-block .notice ul {

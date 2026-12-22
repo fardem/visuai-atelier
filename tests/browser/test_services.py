@@ -329,8 +329,9 @@ def test_name_tick_balance_and_key_stand_in_one_line(page, studio, connect, widt
             assert no_sideways_scrolling(page)
 
 
-def test_a_phone_shows_the_head_in_two_lines(page, connect):
-    page.set_viewport_size({"width": 390, "height": 844})
+@pytest.mark.parametrize("width", [320, 390])
+def test_a_phone_shows_the_head_in_two_lines(page, connect, width):
+    page.set_viewport_size({"width": width, "height": 844})
     for lang in ("en", "de", "tr"):
         page.request.post("/language", form={"lang": lang})
         for state in STATES:
@@ -341,9 +342,34 @@ def test_a_phone_shows_the_head_in_two_lines(page, connect):
             for part in page.locator(".service-head > *").all():
                 box = part.bounding_box()
                 assert box["x"] + box["width"] <= card["x"] + card["width"] - 16, (lang, state, part.text_content())
-            name, active, *_, key = block(page, "reapi").locator(".service-head > *").all()
-            assert abs(name.bounding_box()["y"] - key.bounding_box()["y"]) < 12 < active.bounding_box()["y"] - name.bounding_box()["y"]
+                assert part.evaluate("part => part.scrollWidth <= part.clientWidth + 1"), (lang, state, part.text_content())
+            for head in page.locator(".service-head").all():
+                name, active, *_, key = head.evaluate(MIDDLES)
+                assert abs(name - key) <= 1 and active - name > 20, (lang, state)
             assert no_sideways_scrolling(page), (lang, state)
             page.locator("[data-dialog=setup-reapi]").click()
             inside = "dialog => dialog.scrollWidth <= dialog.clientWidth && dialog.getBoundingClientRect().right <= innerWidth"
             assert dialog(page, "reapi").evaluate(inside), (lang, state)
+
+
+def test_a_long_answer_of_a_service_stays_in_the_dialog(page, studio, connect):
+    page.set_viewport_size({"width": 390, "height": 844})
+    account = Account()
+    account.error = AccountError("HTTP 401: https://api.example.com/" + "long" * 30)
+    account.price_differences = account.get_balance
+    studio.app.state.factories["kie"] = lambda config: (studio.kie, account)
+    studio.app.state.accounts["kie"] = account
+    studio.app.state.service_check.run("kie")
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    dialog(page).get_by_role("button", name="Test connection").click()
+    expect(dialog(page).locator(".error")).to_contain_text("No connection: HTTP 401")
+    expect(dialog(page).locator(".service-check")).to_contain_text("failed: HTTP 401")
+    assert dialog(page).evaluate("dialog => dialog.scrollWidth <= dialog.clientWidth")
+
+
+def test_a_link_to_a_service_leaves_room_above_its_name(page, connect):
+    page.set_viewport_size({"width": 390, "height": 600})
+    page.goto("/settings#service-kie")
+    page.wait_for_load_state("networkidle")
+    assert 8 <= block(page).bounding_box()["y"] <= 24
