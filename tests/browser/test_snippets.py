@@ -6,15 +6,9 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from ..conftest import TEST_PASSWORD, TEST_USER
-from .test_layout import add_preset
+from .test_layout import SHELF, add_preset, add_snippet
 
 pytestmark = pytest.mark.browser
-
-
-def add_snippet(page: Page, name: str, text: str, **parts) -> dict:
-    answer = page.request.post("/projects/Film/snippets", data={"name": name, "text": text} | parts)
-    assert answer.ok, answer.text()
-    return answer.json()["entry"]
 
 
 def open_page(page: Page, text: str = "", start: int | None = None, end: int | None = None) -> None:
@@ -119,6 +113,33 @@ def test_an_edited_snippet_is_replaced_in_the_prompt_on_request(page):
     note = page.locator(".toast", has_text="still has the old text")
     note.get_by_role("button", name="Replace in the prompt").click()
     expect_prompt(page, "Night, blue boat $& $1, ice.")
+
+
+def test_the_row_with_the_presets_follows_every_change(page):
+    add_preset(page, "Film still")
+    open_page(page)
+    assert page.evaluate(SHELF)["one_row"]
+    name = page.locator("#snippet-name")
+    page.locator("#snippet-row [data-first]").click()
+    name.fill("Long name " * 6)
+    page.locator("#snippet-text").fill("backlight")
+    page.locator("#snippet-dialog [type=submit]").click()
+    expect(tag(page, ("Long name " * 6).strip())).to_be_visible()
+    found = page.evaluate(SHELF)
+    assert (found["one_row"], found["cut"]) == (False, [])
+
+    page.locator("#snippet-row [data-all]").click()
+    page.locator("#snippet-row .list-row .edit").click()
+    name.fill("Light")
+    page.locator("#snippet-dialog [type=submit]").click()
+    expect(tag(page, "Light")).to_be_visible()
+    assert page.evaluate(SHELF)["one_row"]
+
+    page.locator("#snippet-row [data-all]").click()
+    page.locator("#snippet-row .list-row .edit").click()
+    page.locator("#snippet-dialog [data-delete]").click()
+    expect(page.locator("#snippet-row [data-first]")).to_be_visible()
+    assert page.evaluate(SHELF)["one_row"]
 
 
 def test_sort_with_the_keyboard(page):

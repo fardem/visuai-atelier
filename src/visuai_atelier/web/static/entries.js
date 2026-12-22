@@ -1054,6 +1054,7 @@
     rowOptions("snippets", pickSnippet, function (snippet) {
       showSnippetDialog(snippet, snippet);
     }, openSnippet));
+  var shelf = window.tagRows.shareRow(document.getElementById("shelf"), [presetRow, snippetRow]);
   var showPresetDialog = entryDialog("presets", presetPart());
   var showSnippetDialog = entryDialog("snippets", snippetPart());
 
@@ -1103,8 +1104,7 @@
 
   function layout() {
     place();
-    presetRow.setTwoLines(wide.matches);
-    snippetRow.setTwoLines(wide.matches);
+    shelf.use(wide.matches);
     refresh();
   }
 

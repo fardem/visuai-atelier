@@ -1,9 +1,12 @@
 """Generate page: what stands where, at the window sizes the app is used with."""
 
 import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
+
+from visuai_atelier import web
 
 from ..test_gallery import make_image
 from .conftest import open_with_draft
@@ -13,6 +16,7 @@ pytestmark = pytest.mark.browser
 TEXTS = {"before": "Photorealistic cinematic film still, natural light", "after": "No text, no logo.",
          "omitBefore": False, "omitAfter": False}
 ROLE = "figure F1, 34, black hair, long coat with a hood, walks with a cane"
+FONTS = Path(web.__file__).parent / "static" / "fonts"
 VIDEO = {"provider": "bytedance", "model": "seedance-2.6", "inputs": "references", "tier": "1080p", "duration": "8"}
 
 
@@ -38,6 +42,48 @@ def add_preset(page: Page, name: str, **parts) -> dict:
     answer = page.request.post("/projects/Film/presets", data=data)
     assert answer.ok, answer.text()
     return answer.json()["entry"]
+
+
+def add_snippet(page: Page, name: str, text: str, **parts) -> dict:
+    answer = page.request.post("/projects/Film/snippets", data={"name": name, "text": text} | parts)
+    assert answer.ok, answer.text()
+    return answer.json()["entry"]
+
+
+# one_row: both groups side by side; cut: tags that are hidden or shortened; free: pixels behind the last button.
+SHELF = """() => {
+  const shelf = document.getElementById("shelf");
+  const box = shelf.getBoundingClientRect();
+  const names = [...shelf.querySelectorAll(".shelf-name")].map(name => name.getBoundingClientRect());
+  const texts = [...shelf.querySelectorAll(".tags .tag > span:first-child")];
+  const ends = [...shelf.querySelectorAll(".tag")].map(tag => tag.getBoundingClientRect().right);
+  return {
+    one_row: names[0].top === names[1].top,
+    cut: texts.filter(text => !text.offsetWidth || text.scrollWidth > text.clientWidth).map(text => text.textContent),
+    free: box.right - (names[0].left - box.left) - Math.max(...ends),
+    height: box.height,
+  };
+}"""
+
+
+def shelf_at(page: Page, width: int) -> dict:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.evaluate("async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }")
+    return page.evaluate(SHELF)
+
+
+def narrowest_row(page: Page) -> int:
+    """The smallest window width at which presets and snippets share a row; the entries need more than 1200 px."""
+    below, width = 1200, 2600
+    assert not shelf_at(page, below)["one_row"]
+    assert shelf_at(page, width)["one_row"]
+    while width - below > 1:
+        middle = (below + width) // 2
+        if shelf_at(page, middle)["one_row"]:
+            width = middle
+        else:
+            below = middle
+    return width
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
@@ -228,6 +274,128 @@ def test_the_tags_move_with_the_width(page):
     expect(page.locator("#shelf")).to_be_hidden()
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.locator("#shelf #preset-row")).to_be_visible()
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_presets_and_snippets_share_a_row_while_all_fits(page, lang):
+    page.goto("/projects/Film/generate")
+    page.request.post("/language", form={"lang": lang})
+    widths = (1100, 1240, 1440, 1680)
+    rows = []
+    for presets, snippets in (("", ""), ("Still Clip", "Fog Rain"), ("Poster Detail Story Night", "Ice Snow Sun")):
+        for name in presets.split():
+            add_preset(page, name)
+        for name in snippets.split():
+            add_snippet(page, name, f"text {name}")
+        page.goto("/projects/Film/generate")
+        found = [shelf_at(page, width) for width in widths + widths[::-1]]
+        for one in found:
+            assert one["free"] >= 0, found
+            assert one["cut"] == []
+            assert one["height"] < 50 or not one["one_row"]
+        assert no_sideways_scrolling(page)
+        assert found[:4] == found[:3:-1]  # the way to a width does not matter
+        rows.append([one["one_row"] for one in found[:4]])
+    assert rows[0][2:] == [True, True]
+    assert rows[1][3] is True
+    assert rows[2] == [False] * 4
+
+
+def add_some(page: Page) -> None:
+    for name in ("Film still", "Porträt"):
+        add_preset(page, name)
+    for name in ("Backlight", "Handheld camera"):
+        add_snippet(page, name, f"text {name}")
+
+
+def test_the_shared_row_ends_with_the_last_pixel(page):
+    add_some(page)
+    page.goto("/projects/Film/generate")
+    edge = narrowest_row(page)
+    assert 1 <= shelf_at(page, edge)["free"] < 2.5
+    library = page.locator(".library")
+    top = library.bounding_box()["y"]
+    for width, one_row in ((edge - 1, False), (edge, True), (1100, False), (edge, True)):
+        shelf_at(page, width)
+        seen = page.evaluate(f"""async () => {{
+          const seen = [];
+          for (let i = 0; i < 8; i++) {{
+            await new Promise(requestAnimationFrame);
+            seen.push(JSON.stringify(({SHELF})()));
+          }}
+          return [...new Set(seen)];
+        }}""")
+        assert len(seen) == 1, seen
+        assert (library.bounding_box()["y"] == top) is one_row
+        assert page.evaluate(SHELF)["one_row"] is one_row
+    add_snippet(page, "x", "one more")
+    page.reload()
+    assert not shelf_at(page, edge)["one_row"]
+
+
+def test_two_rows_apply_in_the_same_frame(page):
+    """A narrower window never paints a row that is too wide for it."""
+    add_some(page)
+    page.goto("/projects/Film/generate")
+    edge = narrowest_row(page)
+    assert shelf_at(page, edge)["one_row"]
+    page.evaluate(f"""() => {{
+      window.painted = [];
+      addEventListener("resize", () => requestAnimationFrame(() => painted.push(({SHELF})().free)));
+    }}""")
+    shelf_at(page, edge - 100)
+    painted = page.evaluate("painted")
+    assert painted and min(painted) >= 0
+
+
+def test_the_line_beside_the_card_decides_too(page):
+    add_some(page)
+    page.goto("/projects/Film/generate")
+    edge = narrowest_row(page)
+    assert shelf_at(page, edge)["one_row"]
+    handle = page.locator(".split-handle")
+    handle.press("ArrowRight")
+    assert not shelf_at(page, edge)["one_row"]
+    handle.press("ArrowLeft")
+    assert shelf_at(page, edge)["one_row"]
+
+
+def test_measuring_leaves_focus_and_scroll_position(page, many):
+    for number in range(9):
+        add_preset(page, f"Preset number {number}")
+    page.goto("/projects/Film/generate")
+    shelf_at(page, 1440)
+    page.locator("#preset-row [data-new]").focus()
+    page.add_style_tag(content="html { overflow-anchor: none } .library { min-height: 2000px }")  # not in every browser
+    page.evaluate("scrollTo(0, 5000)")
+    before = page.evaluate("scrollY")
+    assert before > 0
+    page.evaluate("window.dispatchEvent(new Event('resize'))")
+    assert page.evaluate("scrollY") == before
+    for width in (2600, 1240):
+        shelf_at(page, width)
+        expect(page.locator("#preset-row [data-new]")).to_be_focused()
+
+
+def test_a_font_that_loads_late_counts(page):
+    """Letters like į stand in a font file of their own, which the page asks for when it needs it."""
+    waiting = []
+    page.route(re.compile("jakarta-sans-latin-ext-500"), waiting.append)
+    add_some(page)
+    page.goto("/projects/Film/generate")
+    page.locator("#snippet-row [data-new]").click()
+    page.locator("#snippet-name").fill("į" * 20)
+    page.locator("#snippet-text").fill("lake")
+    page.locator("#snippet-dialog [type=submit]").click()
+    added = page.locator("#snippet-row .tags .tag").last
+    expect(added).to_contain_text("įį")
+    edge, before = narrowest_row(page), added.bounding_box()["width"]
+    assert shelf_at(page, edge)["one_row"]
+    waiting[0].fulfill(path=FONTS / "jetbrains-mono-latin-ext-500-normal.woff2")  # į is much wider there
+    page.wait_for_function("document.fonts.status === 'loaded'")
+    found = shelf_at(page, edge)
+    assert added.bounding_box()["width"] > before + 20
+    assert (found["one_row"], found["cut"]) == (False, [])
 
 
 def test_images_per_page_are_chosen_below_the_library(page, many):

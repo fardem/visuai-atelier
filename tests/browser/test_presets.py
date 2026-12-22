@@ -9,7 +9,7 @@ from visuai_atelier.service_choice import set_active
 
 from ..test_generate_web import png_bytes
 from .conftest import open_with_draft
-from .test_layout import add_preset
+from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
 
 pytestmark = pytest.mark.browser
 
@@ -207,6 +207,72 @@ def test_drag_to_sort(page):
     page.reload()
     expect(tag(page, "Two")).to_be_visible()
     assert names(page) == ["Two", "Three", "One"]
+
+
+def shared_row(page: Page) -> int:
+    """Two presets and two snippets; returns the smallest window width at which all of them share a row."""
+    for name in ("One", "Two"):
+        add_preset(page, name, values=GPT)
+    for name in ("Backlight", "Handheld camera"):
+        add_snippet(page, name, f"text {name}")
+    open_page(page)
+    return narrowest_row(page)
+
+
+def test_a_choice_moves_no_tag(page):
+    edge = shared_row(page)
+    places = """[...document.querySelectorAll("#shelf .tag, .shelf-name")].map(one => {
+      const box = one.getBoundingClientRect();
+      return [box.x, box.y, box.width];
+    })"""
+    for width in (edge, edge - 1):
+        shelf_at(page, width)
+        before = page.evaluate(places)
+        apply(page, "Two")
+        assert page.evaluate(places) == before
+        choose(page, "quality", "low")
+        expect(tag(page, "Two")).to_have_class(re.compile("is-changed"))
+        assert page.evaluate(places) == before
+        apply(page, "One")
+        assert page.evaluate(places) == before
+
+
+def test_an_open_menu_holds_two_rows_but_not_a_row_too_wide(page):
+    edge = shared_row(page)
+    shelf_at(page, edge - 1)
+    apply(page, "One")
+    tag(page, "One").click()
+    assert not shelf_at(page, edge + 200)["one_row"]
+    page.keyboard.press("Escape")
+    assert shelf_at(page, edge + 200)["one_row"]
+
+    page.locator("#preset-row [data-all]").click()
+    assert shelf_at(page, edge)["one_row"]
+    found = shelf_at(page, edge - 1)
+    assert (found["one_row"], found["cut"]) == (False, [])
+    panel = page.locator(".list-panel")
+    expect(panel).to_be_in_viewport(ratio=1)
+    button = page.locator("#preset-row [data-all]").bounding_box()
+    assert 0 <= panel.bounding_box()["y"] - button["y"] - button["height"] < 12
+
+
+def test_a_drag_holds_two_rows_but_not_a_row_too_wide(page):
+    edge = shared_row(page)
+    wide = edge + 200
+    for start, during, one_row in ((edge - 1, wide, False), (wide, edge - 1, False), (wide, edge, True)):
+        shelf_at(page, start)
+        box = tag(page, "One").bounding_box()
+        page.mouse.move(box["x"] + 10, box["y"] + 10)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 20, box["y"] + 10, steps=3)
+        expect(page.locator(".is-dragging")).to_have_count(1)
+        found = shelf_at(page, during)
+        assert (found["one_row"], found["cut"]) == (one_row, [])
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        expect(page.locator(".is-dragging")).to_have_count(0)
+        assert shelf_at(page, during)["one_row"] is (during >= edge)
+        assert names(page) == ["One", "Two"]
 
 
 def test_the_last_of_two_quick_clicks_counts(page):

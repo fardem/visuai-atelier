@@ -11,6 +11,7 @@
   var SCROLL_EDGE = 28; // pixels at the ends of the list where it scrolls during a drag
   var PANEL_EDGE = 12; // distance of a panel to the edge of the window
   var MIN_PANEL = 180;
+  var RESERVE = 1; // pixels a shared row leaves free, more than widths differ by rounding
 
   var open = null; // the open panel: { button, panel, row }
   var drag = null;
@@ -89,7 +90,7 @@
     }
   });
 
-  window.addEventListener("resize", function () {
+  function placeAgain() {
     if (open) {
       var rows = open.panel.querySelector(".list-rows");
       var top = rows ? rows.scrollTop : 0;
@@ -98,7 +99,9 @@
         rows.scrollTop = top;
       }
     }
-  });
+  }
+
+  window.addEventListener("resize", placeAgain);
 
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape") {
@@ -273,6 +276,12 @@
 
   /* ---- Number of visible tags ---- */
 
+  function wait(row) {
+    if (waiting.indexOf(row) < 0) {
+      waiting.push(row);
+    }
+  }
+
   function fitWaiting() {
     window.promptCard.whenReleased(fitNow); // tags that move between press and release would miss their click
   }
@@ -295,6 +304,79 @@
     return tops.length;
   }
 
+  // In the next frame: a new size within the callback is an error of the observer.
+  function onNewWidth(element, action) {
+    var width = 0;
+    new ResizeObserver(function () {
+      window.requestAnimationFrame(function () {
+        if (element.clientWidth !== width) {
+          width = element.clientWidth;
+          action();
+        }
+      });
+    }).observe(element);
+  }
+
+  // Two rows in `element`: side by side (.is-one-row) while all of both fits there uncut, else each on its own lines.
+  function shareRow(element, rows) {
+    var shelf = { use: use, fit: fit };
+
+    // Off while the rows stand elsewhere, each alone.
+    function use(on) {
+      element.classList.remove("is-one-row");
+      rows.forEach(function (row) {
+        row.setShelf(on ? shelf : null);
+      });
+      if (on) {
+        fit();
+      }
+    }
+
+    function isWideEnough() {
+      var room = element.getBoundingClientRect().width;
+      element.classList.add("is-one-row", "is-measured"); // as wide as its content
+      var needed = element.getBoundingClientRect().width;
+      element.classList.remove("is-measured");
+      return needed + RESERVE <= room;
+    }
+
+    // With an open panel or during a drag only a row that has become too wide changes.
+    function fit() {
+      if (!element.clientWidth) {
+        return;
+      }
+      var held = drag || open;
+      if (held) {
+        wait(shelf);
+        if (!element.classList.contains("is-one-row")) {
+          return;
+        }
+      }
+      element.style.minHeight = element.getBoundingClientRect().height + "px"; // a page at its end would scroll
+      if (!held) {
+        rows.forEach(function (row) {
+          row.showEverything();
+        });
+      }
+      var oneRow = isWideEnough();
+      element.classList.toggle("is-one-row", oneRow);
+      if (!oneRow) {
+        rows.forEach(function (row) {
+          row.hideRest();
+        });
+      }
+      element.style.minHeight = "";
+      if (!oneRow) {
+        placeAgain();
+      }
+    }
+
+    window.addEventListener("resize", fit); // the observer reports after the narrower window is painted
+    onNewWidth(element, fit);
+
+    return shelf;
+  }
+
   // options, all functions but the first: newLabel, allLabel(count), editLabel(name), pick(id), edit(id), add(),
   // sort(ids), menu(id) → { note: Node[], changed, items: [{ label, action } or null for a line] }
   function create(element, options) {
@@ -305,9 +387,11 @@
     var entries = [];
     var shown = ""; // ids, names and the chosen one, which decide what fits
     var listed = ""; // what the open list shows
-    var twoLines = false;
-    var width = 0;
-    var row = { element: element, draw: draw, setTwoLines: setTwoLines, fit: fit, focus: focus };
+    var shelf = null; // from shareRow(), while the row stands there
+    var row = {
+      element: element, draw: draw, setShelf: setShelf, fit: fit, showEverything: showEverything, hideRest: hideRest,
+      focus: focus,
+    };
 
     function entryOf(id) {
       return entries.filter(function (entry) {
@@ -331,28 +415,36 @@
     }
 
     function fit() {
-      if (drag || (open && element.contains(open.button))) {
-        if (waiting.indexOf(row) < 0) {
-          waiting.push(row);
+      if (shelf) {
+        shelf.fit();
+      } else {
+        hideRest();
+      }
+    }
+
+    function showEverything() {
+      each(box.querySelectorAll(".pop"), function (tag) {
+        if (!entryOf(idOf(tag.firstElementChild))) {
+          tag.remove(); // its entry is gone since the drag began
         }
+        tag.hidden = false;
+      });
+      add.parentNode.hidden = !entries.length;
+      showAll(false);
+    }
+
+    function hideRest() {
+      if (drag || (open && element.contains(open.button))) {
+        wait(shelf || row);
         return;
       }
       if (!element.clientWidth || !entries.length) {
         return;
       }
-      var tags = Array.prototype.filter.call(box.children, function (tag) {
-        return entryOf(idOf(tag.firstElementChild));
-      });
-      each(box.querySelectorAll(".pop"), function (tag) {
-        if (tags.indexOf(tag) < 0) {
-          tag.remove(); // its entry is gone since the drag began
-        }
-        tag.hidden = false;
-      });
-      add.parentNode.hidden = false;
-      showAll(false);
+      showEverything();
+      var tags = Array.prototype.slice.call(box.children);
       element.classList.add("is-measured");
-      if (twoLines) {
+      if (shelf) {
         fitTwoLines(tags);
       } else {
         fitOneLine(tags);
@@ -426,10 +518,12 @@
       });
     }
 
-    function setTwoLines(on) {
-      twoLines = on;
-      element.classList.toggle("is-cloud", on);
-      fit();
+    function setShelf(next) {
+      shelf = next;
+      element.classList.toggle("is-cloud", !!shelf);
+      if (!shelf) {
+        fit();
+      }
     }
 
     function paint(tag, entry) {
@@ -681,20 +775,17 @@
       options.sort(tagOrder(box.children));
     });
 
-    // In the next frame: a new size within the callback is an error of the observer.
-    new ResizeObserver(function () {
-      window.requestAnimationFrame(function () {
-        if (element.clientWidth !== width) {
-          width = element.clientWidth;
-          fit();
-        }
-      });
-    }).observe(element);
+    // Side by side the rows change their width with the layout, so there the shelf is observed.
+    onNewWidth(element, function () {
+      if (!shelf) {
+        fit();
+      }
+    });
 
-    document.fonts.ready.then(fit);
+    document.fonts.addEventListener("loadingdone", fit); // also for letters that only a later name brings
 
     return row;
   }
 
-  window.tagRows = { create: create, closePanel: closePanel };
+  window.tagRows = { create: create, shareRow: shareRow, closePanel: closePanel };
 })();
