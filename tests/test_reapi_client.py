@@ -236,6 +236,55 @@ def test_download_not_found_is_not_retried(tmp_path):
     assert len(recorder.requests) == 1
 
 
+def redirect(location: str) -> httpx.Response:
+    return httpx.Response(302, headers={"location": location})
+
+
+def addresses(recorder: Recorder) -> list[str]:
+    return [str(request.url) for request in recorder.requests]
+
+
+@pytest.mark.parametrize("location, target", [
+    ("https://files.example/b.png?sig=1", "https://files.example/b.png?sig=1"),
+    ("https://files.example:8443/b.png", "https://files.example:8443/b.png"),
+    ("/b.png", "https://cdn.reapi.test/b.png")])
+def test_download_follows_a_redirect_to_a_public_address(tmp_path, location, target):
+    recorder = Recorder(redirect(location), httpx.Response(200, content=b"x"))
+    dest = make_client(recorder).download("https://cdn.reapi.test/a.png", tmp_path / "out.png")
+    assert dest.read_bytes() == b"x"
+    assert addresses(recorder) == ["https://cdn.reapi.test/a.png", target]
+
+
+@pytest.mark.parametrize("location, host", [
+    ("https://192.168.1.5/x?sig=secret", "192.168.1.5"), ("https://[::ffff:10.0.0.5]/x?sig=secret", "::ffff:10.0.0.5"),
+    ("https://nas.local/x?sig=secret", "nas.local"), ("https://nas/x?sig=secret", "nas"),
+    ("//127.0.0.1/x?sig=secret", "127.0.0.1"), ("http://cdn.reapi.test/x?sig=secret", "http://cdn.reapi.test")])
+def test_download_stops_at_a_redirect_that_is_not_public(tmp_path, location, host):
+    recorder = Recorder(redirect("https://files.example/b.png"), redirect(location))
+    with pytest.raises(ServiceError) as info:
+        make_client(recorder).download("https://cdn.reapi.test/a.png", tmp_path / "out.png")
+    assert addresses(recorder) == ["https://cdn.reapi.test/a.png", "https://files.example/b.png"]
+    assert "download refused, no public https address" in str(info.value) and host in str(info.value)
+    assert "secret" not in str(info.value)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("url", ["http://10.0.0.1/a.png", "https://10.0.0.1/a.png", "https://localhost/a.png",
+                                 "https://nas/a.png"])
+def test_download_checks_the_first_address(tmp_path, url):
+    recorder = Recorder()
+    with pytest.raises(ServiceError, match="download refused"):
+        make_client(recorder).download(url, tmp_path / "out.png")
+    assert recorder.requests == [] and list(tmp_path.iterdir()) == []
+
+
+def test_download_uses_https_for_a_first_address_with_http(tmp_path):
+    recorder = Recorder(httpx.Response(200, content=b"x"))
+    dest = make_client(recorder).download("http://cdn.reapi.test/a.png?u=http://x", tmp_path / "out.png")
+    assert dest.read_bytes() == b"x"
+    assert addresses(recorder) == ["https://cdn.reapi.test/a.png?u=http://x"]
+
+
 def test_submit_video_and_read_its_result():
     done = httpx.Response(200, json={"id": "v1", "status": "completed", "usage": {"credits": 19},
                                      "output": {"video_urls": ["https://cdn.reapi.test/v.mp4"]}})
