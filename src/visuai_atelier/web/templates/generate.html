@@ -42,6 +42,7 @@
     <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
+    {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>{% endif %}
   </div>
   {% if kind == 'video' %}{% include "_video_row.html" %}{% else %}{% include "_image_row.html" %}{% endif %}
 </form>
@@ -68,6 +69,7 @@
   'start': t('generate.start'),
   'end': t('generate.end'),
   'priceUnknown': t('generate.price_unknown'),
+  'overLength': t('generate.over_length', length='{length}', max='{max}'),
 } %}
 <script type="application/json" id="generate-texts">{{ texts | tojson }}</script>
 <script src="{{ static('generate.js') }}" defer></script>
@@ -92,6 +94,7 @@
     <div class="dialog-buttons"><button type="submit" class="btn btn-primary" autofocus>{{ t('dialog.ok') }}</button></div>
   </form>
 </dialog>
+<script src="{{ static('prompt_length.js') }}" defer></script>
 <script src="{{ static('generate_video.js') }}" defer></script>
 {% endif %}
 {% endblock %}

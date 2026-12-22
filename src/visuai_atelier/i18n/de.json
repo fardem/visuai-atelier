@@ -432,6 +432,7 @@
   "generate.no_frames": "Dieses Modell nimmt keine Bilder.",
   "generate.over_no_frames": "Dieses Modell nimmt keine Bilder. Nimm die gewählten heraus.",
   "generate.over_frames": "Dieses Modell nimmt hier höchstens {max}. Nimm {extra} heraus.",
+  "generate.over_length": "Der Prompt beschreibt {length} s; dieses Modell macht höchstens {max} s.",
   "generate.frame_limit": "Höchstens ein Start- und ein Endframe. Nimm einen heraus, um einen anderen zu wählen.",
   "generate.frame_limit_one": "Höchstens ein Startframe. Nimm ihn heraus, um einen anderen zu wählen.",
   "generate.video_placeholder": "Beschreibe die Einstellung: was passiert, wie sich die Kamera bewegt, was zu hören ist.",

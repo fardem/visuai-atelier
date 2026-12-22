@@ -245,7 +245,8 @@
     }
     showClear();
     checkLimits();
-    document.dispatchEvent(new CustomEvent("references:changed")); // generate_video.js, before the price is asked for
+    document.dispatchEvent(new CustomEvent("references:changed", // generate_video.js, before the price is asked for
+      { detail: { restoring: !ready } }));
     if (setChanged && form()) {
       form().dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -930,9 +931,9 @@
         return true;
       })
       .then(function (failed) {
-        ready = true;
         verifyTiles();
         refresh(failed);
+        ready = true;
         saveNow();
       });
   }

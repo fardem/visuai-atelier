@@ -432,6 +432,7 @@
   "generate.no_frames": "This model takes no images.",
   "generate.over_no_frames": "This model takes no images. Remove the chosen ones.",
   "generate.over_frames": "This model takes at most {max} here. Remove {extra}.",
+  "generate.over_length": "The prompt describes {length} s; this model makes at most {max} s.",
   "generate.frame_limit": "At most a start and an end frame. Remove one to choose another.",
   "generate.frame_limit_one": "At most a start frame. Remove it to choose another.",
   "generate.video_placeholder": "Describe the shot: what happens, how the camera moves, what is heard.",
