@@ -5,6 +5,7 @@ DaVinci. Names starting with `_ . @ #` are reserved for the app and for NAS
 system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 """
 
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -62,10 +63,36 @@ def _is_valid(name: str) -> bool:
     return True
 
 
+def read_folder(path: str | Path) -> list[os.DirEntry[str]]:
+    """The entries of a folder from one listing. It brings the type of each entry, so on a network share is_dir and
+    is_file cost no further request; only links are followed."""
+    with os.scandir(path) as listing:
+        return list(listing)
+
+
+def read_existing(path: str | Path) -> list[os.DirEntry[str]]:
+    """read_folder, empty for a folder deleted since its parent was listed."""
+    try:
+        return read_folder(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def folder_names(entries: Iterable[os.DirEntry[str]]) -> list[str]:
+    """Names of the folders among the entries, also of links to folders."""
+    names = []
+    for entry in entries:
+        try:
+            if entry.is_dir():
+                names.append(entry.name)
+        except OSError:  # a link that leads to itself
+            continue
+    return names
+
+
 def list_projects(settings: Settings) -> list[str]:
     """All usable folders directly in BASE_DIR, sorted case-insensitively."""
-    names = [entry.name for entry in settings.base_dir.iterdir() if entry.is_dir() and _is_valid(entry.name)]
-    return sorted(names, key=str.casefold)
+    return sorted(filter(_is_valid, folder_names(read_folder(settings.base_dir))), key=str.casefold)
 
 
 def list_unusable_folders(settings: Settings) -> list[tuple[str, str]]:
@@ -74,13 +101,13 @@ def list_unusable_folders(settings: Settings) -> list[tuple[str, str]]:
     Folders starting with _ . @ # are internal on purpose and not listed.
     """
     unusable: list[tuple[str, str]] = []
-    for entry in settings.base_dir.iterdir():
-        if not entry.is_dir() or entry.name.startswith(RESERVED_PREFIXES):
+    for name in folder_names(read_folder(settings.base_dir)):
+        if name.startswith(RESERVED_PREFIXES):
             continue
         try:
-            validate_name(entry.name)
+            validate_name(name)
         except InvalidName as exc:
-            unusable.append((entry.name, str(exc)))
+            unusable.append((name, str(exc)))
     return sorted(unusable, key=lambda item: item[0].casefold())
 
 
@@ -149,7 +176,7 @@ def references_name(db: Database) -> str:
 def references_folder(db: Database, settings: Settings, project: Path) -> str:
     """The folder that takes uploaded references: the one named in the settings, else an existing FOLDER_REFERENCES."""
     name = references_name(db)
-    present = {entry.name.casefold(): entry.name for entry in project.iterdir() if entry.is_dir()}
+    present = {folder.casefold(): folder for folder in folder_names(read_folder(project))}
     return present.get(name.casefold()) or present.get(settings.folder_references.casefold()) or name
 
 
