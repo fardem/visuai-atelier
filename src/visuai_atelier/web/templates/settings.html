@@ -11,24 +11,19 @@
 {% endfor %}
 <section class="card" id="service-choice">
   <h3>{{ t('settings.choice.title') }}</h3>
-  {% if choice_saved %}<p class="notice is-ok" role="status">{{ t('settings.choice.saved') }}</p>{% endif %}
-  <form class="form-grid" method="post" action="/settings/services/choice">
-    <label class="form-label" for="default-service">{{ t('settings.choice.default') }}</label>
-    <select name="default" id="default-service">
-      {% for key, label in service_labels.items() %}<option value="{{ key }}"{% if key == default_service %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    {% for group, group_label in model_groups %}
-    <label class="form-label" for="group-{{ group }}">{{ group_label }}</label>
-    <select name="group-{{ group }}" id="group-{{ group }}">
-      <option value="">{{ t('settings.choice.use_default') }}</option>
-      {% for key, label in service_labels.items() %}<option value="{{ key }}"{% if group_services[group] == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
+  <form method="post" action="/settings/services/choice" hx-post="/settings/services/choice" hx-trigger="change" hx-sync="this:queue last" hx-swap="none" autocomplete="off" aria-describedby="choice-hint">
+    {% for service in service_choice %}
+    <fieldset class="tag-cloud">
+      <legend>{{ service.label }} <span class="tag-count mono" data-count-of="{{ service.key }}">{{ service.count }}</span>{% if not service.usable %} <small>{{ t('generate.service_off') }}</small>{% endif %}</legend>
+      <div class="tags">
+        {% for group in service.groups %}
+        <label class="tag"{% if group.missing %} title="{{ t('settings.choice.missing', service=service.label, models=group.missing | join(', ')) }}"{% endif %}><input type="radio" name="group-{{ group.key }}" value="{{ service.key }}"{% if group.chosen %} checked{% endif %}>{{ group.label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
     {% endfor %}
-    <p class="muted form-wide">{{ t('settings.choice.hint') }}</p>
-    <div class="form-actions form-wide">
-      <button type="submit" class="btn btn-primary">{{ t('settings.service.save') }}</button>
-    </div>
   </form>
+  <p class="muted" id="choice-hint">{{ t('settings.choice.hint') }}</p>
 </section>
 
 <section class="card" id="account">

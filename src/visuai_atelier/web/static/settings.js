@@ -1,6 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id; the rows of
 // .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order; a button
-// with data-copy copies the text of the element with that id.
+// with data-copy copies the text of the element with that id; #service-choice saves after every click (htmx).
 (function () {
   "use strict";
 
@@ -32,6 +32,40 @@
           setTimeout(function () { button.textContent = label; }, 2000);
         });
       });
+    });
+  }
+
+  /* ---- Service per model group ---- */
+
+  var choice = document.querySelector("#service-choice form");
+
+  function assigned() {
+    return Array.prototype.slice.call(choice.querySelectorAll("input:checked"));
+  }
+
+  function showCounts() {
+    choice.querySelectorAll("[data-count-of]").forEach(function (count) {
+      count.textContent = choice.querySelectorAll('input[value="' + count.getAttribute("data-count-of") + '"]:checked').length;
+    });
+  }
+
+  if (choice) {
+    var saved = assigned();
+    var sent = saved;
+    choice.addEventListener("change", showCounts);
+    choice.addEventListener("htmx:beforeRequest", function () {
+      sent = assigned();
+    });
+    // A refused or lost request: back to what the server has; ui.js shows the message.
+    choice.addEventListener("htmx:afterRequest", function (event) {
+      if (event.detail.successful) {
+        saved = sent;
+        return;
+      }
+      saved.forEach(function (input) {
+        input.checked = true;
+      });
+      showCounts();
     });
   }
 

@@ -3867,6 +3867,72 @@ body:has(.selection-bar:not([hidden])) .toasts {
   margin-top: 0;
 }
 
+/* Service per model group: every group as a tag at each service, the assigned ones in the accent colour */
+.tag-cloud {
+  min-width: 0;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+.tag-cloud legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font: 600 14px/1.4 var(--font-sans);
+  color: var(--text-primary);
+}
+
+.tag-cloud legend :is(.tag-count, small) {
+  margin-left: 0.35rem;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 0.75rem;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--text-muted);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.tag input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tag:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.tag:has(input:checked) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+}
+
+.tag:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
 .settings .card > h3 {
   margin: 0 0 0.9rem;
   font-size: 18px;

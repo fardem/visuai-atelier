@@ -3,7 +3,7 @@ values, access log."""
 
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, Form, Request
+from fastapi import APIRouter, FastAPI, Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
@@ -16,13 +16,14 @@ from ..library import recent_library
 from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName, folder_template,
                         parse_folder_template, references_name, standard_folders, validate_name)
 from ..connections import CONNECTORS, Factory, apply_config, close_quietly
-from ..models.catalog import GROUPS
+from ..models import services_with
+from ..models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
 from ..reapi.settings import env_leftovers
-from ..service_choice import default_service, group_services, is_active, save_choice, set_active
+from ..service_choice import group_services, is_active, save_choice, set_active
 from ..services import SERVICES, AccountError, KeyConfig, validate_service_url
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
-from .generate import run_in_worker
+from .generate import run_in_worker, usable_services
 from .pages import image_or_404, not_found
 
 router = APIRouter()
@@ -93,6 +94,27 @@ def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[s
     return cards
 
 
+def service_choice(app: FastAPI) -> list[dict[str, Any]]:
+    """Per service all model groups for the card Service per model group: assigned to it or not, and the models that
+    the service does not have."""
+    chosen = group_services(app.state.db)
+    usable = usable_services(app)
+    models = [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models]
+    return [{
+        "key": service.key,
+        "label": service.label,
+        "usable": service.key in usable,
+        "count": sum(name == service.key for name in chosen.values()),
+        "groups": [{
+            "key": key,
+            "label": label,
+            "chosen": chosen[key] == service.key,
+            "missing": [model.label for model in models
+                        if model.group == key and service.key not in services_with(model.family, model.variant)],
+        } for key, label, _ in GROUPS],
+    } for service in SERVICES.values()]
+
+
 def settings_page_response(
     request: Request,
     status_code: int = 200,
@@ -125,11 +147,7 @@ def settings_page_response(
         "settings.html",
         status_code=status_code,
         service_cards=service_cards(request.app, services or {}),
-        service_labels={key: service.label for key, service in SERVICES.items()},
-        model_groups=[(key, label) for key, label, _ in GROUPS],
-        default_service=default_service(state.db),
-        group_services=group_services(state.db),
-        choice_saved=request.query_params.get("choice") == "saved",
+        service_choice=service_choice(request.app),
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
@@ -215,15 +233,11 @@ def _service_or_404(service: str) -> str:
 
 
 @router.post("/settings/services/choice")
-async def save_service_choice(request: Request) -> RedirectResponse:
-    """The default service and one field per model group, empty for the default service."""
+async def save_service_choice(request: Request) -> Response:
+    """One field `group-<key>` per model group, sent by the card after every click."""
     form = await request.form()
-    default = str(form.get("default", ""))
-    db = request.app.state.db
-    groups = {key: str(form.get(f"group-{key}", "")) for key, _, _ in GROUPS}
-    save_choice(db, default if default in SERVICES else default_service(db),
-                {key: service for key, service in groups.items() if service in SERVICES})
-    return RedirectResponse("/settings?choice=saved#service-choice", status_code=303)
+    save_choice(request.app.state.db, {key: str(form.get(f"group-{key}", "")) for key, _, _ in GROUPS})
+    return Response(status_code=204)
 
 
 @router.post("/settings/services/{service}", response_class=HTMLResponse)

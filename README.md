@@ -168,7 +168,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 The page has three groups: Connection and account, Folders, Public links and server.
 
 - reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Test connection shows the balance. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
-- Service per model group: the service preselected on Generate, for each of the 14 model groups. Default stands for the Default service. If the preselected service does not have the model, has no key or is off, the other one is preselected.
+- Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
