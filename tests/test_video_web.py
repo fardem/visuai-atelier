@@ -231,13 +231,12 @@ def test_repeat_and_repeat_in_1080p(web):
 # --- inbox and lists ------------------------------------------------------------------------
 
 
-def test_keep_suggests_shots_for_clips(web):
+def test_clips_are_saved_to_shots(web):
     result = run(web)["results"][0]
-    web.app.state.db.set_setting("ui.last_asset_id", "S01")
+    web.app.state.db.set_setting("ui.last_name.Film", "S01_v4.png")
     page = web.client.get("/projects/Film/inbox").text
     assert 'name="target" value="Shots"' in page and 'value="S01_v1.mp4"' in page and "480p · 3 s" in page
-    name = web.client.get("/projects/Film/suggest", params={"asset_id": "S02", "extension": "mp4"}).text
-    assert 'value="S02_v1.mp4"' in name
+    assert 'data-extension="mp4"' in page and 'placeholder="name_v1.mp4"' in page
     saved = web.client.post(f"/results/{result['id']}/save", data={"target": "Shots", "filename": "S01_v1.png"},
                             follow_redirects=False)
     assert saved.status_code == 303

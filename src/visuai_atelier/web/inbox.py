@@ -1,4 +1,4 @@
-"""Inbox page: results grouped by job; keep them in the project or discard them into the trash."""
+"""Inbox page: results grouped by job; save them in the project or discard them into the trash."""
 
 import logging
 from dataclasses import dataclass
@@ -14,8 +14,8 @@ from starlette.concurrency import run_in_threadpool
 
 from ..folders import folder_order
 from ..gallery import is_media_name
-from ..inbox import (discard_result, file_extension, get_result, keep_folder, save_folders, save_form, save_result,
-                     suggestion, validate_asset_id)
+from ..inbox import (NotInInbox, discard_result, file_extension, get_result, save_folders, save_form, save_result,
+                     suggest_name)
 from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
@@ -84,8 +84,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
     }
 
 
-def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None,
-               failed_id: str | None = None) -> HTMLResponse:
+def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None) -> HTMLResponse:
     project = project_or_404(request, name)
     state = request.app.state
     groups = job_groups(request, name)
@@ -102,7 +101,6 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         trash_folder=state.settings.folder_trash,
         trash_days=state.settings.trash_days,
         error=error,
-        failed_id=failed_id,
     )
 
 
@@ -118,7 +116,7 @@ def from_htmx(request: Request) -> bool:
 
 def toast(request: Request, status_code: int, text_key: str, error: bool = False, project: str = "",
           undo: list[int] | None = None, **params: Any) -> HTMLResponse:
-    """A message for #toasts, the answer to a Keep or Discard form sent by htmx; `undo` adds Undo."""
+    """A message for #toasts, the answer to a Save or Discard form sent by htmx; `undo` adds Undo."""
     return render(request, "_toast.html", status_code=status_code, text_key=text_key, params=params, error=error,
                   project=project, undo=undo or [])
 
@@ -128,13 +126,13 @@ def inbox(request: Request, name: str) -> HTMLResponse:
     return inbox_page(request, name)
 
 
-@router.get("/projects/{name}/suggest", response_class=HTMLResponse)
-def suggest(request: Request, name: str, asset_id: str = "", target: str = "", extension: str = "png") -> HTMLResponse:
+@router.get("/projects/{name}/suggest")
+def suggest(request: Request, name: str, target: str = "", extension: str = "png", like: str = "") -> JSONResponse:
+    """The next free file name in the folder `target`, after the name saved last or after `like`, a taken one."""
     project = project_or_404(request, name)
     if not is_media_name(f"file.{extension}"):
         extension = "png"
-    target = target or keep_folder(request.app.state.settings, request.app.state.db, project, extension)
-    return render(request, "_filename.html", filename=suggestion(project, asset_id.strip(), target, extension))
+    return JSONResponse({"name": suggest_name(request.app.state.db, project, target, extension, like)})
 
 
 def _result_or_404(request: Request, result_id: str) -> dict:
@@ -150,7 +148,6 @@ def save(
     result_id: str,
     target: str = Form(...),
     filename: str = Form(...),
-    asset_id: str = Form(""),
 ) -> Response:
     result = _result_or_404(request, result_id)
     project = result["project"]
@@ -162,22 +159,19 @@ def save(
     except FileExistsError:
         if htmx:
             return toast(request, 409, "inbox.error.exists", error=True)
-        return inbox_page(request, project, 409, error="inbox.error.exists", failed_id=result_id)
-    except ValueError:
+        return inbox_page(request, project, 409, error="inbox.error.exists")
+    except ValueError as exc:
+        key = "inbox.error.gone" if isinstance(exc, NotInInbox) else "inbox.error.invalid"
         if htmx:
-            return toast(request, 400, "inbox.error.invalid", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.invalid", failed_id=result_id)
+            return toast(request, 400, key, error=True)
+        return inbox_page(request, project, 400, error=key)
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         if htmx:
             return toast(request, 500, "error.file_system", error=True)
-        return inbox_page(request, project, 500, error="error.file_system", failed_id=result_id)
+        return inbox_page(request, project, 500, error="error.file_system")
     finally:
         request.app.state.overview.forget(project)
-    try:
-        request.app.state.db.set_setting("ui.last_asset_id", validate_asset_id(asset_id.strip()))
-    except ValueError:
-        pass  # a name typed without an ID is fine
     saved = get_result(request.app.state.db, result_id)["saved_path"]
     if htmx:
         return toast(request, 200, "inbox.done.save", path=saved)
@@ -196,10 +190,10 @@ def discard(request: Request, result_id: str) -> Response:
         raise not_found() from None
     except ValueError:
         if wants_json(request):
-            return json_error(request, 400, "inbox.error.invalid")
+            return json_error(request, 400, "inbox.error.gone")
         if from_htmx(request):
-            return toast(request, 400, "inbox.error.invalid", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.invalid")
+            return toast(request, 400, "inbox.error.gone", error=True)
+        return inbox_page(request, project, 400, error="inbox.error.gone")
     except OSError as exc:
         logger.warning("discarding result %s failed: %s", result_id, exc)
         if wants_json(request):
@@ -232,7 +226,7 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
         try:
             trash_id = discard_result(state.settings, state.db, result["id"], state.clock())
         except ValueError:
-            continue  # already kept or discarded, e.g. in another tab
+            continue  # already saved or discarded, e.g. in another tab
         count += 1
         if trash_id is not None:
             trash_ids.append(trash_id)

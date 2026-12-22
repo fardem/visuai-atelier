@@ -30,37 +30,13 @@ from .projects import (
 )
 from .reference_roles import move_role
 
-DEFAULT_NAME_PATTERN = "{id}_v{n}"
-ASSET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-APPROVED_SUFFIX = "_APPROVED"
+VERSION_RE = re.compile(r"(.+)_v(\d+)", re.IGNORECASE)
 FOLDER_DEPTH = 2
 FOLDER_CLIPS = "Shots"  # as in projects.DEFAULT_FOLDER_TEMPLATE
 
 
-def validate_asset_id(asset_id: str) -> str:
-    """IDs from the screenplay template, e.g. F1, F1-K1, R2-A, G2, S01."""
-    if not ASSET_ID_RE.fullmatch(asset_id):
-        raise ValueError("asset ID: letters, digits, - and _ only, starting with a letter or digit")
-    return asset_id
-
-
-def suggest_name(target_dir: Path, asset_id: str, pattern: str = DEFAULT_NAME_PATTERN, extension: str = "png") -> str:
-    """Next free version for asset_id in target_dir; approved files count as taken."""
-    validate_asset_id(asset_id)
-    if "{id}" not in pattern or "{n}" not in pattern:
-        raise ValueError("name pattern needs {id} and {n}")
-    parts = re.split(r"(\{id\}|\{n\})", pattern)
-    body = "".join(
-        re.escape(asset_id) if part == "{id}" else r"(\d+)" if part == "{n}" else re.escape(part) for part in parts
-    )
-    matcher = re.compile(f"^{body}(?:{APPROVED_SUFFIX})?\\.[A-Za-z0-9]+$", re.IGNORECASE)
-    taken = [0]
-    if target_dir.is_dir():
-        for entry in target_dir.iterdir():
-            match = matcher.match(entry.name)
-            if match:
-                taken.append(int(match.group(1)))
-    return pattern.format(id=asset_id, n=max(taken) + 1) + f".{extension}"
+class NotInInbox(ValueError):
+    """The result was saved or discarded before."""
 
 
 def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
@@ -84,27 +60,51 @@ def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any
 
 
 def keep_folder(settings: Settings, db: Database, project: Path, extension: str) -> str:
-    """The folder that Keep suggests: FOLDER_CLIPS for a clip, the references folder for an image."""
+    """The folder shown first for a result: FOLDER_CLIPS for a clip, the references folder for an image."""
     if not is_video_name(f"clip.{extension}"):
         return references_folder(db, settings, project)
     present = {folder.casefold(): folder for folder in folder_names(read_folder(project))}
     return present.get(FOLDER_CLIPS.casefold(), FOLDER_CLIPS)
 
 
-def suggestion(project: Path, asset_id: str, target: str, extension: str = "png") -> str:
-    """Next free file name, or "" when the ID or the folder is not usable."""
-    try:
-        validate_asset_id(asset_id)
-        return suggest_name(resolve_inside(project, target.strip().strip("/")), asset_id, extension=extension)
-    except (ValueError, NotFound):
+def _name_and_number(filename: str) -> tuple[str, int]:
+    """`boat_v2_C3.png` is number 2 of `boat`, `boat.png` is number 1."""
+    stem = PurePosixPath(filename).stem
+    match = VERSION_RE.match(stem)
+    return (match[1], int(match[2])) if match else (stem, 1)
+
+
+def _last_name_key(project: str) -> str:
+    """The setting with the file name saved last in the project."""
+    return f"ui.last_name.{project}"
+
+
+def suggest_name(db: Database, project: Path, target: str, extension: str, like: str = "") -> str:
+    """The name saved last in the project, or `like`, with the next free number in the folder `target`.
+
+    "" if nothing was saved yet or save_result refuses the folder.
+    """
+    last = _with_extension(like, extension) if like else db.get_setting(_last_name_key(project.name))
+    if not last:
         return ""
+    target = target.strip().strip("/")
+    try:
+        for part in (last, *target.split("/")):
+            validate_name(part)
+        folder = resolve_inside(project, existing_spelling(project, target))
+    except (InvalidName, NotFound):
+        return ""
+    name, _ = _name_and_number(last)
+    present = [_name_and_number(entry.name) for entry in read_existing(folder)
+               if not entry.is_dir(follow_symlinks=False)]
+    taken = [number for other, number in present if other.casefold() == name.casefold()]
+    return f"{name}_v{max(taken, default=0) + 1}.{extension}"
 
 
 @dataclass(frozen=True)
 class SaveForm:
-    """What the Keep form shows before anything is typed."""
+    """What the fields for saving show before anything is typed."""
 
-    asset_id: str  # the last one saved with
     target: str
     filename: str
     folders: list[str]
@@ -112,11 +112,9 @@ class SaveForm:
 
 
 def save_form(settings: Settings, db: Database, project: Path, extension: str = "png") -> SaveForm:
-    asset_id = db.get_setting("ui.last_asset_id") or ""
     target = keep_folder(settings, db, project, extension)
-    filename = suggestion(project, asset_id, target, extension) if asset_id else ""
-    return SaveForm(asset_id, target, filename, save_folders(settings, project, folder_order(db, settings).key),
-                    extension)
+    return SaveForm(target, suggest_name(db, project, target, extension),
+                    save_folders(settings, project, folder_order(db, settings).key), extension)
 
 
 def count_inbox(db: Database, project: str) -> int:
@@ -144,7 +142,7 @@ def _inbox_result(settings: Settings, db: Database, result_id: str) -> tuple[dic
     if result is None:
         raise LookupError(f"unknown result: {result_id}")
     if result["status"] != "inbox":
-        raise ValueError(f"result is already {result['status']}")
+        raise NotInInbox(f"result is already {result['status']}")
     try:
         return result, project_dir(settings, result["project"])
     except NotFound as exc:
@@ -155,12 +153,14 @@ def file_extension(path: str) -> str:
     return PurePosixPath(path).suffix.lstrip(".").lower()
 
 
-def _checked_filename(filename: str, extension: str) -> str:
+def _with_extension(filename: str, extension: str) -> str:
     filename = filename.strip()
-    if not filename.lower().endswith(f".{extension}"):
-        filename += f".{extension}"
+    return filename if filename.lower().endswith(f".{extension}") else f"{filename}.{extension}"
+
+
+def _checked_filename(filename: str, extension: str) -> str:
     try:
-        return validate_name(filename)
+        return validate_name(_with_extension(filename, extension))
     except InvalidName as exc:
         raise ValueError(f"invalid file name: {exc}") from exc
 
@@ -220,6 +220,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     except BaseException:
         undo_steps(undo)
         raise
+    db.keep_setting(_last_name_key(result["project"]), filename)
     return dest
 
 

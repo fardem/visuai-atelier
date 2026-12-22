@@ -9,15 +9,7 @@ from PIL import Image
 from visuai_atelier import inbox
 from visuai_atelier.db import Database
 from visuai_atelier.fileops import list_trash, restore_trashed
-from visuai_atelier.inbox import (
-    DEFAULT_NAME_PATTERN,
-    discard_result,
-    get_result,
-    save_folders,
-    save_result,
-    suggest_name,
-    validate_asset_id,
-)
+from visuai_atelier.inbox import discard_result, get_result, save_folders, save_result, suggest_name
 from visuai_atelier.projects import create_project
 
 JOB = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
@@ -61,50 +53,64 @@ def add_result(db, project: Path, idx: int = 1, job: str = JOB, prompt: str = "p
     return result_id
 
 
-def test_default_pattern():
-    assert DEFAULT_NAME_PATTERN == "{id}_v{n}"
+def suggested(db, project: Path, last: str = "", target: str = "Images", extension: str = "png",
+              like: str = "") -> str:
+    """suggest_name after `last` was saved in the project."""
+    if last:
+        db.set_setting("ui.last_name.Film", last)
+    return suggest_name(db, project, target, extension, like)
 
 
-def test_suggest_v1_when_empty(tmp_path):
-    assert suggest_name(tmp_path, "F1-K1") == "F1-K1_v1.png"
+def test_without_a_saved_name_nothing_is_suggested(db, project):
+    db.set_setting("ui.last_name.Other", "boat_v1.png")
+    assert suggested(db, project) == ""
 
 
-def test_suggest_v1_when_folder_missing(tmp_path):
-    assert suggest_name(tmp_path / "nope", "F1") == "F1_v1.png"
+@pytest.mark.parametrize("last,present,expected", [
+    ("boat_night_v2.png", ["boat_night_v1.png", "boat_night_v2.png"], "boat_night_v3.png"),
+    ("boat.png", ["boat.png"], "boat_v2.png"),
+    ("boat_v2_C3.png", ["boat_v2_C3.png"], "boat_v3.png"),
+    ("boat_v1.png", ["boat_v1.png", "boat_v2_C3.png", "boat_v3_APPROVED.png"], "boat_v4.png"),
+    ("boat_v1.png", ["boat_v1.png", "BOAT_V2.png"], "boat_v3.png"),  # one name on SMB
+    ("boat_v1.png", ["boat_v1.png", "boat_v2.mp4"], "boat_v3.png"),
+    ("boat_v9.png", ["boat_v9.png", "boat_v10.png"], "boat_v11.png"),
+    ("boat_v1.png", ["boat_v1.png", "boat_night_v7.png", "red_boat_v8.png", "boathouse_v9.png"], "boat_v2.png"),
+    ("take_v2_boat_v1.png", ["take_v2_boat_v1.png", "take_v5.png"], "take_v2_boat_v2.png"),
+    ("boat (1)+_v1.png", ["boat (1)+_v1.png"], "boat (1)+_v2.png"),
+    ("boat_night_v2.png", [], "boat_night_v1.png"),  # another folder counts for itself
+])
+def test_the_next_free_number_after_the_last_saved_name(db, project, last, present, expected):
+    for name in present:
+        (project / "Images" / name).touch()
+    assert suggested(db, project, last) == expected
 
 
-def test_suggest_skips_existing_and_approved(tmp_path):
-    (tmp_path / "F1-K1_v1.png").touch()
-    (tmp_path / "F1-K1_v2_APPROVED.png").touch()
-    assert suggest_name(tmp_path, "F1-K1") == "F1-K1_v3.png"
+def test_the_extension_comes_from_the_result(db, project):
+    assert suggested(db, project, "boat_v1.png", "Shots", "mp4") == "boat_v1.mp4"
 
 
-def test_suggest_ignores_other_ids_and_counts_case_insensitively(tmp_path):
-    (tmp_path / "F1-K1_v7.png").touch()
-    (tmp_path / "f1_v2.png").touch()
-    (tmp_path / "F10_v9.png").touch()
-    assert suggest_name(tmp_path, "F1") == "F1_v3.png"
+def test_a_taken_name_leads_to_its_own_next_number(db, project):
+    for name in ("harbour_v1.png", "harbour_v2.png", "pier.png"):
+        (project / "Images" / name).touch()
+    assert suggested(db, project, "boat_v1.png", like="harbour_v1.png") == "harbour_v3.png"
+    assert suggested(db, project, like="harbour_v1") == "harbour_v3.png"
+    assert suggested(db, project, like="pier") == "pier_v2.png"
 
 
-def test_suggest_custom_pattern(tmp_path):
-    (tmp_path / "S01-F1-v4.png").touch()
-    assert suggest_name(tmp_path, "F1", "S01-{id}-v{n}") == "S01-F1-v5.png"
+def test_a_new_folder_starts_at_1_and_letter_case_does_not_make_one(db, project):
+    (project / "Images" / "boat_v1.png").touch()
+    assert suggested(db, project, "boat_v1.png", "Images/Night") == "boat_v1.png"
+    assert suggested(db, project, target=" images/ ") == "boat_v2.png"
 
 
-def test_suggest_pattern_needs_placeholders(tmp_path):
-    with pytest.raises(ValueError):
-        suggest_name(tmp_path, "F1", "{id}_final")
+@pytest.mark.parametrize("target", ["", "..", "../Other", "Images/../../Other", "a\0b", "a" * 300, "_original"])
+def test_a_folder_that_takes_no_image_gets_no_name(db, project, target):
+    assert suggested(db, project, "boat_v1.png", target) == ""
 
 
-@pytest.mark.parametrize("asset_id", ["F1", "F1-K1", "R2-A", "G2", "S01", "o_3"])
-def test_valid_asset_ids(asset_id):
-    assert validate_asset_id(asset_id) == asset_id
-
-
-@pytest.mark.parametrize("asset_id", ["", "a/b", "x:y", " F1", "F1 ", "-F1", "Gölge", "a" * 65, "..", "F1.png"])
-def test_invalid_asset_ids(asset_id):
-    with pytest.raises(ValueError):
-        validate_asset_id(asset_id)
+def test_a_name_that_no_file_can_have_leads_to_no_suggestion(db, project):
+    for like in ("../boat_v1", "a\0b", "boat_v" + "9" * 5000):  # int() refuses more than 4300 digits
+        assert suggested(db, project, "boat_v1.png", like=like) == ""
 
 
 def test_save_folders_leave_out_the_inbox_in_any_letter_case(settings, project):
@@ -197,7 +203,7 @@ def test_save_twice_is_rejected(settings, db, project):
 
 
 def assert_untouched(db, project: Path, result_id: str, image: bytes, meta: bytes) -> None:
-    """The result is in the inbox as before Keep, and the target folder has nothing of it."""
+    """The result is in the inbox as before Save, and the target folder has nothing of it."""
     assert (project / "Inbox" / "a1b2c3d4_1.png").read_bytes() == image
     assert [path.name for path in (project / "_meta").iterdir()] == ["a1b2c3d4_1.json"]
     assert (project / "_meta" / "a1b2c3d4_1.json").read_bytes() == meta
@@ -400,7 +406,26 @@ def test_inbox_groups_by_job(client, db, project):
     assert prompt.strip() not in older  # only the start of the prompt
 
 
-def test_inbox_tiles_open_the_lightbox_with_keep_and_discard(client, db, project):
+def test_the_folder_stands_in_the_head_of_a_job_and_the_name_at_each_image(client, db, project):
+    for idx in (1, 2):
+        add_result(db, project, idx)
+    db.set_setting("ui.last_name.Film", "boat_v4.png")
+    [group] = groups(client.get("/projects/Film/inbox").text)
+    head, *tiles = group.split("<figure")
+    assert re.search(rf'<label for="folder-{JOB}">Folder</label>\s*<span class="combo"><input id="folder-{JOB}" value="References"',
+                     head)
+    assert "name=" not in re.search(r"<input[^>]*>", head).group(0)  # the hidden field of each tile carries it
+    for idx, tile in enumerate(tiles, 1):
+        form = tile[tile.index('<form class="tile-save"'):tile.index("</form>")]
+        assert f'hx-post="/results/r{idx}/save"' in form and 'data-extension="png"' in form
+        assert 'name="target" value="References"' in form
+        assert re.search(rf'name="filename" value="boat_v1.png"[^>]* aria-label="File name: {JOB[:8]}_{idx}.png" required', form)
+        assert tile.index("</form>") < tile.index('<div class="tile-image">')
+        assert f'title="{JOB[:8]}_{idx}.png" data-lightbox="inbox"' in tile
+    assert "asset_id" not in group and "<details" not in group
+
+
+def test_inbox_tiles_open_the_lightbox_with_save_and_discard(client, db, project):
     result_id = add_result(db, project)
     page = client.get("/projects/Film/inbox").text
     link = re.search(r'<a [^>]*data-lightbox="inbox"[^>]*>', page).group(0)
@@ -413,15 +438,15 @@ def test_inbox_tiles_open_the_lightbox_with_keep_and_discard(client, db, project
     assert client.get("/static/inbox.js").status_code == 200
 
 
-def test_details_in_the_inbox_offer_keep_and_discard(client, db, project):
+def test_details_in_the_inbox_offer_save_and_discard(client, db, project):
     result_id = add_result(db, project)
-    client.app.state.db.set_setting("ui.last_asset_id", "F1")
+    db.set_setting("ui.last_name.Film", "F1_v1.png")
     (project / "References" / "F1_v1.png").write_bytes(b"x")
     path = f"Inbox/{JOB[:8]}_1.png"
 
     panel = client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
     assert f'hx-post="/results/{result_id}/save"' in panel
-    assert 'name="asset_id" value="F1"' in panel
+    assert "asset_id" not in panel
     assert 'name="target" value="References"' in panel
     assert 'name="filename" value="F1_v2.png"' in panel
     assert '<datalist id="details-folders">' in panel and '<option value="References">' in panel
@@ -434,26 +459,27 @@ def test_details_in_the_inbox_offer_keep_and_discard(client, db, project):
 def test_save_still_works(client, db, project):
     result_id = add_result(db, project)
     response = client.post(f"/results/{result_id}/save",
-                           data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
+                           data={"target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
     assert response.status_code == 303
     assert (project / "Images" / "F1_v1.png").is_file()
     page = client.get(response.headers["location"]).text
     assert "Saved as Images/F1_v1.png." in page
     assert f"/results/{result_id}/" not in page
+    assert db.get_setting("ui.last_name.Film") == "F1_v1.png"
 
 
-def test_keep_and_discard_by_htmx_answer_with_a_message(client, db, project):
+def test_save_and_discard_by_htmx_answer_with_a_message(client, db, project):
     first, second, third = (add_result(db, project, idx) for idx in (1, 2, 3))
     htmx = {"HX-Request": "true"}
     kept = client.post(f"/results/{first}/save", headers=htmx,
-                       data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+                       data={"target": "Images", "filename": "F1_v1.png"})
     assert kept.status_code == 200
     assert '<div class="toast">' in kept.text and "Saved as Images/F1_v1.png." in kept.text
 
     taken = client.post(f"/results/{second}/save", headers=htmx,
-                        data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+                        data={"target": "Images", "filename": "F1_v1.png"})
     assert taken.status_code == 409
-    assert '<div class="toast is-error">' in taken.text and "already exists" in taken.text
+    assert '<div class="toast is-error">' in taken.text and "already exists" in taken.text and "next free" in taken.text
 
     discarded = client.post(f"/results/{third}/discard", headers=htmx)
     assert discarded.status_code == 200
@@ -487,6 +513,17 @@ def test_discard_several(client, settings, db, project):
     assert re.findall(r'name="ids" value="(\d+)"', undo) == ["1", "2"]
 
 
+def test_a_result_that_left_the_inbox_is_named_as_such(client, db, project):
+    result_id = add_result(db, project)
+    data = {"target": "Images", "filename": "boat_v1.png"}
+    assert client.post(f"/results/{result_id}/save", data=data).status_code == 200
+    gone = "This result has already been saved or discarded."
+    for action in ("save", "discard"):
+        for headers in ({}, {"HX-Request": "true"}):
+            answer = client.post(f"/results/{result_id}/{action}", data=data, headers=headers)
+            assert answer.status_code == 400 and gone in answer.text and "not allowed" not in answer.text
+
+
 def test_discard_several_with_an_unknown_id_discards_nothing(client, db, project):
     first = add_result(db, project, 1)
     for ids in ([first, "nope"], []):
@@ -495,18 +532,17 @@ def test_discard_several_with_an_unknown_id_discards_nothing(client, db, project
     assert get_result(db, first)["status"] == "inbox"
 
 
-def test_keep_folder_field_opens_its_own_list(client, db, project):
+def test_folder_field_opens_its_own_list(client, db, project):
     add_result(db, project)
     path = f"Inbox/{JOB[:8]}_1.png"
     for page, folders in ((client.get("/projects/Film/inbox").text, "folders"),
                           (client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text,
                            "details-folders")):
-        field = re.search(r'<input [^>]*name="target"[^>]*>', page).group(0)
+        # a label around the field would take the list's entries into the field's name
+        field = re.search(r'<label for="([\w-]+)">Folder</label>\s*<span class="combo">(<input id="\1"[^>]*>)</span>',
+                          page).group(2)
         assert f'data-combobox="{folders}"' in field and " list=" not in field
         assert f'<datalist id="{folders}">' in page and '<option value="References">' in page
-        # a label around the field would take the list's entries into the field's name
-        assert re.search(rf'<div class="keep-target">\s*<label for="({folders}-\w+)">Folder</label>\s*'
-                         rf'<input id="\1" name="target"', page)
         assert 'role="combobox" aria-autocomplete="list" aria-expanded="false"' in field
 
 

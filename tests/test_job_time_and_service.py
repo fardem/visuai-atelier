@@ -120,7 +120,7 @@ def test_inbox_head_names_the_service(web):
     add_result(web.app.state.db, web.project)
     page = web.client.get("/projects/Film/inbox").text
     head = re.search(r'<header class="inbox-group-head">(.*?)</header>', page, re.S).group(1)
-    assert text_of(head).startswith("gpt-image-2.6-sunburst reAPI (standard) ")
+    assert text_of(head).startswith("Folder gpt-image-2.6-sunburst reAPI (standard) ")
 
 
 def details(web, path: str) -> dict[str, str]:

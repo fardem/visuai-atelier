@@ -23,10 +23,14 @@
 </div>
 {% endif %}
 <datalist id="folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
-<div class="inbox">
+<div class="inbox" data-suggest="{{ project_url }}/suggest">
   {% for group in groups %}
   <section class="inbox-group">
     <header class="inbox-group-head">
+      <div class="inbox-folder">
+        <label for="folder-{{ group.job_id }}">{{ t('inbox.target') }}</label>
+        <span class="combo"><input id="folder-{{ group.job_id }}" value="{{ keeps[group.results[0].extension].target }}" data-combobox="folders" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" spellcheck="false"></span>
+      </div>
       <span class="inbox-model mono">{{ group.model_id }}</span>
       <span>{{ group.service }}</span>
       <span>{{ group.format }}</span>
@@ -38,10 +42,16 @@
       {% for r in group.results %}
       {% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (r.inbox_path | urlencode) %}
       {% set name = r.inbox_path.rpartition('/')[2] %}
+      {% set keep = keeps[r.extension] %}
       <figure class="tile managed" data-result="{{ r.id }}">
+        <form class="tile-save" method="post" action="/results/{{ r.id }}/save" hx-post="/results/{{ r.id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ r.id }}" data-extension="{{ r.extension }}">
+          <input type="hidden" name="target" value="{{ keep.target }}">
+          <input name="filename" value="{{ keep.filename }}" title="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example', extension=r.extension) }}" aria-label="{{ t('inbox.filename') }}: {{ name }}" required autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn" aria-label="{{ t('inbox.save') }}: {{ name }}">{{ t('inbox.save') }}</button>
+        </form>
         <input type="checkbox" name="ids" value="{{ r.id }}" form="discard-form" aria-label="{{ t('files.select') }}: {{ name }}">
         <div class="tile-image">
-          <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox">
+          <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ name }}" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox">
             <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}">{{ clip_mark(project, r.inbox_path) }}
           </a>
           <div class="tile-tools">
@@ -50,15 +60,6 @@
               <button type="submit" class="icon danger" title="{{ t('inbox.discard') }}" aria-label="{{ t('inbox.discard') }}: {{ name }}">{{ icon_trash() }}</button>
             </form>
           </div>
-        </div>
-        <div class="tile-foot">
-          <span class="name">{{ name }}</span>
-          <details class="keep" name="keep"{% if failed_id == r.id %} open{% endif %}>
-            <summary class="btn">{{ t('inbox.keep') }}</summary>
-            <div class="keep-panel">
-              {% with result_id=r.id, folders_list='folders', discard_form='', keep=keeps[r.extension] %}{% include "_keep_form.html" %}{% endwith %}
-            </div>
-          </details>
         </div>
       </figure>
       {% endfor %}

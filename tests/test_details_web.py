@@ -131,7 +131,7 @@ def test_discard_with_json_answers_the_trash_id(web):
 
 
 def keep_as(filename: str) -> dict:
-    return {"asset_id": "F1", "target": "Images", "filename": filename}
+    return {"target": "Images", "filename": filename}
 
 
 @pytest.fixture

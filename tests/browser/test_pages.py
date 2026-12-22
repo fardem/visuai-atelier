@@ -72,17 +72,15 @@ def test_references_are_added_sorted_and_removed(page):
     assert references(page) == ["b1", "a2"]
 
 
-def test_keep_and_discard_in_the_inbox(page, studio):
+def test_save_and_discard_in_the_inbox(page, studio):
     for number in (1, 2):
         add_result(studio.app.state.db, studio.project, number)
     page.goto("/projects/Film/inbox")
     tile = page.locator(".tile[data-result=r1]")
-    tile.locator("summary").click()
-    tile.get_by_label("ID").fill("F1")
-    expect(tile.locator("input[name=filename]")).to_have_value("F1_v1.png")
+    tile.get_by_label("File name").fill("boat_v1.png")
     tile.get_by_role("button", name="Save").click()
-    expect(toast(page, "Saved as References/F1_v1.png.")).to_be_visible()
-    assert (studio.project / "References" / "F1_v1.png").is_file()
+    expect(toast(page, "Saved as References/boat_v1.png.")).to_be_visible()
+    assert (studio.project / "References" / "boat_v1.png").is_file()
     tile = page.locator(".tile[data-result=r2]")
     tile.hover()
     tile.get_by_role("button", name="Discard").first.click()
