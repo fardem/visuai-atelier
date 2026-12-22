@@ -153,6 +153,18 @@ def test_the_references_of_a_renamed_project_are_still_shown(web):
     assert f'src="/thumbs/Film%202/{REFERENCES[0]}"' in panel
 
 
+@pytest.mark.parametrize("model,tier,offered", [
+    ({}, "480p", True), ({}, "1080p", False),
+    ({"provider": "pixverse", "model": "pixverse-v7"}, "720p", True),
+    ({"provider": "pixverse", "model": "pixverse-v7"}, "2K", False)])
+def test_a_clip_ordered_in_1080p_or_more_is_not_offered_in_1080p(video, model, tier, offered):
+    job = run(video, tier=tier, **model)
+    assert job["tier"] == tier
+    panel = details(video.client, "Film", job["results"][0]["inbox_path"])
+    assert "Frames can be saved from 1080p on." in panel
+    assert ("tier=1080p" in panel, "Generate again in 1080p" in panel) == (offered, offered)
+
+
 def test_a_clip_from_another_project_offers_no_1080p(video):
     settings, db = video.app.state.settings, video.app.state.db
     create_project(settings, "Other")

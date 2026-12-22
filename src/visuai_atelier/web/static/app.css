@@ -5616,11 +5616,31 @@ body.row-dragging * {
   margin: 8px 0 0;
 }
 
-.clip-buttons {
+.clip-buttons.can-save {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.clip-steps,
+.clip-saves {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.can-save .clip-steps {
+  grid-column: 2;
+  justify-self: center;
+}
+
+.clip-save-label {
+  color: var(--text-secondary);
+}
+
+.clip-saves .btn {
+  flex: 1; /* as wide as the counter where the words are short */
 }
 
 .clip-time {

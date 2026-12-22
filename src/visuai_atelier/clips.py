@@ -14,8 +14,8 @@ from .db import Database
 HD_HEIGHT = 720  # from here on untagged video is BT.709, below BT.601
 # Colour matrix number in the file (ITU-T H.273) → matrix for the conversion
 COLORSPACES = {1: Colorspace.ITU709, 5: Colorspace.ITU601, 6: Colorspace.ITU601, 9: Colorspace.BT2020}
-# 21:9 at 1080p has fewer lines than 1080 at some models, so the pixels count.
-MIN_FRAME_PIXELS = 1_800_000
+MIN_FRAME_EDGE = 1080
+MIN_FRAME_PIXELS = 1_800_000  # 21:9 at 1080p has fewer lines than 1080 at some models
 CODEC_LABELS = {"h264": "H.264", "hevc": "H.265"}
 
 
@@ -39,7 +39,7 @@ class ClipFacts:
     @property
     def frames_usable(self) -> bool:
         """Large enough for a start frame."""
-        return self.width * self.height >= MIN_FRAME_PIXELS
+        return min(self.width, self.height) >= MIN_FRAME_EDGE or self.width * self.height >= MIN_FRAME_PIXELS
 
 
 @contextmanager

@@ -11,13 +11,18 @@
   {% if frames %}
   <div class="clip-tools" data-frames="/projects/{{ project | urlencode }}/frames" data-path="{{ info.rel_path }}" data-fps="{{ info.clip.fps }}" data-generate="/projects/{{ project | urlencode }}/generate?mode=video&amp;start=">
     <p class="error clip-unplayable" hidden>{{ t('clip.unplayable', codec=info.clip.codec_label) }}</p>
-    <div class="clip-buttons">
-      <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
-      <span class="clip-time mono" aria-live="off"></span>
-      <button type="button" class="btn" data-frame-step="1" title="{{ t('clip.frame_forward') }} (.)" aria-label="{{ t('clip.frame_forward') }}">{{ icon_next() }}</button>
+    <div class="clip-buttons{% if frames.usable %} can-save{% endif %}">
+      <span class="clip-steps">
+        <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
+        <span class="clip-time mono" aria-live="off"></span>
+        <button type="button" class="btn" data-frame-step="1" title="{{ t('clip.frame_forward') }} (.)" aria-label="{{ t('clip.frame_forward') }}">{{ icon_next() }}</button>
+      </span>
       {% if frames.usable %}
-      <button type="button" class="btn" data-frame-save="current">{{ t('clip.save_frame') }}</button>
-      <button type="button" class="btn" data-frame-save="last">{{ t('clip.save_last_frame') }}</button>
+      <span class="clip-save-label">{{ t('clip.save_label') }}</span>
+      <span class="clip-saves">
+        <button type="button" class="btn" data-frame-save="current" aria-label="{{ t('clip.save_frame') }}">{{ t('clip.this_frame') }}</button>
+        <button type="button" class="btn" data-frame-save="last" aria-label="{{ t('clip.save_last_frame') }}">{{ t('clip.last_frame') }}</button>
+      </span>
       {% endif %}
     </div>
     {% if frames.larger %}<p class="muted">{{ t('clip.too_small') }} <a href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}&amp;tier=1080p">{{ t('clip.larger') }}</a></p>

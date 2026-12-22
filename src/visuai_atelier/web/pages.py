@@ -306,13 +306,18 @@ def processing_time(state, info: ImageDetails, job: dict[str, Any] | None) -> st
         return None
 
 
+FROM_1080P = ("1080p", "2K", "4K")
+
+
 def clip_frames(state, project: Path, info: ImageDetails, job: dict[str, Any] | None) -> dict[str, Any]:
-    """What the lightbox offers for a clip: frames from a large one, else `job` in 1080p."""
+    """What the lightbox offers for a clip: frames from a large one, else `job` in 1080p, unless it was ordered in
+    that or more."""
     return {
         "usable": info.clip.frames_usable,
         "start_folder": references_folder(state.db, state.settings, project),
         "keep_folder": state.settings.folder_images,
-        "larger": not info.clip.frames_usable and job is not None and offers_resolution(job, "1080p"),
+        "larger": not info.clip.frames_usable and job is not None and job["tier"] not in FROM_1080P
+        and offers_resolution(job, "1080p"),
     }
 
 
