@@ -4,11 +4,12 @@ from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
+from starlette.routing import Match
 
 from ..clips import ClipError
 from ..errors import UserError
@@ -72,13 +73,24 @@ def image_or_404(request: Request, name: str, path: str) -> Path:
     return media_or_404(request, name, path)
 
 
+def _can_be_opened(request: Request, path: str) -> bool:
+    scope = {"type": "http", "method": "GET", "path": unquote(path), "root_path": "", "headers": []}
+    return any(route.matches(scope)[0] is Match.FULL for route in request.app.routes)
+
+
 def safe_back_url(request: Request) -> str:
-    """Path of the same-origin Referer, else '/'. Never an absolute or protocol-relative URL."""
+    """Path of the same-origin Referer, else '/'. Never an absolute or protocol-relative URL.
+
+    A refused form is answered at an address that takes only POST; the page above it is returned then.
+    """
     referer = request.headers.get("referer")
     if referer:
         parts = urlsplit(referer)
         if parts.netloc == request.url.netloc and parts.path.startswith("/") and not parts.path.startswith("//"):
-            return parts.path + (f"?{parts.query}" if parts.query else "")
+            path = parts.path
+            while path and not _can_be_opened(request, path):
+                path = path.rpartition("/")[0]
+            return (path or "/") + (f"?{parts.query}" if parts.query and path == parts.path else "")
     return "/"
 
 

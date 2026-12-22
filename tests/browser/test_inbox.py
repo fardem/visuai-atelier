@@ -332,6 +332,57 @@ def test_undo_of_a_discard_after_a_save_shows_the_next_name(page, film):
     expect(name_of(page, "r1")).to_have_value("boat_v3.png")
 
 
+@pytest.mark.parametrize("where", ["tile", "large view"])
+def test_a_double_click_on_save_saves_one_image(page, film, where):
+    page.goto("/projects/Film/inbox")
+    scope = page.locator(".tile[data-result=r1]")
+    if where == "large view":
+        scope.locator("a[data-lightbox]").click()
+        scope = page.locator(".keep-form")
+    box = scope.get_by_role("button", name="Save").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.click(x, y)
+    expect(page.locator(".tile")).to_have_count(2)
+    if where == "large view":
+        expect(page.locator(".details-name-text")).to_have_text(re.compile("_2.png"))
+    page.mouse.move(x, y)
+    page.mouse.down(click_count=2)
+    page.mouse.up(click_count=2)
+    page.wait_for_timeout(500)
+    assert files(film) == ["boat_v1.png", "boat_v2.png"]
+
+
+def test_the_number_in_the_navigation_follows(page, film):
+    page.goto("/projects/Film/inbox")
+    badge = page.locator(".inbox-count").first
+    expect(badge).to_have_text("3")
+    save(page, "r1")
+    expect(badge).to_have_text("2")
+    save(page, "r2")
+    expect(name_of(page, "r3")).to_have_value("boat_v4.png")
+    save(page, "r3")
+    expect(badge).to_be_hidden()
+
+
+def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
+    page.goto("/projects/Film/inbox")
+    folder(page).fill("Images")
+    expect(name_of(page, "r1")).to_have_value("boat_v1.png")
+    name_of(page, "r2").fill("pier_v1.png")
+    tile = page.locator(".tile[data-result=r1]")
+    tile.hover()
+    tile.get_by_role("button", name="Discard").click()
+    toast(page, "Discarded").get_by_role("button", name="Undo").click()
+    for _ in range(2):
+        expect(page.locator(".tile")).to_have_count(3)
+        expect(folder(page)).to_have_value("Images")
+        expect(name_of(page, "r1")).to_have_value("boat_v1.png")
+        expect(name_of(page, "r2")).to_have_value("pier_v1.png")
+        page.get_by_role("link", name="Open job").first.click()
+        page.wait_for_url("**/jobs/**")
+        page.go_back()
+
+
 def test_the_large_view_shares_folder_and_name_with_the_tile(page, film):
     page.goto("/projects/Film/inbox")
     folder(page).fill("Images")

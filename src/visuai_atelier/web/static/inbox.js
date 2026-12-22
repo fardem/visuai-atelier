@@ -30,6 +30,13 @@
     return inbox.querySelector('.tile[data-result="' + form.getAttribute("data-result") + '"]');
   }
 
+  function countDown() {
+    each(document.querySelectorAll(".inbox-count"), function (badge) {
+      badge.textContent = Math.max(Number(badge.textContent) - 1, 0);
+      badge.hidden = badge.textContent === "0";
+    });
+  }
+
   // A job without tiles loses its group; without any group the page says that the inbox is empty.
   function tidy() {
     each(inbox.querySelectorAll(".inbox-group"), function (group) {
@@ -239,7 +246,62 @@
     }
   });
 
+  // Folders and typed names outlast Undo, Open job and Back in this tab.
+  var KEPT = "atelier.inbox." + inbox.getAttribute("data-suggest");
+
+  function putBack() {
+    var kept = {};
+    try {
+      kept = JSON.parse(window.sessionStorage.getItem(KEPT)) || {};
+    } catch (error) {
+      // private mode
+    }
+    var moved = false;
+    each(inbox.querySelectorAll(".inbox-folder input"), function (field) {
+      if (kept[field.id]) {
+        field.value = kept[field.id];
+        moved = true;
+      }
+    });
+    each(inbox.querySelectorAll(".tile"), function (tile) {
+      if (kept[tile.getAttribute("data-result")]) {
+        setName(nameField(tile), kept[tile.getAttribute("data-result")]);
+      }
+    });
+    if (moved) {
+      suggestNames();
+    }
+  }
+
+  window.addEventListener("pagehide", function () {
+    var kept = {};
+    each(inbox.querySelectorAll(".inbox-folder input"), function (field) {
+      if (field.value !== field.defaultValue) {
+        kept[field.id] = field.value;
+      }
+    });
+    each(inbox.querySelectorAll(".tile"), function (tile) {
+      if (!isSuggested(nameField(tile))) {
+        kept[tile.getAttribute("data-result")] = nameField(tile).value;
+      }
+    });
+    try {
+      window.sessionStorage.setItem(KEPT, JSON.stringify(kept));
+    } catch (error) {
+      // private mode
+    }
+  });
+
+  putBack();
+
   /* ---- Save and Discard ---- */
+
+  // The next image moves under the pointer; the second click of a double click must not save it, too.
+  document.addEventListener("click", function (event) {
+    if (event.detail > 1 && event.target.closest("[data-inbox-done] button")) {
+      event.preventDefault();
+    }
+  });
 
   var saves = 0; // running ones
   var waiting = []; // tiles with a suggested name that another Save may take first
@@ -315,6 +377,7 @@
     var next = done && isShown(form);
     if (done && tile) {
       tile.remove();
+      countDown();
       tidy();
     }
     if (isSaveForm(form)) {

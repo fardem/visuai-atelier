@@ -58,6 +58,7 @@ class ReapiMcp:
         transport: httpx.BaseTransport | None = None,
         timeout: float = 20.0,
     ) -> None:
+        httpx.URL(url)  # raises for an address that no request can go to, as httpx.Client does with base_url
         self.url = url
         self._http = httpx.Client(
             headers={

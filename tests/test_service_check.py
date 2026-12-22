@@ -314,6 +314,12 @@ def test_a_service_without_an_account_is_skipped(db, clock):
     assert check.due() == [] and check.view("reapi")["tried_at"] is None
 
 
+def test_a_service_whose_key_is_removed_during_the_run_is_skipped(check, reapi, monkeypatch):
+    monkeypatch.setattr(reapi, "list_models", lambda: check.accounts.update(kie=None) or [])
+    check.run_due()
+    assert check.view("kie")["error"] is None and not check.view("kie")["running"]
+
+
 # ---- Failures ----
 
 def test_a_failed_run_keeps_the_last_result(check, kie, clock, db):

@@ -947,6 +947,18 @@ def test_an_image_taken_out_of_the_trash_on_the_share_keeps_its_original(setting
     assert trash_rows(db) == []
 
 
+def test_a_second_image_under_the_same_name_in_the_trash_leaves_the_first_original(settings, db, project, clock):
+    for number in (1, 2):
+        saved_result(settings, db, project, "Images/F1.png", number)
+        delete_images(settings, db, "Film", "Images", ["F1.png"], clock())
+        if number == 1:
+            [trashed] = (project / "_trash").rglob("F1.png")
+            trashed.rename(project / "Images" / "back.png")
+    assert len(trash_rows(db)) == 1
+    housekeeping_after(settings, db, clock, days=31)
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+
+
 def test_an_image_deleted_in_another_project_keeps_its_original(settings, db, project, other, clock):
     for number, name in ((1, "stays_there.png"), (2, "comes_back.png")):
         saved_result(settings, db, project, f"Images/{name}", number)

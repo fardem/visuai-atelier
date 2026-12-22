@@ -37,6 +37,9 @@ A prompt begun on the PC goes on at the phone, the browser tells when a job ends
 - An image saved in the large view leaves the Inbox page also when another image is shown before the answer arrives.
 - Save and Discard for a result that was already saved or discarded, for example in another tab, say so instead of naming a forbidden file name.
 - The button in a message no longer wraps when the text is long.
+- Changing the language on a page that shows a refused or saved form no longer ends in Method Not Allowed.
+- A result can no longer be saved into the Inbox folder, where neither the Inbox page nor the Gallery showed it.
+- The number at Inbox in the navigation follows Save and Discard.
 
 ### Removed
 

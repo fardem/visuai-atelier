@@ -961,6 +961,20 @@ def test_same_origin_post_allowed(web, headers):
     assert response.status_code == 303
 
 
+@pytest.mark.parametrize("shown, target", [
+    ("/projects/Film/gallery?path=Images", "/projects/Film/gallery?path=Images"),
+    ("/settings/services/reapi", "/settings"),
+    ("/projects/Film/gallery/upload", "/projects/Film/gallery"),
+    ("/projects/A%20%26%20B/trash/7/restore", "/projects/A%20%26%20B/trash"),
+    ("/results/r1/save", "/"),
+])
+def test_language_leads_back_to_a_page_that_can_be_opened(web, shown, target):
+    """A refused form is answered at its own address, which takes only POST."""
+    response = web.client.post("/language", data={"lang": "de"}, headers={"Referer": f"http://testserver{shown}"},
+                               follow_redirects=False)
+    assert response.headers["location"] == target
+
+
 def test_webtemp_get_not_affected_by_origin_check(web):
     response = web.client.get("/webtemp/x/y", headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 404

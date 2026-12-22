@@ -15,6 +15,7 @@ from .folders import folder_order
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (
+    MAX_NAME_LENGTH,
     RESERVED_PREFIXES,
     InvalidName,
     NotFound,
@@ -94,7 +95,7 @@ def _last_name(db: Database, project: str) -> str:
 def suggest_name(db: Database, project: Path, target: str, extension: str, like: str = "") -> str:
     """The name saved last in the project, or `like`, with the next free number in the folder `target`.
 
-    "" if nothing was saved yet or save_result refuses the folder.
+    "" if nothing was saved yet or no file can have such a name.
     """
     last = _with_extension(like, extension) if like else _last_name(db, project.name)
     if not last:
@@ -106,11 +107,18 @@ def suggest_name(db: Database, project: Path, target: str, extension: str, like:
         folder = resolve_inside(project, existing_spelling(project, target))
     except (InvalidName, NotFound):
         return ""
-    name, _ = _name_and_number(last)
     present = [_name_and_number(entry.name) for entry in read_existing(folder)
                if not entry.is_dir(follow_symlinks=False)]
-    taken = [number for other, number in present if other.casefold() == name.casefold()]
-    return f"{name}_v{max(taken, default=0) + 1}.{extension}"
+
+    def numbered(name: str) -> str:
+        taken = [number for other, number in present if other.casefold() == name.casefold()]
+        return f"{name}_v{max(taken, default=0) + 1}.{extension}"
+
+    name, _ = _name_and_number(last)
+    suggestion = numbered(name)
+    if len(suggestion) > MAX_NAME_LENGTH:  # shortened once for all numbers up to 999
+        suggestion = numbered(name[:MAX_NAME_LENGTH - len(f"_v999.{extension}")].rstrip())
+    return suggestion if len(suggestion) <= MAX_NAME_LENGTH else ""
 
 
 @dataclass(frozen=True)
@@ -199,6 +207,8 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     if Path(target_rel).is_absolute() or "\\" in target_rel:
         raise ValueError(f"invalid target folder: {target_rel}")
     target_rel = target_rel.strip("/")
+    if is_inbox(settings, target_rel):  # neither the Inbox page nor the gallery would show the image
+        raise ValueError(f"invalid target folder: {target_rel}")
     try:
         target_rel = existing_spelling(project, target_rel)  # the paths of roles and results tell case apart
         create_subfolder(project, target_rel)

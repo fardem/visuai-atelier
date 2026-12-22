@@ -538,6 +538,8 @@ def _record_trash(db: Database, project_name: str, original_path: str, trash_pat
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
     """The role is copied: the original path keeps it for a new file of that name."""
     with db.connect() as conn:
+        # An image that someone took out of the trash on the share left its row; it would claim the new file.
+        conn.execute("DELETE FROM trash WHERE project = ? AND trash_path = ?", (project_name, trash_path))
         cursor = conn.execute(
             """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at,
                                   role)

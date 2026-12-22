@@ -239,6 +239,15 @@ def test_an_unusable_stored_value_switches_off_only_its_service(settings, clock,
         assert app.state.jobs.clients["kie"] is not None
 
 
+def test_an_unusable_stored_mcp_address_switches_reapi_off(settings, clock):
+    db = database(settings)
+    save_reapi_config(db, STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    db.set_setting("reapi.mcp_url", "https://api\u200b.reapi.ai/api/mcp")
+    with signed_in(create_app(settings, clock)) as client:
+        assert client.app.state.jobs.clients["reapi"] is None
+        assert client.get("/settings").status_code == 200
+
+
 def test_an_unusable_stored_key_is_named_until_it_is_replaced_or_removed(settings, clock):
     db = database(settings)
     db.set_setting("kie.api_key", "sk-abc\u200bdef12345")

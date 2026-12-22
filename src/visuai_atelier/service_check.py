@@ -176,7 +176,8 @@ class ServiceCheck:
         for service in self.due():
             if self._stopping.is_set():
                 return
-            self.run(service)
+            if self.accounts.get(service) is not None:  # the key may have been removed since
+                self.run(service)
             self._waiting.discard(service)
 
     def run(self, service: str) -> None:

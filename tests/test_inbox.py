@@ -123,6 +123,16 @@ def test_a_name_that_no_file_can_have_leads_to_no_suggestion(db, project):
         assert suggested(db, project, "boat_v1.png", like=like) == ""
 
 
+@pytest.mark.parametrize("last", ["x" * 60 + ".png", "y" * 57 + "_v9.png"])
+def test_a_suggested_name_is_never_too_long(settings, db, project, last):
+    (project / "Images" / last).touch()
+    db.set_setting("ui.last_name.Film", last)
+    for number in (1, 2):
+        name = suggest_name(db, project, "Images", "png")
+        assert name == f"{last[0] * 55}_v{number}.png"
+        save_result(settings, db, add_result(db, project, number), "Images", name)
+
+
 def test_save_folders_leave_out_the_inbox_in_any_letter_case(settings, project):
     (project / "Inbox").rename(project / "inbox")
     folders = save_folders(settings, project)
@@ -191,7 +201,8 @@ def test_save_refuses_overwrite_case_insensitive(settings, db, project):
         save_result(settings, db, add_result(db, project), "Images", "F1_v1.png")
 
 
-@pytest.mark.parametrize("target", ["../Other", "/tmp", "_original", "Images/../../x", "Images/_meta"])
+@pytest.mark.parametrize("target", ["../Other", "/tmp", "_original", "Images/../../x", "Images/_meta", "Inbox",
+                                    "inbox/Night"])
 def test_save_rejects_traversal_target(settings, db, project, target):
     result_id = add_result(db, project)
     with pytest.raises(ValueError):
