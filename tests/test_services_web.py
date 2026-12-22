@@ -116,7 +116,7 @@ def test_switched_off_service_is_not_offered(both):
     assert both.kie.submits == [] and both.reapi.submits == []
 
 
-def test_model_missing_at_the_preset_service_uses_the_other(both):
+def test_model_missing_at_the_assigned_service_uses_the_other(both):
     choose(both, "kie")
     text = fields(both, provider="minimax", model="minimax-h3-image:highspeed")
     assert radio_values(text, "service") == ["reapi"] and checked(text, "service") == "reapi"

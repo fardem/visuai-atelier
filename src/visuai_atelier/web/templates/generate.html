@@ -23,7 +23,7 @@
   <input type="hidden" name="client_token" value="{{ client_token }}">
   {% include "_model_row.html" %}
   <div class="job-body">
-    <textarea name="prompt" rows="6" required data-autogrow aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder') }}">{{ values.prompt }}</textarea>
+    <textarea name="prompt" rows="6" required data-autogrow aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}">{{ values.prompt }}</textarea>
     <button type="button" class="prompt-clear" data-action="clear-draft" title="{{ t('generate.clear_draft') }}" aria-label="{{ t('generate.clear_draft') }}" hidden>✕</button>
     <div class="prompt-meta">
       <p id="prompt-over" class="job-note" hidden></p>
@@ -42,7 +42,8 @@
     <template id="ref-tile-template">{% with path='', number='' %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
-    {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>{% endif %}
+    {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>
+    <p id="hevc-note" class="job-note" role="status" hidden>{{ t('generate.hevc_unplayable') }}</p>{% endif %}
   </div>
   {% if kind == 'video' %}{% include "_video_row.html" %}{% else %}{% include "_image_row.html" %}{% endif %}
 </form>
@@ -84,15 +85,6 @@
       <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
       <button type="submit" class="btn btn-primary" value="send">{{ t('generate.submit') }}</button>
     </div>
-  </form>
-</dialog>
-<dialog id="hevc-dialog" class="form-dialog" aria-labelledby="hevc-dialog-title">
-  <form method="dialog">
-    <h2 id="hevc-dialog-title">{{ t('generate.hevc_title') }}</h2>
-    <p>{{ t('generate.hevc_text') }}</p>
-    <p class="hevc-yes" hidden>{{ t('generate.hevc_yes') }}</p>
-    <p class="hevc-no" hidden>{{ t('generate.hevc_no') }}</p>
-    <div class="dialog-buttons"><button type="submit" class="btn btn-primary" autofocus>{{ t('dialog.ok') }}</button></div>
   </form>
 </dialog>
 <script src="{{ static('prompt_length.js') }}" defer></script>

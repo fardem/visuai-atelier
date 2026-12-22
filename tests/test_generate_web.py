@@ -1328,8 +1328,8 @@ def test_odd_reference_paths_round_trip(web):
     assert job["references"] == [odd]
 
 
-@pytest.mark.parametrize("lang,expected", [("de", "Bild 1, Bild 2"), ("tr", "görsel 1, görsel 2"),
-                                           ("en", "image 1, image 2")])
+@pytest.mark.parametrize("lang,expected", [("de", "heißen Image 1, Image 2"), ("tr", "adları Image 1, Image 2"),
+                                           ("en", "are called Image 1, Image 2")])
 def test_reference_order_hint_translated(web, lang, expected):
     web.client.post("/language", data={"lang": lang})
     page = web.client.get("/projects/Film/generate").text

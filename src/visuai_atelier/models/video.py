@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import UserError
-from . import Setting
+from . import MENTION, ROLE_SEPARATOR, Setting
 
 MB = 1024 * 1024
 MAX_SECONDS = 45  # longest clip the Atelier offers, also for models that take more
@@ -62,7 +62,8 @@ class VideoCapabilities:
     aspects: tuple[str, ...] = WIDE_RATIOS
     max_frames: int = 2  # 0: text only, 1: start frame, 2: also an end frame
     max_references: int = 0
-    mention: str = ""  # how the prompt names the first reference
+    mention: str = MENTION
+    role_separator: str = ROLE_SEPARATOR
     settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the clip always has sound
     hevc: tuple[str, ...] = ()  # resolutions delivered as H.265
     pair_lengths: Lengths | None = None  # with start and end frame
@@ -163,17 +164,18 @@ KLING_45 = VideoCapabilities(resolutions=("480p", "1080p"), lengths=Lengths(3, M
                              max_prompt_chars=22_000)
 PIXVERSE_7 = VideoCapabilities(resolutions=("480p", "720p", "1080p", "2K"), lengths=Lengths(3, MAX_SECONDS),
                                max_prompt_chars=20_000, aspects=PIXVERSE_RATIOS, max_frames=1, max_references=30,
-                               mention="@Image1")
+                               mention="@Image{n}",
+                               role_separator=" is ")  # the name needs a space after it
 PIXVERSE_6 = VideoCapabilities(resolutions=("360p", "540p", "720p", "1080p"), lengths=Lengths(1, 15),
                                max_prompt_chars=5_000, aspects=PIXVERSE_RATIOS)
 HAPPYWAN = VideoCapabilities(resolutions=("480p", "720p", "1080p"), lengths=Lengths(2, MAX_SECONDS),
-                             max_prompt_chars=20_000, max_references=50, mention="Image1")
+                             max_prompt_chars=20_000, max_references=50, mention="Image{n}")
 HAPPYWAN_PRIME = VideoCapabilities(resolutions=(*HAPPYWAN.resolutions, "4K"), lengths=HAPPYWAN.lengths,
-                                   max_prompt_chars=20_000, max_references=50, mention="Image1", hevc=("4K",))
+                                   max_prompt_chars=20_000, max_references=50, mention="Image{n}", hevc=("4K",))
 SEEDANCE_25 = VideoCapabilities(resolutions=("480p", "720p", "1080p", "4K"), lengths=Lengths(4, 30),
-                                max_prompt_chars=20_000, max_references=30, mention="Image 1", hevc=("4K",))
+                                max_prompt_chars=20_000, max_references=30, mention="@Image {n}", hevc=("4K",))
 SEEDANCE_26 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Lengths(4, 30),
-                                max_prompt_chars=20_000, max_references=30, mention="Image 1", hevc=("1080p", "4K"))
+                                max_prompt_chars=20_000, max_references=30, mention="@Image {n}", hevc=("1080p", "4K"))
 VEO_31 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Lengths(8, 8), max_prompt_chars=4_000,
                            aspects=("16:9", "9:16"), max_references=3, settings=(), aspect_with_frame=True)
 PIXVERSE_7_REFERENCE_PIXELS = 4096 * 1755  # each edge at most 4096 up to a ratio of 21:9

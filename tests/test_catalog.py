@@ -133,3 +133,28 @@ def test_model_by_key():
     with pytest.raises(UserError) as error:
         model_by_key("midjourney")
     assert error.value.key == "error.model"
+
+
+@pytest.mark.parametrize(("family", "variant", "service", "mention", "separator"), [
+    ("gpt-image-2.6", "sunburst", "reapi", "Image {n}", ": "),
+    ("gpt-image-2.6", "sunburst", "kie", "Image {n}", ": "),
+    ("veo-3.1", "fast", "reapi", "Image {n}", ": "),
+    ("seedance-2.5", "", "reapi", "@Image {n}", ": "),
+    ("seedance-2.5", "", "kie", "@Image {n}", ": "),
+    ("seedance-2.6", "", "reapi", "@Image {n}", ": "),
+    ("seedance-2.6", "", "kie", "@Image {n}", ": "),
+    ("happywan", "", "reapi", "Image {n}", ": "),
+    ("happywan", "prime", "reapi", "Image {n}", ": "),
+    ("happywan", "", "kie", "Image{n}", ": "),
+    ("happywan", "prime", "kie", "Image{n}", ": "),
+    ("pixverse-v7", "", "reapi", "@Image{n}", " is "),
+    ("pixverse-v7", "", "kie", "@Image{n}", " is "),
+    ("kling-image-4-0", "", "reapi", "@Image{n}", ": "),
+    ("kling-image-4-0", "", "kie", "@image_{n}", ": "),
+    ("minimax-h3-image", "", "reapi", "<Picture {n}>", ": "),
+    ("minimax-h3-image", "", "kie", "<Picture {n}>", ": "),
+])
+def test_how_the_prompt_names_a_reference(family, variant, service, mention, separator):
+    adapter = get_adapter(family, service)
+    caps = adapter.capabilities(variant, adapter.channels[0])
+    assert (caps.mention, caps.role_separator) == (mention, separator)

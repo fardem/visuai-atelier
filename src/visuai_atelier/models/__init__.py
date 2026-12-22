@@ -7,6 +7,9 @@ from typing import Any, Protocol
 from ..errors import UserError
 from .sizes import SizeOption
 
+MENTION = "Image {n}"  # how the prompt names reference n, unless the model's documentation says otherwise
+ROLE_SEPARATOR = ": "  # between this name and the role of the reference
+
 
 @dataclass(frozen=True)
 class GenerationSpec:
@@ -39,6 +42,8 @@ class Capabilities:
     max_count: int
     settings: tuple[Setting, ...]
     max_pixels: int | None = None  # largest image the model delivers; larger sizes are upscaled
+    mention: str = MENTION
+    role_separator: str = ROLE_SEPARATOR
 
 
 def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:

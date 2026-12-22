@@ -86,12 +86,12 @@ def put_clip(web, source, folder="Shots", name="S01.mp4"):
 
 def test_mode_is_remembered(web):
     page = web.client.get("/projects/Film/generate?mode=video").text
-    assert 'data-kind="video"' in page and 'id="hevc-dialog"' in page
+    assert 'data-kind="video"' in page and 'id="hevc-note"' in page
     assert checked(page, "model") == "kling-4.5-preview" and checked(page, "tier") == "480p"
     assert re.search(r'name="duration"[^>]*value="5" min="3" max="45" step="1"', page)
     assert 'data-kind="video"' in web.client.get("/projects/Film/generate").text
     page = web.client.get("/projects/Film/generate?mode=image").text
-    assert 'data-kind="image"' in page and "hevc-dialog" not in page and checked(page, "count") == "1"
+    assert 'data-kind="image"' in page and "hevc-note" not in page and checked(page, "count") == "1"
 
 
 def test_model_fields_correct_stale_values(web):
@@ -108,12 +108,12 @@ def test_input_kinds(web):
     page = web.client.get("/projects/Film/model-fields", params=form(
         provider="bytedance", model="seedance-2.6", inputs="references", tier="1080p")).text
     assert radio_values(page, "inputs") == ["frames", "references"]
-    assert 'data-max-references="30"' in page and "Image 1" in page and page.count("H.265") == 2
+    assert 'data-max-references="30"' in page and "@Image 1" in page and page.count("H.265") == 2
     frames = web.client.get("/projects/Film/model-fields", params=form(provider="bytedance", model="seedance-2.6")).text
     assert 'data-max-references="2"' in frames and 'data-frames="true"' in frames
     veo = web.client.get("/projects/Film/model-fields", params=form(
         provider="google", model="veo-3.1:fast", inputs="references")).text
-    assert 'data-max-references="3"' in veo and "is called" not in veo
+    assert 'data-max-references="3"' in veo and "are called Image 1, Image 2" in veo
 
 
 def test_estimate(web):

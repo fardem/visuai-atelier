@@ -60,7 +60,7 @@ Each image leaves three files in the project:
 - Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change.
 - With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 keeps the chip.
 - Generate asks first and shows model, resolution, length and price. One job makes one clip.
-- Resolutions marked H.265 open a note: Firefox and some other browsers do not play such clips; Chrome is an alternative. The preview image is always shown.
+- Some resolutions come as H.265 and are marked so. If the browser does not play H.265, a line below the prompt says so. The preview image is always shown.
 - A clip leaves two files: `Inbox/<job>_<n>.mp4` as the service delivered it, and `_meta/<job>_<n>.json`. There is no copy in `_original/`.
 - A running clip is polled for up to 2 hours. After that the job is failed; Check again fetches it.
 

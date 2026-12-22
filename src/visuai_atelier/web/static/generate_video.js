@@ -4,8 +4,7 @@
   "use strict";
 
   var HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0"'; // Main 10, which the services deliver
-  var hevcChosen = false;
-  var picked = false; // the user changed a chip; a restored draft shows no H.265 note
+  var playsHevc = document.createElement("video").canPlayType(HEVC) !== "";
   var texts = JSON.parse(document.getElementById("generate-texts").textContent);
   var BY_HAND = "data-length-by-hand"; // on the form: the length is chosen by hand; generate.js keeps it in the draft
   var named = null; // seconds the prompt names (prompt_length.js)
@@ -119,23 +118,12 @@
   /* ---- H.265 ---- */
 
   function checkHevc() {
-    var chosen = rules().hevc.indexOf(tierValue()) !== -1;
-    var dialog = document.getElementById("hevc-dialog");
-    if (chosen && !hevcChosen && picked && !dialog.open) {
-      var plays = document.createElement("video").canPlayType(HEVC) !== "";
-      dialog.querySelector(".hevc-yes").hidden = !plays;
-      dialog.querySelector(".hevc-no").hidden = plays;
-      dialog.showModal();
-    }
-    hevcChosen = chosen;
+    document.getElementById("hevc-note").hidden = playsHevc || rules().hevc.indexOf(tierValue()) === -1;
   }
 
   document.addEventListener("change", function (event) {
-    if (event.target.type === "radio" && event.target.closest("#model-row, #output-row")) {
-      picked = true;
-      if (event.target.name === "tier") {
-        checkHevc();
-      }
+    if (event.target.name === "tier") {
+      checkHevc();
     }
   });
 

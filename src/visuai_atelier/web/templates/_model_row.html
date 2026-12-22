@@ -12,7 +12,7 @@
 {% set over_references_text = t('generate.over_no_frames') if not max_references else t('generate.over_frames', max='{max}', extra='{extra}') %}
 {% else %}
 {% set refs_empty = t('generate.refs_empty') %}
-{% set refs_hint = t('generate.mention_hint', name=caps.mention) if caps.mention else t('generate.refs_hint') %}
+{% set refs_hint = t('generate.mention_hint', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) %}
 {% if max_references == 1 %}
 {% set limit_text = t('generate.reference_limit_one') %}
 {% set over_references_text = t('generate.over_references_one', extra='{extra}') %}
@@ -39,6 +39,7 @@
      data-refs-hint="{{ refs_hint }}"
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
+     data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">

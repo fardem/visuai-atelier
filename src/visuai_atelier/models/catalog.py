@@ -23,7 +23,7 @@ class CatalogModel:
         return next((key for key, _, prefixes in GROUPS if self.family.startswith(prefixes)), self.family)
 
 
-# Groups that share one preset service: key, label, beginnings of the family names
+# Groups that share one assigned service: key, label, beginnings of the family names
 GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("gpt-image", "GPT Image", ("gpt-image-",)),
     ("nano-banana", "Nano Banana", ("nano-banana-",)),
