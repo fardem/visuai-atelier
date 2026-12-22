@@ -70,8 +70,8 @@ Preise in Dollar für einen Clip in 1080p ohne Videoreferenz:
 | HappyWan Prime | 2–45 s | 480p bis 4K | ja | bis 50 | an/aus | 5 s: 1,33 | 5 s: 1,40 |
 | Seedance 2.5 | 4–30 s | 480p bis 4K | ja | bis 30 | an/aus | 5 s: 2,56 | 5 s: 3,95 |
 | Seedance 2.6 | 4–30 s | 720p bis 4K | ja | bis 30 | an/aus | 5 s: 2,96 | 5 s: 4,19 |
-| Veo 3.1 Lite | 4, 6, 8 s | 720p bis 4K | kie.ai | kie.ai: bis 3 | immer an | 8 s: 0,50 | 8 s: 0,18 |
-| Veo 3.1 Fast, Quality | 8 s | 720p bis 4K | ja | bis 3 | immer an | 8 s: 0,83 / 5,12 | – |
+| Veo 3.1 Lite | 4, 6, 8 s | 720p bis 4K | kie.ai | kie.ai: bis 3 | kie.ai: immer an, reAPI: ohne | 8 s: 0,50 | 8 s: 0,18 |
+| Veo 3.1 Fast, Quality | 8 s | 720p bis 4K | ja | bis 3 | ohne (laut Doku) | 8 s: 0,83 / 5,12 | – |
 | FLUX 3 | 5–20 s | 720p, 1080p | ja | – | an/aus | 5 s: 1,34 | – |
 
 - PixVerse V6 kommt dazu, weil V7 keinen Endframe hat. Bei kie.ai ist das der Modus „Transition“.

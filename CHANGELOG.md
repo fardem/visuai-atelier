@@ -4,6 +4,40 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.18.0] - 2026-12-22
+
+One card in Settings for all services, four new models, and shorter rows on Generate and in the large view. The database and `.env` stay as they are.
+
+### Added
+
+- Video models: Muse Video 2 and Vidu Q4 on reAPI and kie.ai, Grok Imagine Video 1.5 on both. Image model: Muse Image 2 on reAPI. Lengths, resolutions and limits stand in the README under Video models.
+- Four model groups: Muse Image and Muse Video start at reAPI, Vidu and Grok Video at kie.ai, where they cost less. If that service has no key, another one is used. Existing assignments stay.
+- Models that need an image: without one, a line says so and Generate stays blocked. The price is shown all the same.
+- If a change of model or service turns start and end frame into references, or the other way round, a line below the images says so.
+- The daily check compares the kie.ai prices of the new models, too.
+
+### Changed
+
+- Settings: the card Services replaces the cards reAPI, kie.ai and Service per model group. Each service has one line with the number of its model groups, Active, its balance and the state of its key. A click on the key opens the setup with key, addresses and Test connection.
+- Active is saved with the click and no longer with Save. Without a key it cannot be switched on; the first key switches it on.
+- A model group is listed only at services that have at least one of its models.
+- Presets and snippets stand in one row above the Library while everything fits. Otherwise each has its own row as before.
+- Large view of a clip: Save stands before the buttons This frame and Last frame, with the frame counter above them.
+- Frames can be saved from every clip whose short edge has at least 1080 pixels, for example 1440×1080. Before, only the number of pixels counted.
+
+### Fixed
+
+- Large view: Generate again in 1080p is no longer offered for a clip that was ordered in 1080p already.
+- README: the Veo 3.1 models on reAPI deliver without sound, according to its documentation.
+
+### Updating from 0.17.0
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.18.0`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
 ## [0.17.0] - 2026-12-22
 
 A prompt begun on the PC goes on at the phone, the browser tells when a job ends, and the Inbox has the file name above each image. The database changes by itself at the first start; `.env` stays as it is.
