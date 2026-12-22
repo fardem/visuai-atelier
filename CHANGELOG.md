@@ -42,6 +42,16 @@ A prompt begun on the PC goes on at the phone, the browser tells when a job ends
 
 - The field ID when saving results.
 
+### Updating from 0.16.0
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.17.0`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
+To go back to 0.16.0, see Updating in the README: the database needs the copy `atelier.db.v9`.
+
 ## [0.16.0] - 2026-12-22
 
 Presets set model, settings and texts with one click, snippets put stored text into the prompt, and each reference has a role that is sent to the model. The database changes by itself at the first start; `.env` stays as it is.
