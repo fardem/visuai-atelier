@@ -3390,6 +3390,7 @@ body.ref-dragging * {
 /* set by tag_rows.js while both groups fit side by side */
 .shelf.is-one-row {
   display: flex;
+  flex-wrap: wrap; /* for the one frame until tag_rows.js follows the line beside the card */
 }
 
 .shelf.is-measured {

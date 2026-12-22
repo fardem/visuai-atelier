@@ -341,11 +341,11 @@ def test_two_rows_apply_in_the_same_frame(page):
     assert shelf_at(page, edge)["one_row"]
     page.evaluate(f"""() => {{
       window.painted = [];
-      addEventListener("resize", () => requestAnimationFrame(() => painted.push(({SHELF})().free)));
+      addEventListener("resize", () => requestAnimationFrame(() => painted.push(({SHELF})().one_row)));
     }}""")
     shelf_at(page, edge - 100)
     painted = page.evaluate("painted")
-    assert painted and min(painted) >= 0
+    assert painted and not any(painted)
 
 
 def test_the_line_beside_the_card_decides_too(page):
@@ -358,6 +358,18 @@ def test_the_line_beside_the_card_decides_too(page):
     assert not shelf_at(page, edge)["one_row"]
     handle.press("ArrowLeft")
     assert shelf_at(page, edge)["one_row"]
+
+    page.evaluate(f"""() => {{
+      const after = new MessageChannel(); // its message comes once the frame is painted
+      const look = () => {{ after.port2.postMessage(0); requestAnimationFrame(look); }};
+      window.painted = [];
+      after.port1.onmessage = () => painted.push(({SHELF})().free);
+      look();
+    }}""")
+    handle.press("Shift+ArrowRight")
+    assert not shelf_at(page, edge)["one_row"]
+    painted = page.evaluate("painted")
+    assert painted and min(painted) >= 0
 
 
 def test_measuring_leaves_focus_and_scroll_position(page, many):
@@ -375,6 +387,24 @@ def test_measuring_leaves_focus_and_scroll_position(page, many):
     for width in (2600, 1240):
         shelf_at(page, width)
         expect(page.locator("#preset-row [data-new]")).to_be_focused()
+
+
+def test_the_fonts_of_the_page_count_without_an_event(page):
+    """Also in a browser that does not report loadingdone."""
+    waiting = []
+    page.route(re.compile("jakarta-sans-latin-500"), waiting.append)
+    page.add_init_script("""const listen = FontFaceSet.prototype.addEventListener;
+      FontFaceSet.prototype.addEventListener = function (type, action) {
+        if (type !== "loadingdone") listen.call(this, type, action);
+      };""")
+    add_some(page)
+    page.goto("/projects/Film/generate", wait_until="domcontentloaded")
+    edge = narrowest_row(page)
+    assert shelf_at(page, edge)["one_row"]
+    waiting[0].fulfill(path=FONTS / "jetbrains-mono-latin-500-normal.woff2")  # wider letters
+    page.wait_for_function("document.fonts.status === 'loaded'")
+    found = shelf_at(page, edge)
+    assert (found["one_row"], found["cut"]) == (False, [])
 
 
 def test_a_font_that_loads_late_counts(page):

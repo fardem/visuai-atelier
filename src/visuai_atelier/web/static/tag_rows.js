@@ -201,6 +201,7 @@
     clearTimeout(was.timer);
     clearTimeout(was.scrollTimer);
     if (!was.active) {
+      fitWaiting();
       return;
     }
     was.item.classList.remove("is-dragging");
@@ -340,7 +341,7 @@
       return needed + RESERVE <= room;
     }
 
-    // With an open panel or during a drag only a row that has become too wide changes.
+    // With an open panel or during a drag two rows stay two; only a row that has become too wide changes.
     function fit() {
       if (!element.clientWidth) {
         return;
@@ -348,9 +349,6 @@
       var held = drag || open;
       if (held) {
         wait(shelf);
-        if (!element.classList.contains("is-one-row")) {
-          return;
-        }
       }
       element.style.minHeight = element.getBoundingClientRect().height + "px"; // a page at its end would scroll
       if (!held) {
@@ -358,7 +356,7 @@
           row.showEverything();
         });
       }
-      var oneRow = isWideEnough();
+      var oneRow = (!held || element.classList.contains("is-one-row")) && isWideEnough();
       element.classList.toggle("is-one-row", oneRow);
       if (!oneRow) {
         rows.forEach(function (row) {
@@ -782,7 +780,8 @@
       }
     });
 
-    document.fonts.addEventListener("loadingdone", fit); // also for letters that only a later name brings
+    document.fonts.ready.then(fit);
+    document.fonts.addEventListener("loadingdone", fit); // for letters that only a later name brings
 
     return row;
   }

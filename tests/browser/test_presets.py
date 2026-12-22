@@ -256,6 +256,30 @@ def test_an_open_menu_holds_two_rows_but_not_a_row_too_wide(page):
     assert 0 <= panel.bounding_box()["y"] - button["y"] - button["height"] < 12
 
 
+def test_an_open_list_leaves_the_other_group_two_lines(page):
+    for number in range(14):
+        add_preset(page, f"Preset {number}", values=GPT)
+        add_snippet(page, f"Snippet {number}", f"text {number}")
+    open_page(page)
+    shelf_at(page, 1680)
+    page.locator("#preset-row [data-all]").click()
+    shelf_at(page, 1100)
+    tops = """[...document.querySelectorAll("#snippet-row .tags .tag")].filter(tag => tag.offsetWidth)
+      .map(tag => tag.getBoundingClientRect().top)"""
+    assert len(set(page.evaluate(tops))) == 2
+    expect(page.locator(".list-panel")).to_be_in_viewport(ratio=1)
+
+
+def test_a_press_only_delays_the_layout(page):
+    edge = shared_row(page)
+    shelf_at(page, edge - 1)
+    page.locator("#snippet-row .tags .tag").first.hover()
+    page.mouse.down()
+    assert not shelf_at(page, edge)["one_row"]
+    page.mouse.up()
+    assert shelf_at(page, edge)["one_row"]
+
+
 def test_a_drag_holds_two_rows_but_not_a_row_too_wide(page):
     edge = shared_row(page)
     wide = edge + 200
