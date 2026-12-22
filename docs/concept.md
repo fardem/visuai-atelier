@@ -666,6 +666,7 @@ Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der S
 | PixVerse V6 | reAPI | 360p, 1 s, nur Prompt | 640×360 | 0,019 $ |
 | PixVerse V6 | kie.ai | 360p, 1 s, nur Prompt / Start- und Endframe | 640×360 | je 0,020 $ |
 | HappyWan | reAPI | 480p, 2 s, Startframe / 1 Referenz | 854×480 | je 0,085 $ |
+| HappyWan | kie.ai | 480p, 2 s, Startframe | 854×480 | 0,100 $ |
 | PixVerse V7 | reAPI | 480p, 3 s, 1 Referenz | 854×480 | 0,098 $ |
 | Seedance 2.5 pr | reAPI | 480p, 4 s, Startframe | 854×480 | 0,390 $ |
 | FLUX 3 Video | reAPI | 720p, 5 s, Startframe | 1280×704 | 0,782 $ |
@@ -673,4 +674,4 @@ Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der S
 
 - Alle Clips kamen als MP4 mit H.264 und 24 Bildern je Sekunde.
 - HappyWan bei reAPI nimmt Bilder nur über die Liste `media`. Die Felder `first_frame_url` und `reference_image_urls` aus der `llms.txt` nimmt die API ohne Fehler an und ignoriert sie.
-- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 und HappyWan bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, alle Stufen mit H.265.
+- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, alle Stufen mit H.265.
