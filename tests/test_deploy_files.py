@@ -2,10 +2,13 @@
 import ipaddress
 import subprocess
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from visuai_atelier import __version__
 from visuai_atelier.config import Settings
@@ -125,6 +128,26 @@ def test_release_workflow_pushes_the_compose_image():
     assert workflow[True] == {"push": {"tags": ["v*"]}}
 
 
+def test_every_pull_request_and_push_to_main_runs_the_tests():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text("utf-8"))
+    assert workflow[True] == {"pull_request": None, "push": {"branches": ["main"]}}
+    assert "timeout 600 pytest" in [step.get("run") for step in workflow["jobs"]["test"]["steps"]]
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", ".github/workflows/tests.yml", ".github/workflows/release.yml"])
+def test_package_versions_are_pinned_wherever_the_app_is_installed(name):
+    installs = [line for line in (ROOT / name).read_text("utf-8").splitlines() if "pip install" in line]
+    assert installs and all("-c constraints.txt" in line for line in installs)
+
+
+def test_constraints_meet_the_requirements():
+    pins = dict(line.split("==") for line in (ROOT / "constraints.txt").read_text("utf-8").split())
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    for text in project["dependencies"] + project["optional-dependencies"]["dev"]:
+        requirement = Requirement(text)
+        assert requirement.specifier.contains(pins[canonicalize_name(requirement.name)]), text
+
+
 def test_docker_hub_description_follows_main():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "dockerhub-description.yml").read_text("utf-8"))
     assert workflow["env"]["IMAGE"] == IMAGE
@@ -145,7 +168,7 @@ def test_docs_show_the_compose_example(doc):
 
 
 def test_image_carries_the_license():
-    assert "COPY pyproject.toml README.md LICENSE ./" in (ROOT / "Dockerfile").read_text("utf-8")
+    assert "COPY pyproject.toml constraints.txt README.md LICENSE ./" in (ROOT / "Dockerfile").read_text("utf-8")
 
 
 def test_deploy_files_use_the_project_name():

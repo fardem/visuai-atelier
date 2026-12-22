@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install -e '.[dev]'
+      - run: pip install -c constraints.txt -e '.[dev]'
       - name: Tag matches the version
         run: |
           version=$(python -c 'import visuai_atelier; print(visuai_atelier.__version__)')

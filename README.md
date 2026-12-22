@@ -745,11 +745,21 @@ python3 -m venv .venv
 ```
 
 ```bash
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install -c constraints.txt -e '.[dev]'
 ```
 
 ```bash
 timeout 600 .venv/bin/pytest
+```
+
+`constraints.txt` holds the package versions of the image and the tests. To update them, install the newest ones, run the tests, then write the file again:
+
+```bash
+.venv/bin/pip install -U --upgrade-strategy eager -e '.[dev]'
+```
+
+```bash
+.venv/bin/pip freeze --exclude-editable > constraints.txt
 ```
 
 Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders, with the marker file in `BASE_DIR` or `BASE_DIR_MARKER=` empty:
