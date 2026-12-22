@@ -83,11 +83,12 @@ They stand as tags above the Library; below 1100 px window width, the presets st
 
 ### Library and Large view
 
-The Library has two tabs. References lists the images of the folders ticked under Folder order on the [Settings](#settings) page. With none ticked it lists every folder that the gallery shows, except `Inbox/`. The folders stand in the order of that card. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Filter and Folder narrow the list.
+The Library has three tabs. References lists the images of the folders ticked under Folder order on the [Settings](#settings) page. With none ticked it lists every folder that the gallery shows, except `Inbox/`. The folders stand in the order of that card. Recent shows the 60 newest of these folders and `Inbox/`. Images directly in the project folder are not listed. Selected shows the references of the card in their order, from every folder and `Inbox/`. Filter and Folder narrow the list; Selected has no Folder.
 
 - Sort (References only): Newest first (default), Oldest first, Name A–Z, Name Z–A. The folder order comes before the sorting.
 - Per page: 25, 50 (default) or 100, next to the pages below the tiles. Sort and Per page are kept; Per page also applies to the gallery.
 - A chosen reference stays in the row when its tile is on another page.
+- An image deselected under Selected stays there until the list is loaded again.
 - Tiles show the name without its extension; the extension stands next to the folder. After an upload the Library shows page 1.
 
 - A click on an image adds it to the reference row; a second click removes it.

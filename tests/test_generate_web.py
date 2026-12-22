@@ -1536,6 +1536,42 @@ def test_library_empty_view_says_so(web):
     assert '<p class="library-empty">' in html and "library-none" not in html
 
 
+def test_library_selected_shows_the_references_sent_with_it(web):
+    (web.project / "Images" / "frame.png").write_bytes(png_bytes())
+    (web.project / "Inbox" / "new.png").write_bytes(png_bytes())
+    chosen = ["Inbox/new.png", "References/gone.png", "Images/frame.png"]
+    html = library_part(web, view="selected", ref=chosen, folder="References", sort="name", size="25", page="2")
+    assert checked(html, "library-view") == "selected"
+    assert library_paths(html) == ["Inbox/new.png", "Images/frame.png"]
+    seg = re.search(r'<div class="seg"[^>]*>(.*?)</div>', html, re.S).group(1)
+    assert [int(n) for n in re.findall(r'<span class="mono"[^>]*>(\d+)</span>', seg)] == [2, 3, 3]
+    assert 'data-chip="library-folder" hidden' in html and 'data-chip="library-sort" hidden' in html
+    assert checked(html, "library-folder") == "References"  # for the way back to the other tabs
+    assert '<nav class="pager"' not in html
+    assert library_paths(library_part(web, view="selected", ref=chosen, q="FRAME")) == ["Images/frame.png"]
+    assert "No image matches." in library_part(web, view="selected", ref=chosen, q="zzz")
+
+
+def test_library_selected_without_a_reference_says_so(web):
+    html = library_part(web, view="selected")
+    assert re.search(r'<p class="library-empty">([^<]*)</p>', html).group(1) == "No image selected."
+    assert library_paths(html) == []
+
+
+def test_library_selected_shows_all_references_on_one_page(web):
+    paths = [f"References/r{number:02}.png" for number in range(30)]
+    for path in paths:
+        (web.project / path).write_bytes(png_bytes())
+    assert library_paths(library_part(web, view="selected", ref=paths, size="25")) == paths
+
+
+def test_the_page_opens_with_the_references_and_counts_the_selected(web):
+    job_id = generate(web, references=["References/sheet.png"])
+    page = web.client.get("/projects/Film/generate", params={"from": job_id}).text
+    assert checked(page, "library-view") == "refs"
+    assert re.search(r'value="selected">Selected\s*<span class="mono" id="selected-count">1</span>', page)
+
+
 def test_library_ignores_nonsense_parameters(web):
     html = library_part(web, view="x", page="abc", size="7", sort="x", folder="../..")
     assert checked(html, "library-view") == "refs" and checked(html, "library-sort") == "newest"

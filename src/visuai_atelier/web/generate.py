@@ -21,7 +21,7 @@ from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
-from ..library import filter_library, library_folders, library_lists
+from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
 from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, model_label, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
@@ -257,12 +257,15 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     return context | {"aspects": aspects(), "tiers": tiers(values["aspect"])}
 
 
-LIBRARY_VIEWS = ("refs", "recent")  # first = default
+LIBRARY_VIEWS = ("refs", "recent", "selected")  # first = default
 
 
 def library_context(request: Request, name: str, project: Path, view: str, folder: str, query: str,
-                    number: object) -> dict[str, Any]:
-    """What _library.html needs for one page of one view; unknown values fall back to the first."""
+                    number: object, references: list[str]) -> dict[str, Any]:
+    """What _library.html needs for one page of one view; unknown values fall back to the first.
+
+    `references` are the images of the view selected, which has no pages.
+    """
     settings = request.app.state.settings
     db = request.app.state.db
     sort = db.get_setting("ui.library_sort")
@@ -271,12 +274,15 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
     refs, recent = library_lists(settings, project, sort, order=folder_order(db, settings), folders=chosen_folders(db))
     folders = library_folders(refs)
     folder = folder if folder in dict(folders) else ""
-    found = filter_library(refs if view == "refs" else recent, folder, query)
+    if view == "selected":
+        found = filter_library(chosen_images(settings, project, references), "", query)
+    else:
+        found = filter_library(refs if view == "refs" else recent, folder, query)
     page = page_of(len(found), number, page_size(db.get_setting("ui.page_size")))
     return {
         "library_view": view,
-        "library_images": found[page.start:page.end],
-        "library_counts": {"refs": len(refs), "recent": len(recent)},
+        "library_images": found if view == "selected" else found[page.start:page.end],
+        "library_counts": {"refs": len(refs), "recent": len(recent), "selected": len(references)},
         "library_folders": folders,
         "library_folder": folder,
         "library_query": query,
@@ -322,7 +328,7 @@ def generate_page(
         # Another number of roles is refused; shown by position, they would stand at the wrong images.
         selected_roles=form.roles if len(form.roles) == images else [""] * images,
         selected_cleared=form.cleared if len(form.cleared) == images else [False] * images,
-        **library_context(request, name, project, "refs", "", "", 1),
+        **library_context(request, name, project, "refs", "", "", 1, form.references),
         references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
         **fields,
         error=error,
@@ -387,7 +393,7 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)
 def library_part(request: Request, name: str, view: str = "", folder: str = "", q: str = "", sort: str = "",
-                 page: str = "1", size: str = "") -> HTMLResponse:
+                 page: str = "1", size: str = "", ref: list[str] = Query([])) -> HTMLResponse:
     """The library alone, for generate.js, which also writes the limit note; a valid sort or size is kept."""
     project = project_or_404(request, name)
     db = request.app.state.db
@@ -397,7 +403,7 @@ def library_part(request: Request, name: str, view: str = "", folder: str = "", 
         db.keep_setting("ui.page_size", chosen)
     return render(request, "_library.html", project=name, selected_references=[],
                   references_folder=references_folder(db, request.app.state.settings, project),
-                  **library_context(request, name, project, view, folder, q, page))
+                  **library_context(request, name, project, view, folder, q, page, ref))
 
 
 @router.get("/projects/{name}/last-job", response_class=HTMLResponse)

@@ -2983,7 +2983,7 @@ body.ref-dragging * {
   font-weight: 700;
 }
 
-/* Library: References | Recent, filter, folder, upload; chosen tiles carry their number */
+/* Library: References | Recent | Selected, filter, folder, upload; chosen tiles carry their number */
 .library {
   position: relative;
   display: flex;

@@ -14,7 +14,7 @@
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
   var DRAG_EDGE = 28; // pixels: a reference dragged this close to the end of a scrolling row scrolls it
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
-  var LIBRARY_DELAY_MS = 300; // the library filter asks the server this long after the last keystroke
+  var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -25,6 +25,7 @@
   var innerDrag = false;
   var librarySeq = 0;
   var libraryTimer = null;
+  var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
   var chosen = null; // the chosen preset: {id, version, values}
@@ -59,6 +60,12 @@
   function tiles() {
     var current = row();
     return current ? Array.prototype.slice.call(current.querySelectorAll(".ref-tile")) : [];
+  }
+
+  function tilePaths() {
+    return tiles().map(function (tile) {
+      return tile.getAttribute("data-path");
+    });
   }
 
   function picks() {
@@ -255,6 +262,11 @@
     var counter = document.getElementById("reference-count");
     if (counter) {
       counter.textContent = list.length + "/" + max;
+    }
+    var chosenCount = document.getElementById("selected-count");
+    if (chosenCount) {
+      chosenCount.textContent = String(list.length);
+      followReferences();
     }
     var strip = current.closest(".ref-strip");
     strip.classList.toggle("is-empty", list.length === 0);
@@ -736,12 +748,30 @@
     }
   }
 
+  function loadLibrarySoon() {
+    librarySeq += 1; // a slow answer must not replace newer text
+    clearTimeout(libraryTimer);
+    libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
+  }
+
+  // The tab Selected is loaded again for a new reference or order; a deselected image stays until then.
+  function followReferences() {
+    var next = 0;
+    if (checkedValue("library-view") === "selected" && !tilePaths().every(function (path) {
+      next = askedPaths.indexOf(path, next) + 1;
+      return next > 0;
+    })) {
+      loadLibrarySoon();
+    }
+  }
+
   // The server answers with the whole library for one page; a later request makes an earlier answer void.
   function loadLibrary(page) {
     var shelf = library();
     if (!shelf) {
       return Promise.resolve();
     }
+    clearTimeout(libraryTimer);
     librarySeq += 1;
     var seq = librarySeq;
     var search = document.getElementById("library-search");
@@ -752,6 +782,10 @@
       sort: checkedValue("library-sort"),
       size: checkedValue("library-size"),
       page: String(page || 1),
+    });
+    askedPaths = query.get("view") === "selected" ? tilePaths() : [];
+    askedPaths.forEach(function (path) {
+      query.append("ref", path);
     });
     var region = document.getElementById("toasts");
     return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
@@ -774,8 +808,11 @@
         }
       })
       .catch(function (text) {
-        if (seq === librarySeq && text) {
-          toast(String(text), { error: true });
+        if (seq === librarySeq) {
+          askedPaths = []; // the next change of the references tries again
+          if (text) {
+            toast(String(text), { error: true });
+          }
         }
       });
   }
@@ -809,12 +846,9 @@
     }
   });
 
-  // Each keystroke makes a running request void, so a slow answer cannot replace newer text.
   document.addEventListener("input", function (event) {
     if (event.target.id === "library-search") {
-      librarySeq += 1;
-      clearTimeout(libraryTimer);
-      libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
+      loadLibrarySoon();
     }
   });
 
@@ -999,9 +1033,7 @@
     });
     return Object.assign({
       prompt: promptField().value,
-      references: tiles().map(function (tile) {
-        return tile.getAttribute("data-path");
-      }),
+      references: tilePaths(),
       fields: pendingFields || fields,
       folder: checkedValue("library-folder"),
       lengthByHand: lengthByHand(),
