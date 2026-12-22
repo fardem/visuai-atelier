@@ -1,6 +1,6 @@
 # Presets, Bausteine, Rollen – Konzept für 0.16.0
 
-Stand: 22.12.2026, Code von 0.15.2. Status: zur Freigabe. Variante B ist gewählt.
+Stand: 22.12.2026, Code von 0.15.2. Status: freigegeben am 22.12.2026, Variante B.
 
 Grundlagen: `docs/concept.md` Abschnitte 5 und 9, `docs/superpowers/plans/2026-12-22-phasen-0.15.1-bis-0.17.0.md`,
 Herstellerangaben zu den Modellen vom 22.12.2026. Maße stammen aus einem anklickbaren Entwurf mit dem CSS der App.
@@ -361,10 +361,10 @@ Migration 9. Vorhandene Zeilen bleiben unverändert.
   Prüfung, Doppelprüfung, Payload und Meta-Datei benutzen danach denselben Text.
 - `static/prompt_text.js` tut dasselbe für Zähler und Ansicht. Beide laufen in den Tests gegen dieselbe Liste von
   Beispielen.
-- `presets.py` hält Presets und Bausteine, `web/presets.py` die Routen, `static/presets.js` Tags, Listen und Dialoge.
-- Ein Preset wird über `/model-fields` angewendet. Der Server leitet den Hersteller aus dem Modell ab, setzt die Werte
-  und meldet, was er ersetzen musste. Die Länge vergleicht und meldet die Seite, weil nur sie die Zahl der Bilder und
-  die Zeitangaben kennt.
+- `presets.py` hält Presets und Bausteine, `web/presets.py` die Routen, `static/entries.js` Tags, Listen und Dialoge.
+- Ein Preset wird mit derselben Funktion angewendet, die `/model-fields` benutzt. Der Server leitet den Hersteller aus
+  dem Modell ab, setzt die Werte und meldet, was er ersetzen musste. Die Länge vergleicht und meldet die Seite, weil nur
+  sie die Zahl der Bilder und die Zeitangaben kennt.
 - Die Schreibweise der Referenzen steht in den Fähigkeiten der Modelle, auch bei Bildmodellen, und ersetzt `mention`.
 - Das Formular unterscheidet, woher der Dienst stammt: Einstellungen, von Hand, Preset oder früherer Auftrag.
 - Rollen und Texte sind eigene Felder des Auftrags, keine Einstellungen des Modells. Jede Referenz sendet genau eine
@@ -389,9 +389,8 @@ Migration 9. Vorhandene Zeilen bleiben unverändert.
 - **Migration:** Datenbank von 0.15.2 mit Aufträgen.
 - **Browser:** Preset anwenden und Rückgängig, Abweichung und Rückkehr, Baustein mit Strg+Z, Rolle beim Sortieren und
   Umbenennen, Enter in der Rolle, Länge aus dem Text danach, Reihenfolge durch Ziehen, „Generieren“ im Fenster bei drei
-  Größen mit 0, 3 und 16 Referenzen, gesperrt während ein Preset geladen wird, Handy ohne seitliches Scrollen und mit dem „i“ in
-  der ersten Zeile bei jedem Modell und jeder Sprache, Klick auf
-  „Generieren“ mit offenem Rollenfeld.
+  Größen mit 0, 3 und 16 Referenzen, gesperrt während ein Preset geladen wird, Handy ohne seitliches Scrollen und mit
+  dem „i“ in der ersten Zeile bei jedem Modell und jeder Sprache, Klick auf „Generieren“ mit offenem Rollenfeld.
 
 ## 16. Entscheidungen ohne Rückfrage
 
