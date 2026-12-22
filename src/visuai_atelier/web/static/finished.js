@@ -7,6 +7,7 @@
   var FRONT_MS = 2 * ASK_MS; // a tab in front renews its time stamp with every round
   var LOCK_MS = 1000;
   var TOAST_MS = 10000;
+  var MAX_TOASTS = 4; // fit on the screen of a phone; the next ones follow
   var MAX_IDS = 50; // as MAX_STATE_IDS in web/generate.py
   var MAX_REPORTED = 100;
   var MARK = "● ";
@@ -15,7 +16,7 @@
   var FRONT_KEY = "atelier.jobs.front"; // when a tab was last in front
   var ON_KEY = "atelier.notify";
 
-  var kept = {}; // stands in for localStorage where it throws
+  var kept = {}; // the values that localStorage did not take
   var ended = {}; // id → answer of the server, until a tab has reported the job
   var ownStamp = 0;
   var timer = null;
@@ -24,15 +25,16 @@
 
   function load(key) {
     try {
-      return JSON.parse(localStorage.getItem(key));
+      return key in kept ? kept[key] : JSON.parse(localStorage.getItem(key));
     } catch (error) {
-      return kept[key];
+      return null;
     }
   }
 
   function save(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      delete kept[key];
     } catch (error) {
       kept[key] = value;
     }
@@ -119,6 +121,11 @@
       ':is(#last-job-line, #job-list) a[href="/jobs/' + id + '"]');
   }
 
+  // A modal dialog would cover the message, and the line Last job may be about to show the same job.
+  function mustWait() {
+    return !!document.querySelector("dialog:modal:not(:has(#toasts)), #last-job.htmx-request");
+  }
+
   function toast(job) {
     window.atelierToast(job.title + " · " + job.text, { ms: TOAST_MS, error: job.failed, action: {
       label: document.getElementById("toasts").getAttribute("data-open-job"), href: job.url } });
@@ -172,12 +179,19 @@
       mark(false);
     } else if (inFront()) {
       mark(false);
-      ids.forEach(function (id) {
-        if (!isShownHere(id)) {
+      if (mustWait()) {
+        return;
+      }
+      var room = MAX_TOASTS - document.querySelectorAll("#toasts .toast").length;
+      settle(ids.filter(function (id) {
+        var shown = isShownHere(id);
+        if (!shown && room > 0) {
+          room -= 1;
           toast(ended[id]);
+          shown = true;
         }
-      });
-      settle(ids);
+        return shown;
+      }));
     } else if (!anotherTabInFront()) {
       if (load(ON_KEY) && state() === "on") {
         reportByBrowser();
@@ -275,5 +289,5 @@
   });
 
   add(document.body.getAttribute("data-running-jobs").split(" "));
-  round();
+  document.addEventListener("DOMContentLoaded", round); // after htmx, which then loads the line Last job
 })();

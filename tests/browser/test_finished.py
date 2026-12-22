@@ -49,6 +49,8 @@ THROWS = """window.Notification = class { static permission = "granted"; constru
 PHONE = """window.Notification = class { static permission = "default"; constructor() { throw new TypeError("Illegal"); } }"""
 STORAGE_THROWS = """for (const name of ["getItem", "setItem"]) Storage.prototype[name] = () => { throw new Error("no storage"); }"""
 
+STORAGE_FULL = """Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }"""
+
 
 @pytest.fixture
 def tab(page) -> Page:
@@ -82,6 +84,7 @@ def settle(*tabs: Page) -> None:
 
 def ask(*tabs: Page, seconds: int = 5) -> None:
     """The next round of the tabs: each asks for the state of its jobs and handles the answer."""
+    settle(*tabs)  # a round is skipped while a request is open
     tabs[0].context.clock.fast_forward(seconds * 1000)
     settle(*tabs)
 
@@ -160,6 +163,81 @@ def test_not_where_the_job_itself_is_shown(tab, studio):
         ask(tab)
         assert tab.evaluate("JSON.parse(localStorage.getItem('atelier.jobs.open'))") == []
         expect(toasts(tab)).to_have_count(0)
+
+
+def test_not_while_the_line_last_job_is_still_loading(tab, studio):
+    older = make_job(studio, prompt="Boat at the harbour")
+    end_job(studio, older, "completed")
+    studio.app.state.clock.advance(seconds=1)
+    newest = make_job(studio, prompt="Night at the harbour")
+    with studio.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (older,))
+    tab.goto("/projects")
+    settle(tab)
+    for job_id in (older, newest):
+        with studio.app.state.db.connect() as conn:
+            conn.execute("UPDATE jobs SET status = 'completed', finished_at = created_at WHERE id = ?", (job_id,))
+    held = []
+    tab.route("**/last-job", held.append)
+    tab.goto("/projects/Film/generate")
+    settle(tab)
+    expect(toasts(tab)).to_have_count(0)
+    held[0].continue_()
+    expect(tab.locator(f"#last-job-line a[href='/jobs/{newest}']")).to_contain_text("Done")
+    ask(tab)
+    expect(toasts(tab)).to_have_count(1)
+    expect(toasts(tab)).to_contain_text("Boat at the harbour")
+
+
+def test_the_message_waits_until_a_dialog_is_closed(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects")
+    settle(tab)
+    tab.get_by_role("link", name="New project").first.click()
+    tab.locator("dialog:modal").wait_for()
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    ask(tab)
+    expect(toasts(tab)).to_have_count(0)
+    tab.keyboard.press("Escape")
+    ask(tab)
+    toasts(tab).get_by_role("link", name="Open job").click()
+    expect(tab).to_have_url(re.compile(f"/jobs/{job_id}$"))
+
+
+def test_in_the_large_view_it_is_shown_at_once(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/gallery")
+    settle(tab)
+    tab.locator("[data-lightbox]").first.click()
+    tab.locator("#lightbox[open]").wait_for()
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    toasts(tab).get_by_role("link", name="Open job").click()
+    expect(tab).to_have_url(re.compile(f"/jobs/{job_id}$"))
+
+
+@pytest.mark.parametrize("path", ["/projects/Film/inbox", "/projects/Film/generate"])
+def test_many_jobs_stay_on_the_screen_of_a_phone(tab, studio, path):
+    tab.set_viewport_size({"width": 390, "height": 844})
+    prompts = [f"Boat {number} at the harbour in the evening, with a long description of the light" for number in range(6)]
+    jobs = [make_job(studio, prompt=prompt) for prompt in prompts]
+    make_job(studio)  # takes the line Last job
+    tab.goto(path)
+    leave(tab)
+    for job_id in jobs:
+        end_job(studio, job_id, "completed")
+    ask(tab)
+    tab.evaluate("setFront(true)")
+    expect(toasts(tab)).to_have_count(4)
+    box = tab.locator("#toasts").bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 844
+    seen = toasts(tab).all_inner_texts()
+    for _ in range(3):
+        ask(tab)
+    expect(toasts(tab)).to_have_count(2)
+    seen += toasts(tab).all_inner_texts()
+    assert all(any(prompt in text for text in seen) for prompt in prompts)
 
 
 def test_a_job_sent_from_the_page_is_followed(tab, studio):
@@ -352,13 +430,26 @@ def test_a_page_without_a_session_stops_asking(tab, studio, problems, answer):
     problems.clear()
 
 
-def test_without_storage_the_page_works_and_the_app_shows_it(tab, studio):
-    tab.add_init_script(STORAGE_THROWS)
+@pytest.mark.parametrize("stub", [STORAGE_THROWS, STORAGE_FULL], ids=["throws", "full"])
+def test_without_storage_the_page_works_and_the_app_shows_it(tab, studio, stub):
+    tab.add_init_script(stub)
     job_id = make_job(studio)
     tab.goto("/projects")
     settle(tab)
     end_job(studio, job_id, "completed")
     ask(tab)
+    expect(toasts(tab)).to_have_count(1)
+
+
+def test_storage_that_fills_up_does_not_repeat_the_message(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects")
+    settle(tab)
+    tab.evaluate(f"() => {{ {STORAGE_FULL} }}")
+    end_job(studio, job_id, "completed")
+    for _ in range(3):
+        ask(tab)
+        tab.wait_for_timeout(50)
     expect(toasts(tab)).to_have_count(1)
 
 
