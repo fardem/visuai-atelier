@@ -117,6 +117,28 @@
     }
   }
 
+  // Blocks the resolutions that the chosen images exclude. True when the chosen one was among them: the next lower one
+  // that they allow takes its place.
+  function blockTiers(blocked) {
+    var radios = Array.prototype.slice.call(row().querySelectorAll('input[name="tier"]'));
+    var allowed = radios.filter(function (radio) {
+      radio.disabled = blocked.indexOf(radio.value) !== -1;
+      return !radio.disabled;
+    });
+    var chosen = radios.filter(function (radio) {
+      return radio.checked;
+    })[0];
+    if (!chosen || !chosen.disabled) {
+      return false;
+    }
+    var next = allowed.filter(function (radio) {
+      return radios.indexOf(radio) < radios.indexOf(chosen);
+    }).pop() || allowed[0];
+    next.checked = true;
+    row().querySelector('[data-chip="tier"] .chip-value').textContent = next.getAttribute("data-label"); // as in ui.js
+    return true;
+  }
+
   function applyRules(restoring) {
     var images = document.querySelectorAll("#selected-references .ref-tile").length;
     var lengths = rules().lengths[Math.min(images, 2)];
@@ -142,7 +164,14 @@
       follow();
     }
     followTexts();
-    row().querySelector('[data-chip="aspect"]').hidden = !rules().aspect[Math.min(images, 1)];
+    var aspect = row().querySelector('[data-chip="aspect"]');
+    if (aspect) {
+      aspect.hidden = !rules().aspect[Math.min(images, 1)];
+    }
+    // While a draft is put back, the row still shows other values.
+    if (!restoring && blockTiers(rules().blocked[Math.min(images, 2)])) {
+      askPrice();
+    }
   }
 
   document.addEventListener("input", function (event) {

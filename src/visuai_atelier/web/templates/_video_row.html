@@ -14,6 +14,7 @@
     </div>
   </div>
   {% else %}<input type="hidden" name="inputs" value="{{ values.inputs }}">{% endif %}
+  {% if caps.aspect_possible(values.inputs) %}
   <div class="chip" data-chip="aspect"{% if not aspect_applies %} hidden{% endif %}>
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="aspect-panel">
       <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
@@ -24,14 +25,16 @@
       {% endfor %}
     </div>
   </div>
+  {% else %}<input type="hidden" name="aspect" value="{{ values.aspect }}">{# kept for a change of model or input #}{% endif %}
   <div class="chip" data-chip="tier">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="tier-panel">
       <span class="visually-hidden">{{ t('generate.resolution') }}:</span>
       <span class="chip-value">{{ values.tier }}</span>
     </button>
     <div class="chip-panel tier-panel" id="tier-panel" hidden>
-      {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}</label>
+      {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}{% if level not in possible_resolutions %} disabled{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}</label>
       {% endfor %}
+      {% if caps.one_frame_resolutions %}<p class="chip-note">{{ t('error.one_frame_resolution', resolution=caps.one_frame_resolutions | join(', ')) }}</p>{% endif %}
     </div>
   </div>
   <div class="length">

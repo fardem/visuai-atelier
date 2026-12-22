@@ -856,6 +856,11 @@ button.danger:not(.icon):hover {
   pointer-events: none;
 }
 
+.chip-panel label:has(> input:disabled) {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
 .chip-panel label:has(> input:focus-visible) {
   box-shadow: inset 0 0 0 2px var(--accent-ring);
 }
@@ -2161,6 +2166,10 @@ label.check {
   flex-basis: 12rem;
 }
 
+.model-columns label {
+  white-space: normal;
+}
+
 .model-columns legend {
   padding: 0.25rem 0.6rem;
   font: 600 11px/1.3 var(--font-mono);
@@ -2759,6 +2768,7 @@ body.ref-dragging * {
 }
 
 .ref-number {
+  justify-content: flex-end; /* a name that is too long loses its beginning, not its number */
   max-width: calc(100% - 4px);
   overflow: hidden;
   font-size: 10.5px;
