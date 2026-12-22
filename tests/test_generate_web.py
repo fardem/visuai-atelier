@@ -1745,8 +1745,8 @@ def test_generate_remembers_the_model_choice(web):
 def test_estimate_follows_the_model(web):
     response = web.client.post("/projects/Film/estimate", data=form(model="gpt-image-2", channel="standard",
                                                                     count="2"))
-    assert [model for model, _ in web.mcp.estimates] == ["gpt-image-2", "gpt-image-2"]
-    assert "20" in response.text
+    assert [model for model, _ in web.mcp.estimates] == ["gpt-image-2"]
+    assert "$0.020" in response.text
 
 
 def test_estimate_prices_what_the_new_model_fields_will_show(web):
@@ -1973,11 +1973,17 @@ def test_nb3_count_two_sends_two_tasks(web):
     assert len(job["results"]) == 2
 
 
-def test_estimate_sums_google_tasks(web):
+def test_estimate_asks_once_for_equal_tasks(web):
+    text = web.client.post("/projects/Film/estimate", data=form(provider="google", model="nano-banana-3", count="10")).text
+    assert len(web.mcp.estimates) == 1
+    assert "$0.100" in text  # 10 × 10 credits
+
+
+def test_estimate_covers_every_google_task(web):
     response = web.client.post("/projects/Film/estimate", data=form(provider="google", model="nano-banana-2.1",
                                                                     channel="standard", count="3"))
-    assert [model for model, _ in web.mcp.estimates] == ["nano-banana-2.1"] * 3
-    assert "30" in response.text
+    assert [model for model, _ in web.mcp.estimates] == ["nano-banana-2.1"]
+    assert "$0.030" in response.text
 
 
 @pytest.mark.parametrize("lang,label", [("de", "hochgerechnet"), ("tr", "büyütülmüş")])
@@ -2051,12 +2057,12 @@ def test_minimax_three_images_one_task(web):
     assert payload["n"] == 3 and payload["disable_prompt_enhanced"] is True
 
 
-def test_seedream_three_images_three_tasks(web):
+def test_seedream_price_covers_three_tasks(web):
     response = web.client.post("/projects/Film/estimate", data=form(provider="bytedance",
                                                                     model="doubao-seedream-5-0-flash",
                                                                     channel="standard", count="3"))
-    assert [model for model, _ in web.mcp.estimates] == ["doubao-seedream-5-0-flash"] * 3
-    assert "30" in response.text
+    assert [model for model, _ in web.mcp.estimates] == ["doubao-seedream-5-0-flash"]
+    assert "$0.030" in response.text
 
 
 def test_foreign_setting_ignored_after_switch(web):

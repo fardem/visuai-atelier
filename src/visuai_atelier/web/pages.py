@@ -23,7 +23,6 @@ from ..projects import (
     InvalidName,
     NotFound,
     create_project,
-    create_subfolder,
     ensure_structure,
     folder_template,
     references_folder,
@@ -79,7 +78,7 @@ def safe_back_url(request: Request) -> str:
     return "/"
 
 
-def _projects_page(request: Request, status_code: int = 200, error: str | None = None, new_error: str | None = None,
+def _projects_page(request: Request, status_code: int = 200, new_error: str | None = None,
                    new_name: str = "", use_template: bool = True) -> HTMLResponse:
     """The project cards; with `new_error`, the "New project" dialog opens again with what was sent."""
     state = request.app.state
@@ -99,7 +98,6 @@ def _projects_page(request: Request, status_code: int = 200, error: str | None =
         cards=cards,
         unusable=list_unusable_folders(state.settings),
         template_folders=folder_template(state.db, state.settings),
-        error=error,
         new_error=new_error,
         new_name=new_name,
         use_template=use_template,
@@ -146,7 +144,8 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
 
 
-def _select(request: Request, name: str, next_url: str | None) -> RedirectResponse:
+@router.post("/projects/{name}/select")
+def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
     """To `next_url` if it is a path on this site, else back to the page the form was on."""
     try:
         ensure_structure(request.app.state.settings, name)
@@ -157,27 +156,6 @@ def _select(request: Request, name: str, next_url: str | None) -> RedirectRespon
     if target != next_url:
         target = safe_back_url(request)
     return RedirectResponse(target, status_code=303)
-
-
-@router.post("/projects/select")
-def select_project_from_form(request: Request, name: str = Form(...),
-                             next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    return _select(request, name, next_url)
-
-
-@router.post("/projects/{name}/select")
-def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    return _select(request, name, next_url)
-
-
-@router.post("/projects/{name}/folders", response_model=None)
-def new_folder(request: Request, name: str, path: str = Form(...)) -> HTMLResponse | RedirectResponse:
-    project = project_or_404(request, name)
-    try:
-        create_subfolder(project, path.strip().strip("/"))
-    except InvalidName:
-        return _projects_page(request, 400, "folders.error.invalid_name")
-    return RedirectResponse(safe_back_url(request), status_code=303)
 
 
 NOTICES = frozenset({"folder", "upload", "move", "rename", "delete", "restore"})

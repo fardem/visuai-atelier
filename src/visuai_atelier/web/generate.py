@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -376,14 +377,17 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
         return None, None
     try:
         payloads, size = estimate_payloads(app, name, values, references, service)
-        prices = []
-        for payload in payloads:
-            prices.append(await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload))
+        equal = Counter(json.dumps(payload, sort_keys=True) for payload in payloads)  # one task per image
+        total = 0
+        for text, count in equal.items():
+            payload = json.loads(text)
+            price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
+            if price is None:
+                return None, size
+            total += price * count
     except (ValueError, AccountError):
         return None, None
-    if any(price is None for price in prices):
-        return None, size
-    return SERVICES[service].micros(sum(prices)), size
+    return SERVICES[service].micros(total), size
 
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)

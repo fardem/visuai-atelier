@@ -6,7 +6,6 @@
   <h1>{{ t('nav.projects') }}</h1>
   {% if cards %}<a class="btn btn-primary" href="#new">{{ icon_plus() }}{{ t('projects.new') }}</a>{% endif %}
 </div>
-{% if error %}<p class="error" role="alert">{{ t(error) }}</p>{% endif %}
 
 {% if cards %}
 <div class="project-grid">
