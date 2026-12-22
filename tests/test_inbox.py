@@ -66,6 +66,16 @@ def test_without_a_saved_name_nothing_is_suggested(db, project):
     assert suggested(db, project) == ""
 
 
+def test_images_saved_before_the_app_kept_the_last_name_count(settings, db, project):
+    for number, job in ((1, JOB), (2, OTHER_JOB)):
+        save_result(settings, db, add_result(db, project, number, job=job), "Images", f"boat_v{number}.png")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key LIKE 'ui.last_name%'")
+        conn.execute("UPDATE results SET created_at = '2026-12-18' WHERE job_id = ?", (JOB,))
+        conn.execute("UPDATE results SET saved_path = 'Images/Day/pier_v4.png' WHERE job_id = ?", (JOB,))
+    assert suggest_name(db, project, "Images", "png") == "pier_v1.png"
+
+
 @pytest.mark.parametrize("last,present,expected", [
     ("boat_night_v2.png", ["boat_night_v1.png", "boat_night_v2.png"], "boat_night_v3.png"),
     ("boat.png", ["boat.png"], "boat_v2.png"),

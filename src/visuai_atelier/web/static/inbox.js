@@ -107,9 +107,27 @@
     return field.value === field.defaultValue;
   }
 
+  // A name longer than its field shows its end: the names of a project differ in the number there.
+  function showEnd(field) {
+    if (field !== document.activeElement) {
+      field.scrollLeft = field.scrollWidth;
+    }
+  }
+
   function setName(field, name) {
     field.value = field.title = name;
+    showEnd(field);
   }
+
+  function showEnds() {
+    each(inbox.querySelectorAll(".tile"), function (tile) {
+      showEnd(nameField(tile));
+    });
+  }
+
+  showEnds();
+  document.fonts.ready.then(showEnds);
+  window.addEventListener("resize", showEnds);
 
   function suggestUrl(tile, folder) {
     return inbox.getAttribute("data-suggest") + "?" + new URLSearchParams({
@@ -195,6 +213,7 @@
       }
       var own = field.name === "target" ? folderField(tile) : nameField(tile);
       own.value = field.value;
+      showEnd(own);
       field = own;
     }
     if (field.closest(".inbox-folder")) {
@@ -208,9 +227,15 @@
   // An emptied name takes the suggestion again.
   document.addEventListener("focusout", function (event) {
     var field = event.target;
-    if (field.name === "filename" && !field.value.trim()) {
+    if (field.name !== "filename") {
+      return;
+    }
+    if (!field.value.trim()) {
       field.value = field.defaultValue;
       field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (field.closest(".tile-save")) {
+      setTimeout(showEnd, 0, field); // the browser first scrolls it back to the start
     }
   });
 

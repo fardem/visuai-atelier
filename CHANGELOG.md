@@ -33,6 +33,7 @@ A prompt begun on the PC goes on at the phone, the browser tells when a job ends
 - Key, addresses and Active of a service are stored together or not at all.
 - Two images saved quickly one after the other no longer ask for the same suggested name.
 - An image saved in the large view leaves the Inbox page also when another image is shown before the answer arrives.
+- Save and Discard for a result that was already saved or discarded, for example in another tab, say so instead of naming a forbidden file name.
 - The button in a message no longer wraps when the text is long.
 
 ### Removed

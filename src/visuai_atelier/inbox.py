@@ -79,12 +79,24 @@ def _last_name_key(project: str) -> str:
     return f"ui.last_name.{project}"
 
 
+def _last_name(db: Database, project: str) -> str:
+    """The file name saved last in the project, "" if nothing was saved."""
+    if name := db.get_setting(_last_name_key(project)):
+        return name
+    with db.connect() as conn:  # results do not hold when they were saved, only when they came
+        row = conn.execute(
+            """SELECT saved_path FROM results JOIN jobs ON jobs.id = results.job_id
+               WHERE jobs.project = ? AND results.status = 'saved' ORDER BY results.created_at DESC, idx DESC LIMIT 1""",
+            (project,)).fetchone()
+    return PurePosixPath(row["saved_path"]).name if row else ""
+
+
 def suggest_name(db: Database, project: Path, target: str, extension: str, like: str = "") -> str:
     """The name saved last in the project, or `like`, with the next free number in the folder `target`.
 
     "" if nothing was saved yet or save_result refuses the folder.
     """
-    last = _with_extension(like, extension) if like else db.get_setting(_last_name_key(project.name))
+    last = _with_extension(like, extension) if like else _last_name(db, project.name)
     if not last:
         return ""
     target = target.strip().strip("/")

@@ -4363,7 +4363,6 @@ tr.total > th {
   flex: 1;
   min-width: 0;
   padding-inline: 0.45rem;
-  text-overflow: ellipsis;
 }
 
 :is(.inbox-folder, .tile-save) input {

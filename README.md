@@ -128,7 +128,7 @@ The actions depend on the page:
 ![Inbox page](docs/screenshots/inbox.webp)
 
 - Folder stands in the head of each job and counts for all its images. It defaults to the references folder, for clips to `Shots`. A click into the field lists all folders; a new path is created.
-- File name stands above each image. The suggestion follows the name saved last in the project, with the next free number in the folder: `boat_night_v2.png` leads to `boat_night_v3.png`, `boat.png` to `boat_v2.png`. Additions after the number, as in `boat_night_v2_C3.png`, are left out. Before the first Save the field is empty.
+- File name stands above each image. The suggestion follows the name saved last in the project, with the next free number in the folder: `boat_night_v2.png` leads to `boat_night_v3.png`, `boat.png` to `boat_v2.png`. Additions after the number, as in `boat_night_v2_C3.png`, are left out. Before the first Save the field is empty. A name too long for the field shows its end.
 - A name typed by hand stays when the folder changes or another image is saved. An emptied field takes the suggestion again.
 - Save, or Enter in the field, moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused, and the field shows the next free one; nothing is overwritten.
 - Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. The JSON stays, the file in `_original/` until the image is removed for good ([Trash](#trash)).

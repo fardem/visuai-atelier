@@ -200,6 +200,21 @@ def test_without_a_saved_name_the_field_is_empty(page, film):
     expect(name_of(page, "r2")).to_have_value("lake_v2.png")
 
 
+def test_a_long_name_shows_its_end_until_it_is_edited(page, film):
+    film.app.state.db.set_setting(LAST_NAME, "boat_in_the_harbour_before_the_storm_17_Start_v1.png")
+    page.goto("/projects/Film/inbox")
+    field = name_of(page, "r1")
+    hidden = "(input) => [input.scrollLeft, input.scrollWidth - input.clientWidth - input.scrollLeft].map(Math.round)"
+    start, end = field.evaluate(hidden)
+    assert start > 20 and end == 0
+    field.focus()
+    field.press("Home")
+    assert field.evaluate(hidden)[0] == 0
+    field.press("Tab")
+    page.wait_for_function("(input) => input.scrollLeft > 20", arg=field.element_handle())
+    expect(name_of(page, "r2")).to_have_value("boat_in_the_harbour_before_the_storm_17_Start_v1.png")
+
+
 def test_a_taken_name_leads_to_the_next_free_one(page, film, problems):
     shutil.copyfile(film.project / "References" / "a.png", film.project / "References" / "pier_v3.png")
     page.goto("/projects/Film/inbox")
