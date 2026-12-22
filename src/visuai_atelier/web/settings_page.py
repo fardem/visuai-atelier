@@ -105,17 +105,18 @@ def service_cards(request: Request, shown: dict[str, dict[str, Any]]) -> list[di
     for key, connector in CONNECTORS.items():
         config = connector.load(state.db)
         form = {field: getattr(config, field) for field in connector.addresses}
+        errors = _field_errors(config.api_key, form)
         cards.append(service_state(request.app, key) | {
             "config": config,
             "active": config.has_key and is_active(state.db, key),
-            "broken": config.has_key and bool(_field_errors(config.api_key, form)),
+            "broken": config.has_key and bool(errors),
             "groups": service_groups(state.db, key),
             "notice": SERVICE_NOTICES.get(request.query_params.get(key)),
             "active_jobs": state.jobs.active_count(key),
             "form": form,
             "defaults": connector.addresses,
             "open": key in shown,
-            "errors": {},
+            "errors": errors,
             "test": None,
         } | shown.get(key, {}))
     return cards

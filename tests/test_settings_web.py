@@ -307,6 +307,8 @@ def test_an_unusable_stored_value_switches_off_only_its_service(settings, clock,
         block = service_block(page, "kie")
         assert "Key or address not valid" in block and "Change" in block and "/balance" not in block
         assert "not valid" not in service_block(page, "reapi")
+        assert re.findall(r'id="kie-(\w+)-error"', setup_dialog(page, "kie")) == [setting.removeprefix("kie.")]
+        assert "-error" not in setup_dialog(page, "reapi") and open_dialogs(page) == []
         response = client.post("/settings/services/kie", data={"api_key": "good-key-1234", **KIE_FORM})
         assert response.status_code == 200 and "Saved" in response.text
         assert "not valid" not in service_block(response.text, "kie")
@@ -319,7 +321,9 @@ def test_an_unusable_stored_mcp_address_switches_reapi_off(settings, clock):
     db.set_setting("reapi.mcp_url", "https://api\u200b.reapi.ai/api/mcp")
     with signed_in(create_app(settings, clock)) as client:
         assert client.app.state.jobs.clients["reapi"] is None
-        assert "Key or address not valid" in service_block(client.get("/settings").text, "reapi")
+        page = client.get("/settings").text
+        assert "Key or address not valid" in service_block(page, "reapi")
+        assert re.search(r'name="mcp_url" [^>]* aria-invalid="true"[^>]* autofocus', setup_dialog(page, "reapi"))
 
 
 def test_an_unusable_stored_key_is_named_until_it_is_replaced_or_removed(settings, clock):
