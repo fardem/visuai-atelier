@@ -5,6 +5,7 @@ from pathlib import Path
 
 import av
 import pytest
+from av.stream import Disposition
 from av.video.reformatter import Colorspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -106,14 +107,19 @@ def anon(settings: Settings, clock: FakeClock):
 
 
 def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, fps: int = 24, codec: str = "libx264",
-              audio_seconds: float = 0, container: str = "mp4") -> Path:
-    """A clip whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40)."""
+              audio_seconds: float = 0, container: str = "mp4", cover: bool = False) -> Path:
+    """A clip whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40). `cover` attaches a
+    white picture of 64 x 36 pixels as a second video stream."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with av.open(str(path), "w", format=container) as out:
         stream = out.add_stream(codec, rate=fps, options={"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"}))
         stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
         stream.codec_context.colorspace = 1
         sound = out.add_stream("aac", rate=44100) if audio_seconds else None
+        if cover:
+            picture = out.add_stream("mjpeg", rate=1)
+            picture.width, picture.height, picture.pix_fmt = 64, 36, "yuvj420p"
+            picture.disposition = Disposition.attached_pic
         for number in range(frames):
             grey = min(20 + 10 * number, 250)
             image = Image.new("RGB", size, (grey, grey, grey) if number else (200, 40, 40))
@@ -129,6 +135,10 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
                 silence.sample_rate, silence.pts = 44100, number * 1024
                 out.mux(sound.encode(silence))
             out.mux(sound.encode(None))
+        if cover:
+            white = av.VideoFrame.from_image(Image.new("RGB", (64, 36), "white")).reformat(format="yuvj420p")
+            out.mux(picture.encode(white))
+            out.mux(picture.encode(None))
     return path
 
 
