@@ -77,12 +77,22 @@ class TaskState:
     error: ServiceError | None = None
 
 
+def _require_public(request: httpx.Request) -> None:
+    try:
+        validate_service_url(str(request.url))
+    except UserError:
+        raise ServiceError(http_status=200, message="download refused, no public https address: "
+                                                    f"{request.url.scheme}://{request.url.host}") from None
+
+
 class FileDownloader:
     """Fetches result files with a client of its own: the API key never goes to the file host."""
 
     def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], None] = time.sleep,
                  ) -> None:
-        self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True)
+        # The hook runs before each request, so also before each redirect is followed.
+        self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True,
+                                   event_hooks={"request": [_require_public]})
         self._sleep = sleep
 
     def close(self) -> None:
@@ -93,6 +103,7 @@ class FileDownloader:
 
         A failed download leaves nothing behind. Reading is free, so retrying is safe.
         """
+        url = re.sub(r"^http:", "https:", url)  # refused as http, and the result is paid already
         error: ServiceError | None = None
         for attempt in range(GET_ATTEMPTS):
             if attempt:

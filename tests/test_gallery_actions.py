@@ -113,7 +113,7 @@ def test_upload_into_subfolder(web):
     assert response.status_code == 303
     assert "done=upload" in response.headers["location"] and "count=2" in response.headers["location"]
     assert listing(web.project / "References" / "Faces") == ["F1 face.png", "F2.png"]
-    assert "Images uploaded: 2." in web.client.get(response.headers["location"]).text
+    assert "Files uploaded: 2." in web.client.get(response.headers["location"]).text
 
 
 def test_upload_never_overwrites(web):
@@ -167,7 +167,7 @@ def test_upload_not_image_keeps_nothing(web):
     files = [("files", ("ok.png", png_bytes(), "image/png")), ("files", ("evil.png", b"<script>", "image/png"))]
     response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
     assert response.status_code == 400
-    assert "evil.png is not a PNG, JPEG or WebP image." in response.text
+    assert "evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
     assert listing(web.project / "Images") == []
 
 

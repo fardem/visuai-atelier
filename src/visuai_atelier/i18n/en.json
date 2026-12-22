@@ -175,10 +175,10 @@
   "files.create_folder": "Create",
   "files.upload": "Upload",
   "files.download": "Download",
-  "files.drop_hint": "Drop the images to upload them into this folder. Existing files are never overwritten.",
+  "files.drop_hint": "Drop the files to upload them into this folder. Existing files are never overwritten.",
   "files.inbox_hint": "New results are saved or discarded on the Inbox page.",
   "files.done.folder": "Folder {name} created.",
-  "files.done.upload": "Images uploaded: {count}.",
+  "files.done.upload": "Files uploaded: {count}.",
   "error.folder_exists": "{name} already exists here.",
   "error.folder_readonly": "The Inbox cannot be changed in the gallery. Use the Inbox page.",
   "files.select_all": "Select all",
@@ -552,5 +552,6 @@
   "entry.all_projects": "All projects",
   "entry.one_project": "Only {project}",
   "entry.overwrite": "Overwrite",
-  "entry.reload": "Reload"
+  "entry.reload": "Reload",
+  "error.upload_not_media": "{name} is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)."
 }

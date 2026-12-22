@@ -1,12 +1,16 @@
-"""Image uploads: size checked before reading, content checked, all or nothing."""
+"""Uploads: size checked before reading, content checked, all or nothing."""
 
+import shutil
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
+from ..clips import ClipCache, clip_extension
 from ..errors import UserError
 from ..imaging import image_extension
 from ..projects import InvalidName, validate_name
@@ -37,29 +41,45 @@ def length_refusal(request: Request, limit: int) -> tuple[int, UserError] | None
     return None
 
 
-async def stage_uploads(request: Request, folder: Path, limit: int) -> list[tuple[Path, str, str]]:
+def media_extension(clips: ClipCache, path: Path) -> str:
+    """Extension of an image, MP4 or MOV by its content; ValueError for anything else."""
+    with path.open("rb") as file:
+        is_clip = file.read(8)[4:] == b"ftyp"
+    if not is_clip:
+        return image_extension(path)
+    facts = clips.facts(path)
+    if facts is None or not facts.duration:  # HEIC and AVIF photos use the same container and have no length
+        raise ValueError(f"not a readable video: {path.name}")
+    return clip_extension(path)
+
+
+def _store(source: BinaryIO, target: Path) -> None:
+    with target.open("wb") as out:
+        shutil.copyfileobj(source, out, UPLOAD_CHUNK)
+
+
+async def stage_uploads(request: Request, folder: Path, limit: int,
+                        extension_of: Callable[[Path], str] = image_extension,
+                        refusal: str = "error.upload_not_image") -> list[tuple[Path, str, str]]:
     """Write all uploaded files to hidden temp files and check them; UserError leaves nothing behind.
 
+    `extension_of` checks the content and raises ValueError, `refusal` is the message then.
     Returns (temp file, original filename, extension) per file.
     """
     staged: list[tuple[Path, str, str]] = []
     try:
         uploads = [item for item in (await request.form()).getlist("files") if isinstance(item, UploadFile)]
-        total = 0
+        if sum(upload.size or 0 for upload in uploads) > limit:
+            raise _too_large(limit)
         for upload in uploads:
             filename = upload.filename or ""
             temp = folder / f".upload-{uuid.uuid4().hex}.partial"
             staged.append((temp, filename, ""))
-            with temp.open("wb") as out:
-                while chunk := await upload.read(UPLOAD_CHUNK):
-                    total += len(chunk)
-                    if total > limit:
-                        raise _too_large(limit)
-                    out.write(chunk)
+            await run_in_threadpool(_store, upload.file, temp)
             try:
-                extension = await run_in_threadpool(image_extension, temp)
+                extension = await run_in_threadpool(extension_of, temp)
             except ValueError as exc:
-                raise UserError(str(exc), "error.upload_not_image", name=filename) from exc
+                raise UserError(str(exc), refusal, name=filename) from exc
             staged[-1] = (temp, filename, extension)
         if not staged:
             raise UserError("no files", "error.upload_none")

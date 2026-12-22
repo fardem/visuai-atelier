@@ -245,6 +245,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         trash_folder=settings.folder_trash,
         trash_count=count_trash(db, name),
         trash_days=settings.trash_days,
+        upload_max_mb=settings.upload_max_mb,
         notice=_notice(request) if error is None else None,
         error=error,
     )
