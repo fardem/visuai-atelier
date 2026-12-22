@@ -110,7 +110,7 @@ The actions depend on the page:
 
 - Gallery, Library, job page: Use as reference; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
 - Rename (pencil next to the name): for images in the folders of the gallery, not in the Inbox or the Trash. The extension stays.
-- Inbox: the same actions without Delete, plus the Keep form and Discard in the details. After Keep or Discard the next image opens.
+- Inbox: the same actions without Delete, plus File name, Folder, Save and Discard in the details. Folder and File name are the ones of the Inbox page. After Save or Discard the next image opens.
 - Trash: no Use as reference, no Repeat with these settings and no Delete.
 
 ### Projects
@@ -127,8 +127,10 @@ The actions depend on the page:
 
 ![Inbox page](docs/screenshots/inbox.webp)
 
-- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to the references folder, for clips to `Shots`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
-- Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
+- Folder stands in the head of each job and counts for all its images. It defaults to the references folder, for clips to `Shots`. A click into the field lists all folders; a new path is created.
+- File name stands above each image. The suggestion follows the name saved last in the project, with the next free number in the folder: `boat_night_v2.png` leads to `boat_night_v3.png`, `boat.png` to `boat_v2.png`. Additions after the number, as in `boat_night_v2_C3.png`, are left out. Before the first Save the field is empty.
+- A name typed by hand stays when the folder changes or another image is saved. An emptied field takes the suggestion again.
+- Save, or Enter in the field, moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused, and the field shows the next free one; nothing is overwritten.
 - Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
 
 ### Gallery and files
@@ -191,7 +193,7 @@ The page has three groups: Connection and account, Folders, Public links and ser
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
-- Folder order: the order of the top folders in the gallery, on Generate, in Move to and in Keep, for every project. A folder moves by dragging or with ↑ and ↓. Subfolders stand below their folder by name. Ticked folders appear in the Library; none ticked: all.
+- Folder order: the order of the top folders in the gallery, on Generate, in Move to and in the Inbox, for every project. A folder moves by dragging or with ↑ and ↓. Subfolders stand below their folder by name. Ticked folders appear in the Library; none ticked: all.
 - Server: the values from `.env`, read-only. Changes apply after a restart.
 - Test public link: see [First test](#first-test).
 - Recent public access: the newest 10 requests to `/webtemp`. Show all lists the last 50.

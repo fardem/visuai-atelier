@@ -88,7 +88,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
 - Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
 - Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
-- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Behalten. Unterordner stehen nach Namen.
+- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen.
 
 ## 5. Ablauf in der Oberfläche
 
@@ -102,7 +102,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 5. Der Preis wird angezeigt, dann „Generieren“.
 6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau.
 7. Pro Ergebnis gibt es drei Möglichkeiten:
-   - **Speichern:** benennen (Vorschlag nach Namensschema), Zielordner wählen, speichern.
+   - **Speichern:** benennen (Vorschlag nach dem zuletzt gespeicherten Namen), Zielordner wählen, speichern.
    - **Verwerfen.**
    - **Als Referenz übernehmen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
 8. Freigeben: Die Datei bekommt `_APPROVED` im Namen, wird schreibgeschützt und nie überschrieben. Eine neue Version bekommt eine neue Nummer.
@@ -493,9 +493,9 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ## 10. Dateinamen
 
-- Namensschema mit Platzhaltern, z. B. `{id}_v{n}` → `F1-K1_v2.png`. Freigegeben: `F1-K1_v2_APPROVED.png`.
-- ID-Schema aus der Drehbuch-Vorlage: F = Figur, F1-K1 = Outfit, R = Raum mit Blickrichtung -A/-B, O = Ort außen, G = Gegenstand, S = Sequenz.
-- Die App schlägt die nächste freie Versionsnummer vor und verhindert Überschreiben.
+- Der Vorschlag folgt dem zuletzt gespeicherten Namen des Projekts: `boat_night_v2.png` → `boat_night_v3.png`, mit der nächsten freien Nummer im gewählten Ordner. Freigegeben: `boat_night_v2_APPROVED.png`.
+- Was hinter der Nummer steht, zählt als vergeben und wird nicht übernommen.
+- Überschrieben wird nie. Ist ein Name vergeben, trägt die App den nächsten freien ein.
 
 ## 11. Kosten und Kontrolle
 
@@ -653,7 +653,7 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 
 Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Modelle, Längen und Grenzen stehen in der README unter „Video models“.
 
-- Ergebnisse landen in `Inbox/`. Beim Behalten ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
+- Ergebnisse landen in `Inbox/`. Beim Speichern ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
 - Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080p.
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
