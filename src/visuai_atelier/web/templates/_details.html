@@ -3,7 +3,7 @@
 <div class="details">
   {% if keep %}
   <div class="details-inbox">
-    {% with result_id=info.result_id, folders_list='details-folders', discard_form='details-discard' %}{% include "_keep_form.html" %}{% endwith %}
+    {% with result_id=info.result_id %}{% include "_keep_form.html" %}{% endwith %}
     <form id="details-discard" method="post" action="/results/{{ info.result_id }}/discard" hx-post="/results/{{ info.result_id }}/discard" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ info.result_id }}"></form>
     <datalist id="details-folders">{% for folder in keep.folders %}<option value="{{ folder }}">{% endfor %}</datalist>
   </div>

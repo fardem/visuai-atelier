@@ -693,7 +693,7 @@ def test_job_results_open_the_lightbox(web):
         assert f'data-details="/projects/Film/details?path={inbox}&amp;from=job"' in link
         assert f'data-delete="/results/{result["id"]}/discard"' in link
         assert 'data-restore="/projects/Film/trash/restore"' in link
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     link = lightbox_link(web.client.get(f"/jobs/{job_id}").text, job_id)
     assert 'data-src="/files/Film/Images/F1_v1.png"' in link
     assert 'data-delete="/projects/Film/images/delete"' in link
@@ -717,28 +717,37 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    (web.project / "References" / "F1_v1.png").write_bytes(png_bytes())
-    web.app.state.db.set_setting("ui.last_asset_id", "F1")
-    page = web.client.get("/projects/Film/inbox").text
-    assert 'name="asset_id" value="F1"' in page
-    assert 'name="filename" value="F1_v2.png"' in page
+    assert 'name="filename" value="" title="" placeholder="name_v1.png"' in web.client.get("/projects/Film/inbox").text
+    (web.project / "References" / "boat_v1.png").write_bytes(png_bytes())
+    web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
+    assert 'name="filename" value="boat_v2.png" title="boat_v2.png"' in web.client.get("/projects/Film/inbox").text
 
 
 def test_suggest_endpoint(web):
-    (web.project / "Images" / "F1-K1_v1.png").write_bytes(png_bytes())
-    response = web.client.get("/projects/Film/suggest", params={"asset_id": "F1-K1", "target": "Images"})
-    assert 'value="F1-K1_v2.png"' in response.text
-    bad = web.client.get("/projects/Film/suggest", params={"asset_id": "a/b", "target": "Images"})
-    assert bad.status_code == 200 and 'value=""' in bad.text
+    def name(**params) -> str:
+        response = web.client.get("/projects/Film/suggest", params=params)
+        assert response.status_code == 200 and list(response.json()) == ["name"]
+        return response.json()["name"]
+
+    assert name(target="Images") == ""
+    (web.project / "Images" / "boat_v1.png").write_bytes(png_bytes())
+    (web.project / "Images" / "pier_v4.png").write_bytes(png_bytes())
+    web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
+    assert name(target="Images") == "boat_v2.png"
+    assert name(target="Shots", extension="mp4") == "boat_v1.mp4"
+    assert name(target="Images", like="pier_v4.png") == "pier_v5.png"
+    assert name(target="Images", extension="exe") == "boat_v2.png"
+    assert name(target="../Other") == ""
+    assert web.client.get("/projects/Nope/suggest", params={"target": "Images"}).status_code == 404
 
 
 def test_save_route_moves_file(web):
     result = completed_result(web)
     response = web.client.post(f"/results/{result['id']}/save",
-                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
+                               data={"target": "Images", "filename": "F1_v1.png"}, follow_redirects=False)
     assert response.status_code == 303
     assert (web.project / "Images" / "F1_v1.png").is_file()
-    assert web.app.state.db.get_setting("ui.last_asset_id") == "F1"
+    assert web.app.state.db.get_setting("ui.last_name.Film") == "F1_v1.png"
     assert result["inbox_path"] not in web.client.get("/projects/Film/inbox").text
 
 
@@ -766,7 +775,7 @@ def test_download_label_translated(web, lang, label):
 
 def test_job_status_page_hides_moved_results(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     create_project(web.settings, "Other")
     assert "Images/F1_v1.png" in web.client.get(f"/jobs/{result['job_id']}/status").text
     response = web.client.post("/projects/Film/gallery/move", follow_redirects=False, data={
@@ -778,7 +787,7 @@ def test_job_status_page_hides_moved_results(web):
 
 def test_job_status_page_hides_deleted_results(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     response = web.client.post("/projects/Film/gallery/delete", follow_redirects=False,
                                data={"path": "Images", "names": ["F1_v1.png"]})
     assert response.status_code == 303
@@ -787,7 +796,7 @@ def test_job_status_page_hides_deleted_results(web):
 
 def test_job_status_page_shows_result_again_after_moving_back(web):
     result = completed_result(web)
-    web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     create_project(web.settings, "Other")
     for source, target in (("Film", "Other"), ("Other", "Film")):
         web.client.post(f"/projects/{source}/gallery/move", data={
@@ -803,7 +812,7 @@ def test_save_file_system_error_is_explained(web, monkeypatch):
 
     monkeypatch.setattr("visuai_atelier.web.inbox.save_result", refused)
     response = web.client.post(f"/results/{result['id']}/save",
-                               data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+                               data={"target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 500
     assert "The file system refused the change" in response.text
 
@@ -821,14 +830,14 @@ def test_reference_upload_without_length_has_its_own_message(web):
 def test_save_route_existing_name_shows_error(web):
     result = completed_result(web)
     (web.project / "Images" / "F1_v1.png").write_bytes(b"keep")
-    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "Images", "filename": "F1_v1.png"})
+    response = web.client.post(f"/results/{result['id']}/save", data={"target": "Images", "filename": "F1_v1.png"})
     assert response.status_code == 409
     assert (web.project / "Images" / "F1_v1.png").read_bytes() == b"keep"
 
 
 def test_save_route_invalid_target(web):
     result = completed_result(web)
-    response = web.client.post(f"/results/{result['id']}/save", data={"asset_id": "F1", "target": "../x", "filename": "F1_v1.png"})
+    response = web.client.post(f"/results/{result['id']}/save", data={"target": "../x", "filename": "F1_v1.png"})
     assert response.status_code == 400
 
 

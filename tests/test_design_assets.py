@@ -85,8 +85,7 @@ def test_favicon_ico_is_public(anon):
     assert r.status_code == 200 and r.content[:4] == b"\x00\x00\x01\x00"
 
 
-def test_every_tile_lifts_on_hover_except_while_its_keep_panel_is_open():
+def test_every_tile_lifts_on_hover():
     css = APP_CSS.read_text("utf-8")
     assert re.search(r"\.tile:hover \{[^}]*transform: translateY\(-2px\)", css)
-    assert re.findall(r"(\.tile:has\([^{]*\)):hover \{\s*transform: none;", css) == [".tile:has(details[open])"]
     assert re.search(r"prefers-reduced-motion: reduce\) \{.*\.tile:hover,.*transform: none", css, re.S)

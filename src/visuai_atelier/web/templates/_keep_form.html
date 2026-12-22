@@ -1,24 +1,14 @@
-{# Needs result_id, keep (inbox.SaveForm), folders_list (id of a datalist; ui.js shows it as the folder list) and discard_form (id of a discard form, or ""). #}
-<form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ result_id }}">
-  <input type="hidden" name="extension" value="{{ keep.extension }}">
-  <div class="keep-row">
-    <label class="keep-id">{{ t('inbox.asset_id') }}
-      <input name="asset_id" value="{{ keep.asset_id }}" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" autocomplete="off" spellcheck="false"
-             hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
-             hx-trigger="input changed delay:300ms, keep:refresh" hx-target="next .filename" hx-swap="innerHTML">
-    </label>
-    <div class="keep-target">
-      <label for="{{ folders_list }}-{{ result_id }}">{{ t('inbox.target') }}</label>
-      <input id="{{ folders_list }}-{{ result_id }}" name="target" value="{{ keep.target }}" data-combobox="{{ folders_list }}" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" spellcheck="false"
-             hx-get="/projects/{{ project | urlencode }}/suggest" hx-include="closest form"
-             hx-trigger="input changed delay:300ms" hx-target="next .filename" hx-swap="innerHTML">
-    </div>
-  </div>
+{# Needs result_id and keep (inbox.SaveForm). #}
+<form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" hx-disabled-elt="find button[type='submit']" data-inbox-done data-result="{{ result_id }}">
   <label>{{ t('inbox.filename') }}
-    <span class="filename">{% with filename=keep.filename %}{% include "_filename.html" %}{% endwith %}</span>
+    <input name="filename" value="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example', extension=keep.extension) }}" required autocomplete="off" spellcheck="false">
   </label>
-  <div class="keep-buttons">
+  <div class="keep-row">
+    <div class="keep-folder">
+      <label for="details-folder">{{ t('inbox.target') }}</label>
+      <span class="combo"><input id="details-folder" name="target" value="{{ keep.target }}" data-combobox="details-folders" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" spellcheck="false"></span>
+    </div>
     <button type="submit" class="btn btn-primary">{{ t('inbox.save') }}</button>
-    {% if discard_form %}<button type="submit" class="btn btn-danger" form="{{ discard_form }}">{{ t('inbox.discard') }}</button>{% endif %}
+    <button type="submit" class="btn btn-danger" form="details-discard">{{ t('inbox.discard') }}</button>
   </div>
 </form>

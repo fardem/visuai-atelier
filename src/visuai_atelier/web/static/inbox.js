@@ -1,5 +1,6 @@
-// Inbox: Keep and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
+// Inbox: Save and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
 // and show the next image in the lightbox; the selection bar (#discard-form) discards the ticked results.
+// The folder stands in the head of a job, the file name at each image; the lightbox shows and changes the same two.
 (function () {
   "use strict";
 
@@ -8,7 +9,7 @@
   if (!inbox || !bar) {
     return;
   }
-  var lastAssetId = null; // the ID of the last Keep since the page loaded
+  var details = document.getElementById("lightbox-details");
 
   function each(list, action) {
     Array.prototype.forEach.call(list, action);
@@ -18,12 +19,15 @@
     return !!element && element.nodeType === 1 && element.hasAttribute("data-inbox-done");
   }
 
+  function isSaveForm(element) {
+    return isInboxForm(element) && element.matches(".tile-save, .keep-form");
+  }
+
   /* ---- Tiles ---- */
 
-  function tileFor(resultId) {
-    return Array.prototype.filter.call(inbox.querySelectorAll(".tile[data-result]"), function (tile) {
-      return tile.getAttribute("data-result") === resultId;
-    })[0] || null;
+  // The tile of a form's result.
+  function tileOf(form) {
+    return inbox.querySelector('.tile[data-result="' + form.getAttribute("data-result") + '"]');
   }
 
   // A job without tiles loses its group; without any group the page says that the inbox is empty.
@@ -62,7 +66,7 @@
   // (this listener runs before the one of lightbox.js on the document).
   inbox.addEventListener("click", function (event) {
     var tile = event.target.closest(".tile");
-    if (bar.hidden || !tile || event.target.closest(".tile-tools, .tile-foot, input")) {
+    if (bar.hidden || !tile || event.target.closest(".tile-tools, .tile-save, input")) {
       return;
     }
     event.preventDefault();
@@ -80,26 +84,221 @@
 
   showSelection(); // the browser may have kept ticks on Back
 
-  /* ---- Keep and Discard ---- */
+  /* ---- Folder and file name ---- */
 
-  // Not event.detail.successful: the htmx-config of base.html counts 400 and 409 as success.
-  document.addEventListener("htmx:afterRequest", function (event) {
-    var form = event.detail.elt;
-    var status = event.detail.xhr ? event.detail.xhr.status : 0;
-    if (!isInboxForm(form) || status < 200 || status > 299) {
+  var TYPING_MS = 300; // pause after the last character of a folder
+  var timer = 0;
+  var asking = null; // the running requests for the names of all tiles
+
+  function folderField(tile) {
+    return tile.closest(".inbox-group").querySelector(".inbox-folder input");
+  }
+
+  function nameField(tile) {
+    return tile.querySelector(".tile-save").elements.filename;
+  }
+
+  // defaultValue holds the suggestion, so a name typed by hand differs from it.
+  function isSuggested(field) {
+    return field.value === field.defaultValue;
+  }
+
+  function setName(field, name) {
+    field.value = field.title = name;
+  }
+
+  function suggestUrl(tile) {
+    return inbox.getAttribute("data-suggest") + "?" + new URLSearchParams({
+      target: folderField(tile).value.trim(),
+      extension: tile.querySelector(".tile-save").getAttribute("data-extension"),
+    });
+  }
+
+  // The name that the server suggests, "" for none and after a failed request: the fields then stay as they are.
+  function ask(url) {
+    return fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" }).then(function (response) {
+      return response.ok ? response.json() : {};
+    }).then(function (answer) {
+      return answer.name || "";
+    }).catch(function () {
+      return "";
+    });
+  }
+
+  // The next free number of `name` in the folder of the tile.
+  function askLike(tile, name) {
+    return ask(suggestUrl(tile) + "&like=" + encodeURIComponent(name));
+  }
+
+  // One request per folder and extension; a newer call replaces a running one, so no late answer changes a field.
+  function suggestNames() {
+    clearTimeout(timer);
+    timer = 0;
+    var names = {}; // by URL
+    each(inbox.querySelectorAll(".tile"), function (tile) {
+      if (folderField(tile).value.trim()) {
+        names[suggestUrl(tile)] = "";
+      }
+    });
+    var round = Promise.all(Object.keys(names).map(function (url) {
+      return ask(url).then(function (name) {
+        names[url] = name;
+      });
+    })).then(function () {
+      if (asking !== round) {
+        return;
+      }
+      asking = null;
+      each(inbox.querySelectorAll(".tile"), function (tile) {
+        var field = nameField(tile);
+        var name = names[suggestUrl(tile)];
+        if (name && isSuggested(field)) {
+          setName(field, name);
+        }
+        field.defaultValue = name || field.defaultValue;
+      });
+      fillLightbox();
+    });
+    asking = round;
+  }
+
+  // What stands at the tile goes into the form of the lightbox; the input listener below writes changes back.
+  function fillLightbox() {
+    var form = details.querySelector(".keep-form");
+    var tile = form && tileOf(form);
+    if (tile) {
+      form.elements.target.value = folderField(tile).value;
+      form.elements.filename.defaultValue = nameField(tile).defaultValue;
+      form.elements.filename.value = nameField(tile).value;
+    }
+  }
+
+  details.addEventListener("htmx:afterSwap", fillLightbox);
+
+  document.addEventListener("input", function (event) {
+    var field = event.target;
+    var form = field.closest(".keep-form");
+    if (form) {
+      var tile = tileOf(form);
+      if (!tile) {
+        return;
+      }
+      var own = field.name === "target" ? folderField(tile) : nameField(tile);
+      own.value = field.value;
+      field = own;
+    }
+    if (field.closest(".inbox-folder")) {
+      clearTimeout(timer);
+      timer = setTimeout(suggestNames, TYPING_MS);
+    } else if (field.closest(".tile-save")) {
+      field.title = field.value;
+    }
+  });
+
+  // An emptied name takes the suggestion again.
+  document.addEventListener("focusout", function (event) {
+    var field = event.target;
+    if (field.name === "filename" && !field.value.trim()) {
+      field.value = field.defaultValue;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+
+  /* ---- Save and Discard ---- */
+
+  var saves = 0; // running ones
+  var waiting = []; // forms with a suggested name that another Save may take first
+  var checked = false; // the name of the form being sent has just been checked
+
+  function lock(form, locked) {
+    form.querySelector('button[type="submit"]').disabled = locked;
+  }
+
+  // One after the other: each asks for the next free number of its name when the Save before it is done.
+  function saveWaiting() {
+    if (saves || !waiting.length) {
       return;
     }
-    var assetId = form.elements.asset_id;
-    if (assetId && assetId.value && assetId.validity.valid) {
-      lastAssetId = assetId.value.trim();
+    var form = waiting.shift();
+    var tile = tileOf(form);
+    if (!tile) {
+      saveWaiting();
+      return;
     }
-    var tile = tileFor(form.getAttribute("data-result"));
-    if (tile) {
+    saves += 1;
+    askLike(tile, nameField(tile).value).then(function (name) {
+      saves -= 1;
+      if (name) {
+        setName(nameField(tile), name);
+        fillLightbox();
+      }
+      lock(form, false);
+      checked = true;
+      (form.isConnected ? form : tile.querySelector(".tile-save")).requestSubmit(); // the lightbox may show another image
+      checked = false;
+      saveWaiting();
+    });
+  }
+
+  // Capture phase: before htmx reads the form.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    var tile = isSaveForm(form) ? tileOf(form) : null;
+    if (!tile) {
+      return;
+    }
+    var ready = folderField(tile).reportValidity();
+    form.elements.target.value = folderField(tile).value;
+    if (ready && !checked && isSuggested(nameField(tile)) && (saves || asking || timer)) {
+      ready = false;
+      lock(form, true);
+      waiting.push(form);
+      saveWaiting();
+    }
+    if (!ready) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  // Not event.detail.successful: the htmx-config of base.html counts 400 and 409 as success.
+  function finish(event) {
+    var form = event.target;
+    var tile = tileOf(form);
+    var status = event.detail.xhr.status;
+    var done = status >= 200 && status <= 299;
+    if (done && tile) {
       tile.remove();
       tidy();
     }
-    if (form.closest("#lightbox")) {
+    if (isSaveForm(form)) {
+      saves -= 1;
+      if (status === 409 && tile) {
+        renumber(tile, event.detail.requestConfig.formData.get("filename"));
+      }
+      suggestNames();
+      saveWaiting();
+    }
+    if (done && form.closest("#lightbox")) {
       document.dispatchEvent(new CustomEvent("lightbox:next"));
+    }
+  }
+
+  function renumber(tile, taken) {
+    askLike(tile, taken).then(function (name) {
+      if (name && nameField(tile).value === taken) {
+        setName(nameField(tile), name);
+        fillLightbox();
+      }
+    });
+  }
+
+  // finish listens on the form itself: when the lightbox has moved on, its form is out of the document.
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    var form = event.detail.elt;
+    if (isInboxForm(form)) {
+      saves += isSaveForm(form) ? 1 : 0;
+      form.addEventListener("htmx:afterRequest", finish, { once: true });
     }
   });
 
@@ -109,52 +308,6 @@
     if (isInboxForm(event.detail.requestConfig.elt) && event.detail.xhr.status === 500) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
-    }
-  });
-
-  /* ---- Keep panel of a tile ---- */
-
-  function closeKeep(except) {
-    each(inbox.querySelectorAll("details.keep[open]"), function (keep) {
-      if (keep !== except) {
-        keep.open = false;
-      }
-    });
-  }
-
-  // The form was filled when the page loaded: after a Keep it takes over that ID and asks for a new name,
-  // unless something was typed into it. Capture phase: toggle does not bubble.
-  inbox.addEventListener("toggle", function (event) {
-    var keep = event.target;
-    if (!keep.matches || !keep.matches("details.keep") || !keep.open) {
-      return;
-    }
-    closeKeep(keep); // only one open, also where <details name> is not known
-    var form = keep.querySelector("form");
-    var assetId = form.elements.asset_id;
-    if (lastAssetId !== null && window.htmx) {
-      if (assetId.value === assetId.defaultValue) {
-        assetId.defaultValue = assetId.value = lastAssetId;
-      }
-      if (form.elements.filename.value === form.elements.filename.defaultValue) {
-        window.htmx.trigger(assetId, "keep:refresh");
-      }
-    }
-    assetId.focus({ preventScroll: true });
-    keep.querySelector(".keep-panel").scrollIntoView({ block: "nearest" });
-  }, true);
-
-  inbox.addEventListener("keydown", function (event) {
-    var keep = event.key === "Escape" ? event.target.closest("details.keep[open]") : null;
-    if (keep) {
-      keep.open = false;
-      keep.querySelector("summary").focus();
-    }
-  });
-
-  document.addEventListener("click", function (event) {
-    if (!event.target.closest || !event.target.closest("details.keep")) {
-      closeKeep(null);
     }
   });
 })();

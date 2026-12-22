@@ -220,17 +220,12 @@
   var combo = null; // the open list: { field, panel, active }
   var choosing = false;
 
-  // Removed after this event: other click handlers (inbox.js) still find the clicked entry inside its form.
   function closeCombo() {
     if (combo) {
-      var panel = combo.panel;
       combo.field.setAttribute("aria-expanded", "false");
       combo.field.removeAttribute("aria-controls");
       combo.field.removeAttribute("aria-activedescendant");
-      panel.hidden = true;
-      setTimeout(function () {
-        panel.remove();
-      }, 0);
+      combo.panel.remove();
       combo = null;
     }
   }
@@ -271,7 +266,7 @@
     field.setAttribute("aria-expanded", String(!combo.panel.hidden));
   }
 
-  // The input event lets htmx ask for a new file name.
+  // The input event lets inbox.js ask for a new file name.
   function chooseEntry(value) {
     var field = combo.field;
     closeCombo();
@@ -327,7 +322,7 @@
     }
   });
 
-  // Capture phase: Esc closes only the list, not the Keep panel (inbox.js) or the lightbox.
+  // Capture phase: Esc closes only the list, not the lightbox.
   document.addEventListener("keydown", function (event) {
     var field = event.target;
     if (!field.matches || !field.matches("input[data-combobox]")) {
