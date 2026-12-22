@@ -103,7 +103,8 @@ def test_model_fields_correct_stale_values(web):
     assert checked(page, "tier") == "360p" and 'value="15" min="1" max="15"' in page
     assert '<input type="hidden" name="inputs" value="frames">' in page
     rules = json.loads(re.search(r'data-rules="([^"]*)"', page)[1].replace("&#34;", '"'))
-    assert rules == {"lengths": [[1, 15, 1], [1, 15, 1], [5, 8, 3]], "aspect": [True, False], "hevc": []}
+    assert rules == {"lengths": [[1, 15, 1], [1, 15, 1], [5, 8, 3]], "aspect": [True, False], "hevc": [],
+                     "blocked": [[], [], []]}
 
 
 def test_input_kinds(web):

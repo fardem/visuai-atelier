@@ -76,8 +76,10 @@ def test_every_registry_has_the_same_services_in_the_same_order():
     assert [list(registry) for registry in (CONNECTORS, ADAPTERS_BY_SERVICE, FINDINGS)] == [list(SERVICES)] * 3
 
 
-def test_first_start_uses_reapi_everywhere(both):
-    assert set(group_services(both.db).values()) == {"reapi"} and len(group_services(both.db)) == len(GROUPS)
+def test_first_start_uses_reapi_and_the_preselected_services(both):
+    services = group_services(both.db)
+    assert len(services) == len(GROUPS)
+    assert {key for key, service in services.items() if service != "reapi"} == {"vidu", "grok"}
     page = both.client.get("/projects/Film/generate").text
     assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
 
@@ -299,11 +301,12 @@ def test_running_job_blocks_only_its_own_service(both):
 def test_choice_card_shows_every_group_at_each_service(both):
     choose(both, seedream="kie", wan="kie")
     card = choice_card(both)
-    assert card.count('type="radio"') == 2 * len(GROUPS) and "<select" not in card
+    # kie.ai has no model of Muse Image
+    assert card.count('type="radio"') == 2 * len(GROUPS) - 1 and "<select" not in card
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
-    assert {key for key, service in services.items() if service == "kie"} == {"seedream", "wan"}
-    assert re.search(r'data-count-of="reapi">12<', card) and re.search(r'data-count-of="kie">2<', card)
+    assert {key for key, service in services.items() if service == "kie"} == {"seedream", "wan", "vidu", "grok"}
+    assert re.search(r'data-count-of="reapi">14<', card) and re.search(r'data-count-of="kie">4<', card)
     assert "Default" not in card and "no key or off" not in card
 
 
@@ -317,11 +320,10 @@ def test_choice_changes_only_what_it_names(both):
 def test_settings_from_before_the_cards_change_keep_their_effect(both):
     both.db.set_setting(DEFAULT_SETTING, "kie")
     both.db.set_setting(GROUPS_SETTING, {"gpt-image": "reapi", "wan": "gone"})
-    services = group_services(both.db)
-    assert services.pop("gpt-image") == "reapi" and set(services.values()) == {"kie"}
+    at_reapi = {"gpt-image", "muse-image", "muse-video"}  # the Muse groups are preselected there
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi
     choose(both, veo="reapi")
-    services = group_services(both.db)
-    assert [key for key, service in services.items() if service == "reapi"] == ["gpt-image", "veo"]
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi | {"veo"}
 
 
 def test_a_new_group_starts_at_its_preselected_service(both, monkeypatch):
@@ -341,7 +343,7 @@ def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeyp
     monkeypatch.setitem(PRESELECTED, "seedream", "kie")
     assert services_by_group()["seedream"] == ["reapi"] and services_by_group()["veo"] == ["reapi", "kie"]
     choose(both, "kie")
-    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream"}
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream", "muse-image"}
     assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi"]
 
 

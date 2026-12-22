@@ -6,7 +6,7 @@ from ..errors import UserError
 from ..jobs import JobRequest
 from ..models import get_adapter, services_with
 from ..models.catalog import DEFAULT_VIDEO_MODEL, Choice, model_by_key
-from ..models.video import FRAMES, REFERENCES, Lengths, VideoCapabilities
+from ..models.video import FRAMES, REFERENCES, Lengths, VideoCapabilities, image_needed_key
 from .deps import decimal
 
 VIDEO_DEFAULTS = {
@@ -25,9 +25,8 @@ def fit_video_values(values: dict[str, str], caps: VideoCapabilities, images: in
     """Put the closest value that the model takes into every video field."""
     if values.get("inputs") not in caps.inputs:
         values["inputs"] = caps.inputs[0] if caps.inputs else FRAMES
-    if values.get("tier") not in caps.resolutions:
-        values["tier"] = caps.resolutions[0]
-    if values.get("aspect") not in caps.aspects:
+    values["tier"] = caps.closest_resolution(values.get("tier", ""), values["inputs"], images)
+    if caps.aspects and values.get("aspect") not in caps.aspects:
         values["aspect"] = caps.aspects[0]
     wanted = decimal(values.get("duration"), MAX_LENGTH_DIGITS) or int(VIDEO_DEFAULTS["duration"])
     values["duration"] = str(caps.lengths_for(values["inputs"], images).nearest(wanted))
@@ -45,10 +44,14 @@ def video_context(values: dict[str, str], choice: Choice, images: int) -> dict[s
         "max_references": caps.max_images(values["inputs"]),
         "length": caps.lengths_for(values["inputs"], images),
         "aspect_applies": caps.aspect_applies(values["inputs"], images),
-        # For generate_video.js: lengths and use of the ratio by number of chosen images
+        "image_needed_key": image_needed_key(values["inputs"]),
+        "possible_resolutions": caps.resolutions_for(values["inputs"], images),
+        # For generate_video.js: lengths, use of the ratio and blocked resolutions by number of chosen images
         "video_rules": {
             "lengths": [span(caps.lengths_for(values["inputs"], count)) for count in range(3)],
             "aspect": [caps.aspect_applies(values["inputs"], count) for count in range(2)],
+            "blocked": [[level for level in caps.resolutions
+                         if level not in caps.resolutions_for(values["inputs"], count)] for count in range(3)],
             "hevc": list(caps.hevc),
         },
     }

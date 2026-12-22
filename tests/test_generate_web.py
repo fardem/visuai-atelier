@@ -1676,7 +1676,7 @@ def tier_labels(page: str) -> dict[str, str]:
 def test_generate_page_offers_provider_model_channel(web):
     page = web.client.get("/projects/Film/generate").text
     assert radio_values(page, "provider") == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou",
-                                              "bfl"]
+                                              "bfl", "meta"]
     assert checked(page, "provider") == "openai"
     assert ">OpenAI<" in page
     assert radio_values(page, "model") == ["gpt-image-2.6:sunburst", "gpt-image-2.6:flare", "gpt-image-2.5:sunburst",

@@ -271,6 +271,16 @@ def test_values_that_are_not_offered_are_named(web):
         {"key": "tier", "label": "Resolution", "wanted": "4K", "set": "480p"}]
 
 
+def test_a_resolution_that_the_chosen_images_do_not_allow_is_named(web):
+    grok = {"model": "grok-imagine-video-1.5", "aspect": "3:2", "tier": "1080p", "inputs": "frames", "duration": "5"}
+    clip = add_preset(web, kind="video", values=grok, service="kie")
+    assert fields_of(web, clip, images="1")["replaced"] == []
+    assert fields_of(web, clip, images="2")["replaced"] == [
+        {"key": "tier", "label": "Resolution", "wanted": "1080p", "set": "720p"}]
+    at_reapi = add_preset(web, "reAPI", kind="video", values=grok | {"tier": "480p", "duration": "6"}, service="reapi")
+    assert fields_of(web, at_reapi, images="1")["replaced"] == []  # its clips have the shape of the start frame
+
+
 def test_a_setting_that_the_service_does_not_have_is_not_reported(web, both):  # noqa: F811
     entry = add_preset(web, values=NANO | {"channel": "official"})
     choose(both, "kie")
