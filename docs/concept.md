@@ -654,6 +654,7 @@ Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2
 - Ergebnisse landen in `Inbox/`. Beim Behalten ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
 - Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080p.
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
+- Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
 - Später: Video- und Audio-Referenzen, Presets.
 

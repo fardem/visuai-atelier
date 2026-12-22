@@ -57,6 +57,7 @@ Each image leaves three files in the project:
 - The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone.
 - Models that take reference images have the chip Frames / References. A job takes one of the two.
 - Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
+- Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change.
 - With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 keeps the chip.
 - Generate asks first and shows model, resolution, length and price. One job makes one clip.
 - Resolutions marked H.265 open a note: Firefox and some other browsers do not play such clips; Chrome is an alternative. The preview image is always shown.
@@ -280,7 +281,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.15.1
+    image: fardem/visuai-atelier:0.15.2
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -381,7 +382,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.15.1"}` with the running version.
+   The answer is `{"status":"ok","version":"0.15.2"}` with the running version.
 
 ### First user and forgotten password
 
@@ -473,7 +474,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.1`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.2`.
 2. Download the image and restart:
 
    ```bash
@@ -520,7 +521,7 @@ At the first start the database is migrated from version 3 to 8. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.1`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.2`, then:
 
    ```bash
    docker compose up -d
@@ -541,7 +542,7 @@ At the first start the database is migrated from version 3 to 8. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.15.1"`.
+   The answer contains `"version":"0.15.2"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -565,13 +566,13 @@ test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.1` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.2` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.2 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -726,15 +727,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.15.1`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.15.2`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.15.1
+  git tag v0.15.2
   ```
 
   ```bash
-  git push origin v0.15.1
+  git push origin v0.15.2
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.
@@ -755,10 +756,26 @@ python3 -m venv .venv
 timeout 600 .venv/bin/pytest
 ```
 
+The browser tests open the pages in Chromium, with fake services. They run only when asked for:
+
+```bash
+.venv/bin/pip install -c constraints.txt -e '.[dev,browser]'
+```
+
+```bash
+.venv/bin/playwright install --with-deps chromium
+```
+
+```bash
+timeout 600 .venv/bin/pytest -m browser
+```
+
+`CHROMIUM_PATH` names a Chromium that is already installed; the second command is then not needed.
+
 `constraints.txt` holds the package versions of the image and the tests. To update them, install the newest ones, run the tests, then write the file again:
 
 ```bash
-.venv/bin/pip install -U --upgrade-strategy eager -e '.[dev]'
+.venv/bin/pip install -U --upgrade-strategy eager -e '.[dev,browser]'
 ```
 
 ```bash

@@ -88,7 +88,7 @@ The downloaded file:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.15.1
+    image: fardem/visuai-atelier:0.15.2
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env

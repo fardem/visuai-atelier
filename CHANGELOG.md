@@ -4,6 +4,33 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.15.2] - 2026-12-22
+
+The length of a clip follows the times in the prompt, and the pages read the project folders less often. The database and `.env` stay as they are.
+
+### Added
+
+- Video: times in the prompt set the length, for example `0–2 s … 2–5 s … 5–8 s`, `Duration: 8 s` or `8-second shot`, also in German and Turkish. The price follows. If the prompt is longer than the model allows, a note names both lengths. A length set by hand stays until the times in the prompt change.
+- `scripts/measure_share.py` times the folder listings on the share.
+- Browser tests with Playwright, also on GitHub.
+
+### Changed
+
+- Fewer accesses to `BASE_DIR`: messages, the line Last job, the job list and the model fields no longer read all project folders, the gallery reads each folder once instead of three to four times, and lists ask once per image instead of three times.
+
+### Fixed
+
+- Settings: with two quick clicks in Service per model group, the second one was lost when the page was left at once.
+- Library and Gallery showed an error when a file was deleted while the folder was being read.
+
+### Updating from 0.15.1
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.15.2`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
 ## [0.15.1] - 2026-12-22
 
 Settings assign the model groups to the services as tags, and every job shows its service and its processing time. The database and `.env` stay as they are.
