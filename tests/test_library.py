@@ -182,7 +182,8 @@ def test_chosen_images_leave_out_what_is_no_image_of_the_project(settings, tmp_p
     (project / "References" / "folder.png").mkdir()
     (project / "References" / "link.png").symlink_to(project.parent / "Other" / "References" / "b.png")
     paths = ["../Other/References/b.png", str(project / "References/a.png"), "References/link.png", "References/gone.png",
-             "References/notes.txt", "References/clip.mp4", "References/folder.png", "", "References/a.png"]
+             "References/notes.txt", "References/clip.mp4", "References/folder.png", "", "References/\0.png",
+             "References/" + "x" * 300 + ".png", "References/a.png"]
     assert [image.rel_path for image in chosen_images(settings, project, paths)] == ["References/a.png"]
 
 

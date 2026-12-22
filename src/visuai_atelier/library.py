@@ -108,11 +108,13 @@ def chosen_images(settings: Settings, project: Path, paths: list[str]) -> list[L
     for path in dict.fromkeys(paths):
         try:
             file = resolve_inside(project, path)
-        except NotFound:
+            if not is_image_name(path) or not file.is_file():
+                continue
+            mtime = file.stat().st_mtime
+        except (NotFound, OSError, ValueError):  # ValueError: a null character in the path
             continue
-        if is_image_name(path) and file.is_file():
-            folder, _, name = path.rpartition("/")
-            images.append(LibraryImage(path, name, folder, file.stat().st_mtime, is_inbox(settings, path)))
+        folder, _, name = path.rpartition("/")
+        images.append(LibraryImage(path, name, folder, mtime, is_inbox(settings, path)))
     return images
 
 
