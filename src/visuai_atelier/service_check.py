@@ -16,9 +16,11 @@ from .db import Database
 from .kie.price_check import expected_rows
 from .models import get_adapter, services_with
 from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
+from .reapi.mcp import McpToolError
 from .services import SERVICES, AccountError, without_key
 
 CHECK_EVERY = timedelta(hours=24)
+RETRY_AFTER = timedelta(hours=1)  # after a failed try
 RESULTS_SETTING = "service_check"  # service → last result; every page reads it, so the baselines are kept apart
 BASELINE_SETTING = "service_check.baseline.{}"
 SCHEMA_NOISE = frozenset({"title", "default", "examples", "format"})
@@ -81,13 +83,20 @@ def reapi_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[],
     findings = [["new", name] for name in sorted(listed - built_in - set(known))]
     findings += [["gone", name] for name in sorted(built_in - listed)]
     schemas = baseline.setdefault("schemas", {})
+    unreadable = 0
     for name in sorted(built_in & listed):
         if stopped():
-            break
-        now = field_states(account.get_model_schema(name))
+            return findings
+        try:
+            now = field_states(account.get_model_schema(name))
+        except McpToolError:  # one model without a schema does not hide the news about the others
+            logger.warning("service check of reapi: no readable schema for %s", name)
+            unreadable += 1
+            continue
         before = schemas.setdefault(name, now)
         findings += [["schema", name, field, now.get(field, "")] for field in sorted(before.keys() | now.keys())
                      if before.get(field) != now.get(field)]
+    _require_half(len(built_in & listed) - unreadable, len(built_in), "schemas")
     return findings
 
 
@@ -122,10 +131,11 @@ class ServiceCheck:
         return self.db.get_setting(RESULTS_SETTING, {})
 
     def due(self, service: str) -> bool:
-        """Once a day, also after a failed try, and once for each new version."""
+        """Once a day, an hour after a failed try, and once for each new version."""
         result = self._results().get(service)
         return (result is None or result["version"] != __version__
-                or self.clock() - datetime.fromisoformat(result["tried_at"]) >= CHECK_EVERY)
+                or self.clock() - datetime.fromisoformat(result["tried_at"])
+                >= (RETRY_AFTER if result["error"] else CHECK_EVERY))
 
     def run_due(self) -> None:
         for service in self._usable():

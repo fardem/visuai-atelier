@@ -26,6 +26,10 @@ class McpError(AccountError):
     pass
 
 
+class McpToolError(McpError):
+    """The server answered, but not with what was asked for."""
+
+
 def _messages_from_sse(text: str) -> list[dict[str, Any]]:
     """JSON-RPC messages from an SSE body; each event's data lines joined with newlines."""
     messages: list[dict[str, Any]] = []
@@ -100,7 +104,7 @@ class ReapiMcp:
         """The JSON schema of the request body, always with `properties`."""
         schema = self._call_tool("get_model_schema", {"model": model}).get("input_schema")
         if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
-            raise McpError(f"get_model_schema {model}: unreadable result")
+            raise McpToolError(f"get_model_schema {model}: unreadable result")
         return schema
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -113,7 +117,7 @@ class ReapiMcp:
             self._initialize()
             result = self._request("tools/call", params)
         if result.get("isError"):
-            raise McpError(self._text(result) or f"{name} failed")
+            raise McpToolError(self._text(result) or f"{name} failed")
         data = result.get("structuredContent")
         if data is None:
             try:

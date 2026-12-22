@@ -11,7 +11,7 @@ import pytest
 from visuai_atelier import __version__, main, service_check
 from visuai_atelier.db import Database
 from visuai_atelier.kie.price_check import Difference, expected_rows
-from visuai_atelier.reapi.mcp import McpError
+from visuai_atelier.reapi.mcp import McpError, McpToolError
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, save_reapi_config
 from visuai_atelier.service_check import FINDINGS, ServiceCheck, built_in_ids, field_states
 from visuai_atelier.service_choice import set_active
@@ -43,6 +43,7 @@ class Reapi:
         self.schemas = {name: copy.deepcopy(SCHEMA) for name in built_in_ids()}
         self.others = [{"id": "muse-video", "endpoint": "videos"}, {"id": "suno", "endpoint": "audio"}]
         self.error = None
+        self.refused: set[str] = set()
         self.asked: list[str] = []
 
     def list_models(self):
@@ -53,6 +54,8 @@ class Reapi:
 
     def get_model_schema(self, model):
         self.asked.append(model)
+        if model in self.refused:
+            raise McpToolError("Model not found")
         return self.schemas[model]
 
 
@@ -200,6 +203,18 @@ def test_less_than_half_of_the_known_entries_is_an_error(check, reapi, kie, serv
     assert view | {"error": None} == before
 
 
+def test_a_model_without_a_readable_schema_does_not_end_the_run(check, reapi):
+    check.run("reapi")
+    reapi.refused = {"kling-4-5-preview"}
+    reapi.schemas[MODEL]["required"] = []
+    check.run("reapi")
+    view = check.view("reapi")
+    assert view["fields"] == {MODEL: ["prompt"]} and view["error"] is None
+    reapi.refused = built_in_ids()
+    check.run("reapi")
+    assert "only 0 of" in check.view("reapi")["error"] and check.view("reapi")["fields"] == {MODEL: ["prompt"]}
+
+
 def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [Difference(name, credits, None, True) for name, credits in expected_rows() for _ in range(2)]
     check.run("kie")
@@ -220,13 +235,16 @@ def test_a_check_is_due_once_a_day(check, db, clock):
     assert again.due("kie")
 
 
-def test_a_new_version_checks_at_once_and_a_failure_only_once(check, reapi, monkeypatch):
+def test_a_new_version_checks_at_once_and_a_failure_an_hour_later(check, reapi, clock, monkeypatch):
     check.run("reapi")
     monkeypatch.setattr(service_check, "__version__", __version__ + ".1")
     assert check.due("reapi")
     reapi.error = McpError("MCP HTTP 503")
     check.run("reapi")
+    clock.advance(minutes=59)
     assert not check.due("reapi")
+    clock.advance(minutes=1)
+    assert check.due("reapi")
 
 
 def test_only_due_services_that_take_jobs_are_asked(check, reapi, kie, usable):
