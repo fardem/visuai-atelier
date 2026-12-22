@@ -3,14 +3,15 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import av
 import pytest
 from PIL import Image
 
-from visuai_atelier import __version__
+from visuai_atelier import __version__, clips
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings, signed_in
+from .conftest import make_clip, make_settings, signed_in
 
 
 def png_bytes(color="red") -> bytes:
@@ -169,6 +170,76 @@ def test_upload_not_image_keeps_nothing(web):
     assert response.status_code == 400
     assert "evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
     assert listing(web.project / "Images") == []
+
+
+def clip_bytes(folder, **options) -> bytes:
+    """One second long."""
+    return make_clip(folder / "made.clip", frames=24, **options).read_bytes()
+
+
+def sound_only(folder) -> bytes:
+    """An MP4 without a picture."""
+    path = folder / "sound.mp4"
+    with av.open(str(make_clip(folder / "made.clip", audio_seconds=1))) as clip, av.open(str(path), "w", format="mp4") as out:
+        stream = out.add_stream_from_template(clip.streams.audio[0])
+        for packet in clip.demux(clip.streams.audio[0]):
+            if packet.dts is not None:
+                packet.stream = stream
+                out.mux(packet)
+    return path.read_bytes()
+
+
+def photo(folder, format) -> bytes:
+    Image.new("RGB", (64, 48), "red").save(folder / "photo", format=format)
+    return (folder / "photo").read_bytes()
+
+
+def send(web, *files, path="Shots", **kwargs):
+    return web.client.post(f"/projects/Film/gallery/upload?path={path}", files=[("files", file) for file in files], **kwargs)
+
+
+@pytest.fixture
+def shots(web):
+    folder = web.project / "Shots"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
+def test_upload_takes_images_and_clips_together(web, shots, tmp_path):
+    response = send(web, ("S01.mp4", clip_bytes(tmp_path), "video/mp4"),
+                    ("S02.MOV", clip_bytes(tmp_path, container="mov"), "video/quicktime"),
+                    ("sheet.png", png_bytes(), "image/png"), ("_x.mov", clip_bytes(tmp_path, container="mov"), "video/quicktime"))
+    assert response.status_code == 200 and "Files uploaded: 4." in response.text
+    assert listing(shots) == ["S01.mp4", "S02.mov", "clip.mov", "sheet.png"]
+    assert response.text.count("▶ 0:01") == 3
+
+
+def test_upload_names_a_clip_by_its_content(web, shots, tmp_path):
+    send(web, ("S01.png", clip_bytes(tmp_path), "image/png"), ("S02.mp4", png_bytes(), "video/mp4"))
+    assert listing(shots) == ["S01.mp4", "S02.png"]
+
+
+@pytest.mark.parametrize("content", [
+    lambda folder: clip_bytes(folder, container="matroska"),
+    sound_only,
+    lambda folder: photo(folder, "AVIF"),  # like HEIC a photo in the container of MP4
+    lambda folder: photo(folder, "GIF"),
+    lambda folder: clip_bytes(folder)[:200],
+    lambda folder: b"ffconcat version 1.0\nfile /etc/hostname\n",
+], ids=["mkv", "sound", "avif", "gif", "cut off", "ffconcat"])
+def test_upload_refuses_any_other_file(web, shots, tmp_path, content):
+    response = send(web, ("sheet.png", png_bytes(), "image/png"), ("S01.mp4", content(tmp_path), "video/mp4"))
+    assert response.status_code == 400
+    assert "S01.mp4 is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
+    assert listing(shots) == []
+
+
+def test_upload_reads_a_clip_once(web, shots, tmp_path, monkeypatch):
+    read, probe = [], clips.probe
+    monkeypatch.setattr(clips, "probe", lambda path: read.append(path.name) or probe(path))
+    response = send(web, ("S01.mp4", clip_bytes(tmp_path), "video/mp4"))
+    assert response.text.count("▶ 0:01") == 1  # the page after the upload shows the length
+    assert len(read) == 1
 
 
 def test_upload_without_files_is_400(web):

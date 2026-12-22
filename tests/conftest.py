@@ -98,10 +98,10 @@ def anon(settings: Settings, clock: FakeClock):
 
 
 def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, fps: int = 24, codec: str = "libx264",
-              audio_seconds: float = 0) -> Path:
-    """An MP4 whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40)."""
+              audio_seconds: float = 0, container: str = "mp4") -> Path:
+    """A clip whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with av.open(str(path), "w", format="mp4") as out:
+    with av.open(str(path), "w", format=container) as out:
         stream = out.add_stream(codec, rate=fps, options={"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"}))
         stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
         stream.codec_context.colorspace = 1

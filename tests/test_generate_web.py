@@ -28,7 +28,7 @@ from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
-from .conftest import make_settings, signed_in
+from .conftest import make_clip, make_settings, signed_in
 from .fake_models import use_no_reference_model, use_small_model
 from .test_jobs import CDN, FakeClient
 
@@ -489,6 +489,13 @@ def test_json_upload_refuses_non_image(web):
     response = web.client.post("/projects/Film/references", files=files, headers=JSON)
     assert response.status_code == 400
     assert "evil.png" in response.json()["error"]
+    assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
+
+
+def test_the_library_takes_no_clips(web, tmp_path):
+    clip = make_clip(tmp_path / "S01.mp4").read_bytes()
+    response = web.client.post("/projects/Film/references", files=[("files", ("S01.mp4", clip, "video/mp4"))], headers=JSON)
+    assert response.status_code == 400 and "S01.mp4 is not a PNG, JPEG or WebP image." in response.json()["error"]
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
 
 

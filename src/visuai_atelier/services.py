@@ -182,11 +182,12 @@ def validate_service_url(url: str) -> str:
     try:
         parts = urlsplit(cleaned)
         _ = parts.port  # raises ValueError for a broken port
-        httpx.URL(cleaned)  # refuses what a client cannot be built with, e.g. an invisible character
+        httpx.URL(cleaned)  # refuses a host that no client can be built with, e.g. in typographic quotes
     except (ValueError, httpx.InvalidURL):
         raise _url_error(url) from None
     host = (parts.hostname or "").rstrip(".").lower()
-    if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None:
+    if (parts.scheme != "https" or not host or parts.username is not None or parts.password is not None
+            or not cleaned.isprintable()):
         raise _url_error(url)
     try:
         address = ipaddress.ip_address(host)

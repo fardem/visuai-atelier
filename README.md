@@ -129,7 +129,7 @@ The actions depend on the page:
 
 - Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to the references folder, for clips to `Shots`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
 - Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
-- Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
+- Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. The JSON stays, the file in `_original/` until the image is removed for good ([Trash](#trash)).
 
 ### Gallery and files
 
@@ -141,7 +141,7 @@ The gallery manages the images and clips of a project, also from outside the hom
 - The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
 - Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small; Per page: 25, 50 or 100, counted across the sections. Sort, View and Per page are kept.
 - Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
-- Upload (button, or drop files anywhere on the page) puts images into the open folder (clips come in over SMB), with the rules of the [Library upload](#library-and-large-view).
+- Upload (button, or drop files anywhere on the page) puts images (PNG, JPEG, WebP) and clips (MP4, MOV) into the open folder, checked by content. The other rules are those of the [Library upload](#library-and-large-view).
 - New folder creates one folder in the open folder. Folder names follow the rules for project names.
 - Ticked images (Select all works per section, on the shown page) open the selection bar: Move to, Use as reference, Delete.
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
@@ -164,6 +164,7 @@ The app does not delete or rename folders; use SMB for that.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
 - Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to the other one: check the task list at the service first.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
+- Results are fetched only from public `https://` addresses, also after a redirect. If a service names another address, the job fails and shows its host.
 - After a restart, jobs with a task ID are polled again. Jobs without one are marked failed or unknown and never sent again.
 
 ![Costs page](docs/screenshots/costs.webp)
@@ -178,6 +179,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 - Restore puts an image back. A missing folder is created again, and a name taken meanwhile gets `-2`. A discarded inbox result returns to the inbox.
 - Delete for good (trash icon on the tile, confirmed) removes the image at once.
 - After `TRASH_DAYS` days (default 30), the housekeeping removes deleted images. It runs at start and every hour.
+- When a generated image is removed for good, its file in `_original/` goes too. The original of an image that was moved into another project and deleted there stays.
 - On the NAS the trash is the hidden folder `_trash` in the project, one folder per day, with the folder path kept: `_trash/2026-12-18/Images/F1.png`. A generated image's JSON goes into `_trash/<day>/_meta/`, and the image disappears from its job page; restored, it counts as saved again.
 
 ### Settings
@@ -261,7 +263,7 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
   thumbs/                    thumbnail cache
 ```
 
-`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
+`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text. The app gives them mode 600, whatever `UMASK` says: only `PUID` and root can read them. Protect backups of `DATA_DIR` like a password.
 
 ## Installation
 
@@ -353,7 +355,7 @@ services:
    | `UMASK` | empty: `022` | Permission mask for new files and folders. `002` lets the group write too (files 664, folders 775), as Samba does |
    | `UPLOAD_MAX_MB` | `200` | Largest upload per request, all files together |
    | `WEBTEMP_TTL_MINUTES` | `60` | Minutes until a public reference link expires (1 to 1440) |
-   | `TRASH_DAYS` | `30` | Days until deleted images are removed for good |
+   | `TRASH_DAYS` | `30` | Days until deleted images and their originals are removed for good |
    | `ACCESS_LOG_DAYS`, `THUMB_CACHE_DAYS` | `30` | Days to keep the access log and unused thumbnails |
    | `THUMBNAIL_WORKERS` | `2` | Thumbnails rendered at the same time |
    | `BASE_DIR_MARKER` | `.visuai-atelier` | Marker file on the share (step 3). Empty: no check |

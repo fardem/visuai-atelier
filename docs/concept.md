@@ -149,7 +149,7 @@ Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hoc
 - Modelle ohne Formatfeld (Nano Banana 2.1, Nano Banana Pro): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
   - Nano Banana 2.1 liefert laut Doku JPEG.
   - Nano Banana Pro: Das Doku-Beispiel zeigt PNG, ausdrücklich beschrieben ist es nicht.
-- Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann.
+- Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann. Es wird erst gelöscht, wenn die App das Bild endgültig löscht.
 
 ## 7. Modelle und Einstellungen
 
@@ -526,7 +526,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
   - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Antwortformat (JSON oder SSE) und ob vorher ein `initialize` nötig ist, beim Bau mit einem Testaufruf prüfen.
   - Ist der MCP-Endpunkt nicht erreichbar, zeigt die App „Preis unbekannt“ statt eines geratenen Werts.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
-- Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen.
+- Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen, und nur von öffentlichen `https`-Adressen, auch nach einer Weiterleitung.
 - Doku: https://reapi.ai/docs. Modellseiten: `https://reapi.ai/docs/<modell>`. Schemas und Preise: `https://reapi.ai/models/<slug>/llms.txt`.
 
 ## 13. Sprache
@@ -539,7 +539,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 14. Technik (Vorschlag)
 
 - Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
-- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Sie liegen im Klartext in der Datenbank, deshalb haben die Datenbank und ihre Kopien die Rechte 600. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
 - Eigene Anmeldung (vorerst ein Benutzer, Sitzungen 30 Tage); Authelia bleibt davor.

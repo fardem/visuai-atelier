@@ -20,11 +20,13 @@ from visuai_atelier.fileops import (
     move_images,
     move_to_reserved,
     place_without_overwrite,
+    purge_trash_rows,
     rename_image,
     restore_trashed,
     target_folders,
 )
-from visuai_atelier.inbox import save_result
+from visuai_atelier.inbox import discard_result, save_result
+from visuai_atelier.maintenance import housekeeping
 from visuai_atelier.projects import NotFound, create_project
 from visuai_atelier.web.uploads import upload_stem
 
@@ -900,6 +902,119 @@ def test_discard_deletes_for_good(settings, db, project):
     assert row(db, rid)["status"] == "deleted"
     assert listing(project / "_original") == []
 
+
+
+# --- originals of images deleted for good ---------------------------------------------------
+
+
+def housekeeping_after(settings, db, clock, **time):
+    clock.advance(**time)
+    housekeeping(settings, db, clock)
+
+
+def test_originals_go_with_their_images_after_trash_days(settings, db, project, clock):
+    discard_result(settings, db, add_result(db, project, 1), clock())
+    saved_result(settings, db, project, "Images/F2.png", 2)
+    delete_images(settings, db, "Film", "Images", ["F2.png"], clock())
+    saved_result(settings, db, project, "Images/kept.png", 3)
+    add_result(db, project, 4)
+    image(project / "_original" / "of_no_result.png")
+    before = listing(project / "_original")
+    housekeeping_after(settings, db, clock, days=30)
+    assert listing(project / "_original") == before and len(trash_rows(db)) == 2
+    housekeeping_after(settings, db, clock, minutes=1)
+    assert listing(project / "_original") == ["a1b2c3d4_3.png", "a1b2c3d4_4.png", "of_no_result.png"]
+    assert trash_rows(db) == []
+
+
+def test_restored_images_keep_their_originals(settings, db, project, clock):
+    discarded = discard_result(settings, db, add_result(db, project, 1), clock())
+    saved_result(settings, db, project, "Images/F2.png", 2)
+    deleted = delete_images(settings, db, "Film", "Images", ["F2.png"], clock()).trash_ids
+    for trash_id in (discarded, *deleted):
+        restore_trashed(settings, db, "Film", trash_id)
+    housekeeping_after(settings, db, clock, days=31)
+    assert listing(project / "_original") == ["a1b2c3d4_1.png", "a1b2c3d4_2.png"]
+
+
+def test_an_image_taken_out_of_the_trash_on_the_share_keeps_its_original(settings, db, project, clock):
+    saved_result(settings, db, project, "Images/F1.png")
+    delete_images(settings, db, "Film", "Images", ["F1.png"], clock())
+    [trashed] = (project / "_trash").rglob("F1.png")
+    trashed.rename(project / "Images" / "F1.png")
+    housekeeping_after(settings, db, clock, days=31)
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+    assert trash_rows(db) == []
+
+
+def test_an_image_deleted_in_another_project_keeps_its_original(settings, db, project, other, clock):
+    for number, name in ((1, "stays_there.png"), (2, "comes_back.png")):
+        saved_result(settings, db, project, f"Images/{name}", number)
+        move_images(settings, db, "Film", "Images", [name], "Other", "Images")
+    move_images(settings, db, "Other", "Images", ["comes_back.png"], "Film", "Images")
+    delete_images(settings, db, "Other", "Images", ["stays_there.png"], clock())
+    delete_images(settings, db, "Film", "Images", ["comes_back.png"], clock())
+    housekeeping_after(settings, db, clock, days=31)
+    assert not list(settings.base_dir.rglob("stays_there.png")) and not list(settings.base_dir.rglob("comes_back.png"))
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+
+
+def test_the_original_of_a_result_saved_elsewhere_stays(settings, db, project):
+    rid = saved_result(settings, db, project, "Images/F1.png")
+    [trash_id] = delete_images(settings, db, "Film", "Images", ["F1.png"], NOW).trash_ids
+    fileops.update_result(db, rid, status="saved", saved_path="Images/F2.png")
+    discard_trashed(settings, db, "Film", trash_id)
+    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+
+
+@pytest.mark.parametrize("stored", ["Inbox/x.mp4", "Images/x.png", "_meta/x.json", "_original", "_original/../Images/x.png",
+                                    "_original/link.png", "../Other/_original/x.png", ""])
+def test_only_a_file_in_the_folder_of_the_originals_is_deleted(settings, db, project, other, stored):
+    rid = saved_result(settings, db, project, "Images/F1.png")
+    for path in (project / "Inbox" / "x.mp4", project / "Images" / "x.png", project / "_meta" / "x.json",
+                 other / "_original" / "x.png"):
+        path.write_bytes(b"keep")
+    (project / "_original" / "link.png").symlink_to(project / "Images" / "x.png")
+    with db.connect() as conn:
+        conn.execute("UPDATE results SET original_path = ? WHERE id = ?", (stored, rid))
+    [trash_id] = delete_images(settings, db, "Film", "Images", ["F1.png"], NOW).trash_ids
+    before = {path for path in settings.base_dir.rglob("*") if "_trash" not in path.parts}
+    discard_trashed(settings, db, "Film", trash_id)
+    assert {path for path in settings.base_dir.rglob("*") if "_trash" not in path.parts} == before
+    assert trash_rows(db) == []
+
+
+def refuse_unlink(monkeypatch, name):
+    unlink = Path.unlink
+
+    def refused(path, missing_ok=False):
+        if path.name == name:
+            raise PermissionError(13, "Permission denied")
+        unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refused)
+
+
+def test_the_next_run_deletes_an_image_left_without_its_original(settings, db, project, clock, monkeypatch):
+    saved_result(settings, db, project, "Images/F1.png")
+    delete_images(settings, db, "Film", "Images", ["F1.png"], clock())
+    clock.advance(days=settings.trash_days, minutes=1)
+    with monkeypatch.context() as patch:
+        refuse_unlink(patch, "F1.png")
+        assert purge_trash_rows(settings, db, clock()) == 0
+    assert listing(project / "_original") == []
+    assert [item.name for item in list_trash(settings, db, "Film", clock())] == ["F1.png"]
+    assert purge_trash_rows(settings, db, clock()) == 1
+    assert trash_rows(db) == [] and not list(project.rglob("F1.png"))
+
+
+def test_an_original_that_cannot_be_deleted_keeps_its_image(settings, db, project, monkeypatch):
+    saved_result(settings, db, project, "Images/F1.png")
+    [trash_id] = delete_images(settings, db, "Film", "Images", ["F1.png"], NOW).trash_ids
+    refuse_unlink(monkeypatch, "a1b2c3d4_1.png")
+    with pytest.raises(PermissionError):
+        discard_trashed(settings, db, "Film", trash_id)
+    assert len(trash_rows(db)) == 1 and list((project / "_trash").rglob("F1.png"))
 
 
 @pytest.mark.parametrize("original", ["_evil/a.png", "Inbox/new/a.png", "inbox/a.png", "../Other/a.png"])
