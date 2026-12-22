@@ -5014,6 +5014,10 @@ body:has(.selection-bar:not([hidden])) .toasts {
   scroll-margin-top: 1rem;
 }
 
+.service-block + .service-block {
+  margin-top: 1.75rem;
+}
+
 .service-head {
   display: grid;
   grid-template: "name active balance key" / minmax(7.4rem, auto) auto 1fr auto;
