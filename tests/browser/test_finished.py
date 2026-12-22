@@ -497,6 +497,23 @@ def test_where_it_is_not_possible(tab, stub, text):
     expect(card(tab).get_by_role("button")).to_have_count(0)
 
 
+def test_a_browser_that_refuses_the_test_message_stays_unsupported(tab):
+    tab.add_init_script(THROWS + "; Notification.requestPermission = async () => 'granted';")
+    tab.goto("/settings")
+    card(tab).get_by_role("button", name="Switch on").click()
+    status = card(tab).get_by_role("status")
+    expect(status).to_have_text("This browser does not support it.")
+    tab.evaluate("setFront(true)")
+    expect(status).to_have_text("This browser does not support it.")
+
+
+def test_a_double_click_switches_on(tab):
+    tab.goto("/settings")
+    card(tab).get_by_role("button", name="Switch on").dblclick(delay=50)
+    tab.wait_for_function("shown.length === 1")
+    expect(card(tab).get_by_role("status")).to_contain_text("On.")
+
+
 def test_a_change_in_the_browser_is_seen_on_return(tab):
     tab.goto("/settings")
     tab.evaluate("setFront(false); Notification.permission = 'denied'; setFront(true)")

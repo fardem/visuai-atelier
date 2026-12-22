@@ -18,6 +18,7 @@
 
   var kept = {}; // the values that localStorage did not take
   var ended = {}; // id → answer of the server, until a tab has reported the job
+  var refused = false; // the browser has refused a message
   var ownStamp = 0;
   var timer = null;
   var asking = false;
@@ -77,6 +78,7 @@
       };
       return true;
     } catch (error) {
+      refused = true;
       return false;
     }
   }
@@ -90,7 +92,7 @@
       if (Notification.permission === "default") {
         new Notification(""); // shows nothing without permission, but throws where pages may not show messages
       }
-      return Notification.permission === "denied" ? "blocked"
+      return refused ? "unsupported" : Notification.permission === "denied" ? "blocked"
         : Notification.permission === "granted" && load(ON_KEY) ? "on" : "off";
     } catch (error) {
       return "unsupported";

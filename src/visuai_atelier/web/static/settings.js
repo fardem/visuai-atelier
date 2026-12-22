@@ -91,7 +91,10 @@
     notifyButton.textContent = notifyButton.getAttribute("data-" + state);
   }
 
-  notifyButton.addEventListener("click", function () {
+  notifyButton.addEventListener("click", function (event) {
+    if (event.detail > 1) {
+      return; // the second click of a double click would switch it off again
+    }
     if (notify.state() === "on") {
       notify.turn(false);
       showNotify("off");
