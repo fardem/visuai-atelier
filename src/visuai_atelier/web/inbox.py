@@ -99,6 +99,7 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         keeps={extension: save_form(state.settings, state.db, project, extension) for extension in extensions},
         notice=_notice(request) if error is None else None,
         trash_folder=state.settings.folder_trash,
+        original_folder=state.settings.folder_original,
         trash_days=state.settings.trash_days,
         error=error,
     )

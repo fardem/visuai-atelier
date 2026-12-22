@@ -1,7 +1,6 @@
-// Settings: a button with data-default-for writes its data-default into the field with that id; the rows of
-// .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order; a button
-// with data-copy copies the text of the element with that id; #service-choice saves after every click (htmx);
-// #notify switches the messages of finished.js on and off.
+// Settings: a button with data-default-for writes its data-default into the field with that id, one with data-copy
+// copies the text of the element with that id; the rows of .folder-order move with ↑ and ↓ or by dragging, and the
+// form sends the ticked folders in row order; #notify switches the messages of finished.js on and off.
 (function () {
   "use strict";
 

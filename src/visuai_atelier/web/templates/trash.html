@@ -12,7 +12,7 @@
   {% else %}{{ t('trash.done.discard', name=notice.item) }}{% endif %}
 </p>
 {% endif %}
-<p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder) }}</p>
+<p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder, original=original_folder) }}</p>
 
 {% if items %}
 <div class="grid trash-grid">

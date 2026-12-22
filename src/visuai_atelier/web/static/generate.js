@@ -1,7 +1,5 @@
-// Generate page: job card, library, uploads from the file explorer and a draft per project; handlers sit on the document
-// because htmx replaces #model-row, #output-row and #generate-main. roles.js holds the roles of the references,
-// prompt_card.js the texts around the prompt, the counter and the height, entries.js presets and snippets, drafts.js
-// the copy of the draft on the server.
+// Generate page: job card, library, uploads and the draft; handlers sit on the document because htmx replaces
+// #model-row, #output-row and #generate-main. See also roles.js, prompt_card.js, entries.js and drafts.js.
 (function () {
   "use strict";
 

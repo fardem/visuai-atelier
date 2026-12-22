@@ -2,7 +2,7 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 21.12.2026.
+Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 22.12.2026.
 
 Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18. Video steht in Abschnitt 19.
 
@@ -632,12 +632,12 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 - Absenden: `POST https://api.kie.ai/api/v1/jobs/createTask` mit `model` und `input`. Status: `GET /api/v1/jobs/recordInfo?taskId=…`, alle 5 Sekunden. Guthaben: `GET /api/v1/chat/credit`.
 - Fehler kommen auch mit HTTP 200; maßgeblich ist `code` im Antworttext.
 - Limit: 20 neue Aufgaben je 10 Sekunden.
-- 1 Credit = 0,005 $. Preise vor dem Senden stehen als Tabelle in `kie/prices.py`, abgerechnet wird nach `creditsConsumed`.
+- 1 Credit = 0,005 $. Preise vor dem Senden stehen als Tabelle in `kie/prices.py`, geänderte übernimmt die tägliche Prüfung; abgerechnet wird nach `creditsConsumed`.
 - Referenzen gehen wie bei reAPI als Links aus `webtemp` hinaus.
 
 ### Modelle
 
-21 der 23 Modelle; MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 26 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -670,7 +670,7 @@ Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
-- Später: Video- und Audio-Referenzen, Presets.
+- Später: Video- und Audio-Referenzen.
 
 Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der Schätzung überein; Kling bei reAPI lag 2 Credits darunter.
 

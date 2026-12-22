@@ -293,3 +293,12 @@ def test_restored_inbox_result_links_the_inbox_page(web):
 def test_restore_refuses_ids_too_long(web):
     response = web.client.post("/projects/Film/trash/restore", data={"ids": "9" * 5000}, follow_redirects=False)
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("page", ["trash", "inbox"])
+def test_the_hints_name_the_configured_folder_of_the_originals(tmp_path, clock, page):
+    settings = make_settings(tmp_path, folder_original="_raw")
+    create_project(settings, "Film")
+    with signed_in(create_app(settings, clock)) as client:
+        text = client.get(f"/projects/Film/{page}").text
+    assert "_raw" in text and "_original" not in text
