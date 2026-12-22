@@ -44,6 +44,13 @@ def test_a_price_that_left_the_list_is_named():
     assert compare(rows) == ["nano-banana-2-lite, 1k: no longer in the list"]
 
 
+@pytest.mark.parametrize("price", ["NaN", "Infinity"])
+def test_a_price_that_is_no_amount_counts_as_missing(price):
+    rows = listed()
+    rows[0]["creditPrice"] = price
+    assert [(d.theirs, d.listed) for d in differences(rows)] == [(None, True)]
+
+
 def test_an_unreadable_price_is_a_difference():
     rows = listed()
     rows[0]["creditPrice"] = ""

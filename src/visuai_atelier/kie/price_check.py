@@ -3,6 +3,7 @@
     python -m visuai_atelier.kie.price_check
 """
 
+import math
 import sys
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
@@ -83,9 +84,10 @@ def expected_rows() -> list[tuple[str, float]]:
 
 def _credits(row: dict[str, Any]) -> float | None:
     try:
-        return float(row["creditPrice"])
+        credits = float(row["creditPrice"])
     except (KeyError, TypeError, ValueError):
         return None
+    return credits if math.isfinite(credits) else None  # float() also reads "NaN" and "Infinity"
 
 
 def differences(rows: list[dict[str, Any]]) -> list[Difference]:
