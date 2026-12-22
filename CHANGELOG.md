@@ -17,6 +17,7 @@ The length of a clip follows the times in the prompt, and the pages read the pro
 ### Changed
 
 - Fewer accesses to `BASE_DIR`: messages, the line Last job, the job list and the model fields no longer read all project folders, the gallery reads each folder once instead of three to four times, and lists ask once per image instead of three times.
+- Video: the length slider gives way, so ratio, resolution, length, price and Generate stand in one line.
 
 ### Fixed
 
