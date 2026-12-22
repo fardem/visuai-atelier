@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from collections import Counter
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -68,6 +69,8 @@ PER_REFERENCE = ("references", "roles", "roles_cleared")
 OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
+MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
+MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
@@ -630,6 +633,41 @@ def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, b
         except UserError:
             states.append((path, False))
     return states
+
+
+def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
+    """What finished.js needs of a job: nothing more while it runs, then the message about its end."""
+    if row["status"] in ACTIVE:
+        return {"running": True}
+    count = row["results"] or row["count"]
+    if row["kind"] == "video":
+        kind = t("jobs.clip", seconds=row["duration"])
+    else:
+        kind = t("jobs.image") if count == 1 else t("jobs.images", count=count)
+    part = partly_failed(row["error_message"])
+    missing = t("job.partly_failed", failed=part[0], total=part[1]) if part else ""
+    prompt = " ".join(row["prompt"].split())
+    if len(prompt) > MESSAGE_PROMPT_CHARS:
+        prompt = prompt[:MESSAGE_PROMPT_CHARS - 1].rstrip() + "…"
+    return {"running": False, "failed": row["status"] != "completed", "finished_at": row["finished_at"],
+            "title": f"{t(f'status.{row['status']}')} · {row['project']}",
+            "text": " · ".join(filter(None, (kind, missing, prompt))), "url": f"/jobs/{row['id']}"}
+
+
+# Stands before /jobs/{job_id}, which matches this address too.
+@router.get("/jobs/state")
+def job_states(request: Request, ids: list[str] = Query([], alias="id", max_length=MAX_STATE_IDS)) -> dict[str, Any]:
+    """The state of each job asked for; None for one that does not exist."""
+    with request.app.state.db.connect() as conn:
+        rows = conn.execute(
+            f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
+                       error_message, finished_at,
+                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results
+                FROM jobs WHERE id IN ({",".join("?" * len(ids))})""",
+            ids,
+        ).fetchall()
+    t = partial(request.app.state.translator.t, current_language(request))
+    return {"jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

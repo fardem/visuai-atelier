@@ -172,6 +172,12 @@ class JobService:
             ).fetchone()
         return row["n"]
 
+    def running_ids(self) -> list[str]:
+        """The active jobs of all projects."""
+        with self.db.connect() as conn:
+            rows = conn.execute(f"SELECT id FROM jobs WHERE status IN ({','.join('?' * len(ACTIVE))})", ACTIVE)
+            return [row["id"] for row in rows]
+
     def create_job(self, req: JobRequest, client_token: str) -> str:
         """Validate and store a job; the same client token with the same values returns the same job.
 

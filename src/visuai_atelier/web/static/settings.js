@@ -1,6 +1,7 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id; the rows of
 // .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order; a button
-// with data-copy copies the text of the element with that id; #service-choice saves after every click (htmx).
+// with data-copy copies the text of the element with that id; #service-choice saves after every click (htmx);
+// #notify switches the messages of finished.js on and off.
 (function () {
   "use strict";
 
@@ -77,6 +78,44 @@
       }
     });
   }
+
+  /* ---- Message when a job ends ---- */
+
+  var notify = window.atelierNotify;
+  var notifyState = document.querySelector("#notify [role=status]");
+  var notifyButton = document.querySelector("#notify button");
+
+  function showNotify(state) {
+    notifyState.textContent = notifyState.getAttribute("data-" + state);
+    notifyButton.hidden = !notifyButton.hasAttribute("data-" + state);
+    notifyButton.textContent = notifyButton.getAttribute("data-" + state);
+  }
+
+  notifyButton.addEventListener("click", function (event) {
+    if (event.detail > 1) {
+      return; // the second click of a double click would switch it off again
+    }
+    if (notify.state() === "on") {
+      notify.turn(false);
+      showNotify("off");
+      return;
+    }
+    Notification.requestPermission().then(function (permission) {
+      if (permission !== "granted") {
+        showNotify(notify.state());
+        return;
+      }
+      var shown = notify.show(notifyButton.getAttribute("data-test-title"), notifyButton.getAttribute("data-test-text"), "test");
+      notify.turn(shown);
+      showNotify(shown ? "on" : "unsupported");
+    });
+  });
+
+  // The permission can change in the settings of the browser.
+  window.addEventListener("focus", function () {
+    showNotify(notify.state());
+  });
+  showNotify(notify.state());
 
   /* ---- Folder order ---- */
 

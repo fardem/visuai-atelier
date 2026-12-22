@@ -15,8 +15,9 @@
   <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
+  <script src="{{ static('finished.js') }}" defer></script>
 </head>
-<body>
+<body data-running-jobs="{{ running_jobs | join(' ') }}">
   {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_settings, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
@@ -106,7 +107,7 @@
       </div>
     </div>
   </nav>
-  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}">{% block toasts %}{% endblock %}</div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
     <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-buttons">

@@ -8,7 +8,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Contents
 
-- [Pages](#pages): [Generate](#generate), [Presets and snippets](#presets-and-snippets), [Video](#video), [Library and Large view](#library-and-large-view), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
+- [Pages](#pages): [Generate](#generate), [Presets and snippets](#presets-and-snippets), [Video](#video), [Library and Large view](#library-and-large-view), [Projects](#projects), [Inbox](#inbox), [Gallery and files](#gallery-and-files), [Jobs and costs](#jobs-and-costs), [Message when a job ends](#message-when-a-job-ends), [Trash](#trash), [Settings](#settings), [Sign-in](#sign-in)
 - [On the phone](#on-the-phone)
 - [How it works](#how-it-works)
 - [Folders](#folders)
@@ -173,6 +173,21 @@ The app does not delete or rename folders; use SMB for that.
 
 Costs shows what the services charged for the project's jobs in US dollars: Today (UTC), Last 30 days, All time, the balance of each service, and a table per month, service, model and channel. 1 credit is $0.001 at reAPI and $0.005 at kie.ai. A line below gives the number of jobs with unknown cost and their estimate.
 
+### Message when a job ends
+
+The message names the state, the project, the number and kind of the results and the start of the prompt.
+
+- While a page of the Atelier is in front, the message appears in the app with a link to the job. It is left out where the job itself is shown: on its page, in the list of jobs and in the line Last job.
+- Otherwise the browser shows it as a message of the operating system. A click opens the job. Switch this on under Settings, Message when a job ends, in each browser that should show it.
+- If it is off or not possible, the title of the tab carries `●` until the tab is in front; then the message appears in the app.
+
+Limits:
+
+- A tab of the Atelier has to be open.
+- A page knows the jobs that ran when it was opened and those sent from this browser since. A job sent from another device is reported after the next change of page.
+- Messages of the browser need https or `localhost`. Chrome on Android and Safari on the iPhone do not offer them to a page.
+- In the background browsers slow a tab down: the message comes up to a minute late, and from a tab put to sleep only once it is opened again.
+
 ### Trash
 
 ![Trash page](docs/screenshots/trash.webp)
@@ -195,6 +210,7 @@ The page has three groups: Connection and account, Folders, Public links and ser
 - Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
+- Message when a job ends: Switch on asks the browser for permission and shows a test message. It applies to this browser only; see [Message when a job ends](#message-when-a-job-ends).
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
 - Folder order: the order of the top folders in the gallery, on Generate, in Move to and in the Inbox, for every project. A folder moves by dragging or with ↑ and ↓. Subfolders stand below their folder by name. Ticked folders appear in the Library; none ticked: all.
 - Server: the values from `.env`, read-only. Changes apply after a restart.

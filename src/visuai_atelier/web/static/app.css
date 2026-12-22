@@ -1113,6 +1113,7 @@ button.danger:not(.icon):hover {
 
 /* the action in a message ("Undo", "Open") */
 .toast :where(a, button) {
+  flex: none;
   min-height: 0;
   margin-left: auto;
   padding: 0.15rem 0.3rem;
