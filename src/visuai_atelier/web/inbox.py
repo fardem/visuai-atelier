@@ -14,7 +14,8 @@ from starlette.concurrency import run_in_threadpool
 
 from ..folders import folder_order
 from ..gallery import is_media_name
-from ..inbox import discard_result, file_extension, get_result, save_folders, save_form, save_result, suggest_name
+from ..inbox import (NotInInbox, discard_result, file_extension, get_result, save_folders, save_form, save_result,
+                     suggest_name)
 from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
@@ -159,10 +160,11 @@ def save(
         if htmx:
             return toast(request, 409, "inbox.error.exists", error=True)
         return inbox_page(request, project, 409, error="inbox.error.exists")
-    except ValueError:
+    except ValueError as exc:
+        key = "inbox.error.gone" if isinstance(exc, NotInInbox) else "inbox.error.invalid"
         if htmx:
-            return toast(request, 400, "inbox.error.invalid", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.invalid")
+            return toast(request, 400, key, error=True)
+        return inbox_page(request, project, 400, error=key)
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         if htmx:
@@ -188,10 +190,10 @@ def discard(request: Request, result_id: str) -> Response:
         raise not_found() from None
     except ValueError:
         if wants_json(request):
-            return json_error(request, 400, "inbox.error.invalid")
+            return json_error(request, 400, "inbox.error.gone")
         if from_htmx(request):
-            return toast(request, 400, "inbox.error.invalid", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.invalid")
+            return toast(request, 400, "inbox.error.gone", error=True)
+        return inbox_page(request, project, 400, error="inbox.error.gone")
     except OSError as exc:
         logger.warning("discarding result %s failed: %s", result_id, exc)
         if wants_json(request):
@@ -224,7 +226,7 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
         try:
             trash_id = discard_result(state.settings, state.db, result["id"], state.clock())
         except ValueError:
-            continue  # already kept or discarded, e.g. in another tab
+            continue  # already saved or discarded, e.g. in another tab
         count += 1
         if trash_id is not None:
             trash_ids.append(trash_id)

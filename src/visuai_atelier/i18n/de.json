@@ -132,6 +132,7 @@
   "inbox.done.discard": "Verworfen: {name}.",
   "inbox.error.exists": "Diesen Namen gibt es im Ordner schon. Im Feld steht jetzt der nächste freie.",
   "inbox.error.invalid": "Dieser Ordner- oder Dateiname ist nicht erlaubt.",
+  "inbox.error.gone": "Dieses Ergebnis wurde schon gespeichert oder verworfen.",
   "costs.hint": "Tatsächliche Kosten je Monat, Dienst, Modell und Kanal.",
   "costs.balance": "Guthaben {service}",
   "costs.today": "Heute (UTC)",

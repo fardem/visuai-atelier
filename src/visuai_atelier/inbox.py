@@ -35,6 +35,10 @@ FOLDER_DEPTH = 2
 FOLDER_CLIPS = "Shots"  # as in projects.DEFAULT_FOLDER_TEMPLATE
 
 
+class NotInInbox(ValueError):
+    """The result was saved or discarded before."""
+
+
 def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
     """Visible project folders (two levels deep) that saved images may go to."""
     hidden = {settings.folder_original, settings.folder_meta}
@@ -78,14 +82,17 @@ def _last_name_key(project: str) -> str:
 def suggest_name(db: Database, project: Path, target: str, extension: str, like: str = "") -> str:
     """The name saved last in the project, or `like`, with the next free number in the folder `target`.
 
-    "" if nothing was saved yet or the folder is outside the project.
+    "" if nothing was saved yet or save_result refuses the folder.
     """
     last = _with_extension(like, extension) if like else db.get_setting(_last_name_key(project.name))
     if not last:
         return ""
+    target = target.strip().strip("/")
     try:
-        folder = resolve_inside(project, existing_spelling(project, target.strip().strip("/")))
-    except (ValueError, NotFound):
+        for part in (last, *target.split("/")):
+            validate_name(part)
+        folder = resolve_inside(project, existing_spelling(project, target))
+    except (InvalidName, NotFound):
         return ""
     name, _ = _name_and_number(last)
     present = [_name_and_number(entry.name) for entry in read_existing(folder)
@@ -135,7 +142,7 @@ def _inbox_result(settings: Settings, db: Database, result_id: str) -> tuple[dic
     if result is None:
         raise LookupError(f"unknown result: {result_id}")
     if result["status"] != "inbox":
-        raise ValueError(f"result is already {result['status']}")
+        raise NotInInbox(f"result is already {result['status']}")
     try:
         return result, project_dir(settings, result["project"])
     except NotFound as exc:

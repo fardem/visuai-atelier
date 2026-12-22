@@ -132,6 +132,7 @@
   "inbox.done.discard": "Silindi: {name}.",
   "inbox.error.exists": "Bu ad klasörde zaten var. Alanda şimdi sıradaki boş ad yazıyor.",
   "inbox.error.invalid": "Bu klasör veya dosya adına izin verilmiyor.",
+  "inbox.error.gone": "Bu sonuç zaten kaydedildi veya silindi.",
   "costs.hint": "Ay, servis, model ve kanala göre gerçek maliyetler.",
   "costs.balance": "Bakiye {service}",
   "costs.today": "Bugün (UTC)",

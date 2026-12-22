@@ -103,9 +103,14 @@ def test_a_new_folder_starts_at_1_and_letter_case_does_not_make_one(db, project)
     assert suggested(db, project, target=" images/ ") == "boat_v2.png"
 
 
-@pytest.mark.parametrize("target", ["..", "../Other", "Images/../../Other", "a\0b"])
-def test_a_folder_outside_the_project_gets_no_name(db, project, target):
+@pytest.mark.parametrize("target", ["", "..", "../Other", "Images/../../Other", "a\0b", "a" * 300, "_original"])
+def test_a_folder_that_takes_no_image_gets_no_name(db, project, target):
     assert suggested(db, project, "boat_v1.png", target) == ""
+
+
+def test_a_name_that_no_file_can_have_leads_to_no_suggestion(db, project):
+    for like in ("../boat_v1", "a\0b", "boat_v" + "9" * 5000):  # int() refuses more than 4300 digits
+        assert suggested(db, project, "boat_v1.png", like=like) == ""
 
 
 def test_save_folders_leave_out_the_inbox_in_any_letter_case(settings, project):
@@ -506,6 +511,17 @@ def test_discard_several(client, settings, db, project):
                                                                                    f"{JOB[:8]}_2.png"]
     undo = re.search(r'<form class="undo".*?</form>', client.get(response.headers["location"]).text, re.S).group(0)
     assert re.findall(r'name="ids" value="(\d+)"', undo) == ["1", "2"]
+
+
+def test_a_result_that_left_the_inbox_is_named_as_such(client, db, project):
+    result_id = add_result(db, project)
+    data = {"target": "Images", "filename": "boat_v1.png"}
+    assert client.post(f"/results/{result_id}/save", data=data).status_code == 200
+    gone = "This result has already been saved or discarded."
+    for action in ("save", "discard"):
+        for headers in ({}, {"HX-Request": "true"}):
+            answer = client.post(f"/results/{result_id}/{action}", data=data, headers=headers)
+            assert answer.status_code == 400 and gone in answer.text and "not allowed" not in answer.text
 
 
 def test_discard_several_with_an_unknown_id_discards_nothing(client, db, project):

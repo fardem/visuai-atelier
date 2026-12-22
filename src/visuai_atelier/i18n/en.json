@@ -132,6 +132,7 @@
   "inbox.done.discard": "Discarded: {name}.",
   "inbox.error.exists": "This name already exists in the folder. The field now shows the next free one.",
   "inbox.error.invalid": "This folder or file name is not allowed.",
+  "inbox.error.gone": "This result has already been saved or discarded.",
   "costs.hint": "Actual costs per month, service, model and channel.",
   "costs.balance": "Balance {service}",
   "costs.today": "Today (UTC)",
