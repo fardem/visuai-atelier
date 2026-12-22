@@ -32,7 +32,7 @@
   var pendingFields = null; // the values of a draft that the rows do not show yet
   var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
   var sentPrompt = ""; // the prompt when Generate was pressed
-  var typedSince = null; // the prompt typed meanwhile, which a refusal must not take away
+  var typedSince = null; // {text, start, end}: the prompt typed meanwhile, which a refusal must not take away
 
   /* ---- Lookups ---- */
 
@@ -308,13 +308,33 @@
       priceChanged();
     } else if (event.detail.xhr === rowsRequest) {
       rowsRequest = null;
+      if (!event.detail.successful) {
+        showPriceNote(texts.priceUnknown); // the chip shows a value that the price does not know
+        priceChanged();
+      }
       checkLimits();
     }
   });
 
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (event.detail.target && event.detail.target.id === "generate-main") {
-      typedSince = promptField().value === sentPrompt ? null : promptField().value;
+    if (event.detail.shouldSwap && event.detail.target.id === "generate-main") {
+      var field = promptField();
+      typedSince = field.value === sentPrompt ? null
+        : { text: field.value, start: field.selectionStart, end: field.selectionEnd };
+      rowsRequest = null; // its answer finds no chip any more
+    }
+  });
+
+  // Before htmx asks for the price: a time in this text sets the length of the clip.
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.target.id === "generate-main" && typedSince !== null) {
+      promptField().value = typedSince.text;
+      if (document.activeElement === promptField()) {
+        promptField().setSelectionRange(typedSince.start, typedSince.end);
+      }
+      typedSince = null;
+      refresh(false);
+      scheduleSave();
     }
   });
 
@@ -977,18 +997,15 @@
     NOT_IN_DRAFT.forEach(function (name) {
       delete fields[name];
     });
-    if (pendingFields) {
-      var fromText = window.clipLength && window.clipLength.fromText() !== null;
-      fields = Object.assign({}, pendingFields, fromText ? { duration: fields.duration } : {});
-    }
     return Object.assign({
       prompt: promptField().value,
       references: tiles().map(function (tile) {
         return tile.getAttribute("data-path");
       }),
-      fields: fields,
+      fields: pendingFields || fields,
       folder: checkedValue("library-folder"),
       lengthByHand: lengthByHand(),
+      lengthFollows: !!window.clipLength && window.clipLength.follows(),
       texts: window.promptCard.texts(),
       chosen: chosen,
     }, window.cardRoles.draft());
@@ -1026,7 +1043,7 @@
     window.promptCard.setTexts(draft.texts && typeof draft.texts === "object" ? draft.texts : {});
     setLengthByHand(draft.lengthByHand === true);
     if (window.clipLength) {
-      window.clipLength.restart();
+      window.clipLength.restart(draft.lengthFollows === true);
     }
     chosen = draft.chosen && typeof draft.chosen === "object" ? draft.chosen : null;
     if (typeof draft.folder === "string") {
@@ -1168,8 +1185,13 @@
       defaults[chip.getAttribute("data-chip")] = chip.getAttribute("data-default");
     });
     var fields = modelRow();
+    var sent = chipFields();
+    var onlyInput = document.querySelector('#output-row input[type="hidden"][name="inputs"]');
+    if (onlyInput) {
+      sent.inputs = onlyInput.value; // another service of the model may have a choice
+    }
     return {
-      fields: chipFields(),
+      fields: sent,
       firstChannel: fields.getAttribute("data-first-channel"),
       defaults: defaults,
       hidden: hidden,
@@ -1614,11 +1636,6 @@
   });
 
   document.addEventListener("htmx:load", function (event) {
-    if (event.target.id === "generate-main" && typedSince !== null) {
-      promptField().value = typedSince;
-      typedSince = null;
-      scheduleSave();
-    }
     if (event.target.matches("#generate-main, #model-row, #output-row")) {
       init();
       notify("rows", false);

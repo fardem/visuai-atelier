@@ -146,4 +146,5 @@ def open_with_draft(page, draft: dict) -> None:
     key = "atelier.videoDraft.Film" if kind == "video" else "atelier.draft.Film"
     page.evaluate(KEEP_DRAFT, [key, json.dumps(draft)])
     page.reload()
+    page.wait_for_function("window.atelierCard && !atelierCard.loading")
     page.locator("#price > span:not(.muted)").wait_for()

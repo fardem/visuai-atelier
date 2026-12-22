@@ -213,6 +213,7 @@ def test_a_chip_that_does_not_load_unlocks_generate(page, problems):
     page.locator("#model-chip .chip-panel label", has_text="Google").first.click()
     expect(page.locator(".toast", has_text="500")).to_be_visible()
     expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    expect(page.locator("#price")).to_have_text("Price unknown")  # the chip shows another model already
     problems.clear()  # the browser logs the 500
 
 
@@ -255,3 +256,49 @@ def test_undo_of_clearing_leaves_a_length_chosen_since(page):
     page.locator(".toast").get_by_role("button", name="Undo").click()
     expect(prompt(page)).to_have_value("A boat.")
     expect_length(page, 9)
+
+
+def test_a_time_typed_while_a_job_is_refused_has_its_price(page, studio, problems):
+    open_video(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    prompt(page).fill("0–8 s: a boat.")
+    expect_length(page, 8)
+    (studio.project / "References" / "a.png").unlink()
+    waiting = []
+    page.route(re.compile("/generate$"), waiting.append)
+    page.get_by_role("button", name="Generate").click()
+    page.locator("#send-dialog button[type=submit]").click()
+    prompt(page).press_sequentially(" 8–12 s: a lake.")
+    waiting[0].continue_()
+    page.unroute_all()
+    expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
+    expect(prompt(page)).to_have_value("0–8 s: a boat. 8–12 s: a lake.")
+    expect_length(page, 12)
+    problems.clear()  # the browser logs the 400 and the missing image
+
+
+def test_the_note_goes_with_the_time(page):
+    open_video(page)
+    prompt(page).fill("A 90 second clip of a boat.")
+    expect(page.locator("#length-note")).to_be_visible()
+    prompt(page).fill("A clip of a boat.")
+    page.locator("#duration").fill("9")
+    expect(page.locator("#length-note")).to_be_hidden()
+    page.locator("#duration").blur()
+    page.wait_for_timeout(800)
+    expect_length(page, 9)
+
+
+def test_a_time_removed_while_the_draft_loads_leaves_the_length(page):
+    open_video(page)
+    prompt(page).fill("Boat, 12 s clip")
+    expect_length(page, 12)
+    page.wait_for_timeout(500)  # the draft is written
+    page.route(re.compile("model-fields"), lambda route: None)
+    page.reload()
+    prompt(page).fill("Boat")
+    page.wait_for_timeout(1200)
+    page.unroute_all()
+    page.reload()
+    expect(prompt(page)).to_have_value("Boat")
+    expect_length(page, 12)

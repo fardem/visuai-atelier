@@ -5561,6 +5561,14 @@ body.row-dragging * {
     bottom: auto;
   }
 
+  body:has(.job-card) .toast {
+    pointer-events: none;
+  }
+
+  body:has(.job-card) .toast :is(a, button) {
+    pointer-events: auto;
+  }
+
   /* Projects: two cards side by side */
   .project-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -7,6 +7,7 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.service_choice import set_active
 
+from ..test_generate_web import png_bytes
 from .conftest import open_with_draft
 from .test_layout import add_preset
 
@@ -897,3 +898,52 @@ def test_a_drag_given_up_after_an_entry_disappeared(page, problems):
     assert row.bounding_box()["height"] == height
     assert [problem for problem in problems if "404" not in problem] == []
     problems.clear()
+
+
+def test_a_time_removed_while_the_draft_loads_brings_the_length_of_the_preset(page):
+    add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("Boat, 12 s clip")
+    expect(page.locator("#duration")).to_have_value("12")
+    page.wait_for_timeout(500)  # the draft is written
+    waiting = []
+    page.route(re.compile("/model-fields"), waiting.append)
+    page.reload()
+    page.locator("#prompt").fill("Boat")
+    page.wait_for_timeout(800)
+    waiting[0].continue_()
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.050")
+    expect(page.locator("#duration")).to_have_value("5")
+
+
+def test_update_stores_the_input_of_a_service_with_only_one(page):
+    preset = add_preset(page, "Clip", kind="video", service="reapi", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#model-chip > .chip-button").click()
+    with page.expect_response(re.compile("/model-fields")):
+        page.locator("#model-chip .chip-panel label", has_text="Google").first.click()
+    page.keyboard.press("Escape")
+    menu(page, "Clip", "Update preset")
+    expect(toast(page, "updated")).to_be_visible()
+    values = stored(page, preset)["values"]
+    assert (values["model"], values["inputs"]) == ("veo-3.1:lite", "frames")
+
+
+def test_an_upload_that_ends_during_the_question_changes_it(page):
+    """Veo 3.1 Lite makes only 8 s with a reference."""
+    add_preset(page, "Veo", kind="video", service="kie",
+               values={"model": "veo-3.1:lite", "inputs": "references", "tier": "720p", "duration": "4"})
+    open_page(page, "?mode=video")
+    apply(page, "Veo")
+    page.locator("#prompt").fill("Night.")
+    waiting = []
+    page.route(re.compile("/references$"), waiting.append)
+    page.locator("#library-files").set_input_files(
+        {"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
+    page.get_by_role("button", name="Generate").click()
+    facts = page.locator("#send-dialog .send-facts")
+    expect(facts).to_contain_text("4 s")
+    waiting[0].continue_()
+    expect(facts).to_contain_text("8 s")

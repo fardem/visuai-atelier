@@ -10,6 +10,7 @@
   var follows = false; // the length is the one the texts name, and changes with the model's limits
   var PAUSE_MS = 600; // while "5–12 seconds" is typed, "5–12 se" names no length or a shorter one
   var pause = null; // runs until such a change counts
+  var taken = false; // the texts have changed since the draft was put back
 
   function row() {
     return document.getElementById("output-row");
@@ -103,6 +104,7 @@
 
   // Other times in the texts end a length by hand; without any the length of the chosen preset counts again.
   function takeTexts() {
+    taken = true;
     byHand().value = "";
     follow();
     presetLength();
@@ -130,6 +132,9 @@
     range.hidden = fixed;
     fitLength();
     readTexts();
+    if (restoring && taken) {
+      presetLength();
+    }
     // A draft or an earlier job brings its own length, which follows the texts only if it is the one named there; else
     // it counts as chosen by hand. Before the draft is back, the field still shows another length.
     if (!restoring && !follows && named !== null) {
@@ -147,6 +152,7 @@
       byHand().value = "1";
       follows = false;
       stopPause();
+      followTexts();
     }
   });
 
@@ -170,7 +176,7 @@
 
   window.addEventListener("pagehide", function () {
     if (pause !== null) {
-      endPause();
+      takeTexts();
       window.atelierCard.save();
     }
   });
@@ -181,9 +187,13 @@
     update: function () {
       return readTexts() && changes(takeTexts);
     },
-    // A draft is put back: its length is compared with the texts once its values are there.
-    restart: function () {
-      follows = false;
+    follows: function () {
+      return follows;
+    },
+    // A draft is put back: unless its length followed the texts, both are compared once its values are there.
+    restart: function (followed) {
+      taken = false;
+      follows = follows && followed;
     },
     // The length while it follows the texts, else null.
     fromText: function () {
@@ -226,7 +236,15 @@
     document.querySelector("#send-dialog .send-price").textContent = document.querySelector("#price > span").textContent;
   }
 
+  function showSendFacts() {
+    document.querySelector("#send-dialog .send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"),
+      tierValue(), document.getElementById("duration").value + " s"].join(" · ");
+  }
+
   document.addEventListener("price:changed", showSendPrice);
+
+  // An upload that ends while the question is open adds a reference, which can change the length.
+  document.addEventListener("card:changed", showSendFacts);
 
   document.addEventListener("htmx:confirm", function (event) {
     if (!event.detail.elt.matches("form.job-card")) {
@@ -235,8 +253,7 @@
     event.preventDefault();
     endPause();
     var dialog = document.getElementById("send-dialog");
-    dialog.querySelector(".send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"), tierValue(),
-      document.getElementById("duration").value + " s"].join(" · ");
+    showSendFacts();
     showSendPrice();
     dialog.returnValue = "";
     dialog.onclose = function () {

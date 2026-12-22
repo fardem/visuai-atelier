@@ -98,6 +98,21 @@ def test_a_message_leaves_the_tags_of_a_phone_free(page, width):
         assert message["y"] + message["height"] < page.locator("#preset-row").bounding_box()["y"], lang
 
 
+def test_a_tap_goes_through_a_message_on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    add_preset(page, "Kie still", service="kie")
+    open_with_draft(page, draft(0, "image"))
+    page.locator("#preset-row .tag", has_text="Kie still").click()
+    expect(page.locator(".toast")).to_be_visible()
+    hit = page.evaluate("""() => {
+      const at = document.querySelector(".toast").getBoundingClientRect();
+      return document.elementFromPoint(at.left + 20, at.top + at.height / 2).closest(".toast") === null;
+    }""")
+    assert hit
+    page.locator(".toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#preset-row .is-on")).to_have_count(0)
+
+
 def test_marks_and_roles_on_a_phone(page, many):
     page.set_viewport_size({"width": 390, "height": 844})
     open_with_draft(page, draft(3, "image"))

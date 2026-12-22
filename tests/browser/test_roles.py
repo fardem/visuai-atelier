@@ -365,3 +365,42 @@ def test_text_typed_while_the_draft_loads_is_saved(page):
     page.wait_for_timeout(600)
     draft = page.evaluate("JSON.parse(localStorage.getItem('atelier.draft.Film'))")
     assert draft["prompt"].endswith("One more line.")
+
+
+def test_a_refusal_frees_generate_while_a_chip_loads(page, studio, problems):
+    open_page(page)
+    pick(page, "a")
+    page.locator("#prompt").fill("Night.")
+    (studio.project / "References" / "a.png").unlink()
+    jobs, chips = [], []
+    page.route(re.compile("/generate$"), jobs.append)
+    page.route(re.compile("/model-fields"), chips.append)
+    page.get_by_role("button", name="Generate").click()
+    page.locator("#model-chip > .chip-button").click()
+    page.locator("#model-chip .chip-panel label", has_text="Google").first.click()
+    jobs[0].continue_()
+    expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
+    chips[0].continue_()
+    page.unroute_all()
+    tile(page, "a").hover()
+    tile(page, "a").locator(".ref-remove").click()
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    problems.clear()  # the browser logs the 400 and the missing image
+
+
+def test_the_caret_stays_when_a_job_is_refused(page, studio, problems):
+    open_page(page)
+    pick(page, "a")
+    page.locator("#prompt").fill("Night at the lake.")
+    (studio.project / "References" / "a.png").unlink()
+    waiting = []
+    page.route(re.compile("/generate$"), waiting.append)
+    page.get_by_role("button", name="Generate").click()
+    page.locator("#prompt").evaluate("field => { field.focus(); field.setSelectionRange(5, 5); }")
+    page.keyboard.type(" fog")
+    waiting[0].continue_()
+    page.unroute_all()
+    expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
+    page.keyboard.type(" and rain")
+    expect(page.locator("#prompt")).to_have_value("Night fog and rain at the lake.")
+    problems.clear()  # the browser logs the 400 and the missing image

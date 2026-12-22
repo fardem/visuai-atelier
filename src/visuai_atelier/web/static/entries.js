@@ -794,7 +794,11 @@
   }
 
   function formValues(values) {
-    return { values: values, labels: shownLabels(), services: card.form().offered, gone: "", copy: false };
+    var labels = shownLabels();
+    if (values.inputs) {
+      labels.inputs = ["", texts.inputs[values.inputs]]; // also where the shown service has no chip for it
+    }
+    return { values: values, labels: labels, services: card.form().offered, gone: "", copy: false };
   }
 
   function channelService(values) {
@@ -812,16 +816,11 @@
   function newPreset() {
     var chosen = current();
     var now = state();
-    var values = card.fields();
+    var values = card.form().fields;
     if (values.channel === card.form().firstChannel) {
       values.channel = "";
     }
-    var fresh = formValues(values);
-    if (card.kind === "video" && !values.inputs) { // no chip for it, but another service may have one
-      values.inputs = document.querySelector('#output-row input[name="inputs"]').value;
-      fresh.labels.inputs = ["", texts.inputs[values.inputs]];
-    }
-    showPresetDialog(null, Object.assign(fresh, {
+    showPresetDialog(null, Object.assign(formValues(values), {
       name: "", project: "", before: now.before, after: now.after,
       service: channelService(values) || (chosen ? window.presetValues.merged(chosen, card.form()).service : ""),
     }));
