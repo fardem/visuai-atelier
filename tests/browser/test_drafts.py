@@ -103,6 +103,16 @@ def broken(studio):
     return outage
 
 
+def write_before_the_prompt(page: Page, text: str) -> None:
+    page.evaluate("atelierCard.setTexts({before: 'Film still.'})")
+    page.locator("#around-before .line").click()
+    page.locator("#around-before textarea").fill(text)
+
+
+def before_the_prompt(page: Page) -> str:
+    return page.evaluate("atelierCard.texts().before")
+
+
 def undo(page: Page, text: str) -> None:
     page.locator(".toast", has_text=text).get_by_role("button", name="Undo").click()
 
@@ -470,6 +480,44 @@ def test_the_same_change_on_both_sides_is_none(page, phone, problems):
     assert stored(page)["draft"]["prompt"] == "Night." and unconfirmed(phone) == []
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_text_before_the_prompt_counts_like_a_prompt(page, phone, broken, problems, closed):
+    open_page(page)
+    open_page(phone)
+    with broken():
+        write_before_the_prompt(page, "A long description of the style.")
+        page.wait_for_timeout(SAVED_MS)
+        if closed:
+            page.goto("/projects")
+            page.wait_for_timeout(300)
+    prompt(phone).fill("Night.")
+    expect_stored(phone, "Night.")
+    open_page(page) if closed else come_back(page)
+    expect(note(page)).to_be_visible()
+    assert (prompt(page).input_value(), before_the_prompt(page)) == ("", "A long description of the style.")
+    note(page).get_by_role("button", name="Show it").click()
+    expect(prompt(page)).to_have_value("Night.")
+    page.wait_for_timeout(SAVED_MS)
+    assert before_the_prompt(page) == "" and stored(page)["version"] == 1
+    undo(page, "Continued from elsewhere.")
+    page.wait_for_function("atelierCard.texts().before === 'A long description of the style.'")
+    problems.clear()  # the browser logs the 500 and the 409
+
+
+def test_a_text_before_the_prompt_that_is_replaced_comes_back_with_undo(page, phone):
+    open_page(page)
+    write_before_the_prompt(page, "A long description of the style.")
+    expect_stored(page, "")
+    open_page(phone)
+    phone.evaluate("atelierCard.setTexts({before: 'Other.'})")
+    expect(phone.locator("#around-before .line")).to_have_text("Other.")
+    phone.wait_for_timeout(SAVED_MS + 300)
+    come_back(page)
+    page.wait_for_function("atelierCard.texts().before === 'Other.'")
+    undo(page, "Continued from elsewhere.")
+    page.wait_for_function("atelierCard.texts().before === 'A long description of the style.'")
+
+
 def test_the_note_fits(both):
     page, _ = both
     for width, height in ((390, 844), (1240, 800), (1680, 920)):
@@ -546,6 +594,7 @@ def test_clear_on_one_device(page, phone):
 
 def test_a_text_goes_before_clear_on_the_other_device(page, phone):
     open_page(page)
+    write_before_the_prompt(page, "Film still, dusk.")  # Clear leaves it
     prompt(page).fill("Night.")
     expect_stored(page, "Night.")
     open_page(phone)
