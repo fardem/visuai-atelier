@@ -5,6 +5,7 @@ DaVinci. Names starting with `_ . @ #` are reserved for the app and for NAS
 system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 """
 
+import errno
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -78,6 +79,11 @@ def read_existing(path: str | Path) -> list[os.DirEntry[str]]:
         return []
 
 
+def is_gone(error: OSError) -> bool:
+    """Whether an entry was deleted since the listing, or is a link that leads to itself; else the share fails."""
+    return isinstance(error, FileNotFoundError) or error.errno == errno.ELOOP
+
+
 def folder_names(entries: Iterable[os.DirEntry[str]]) -> list[str]:
     """Names of the folders among the entries, also of links to folders."""
     names = []
@@ -85,8 +91,9 @@ def folder_names(entries: Iterable[os.DirEntry[str]]) -> list[str]:
         try:
             if entry.is_dir():
                 names.append(entry.name)
-        except OSError:  # a link that leads to itself
-            continue
+        except OSError as exc:
+            if not is_gone(exc):
+                raise
     return names
 
 

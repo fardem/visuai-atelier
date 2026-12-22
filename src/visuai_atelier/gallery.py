@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from . import clips
 from .paging import Page
-from .projects import RESERVED_PREFIXES, NotFound, folder_names, read_existing, read_folder, resolve_inside
+from .projects import RESERVED_PREFIXES, NotFound, folder_names, is_gone, read_existing, read_folder, resolve_inside
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov"}
@@ -89,8 +89,9 @@ def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str],
                 stat = entry.stat()
                 images.append(ImageEntry(name=entry.name, rel_path=f"{rel}/{entry.name}" if rel else entry.name,
                                          size_bytes=stat.st_size, mtime=stat.st_mtime))
-        except OSError:  # deleted since the listing, or a link that leads to itself
-            continue
+        except OSError as exc:
+            if not is_gone(exc):
+                raise
     return sorted(subfolders, key=natural_key), images
 
 

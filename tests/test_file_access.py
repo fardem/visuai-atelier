@@ -1,6 +1,7 @@
 """How often a page touches the project folders. They lie on a network share, where each access takes milliseconds."""
 
 import collections
+import errno
 import os
 import re
 
@@ -161,6 +162,23 @@ def test_a_file_gone_since_the_listing_is_left_out(settings, monkeypatch):
 
     monkeypatch.setattr(os, "scandir", then_deleted)
     assert [image.name for image in list_folder(project, "Images").images] == ["a.png"]
+
+
+@pytest.mark.parametrize("error", [errno.EIO, errno.EHOSTDOWN, errno.EACCES])
+def test_a_failing_share_is_no_empty_folder(settings, monkeypatch, error):
+    project = create_project(settings, "Film")
+    make_image(project / "Images" / "a.png")
+
+    class Failing:
+        def __init__(self, entry):
+            self.name, self.path = entry.name, entry.path
+            self.is_dir, self.is_file, self.is_symlink = entry.is_dir, entry.is_file, entry.is_symlink
+
+        def stat(self, **kwargs):
+            raise OSError(error, os.strerror(error))
+
+    with pytest.raises(OSError, match=os.strerror(error)):
+        list_tree(project, "Images", "name", read=lambda path: [Failing(entry) for entry in read_existing(path)])
 
 
 def test_a_folder_gone_since_the_listing_is_left_out(settings, monkeypatch):
