@@ -8,6 +8,7 @@ from playwright.sync_api import Page, expect
 pytestmark = pytest.mark.browser
 
 TIMES = "Single continuous shot.\n0–2 s: she looks up.\n2–5 s: the camera moves in.\n5–8 s: she smiles."
+LONG = TIMES.replace("5–8 s", "5–20 s")
 
 
 def open_video(page: Page, query: str = "") -> None:
@@ -35,8 +36,9 @@ def choose(page: Page, chip: str, label: str) -> None:
 
 
 def set_length(page: Page, seconds: int) -> None:
-    page.locator("#duration").fill(str(seconds))
-    page.locator("#duration").blur()
+    if page.locator("#duration").get_attribute("readonly") is None:  # a model with one length only
+        page.locator("#duration").fill(str(seconds))
+        page.locator("#duration").blur()
     expect_length(page, seconds)
 
 
@@ -80,8 +82,7 @@ def test_a_reload_keeps_the_length_of_the_draft(page):
 
 def test_a_model_with_other_lengths_gets_the_nearest_that_suffices(page):
     open_video(page)
-    long = TIMES.replace("5–8 s", "5–20 s")
-    prompt(page).fill(long)
+    prompt(page).fill(LONG)
     expect_length(page, 20)
     expect(page.locator("#length-note")).to_be_hidden()
     choose(page, "#model-chip", "Google")
@@ -94,7 +95,7 @@ def test_a_model_with_other_lengths_gets_the_nearest_that_suffices(page):
 
 def test_a_length_chosen_by_hand_survives_a_model_that_allows_only_that_one(page):
     open_video(page)
-    prompt(page).fill(TIMES.replace("5–8 s", "5–20 s"))
+    prompt(page).fill(LONG)
     set_length(page, 8)
     choose(page, "#model-chip", "Google")
     expect_length(page, 8)
@@ -102,17 +103,84 @@ def test_a_length_chosen_by_hand_survives_a_model_that_allows_only_that_one(page
     expect_length(page, 8)
 
 
-def test_an_earlier_job_keeps_its_own_length(page, studio):
+def test_a_length_chosen_by_hand_survives_a_reload_at_such_a_model(page):
+    open_video(page)
+    prompt(page).fill(LONG)
+    set_length(page, 8)
+    choose(page, "#model-chip", "Google")
+    expect_length(page, 8)
+    page.reload()
+    expect(page.locator("#length-note")).to_be_visible()
+    choose(page, "#model-chip", "Kuaishou")
+    expect_length(page, 8)
+
+
+def test_a_prompt_pasted_while_the_draft_comes_back_counts(page):
     open_video(page)
     prompt(page).fill(TIMES)
-    set_length(page, 6)
+    expect_length(page, 8)
+    waiting = []
+    page.route(re.compile("model-fields"), waiting.append)
+    page.reload()
+    expect(prompt(page)).to_have_value(TIMES)
+    prompt(page).fill(LONG)
+    expect(page.locator("#duration")).to_have_value("20")
+    waiting[0].continue_()
+    expect_length(page, 20)
+    page.wait_for_timeout(200)  # longer than htmx takes to settle the new row
+    expect_length(page, 20)
+
+
+def sent_job(studio) -> tuple[str, int, int | None]:
+    with studio.app.state.db.connect() as conn:
+        return tuple(conn.execute("SELECT id, duration, estimated_cost FROM jobs").fetchone())
+
+
+def test_the_question_before_sending_never_shows_an_old_price(page, studio):
+    open_video(page)
+    studio.prices.delay = 1
+    prompt(page).fill(LONG)
+    page.keyboard.press("Control+Enter")
+    dialog = page.locator("#send-dialog")
+    expect(dialog.locator(".send-facts")).to_contain_text("20 s")
+    assert dialog.locator(".send-price").text_content() == "Price …"
+    expect(dialog.locator(".send-price")).to_have_text("≈ $0.200")
+    dialog.locator("button[type=submit]").click()
+    expect(page.locator(".toast")).to_be_visible()
+    assert sent_job(studio)[1:] == (20, 200_000)
+
+
+def test_a_job_sent_before_the_price_is_there_stores_none(page, studio):
+    open_video(page)
+    studio.prices.delay = 1
+    prompt(page).fill(LONG)
+    page.keyboard.press("Control+Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator(".toast")).to_be_visible()
+    assert sent_job(studio)[1:] == (20, None)
+
+
+def test_a_failed_price_request_shows_no_old_price(page, problems):
+    open_video(page)
+    page.route(re.compile("/estimate"), lambda route: route.fulfill(status=500))
+    prompt(page).fill(LONG)
+    expect(page.locator("#price")).to_have_text("Price unknown")
+    problems.clear()  # the browser logs the 500
+
+
+@pytest.mark.parametrize("provider, length", [("Kuaishou", 6), ("Google", 8)])
+def test_an_earlier_job_keeps_its_own_length(page, studio, provider, length):
+    open_video(page)
+    prompt(page).fill(LONG)
+    if provider != "Kuaishou":
+        choose(page, "#model-chip", provider)
+    set_length(page, length)
     page.get_by_role("button", name="Generate").click()
     page.locator("#send-dialog button[type=submit]").click()
     expect(page.locator(".toast")).to_be_visible()
-    with studio.app.state.db.connect() as conn:
-        job_id, duration = conn.execute("SELECT id, duration FROM jobs").fetchone()
-    assert duration == 6
+    job_id, duration, _ = sent_job(studio)
+    assert duration == length
     page.evaluate("localStorage.clear()")
     open_video(page, f"&from={job_id}")
-    expect(prompt(page)).to_have_value(TIMES)
-    expect_length(page, 6)
+    expect(prompt(page)).to_have_value(LONG)
+    expect_length(page, length)

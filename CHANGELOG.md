@@ -22,6 +22,7 @@ The length of a clip follows the times in the prompt, and the pages read the pro
 ### Fixed
 
 - Settings: with two quick clicks in Service per model group, the second one was lost when the page was left at once.
+- While a new price is on its way, Generate and the question before sending no longer show the old one, and it is no longer stored with the job.
 - Library and Gallery showed an error when a file was deleted while the folder was being read.
 
 ### Updating from 0.15.1

@@ -6,9 +6,9 @@
   var HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0"'; // Main 10, which the services deliver
   var hevcChosen = false;
   var picked = false; // the user changed a chip; a restored draft shows no H.265 note
-  var texts = {};
+  var texts = JSON.parse(document.getElementById("generate-texts").textContent);
+  var BY_HAND = "data-length-by-hand"; // on the form: the length is chosen by hand; generate.js keeps it in the draft
   var named = null; // seconds the prompt names (prompt_length.js)
-  var byHand = false; // the user chose the length since the prompt last named another one
   var follows = false; // the length is the one the prompt names, and changes with the model's limits
 
   function row() {
@@ -45,11 +45,14 @@
     setLength(allowed(isNaN(wanted) ? 0 : wanted, Math.round));
   }
 
+  function form() {
+    return document.querySelector("form.job-card");
+  }
+
   // Reads the prompt; true when it names another length than before.
   function readPrompt() {
     var before = named;
     named = window.promptLength(document.querySelector("textarea[data-autogrow]").value);
-    byHand = byHand && named === before;
     return named !== before;
   }
 
@@ -78,8 +81,12 @@
     range.hidden = fixed;
     fitLength();
     readPrompt();
-    // A draft or an earlier job brings its own length; it follows the prompt only if it is the one named there.
-    follows = named !== null && !byHand && ((follows && !restoring) || Number(field.value) === allowed(named, Math.ceil));
+    // A draft or an earlier job brings its own length, which follows the prompt only if it is the one named there.
+    // Before the draft is back, the field still shows another length.
+    if (!restoring) {
+      follows = named !== null && !form().hasAttribute(BY_HAND) &&
+        (follows || Number(field.value) === allowed(named, Math.ceil));
+    }
     followPrompt();
     row().querySelector('[data-chip="aspect"]').hidden = !rules().aspect[Math.min(images, 1)];
   }
@@ -88,11 +95,12 @@
     var id = event.target.id;
     if (id === "duration" || id === "duration-range") {
       document.getElementById(id === "duration" ? "duration-range" : "duration").value = event.target.value;
-      byHand = true;
+      form().setAttribute(BY_HAND, "");
       follows = false;
     } else if (event.target.matches("textarea[data-autogrow]") && readPrompt()) {
       var field = document.getElementById("duration");
       var before = field.value;
+      form().removeAttribute(BY_HAND);
       follows = named !== null;
       followPrompt();
       if (field.value !== before) {
@@ -143,16 +151,21 @@
     return value ? value.textContent.trim() : "";
   }
 
+  function showSendPrice() {
+    document.querySelector("#send-dialog .send-price").textContent = document.querySelector("#price > span").textContent;
+  }
+
+  document.addEventListener("price:changed", showSendPrice);
+
   document.addEventListener("htmx:confirm", function (event) {
     if (!event.detail.elt.matches("form.job-card")) {
       return;
     }
     event.preventDefault();
     var dialog = document.getElementById("send-dialog");
-    var price = document.querySelector("#price > span:not(.muted)");
     dialog.querySelector(".send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"), tierValue(),
       document.getElementById("duration").value + " s"].join(" · ");
-    dialog.querySelector(".send-price").textContent = price ? price.textContent : texts.priceUnknown;
+    showSendPrice();
     dialog.returnValue = "";
     dialog.onclose = function () {
       if (dialog.returnValue === "send") {
@@ -168,9 +181,5 @@
     if (button) {
       button.closest("dialog").close();
     }
-  });
-
-  document.addEventListener("DOMContentLoaded", function () {
-    texts = JSON.parse(document.getElementById("generate-texts").textContent);
   });
 })();

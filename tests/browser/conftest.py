@@ -52,9 +52,12 @@ class Service(FakeClient):
 
 
 class Prices(FakeMcp):
-    """10 credits, $0.01, per image and per second of a clip."""
+    """10 credits, $0.01, per image and per second of a clip; delay in seconds before the answer."""
+
+    delay = 0.0
 
     def estimate_cost(self, model, input):
+        time.sleep(self.delay)
         super().estimate_cost(model, input)
         return 10 * int(input.get("duration", 1))
 
@@ -84,8 +87,8 @@ def studio(tmp_path, clock, vp9_clip) -> Iterator[SimpleNamespace]:
         make_image(project / "References" / f"{name}.png", size=(64, 36), color=color)
     (project / "Shots").mkdir(exist_ok=True)
     shutil.copyfile(vp9_clip, project / "Shots" / "S01.mp4")
-    reapi, kie = Service(vp9_clip), Service(vp9_clip)
-    app = create_app(settings, clock, connections={"reapi": (reapi, Prices()), "kie": (kie, Prices())})
+    reapi, kie, prices = Service(vp9_clip), Service(vp9_clip), Prices()
+    app = create_app(settings, clock, connections={"reapi": (reapi, prices), "kie": (kie, prices)})
     app.state.users.create_user(TEST_USER, TEST_PASSWORD)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -94,18 +97,24 @@ def studio(tmp_path, clock, vp9_clip) -> Iterator[SimpleNamespace]:
         assert thread.is_alive(), "the server did not start"
         time.sleep(0.01)
     port = server.servers[0].sockets[0].getsockname()[1]
-    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", app=app, project=project, reapi=reapi, kie=kie)
+    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", app=app, project=project, reapi=reapi, kie=kie,
+                          prices=prices)
     server.should_exit = True
     thread.join(10)
 
 
 @pytest.fixture
-def visitor(studio, chromium) -> Iterator:
+def problems() -> list[str]:
+    """What went wrong in the page; a test that causes an error on purpose clears it."""
+    return []
+
+
+@pytest.fixture
+def visitor(studio, chromium, problems) -> Iterator:
     """A page without a session. Fails the test on a script error, and on a request to another server."""
     context = chromium.new_context(base_url=studio.url, viewport={"width": 1440, "height": 900}, locale="en-US")
     page = context.new_page()
     page.set_default_timeout(WAIT_MS)
-    problems: list[str] = []
     page.on("pageerror", lambda error: problems.append(f"script error: {error}"))
     page.on("console", lambda message: message.type == "error" and problems.append(f"console: {message.text}"))
     page.on("request", lambda request: request.url.startswith((studio.url, "data:", "blob:"))
