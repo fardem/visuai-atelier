@@ -527,21 +527,21 @@ If a version changes the database, the app first copies it to `atelier.db.v<numb
 
 Going back to an older version: if the database has not changed since then, step 2 is enough. Otherwise the older version needs the copy. Jobs since the update are then missing from the database; their images stay on the share.
 
-1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 8; as root, leave out `sudo`):
+1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 9; as root, leave out `sudo`):
 
    ```bash
    docker compose stop
    ```
 
    ```bash
-   sudo cp -a data/atelier.db.v8 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
+   sudo cp -a data/atelier.db.v9 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
    ```
 
 2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
 
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 9. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 10. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
