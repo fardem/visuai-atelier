@@ -77,6 +77,13 @@ Generieren · Music Video  [Bild|Video]                        Letzter Auftrag: 
 - Presets: eine Reihe im Seitenkopf neben „Bild | Video“. Bausteine: eine Reihe unter dem Prompt, links vom Zähler.
 - Es sind so viele Tags sichtbar, wie passen. Der Rest steht unter „Alle n“.
 
+### Modellzeile am Handy
+
+- Das „i“ mit den Grenzen des Modells steht unter 640 px Breite rechts oben in der ersten Zeile, neben dem Modell. Es
+  kostet nie eine eigene Zeile und liegt nie über einem Chip. Heute rutscht es bei GPT Image in eine dritte Zeile.
+- Der Name des Herstellers entfällt dort im Chip, wie heute bei schmaler Karte am PC. Er steht in der Auswahl.
+- Ab 640 px bleibt die Zeile, wie sie ist.
+
 ### Höhe der Karte
 
 - Die Karte bleibt so hoch wie heute mit Referenzen. Die neuen Zeilen nehmen dem Textfeld Platz weg.
@@ -382,7 +389,8 @@ Migration 9. Vorhandene Zeilen bleiben unverändert.
 - **Migration:** Datenbank von 0.15.2 mit Aufträgen.
 - **Browser:** Preset anwenden und Rückgängig, Abweichung und Rückkehr, Baustein mit Strg+Z, Rolle beim Sortieren und
   Umbenennen, Enter in der Rolle, Länge aus dem Text danach, Reihenfolge durch Ziehen, „Generieren“ im Fenster bei drei
-  Größen mit 0, 3 und 16 Referenzen, gesperrt während ein Preset geladen wird, Handy ohne seitliches Scrollen, Klick auf
+  Größen mit 0, 3 und 16 Referenzen, gesperrt während ein Preset geladen wird, Handy ohne seitliches Scrollen und mit dem „i“ in
+  der ersten Zeile bei jedem Modell und jeder Sprache, Klick auf
   „Generieren“ mit offenem Rollenfeld.
 
 ## 16. Entscheidungen ohne Rückfrage
@@ -397,6 +405,8 @@ Vom Nutzer bestätigt ist die Variante B. Die folgenden Punkte sind Empfehlungen
 5. Im Englischen heißen Bausteine „Snippets“.
 6. „Pro Seite“ steht in der Bibliothek unten neben der Seitenzahl.
 7. Der Fehler mit dem 404 wird mit behoben.
+
+Wunsch des Nutzers vom 22.12.2026: Das „i“ kostet am Handy keine eigene Zeile (Abschnitt 4).
 
 ## 17. Offen nach dem Bau
 
