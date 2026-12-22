@@ -317,6 +317,9 @@ def test_phone_two_tiles_per_row_with_save_below_the_name(page, film):
     assert field["y"] > prompt["y"] + prompt["height"] - 1 and field["width"] > 250
     assert name_of(page, "r1").evaluate("field => getComputedStyle(field).fontSize") == "16px"
     assert page.evaluate("document.documentElement.scrollWidth") == 390
+    page.locator(".inbox a[data-lightbox]").first.click()
+    for field in (".keep-form [name=filename]", ".keep-form .btn-primary", ".details-actions .btn >> nth=0"):
+        assert page.locator(field).bounding_box()["height"] == 40, field
 
 
 @pytest.mark.parametrize("width", [700, 820, 1100, 1680])
@@ -332,3 +335,18 @@ def test_the_head_of_a_job_fits_at_every_width(page, film, width):
     link = page.locator(".inbox-group-head > a").bounding_box()
     assert link["y"] < prompt.bounding_box()["y"] + prompt.bounding_box()["height"]
     assert link["y"] + link["height"] > prompt.bounding_box()["y"]
+
+
+def test_large_view_sizes_on_the_desktop(page, film):
+    page.goto("/projects/Film/inbox")
+    page.locator(".inbox a[data-lightbox]").first.click()
+    sizes = {".keep-form [name=filename]": (30, "13px"), ".keep-form [name=target]": (30, "13px"),
+             ".keep-form .btn-primary": (30, "12.5px"), ".keep-form .btn-danger": (30, "12.5px"),
+             ".details-actions .btn >> nth=0": (30, "12.5px")}
+    for place, (height, font) in sizes.items():
+        element = page.locator(place)
+        assert (element.bounding_box()["height"], element.evaluate("e => getComputedStyle(e).fontSize")) == (height, font), place
+    assert page.locator(".details dd").first.evaluate("e => getComputedStyle(e).fontSize") == "12.5px"
+    save_box, discard, target = (page.locator(f".keep-form {place}").bounding_box()
+                                 for place in (".btn-primary", ".btn-danger", "[name=target]"))
+    assert save_box["y"] == discard["y"] == target["y"]
