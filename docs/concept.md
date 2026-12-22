@@ -27,6 +27,8 @@ Entscheidungen (21.12.2026):
 Entscheidungen (22.12.2026):
 - Die Einstellungen zeigen die Modellgruppen als Tags unter dem Dienst, zu dem sie gehören. Einen Standarddienst gibt es nicht mehr.
 - Jeder Auftrag zeigt überall seinen Dienst und seine Bearbeitungszeit: vom Absenden, bis das Ergebnis auf dem Server liegt oder der Auftrag scheitert.
+- Presets und Bausteine stehen als Tags über der Bibliothek. Ein Preset ändert nie Prompt, Referenzen oder Rollen.
+- Der getippte Prompt wird nie umgeschrieben. Rollen und Texte des Presets kommen beim Senden dazu.
 
 ## 1. Ziel
 
@@ -91,12 +93,12 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 ## 5. Ablauf in der Oberfläche
 
 1. Projekt wählen.
-2. Preset wählen. Es füllt Modell und alle Einstellungen.
+2. Preset wählen. Es setzt Modell, Einstellungen und die Texte vor und nach dem Prompt.
 3. Referenzen hinzufügen:
    - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `References/` und `Images/` per Klick wählen.
    - Reihenfolge per Ziehen ändern.
    - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
-4. Prompt schreiben. Die App setzt automatisch einen Vorspann aus den Rollen davor: „Image 1: …, Image 2: …“. Der Vorspann ist sichtbar, bearbeitbar und abschaltbar.
+4. Prompt schreiben, Bausteine per Klick einfügen. Die App setzt die Rollen davor, je Bild eine Zeile „Image 1: …“ in der Schreibweise des Modells. Ein Klick auf den Zähler zeigt den ganzen gesendeten Text. Rollen werden am Bild bearbeitet und sind abschaltbar.
 5. Der Preis wird angezeigt, dann „Generieren“.
 6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau.
 7. Pro Ergebnis gibt es drei Möglichkeiten:
@@ -473,21 +475,21 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 - Standardwerte pro Modell: Kanal, Qualität, Complexity bzw. Denkstufe, Format.
 - Ein Preset speichert:
-  - Name
-  - Modell und Kanal
-  - Format und Größe
+  - Name und Geltung (alle Projekte oder eines)
+  - Modell, Kanal und Dienst
+  - Format und Größe, bei Video Eingabe, Auflösung und Länge
   - Qualität und Denkstufe bzw. Complexity
   - Anzahl Varianten
-  - Prompt-Vorspann und -Nachspann
-  - Zielordner und Namensschema
+  - Text vor und nach dem Prompt
+- Offen: Zielordner und Namensschema im Preset.
 - Beispiele:
   - „Figuren-Sheet“: GPT 2.6 Sunburst, 16:9 QHD, max, neutraler Hintergrund im Nachspann.
   - „Startframe 16:9“: GPT 2.6 Sunburst, Full HD, max.
   - „Startframe 9:16“: GPT 2.6 Sunburst, Full HD hoch, max.
   - „Entwurf schnell“: GPT 2.6 Flare, Full HD.
   - „Nano Banana 4K → Full HD“: Nano Banana 3, 4k, Denkstufe high, auf 1920×1080 skaliert.
-- Presets lassen sich anlegen, kopieren, umbenennen und löschen. Ein Preset kann als Standard markiert werden. Die zuletzt benutzten Einstellungen bleiben erhalten.
-- Prompt-Bausteine (z. B. der Stil-Anker aus dem Drehbuch) speichern und per Klick einfügen.
+- Presets lassen sich anlegen, duplizieren, umbenennen, sortieren und löschen. Die zuletzt benutzten Einstellungen bleiben erhalten.
+- Prompt-Bausteine (z. B. der Stil-Anker aus dem Drehbuch) werden gespeichert und per Klick eingefügt oder herausgenommen.
 
 ## 10. Dateinamen
 

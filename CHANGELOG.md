@@ -4,6 +4,42 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.16.0] - 2026-12-22
+
+Presets set the whole form with one click, snippets put stored text into the prompt, and each reference has a role that is sent to the model. The database changes by itself at the first start; `.env` stays as it is.
+
+### Added
+
+- Presets: model, channel, service, settings, format and size, for clips also inputs, resolution and length, plus a text before and after the prompt. They stand as tags above the Library. A preset never changes the prompt, the references or the roles.
+- The chosen preset is yellow. If a value differs from it, its border is dashed and the chip is yellow. Its menu names the difference and offers Update preset, Save as new preset and Reset.
+- Snippets: a click puts the text at the caret, a second click takes it out.
+- Presets and snippets hold for all projects or for one. Their order is changed by dragging.
+- A role under each reference, for example "red boat". It is sent under the name that the model uses for the image, such as `Image 1: red boat`. The app remembers the role last sent with an image, also after Rename, Move, Keep and Restore. Send roles switches the roles off.
+- The counter below the prompt counts the whole text that is sent; a click shows it in parts.
+- Job page: the texts before and after the prompt, the role of each reference and Copy text sent. Repeat with these settings restores them.
+
+### Changed
+
+- The references are larger, up to 144 px, show the whole image and carry the name that the model uses for them.
+- Library: Per page stands at the bottom next to the pages.
+- Video: if the browser does not play H.265, a line below the prompt says so. The dialog is gone.
+- Phone: `i` for the limits of the model stands at the right of the first line.
+
+### Fixed
+
+- Large view: for an image moved to another project, Repeat with these settings and Generate again in 1080p led to a page not found. They are no longer offered there.
+- A prompt that starts with a line break lost it after a refusal and after Repeat with these settings.
+
+### Updating from 0.15.2
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.16.0`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
+To go back to 0.15.2, see Updating in the README: the database needs the copy `atelier.db.v8`.
+
 ## [0.15.2] - 2026-12-22
 
 The length of a clip follows the times in the prompt, and the pages read the project folders less often. The database and `.env` stay as they are.
