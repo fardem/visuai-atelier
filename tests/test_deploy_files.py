@@ -132,6 +132,7 @@ def test_every_pull_request_and_push_to_main_runs_the_tests():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text("utf-8"))
     assert workflow[True] == {"pull_request": None, "push": {"branches": ["main"]}}
     assert "timeout 600 pytest" in [step.get("run") for step in workflow["jobs"]["test"]["steps"]]
+    assert "timeout 600 pytest -m browser" in [step.get("run") for step in workflow["jobs"]["browser"]["steps"]]
 
 
 @pytest.mark.parametrize("name", ["Dockerfile", ".github/workflows/tests.yml", ".github/workflows/release.yml"])
@@ -144,7 +145,7 @@ def test_constraints_meet_the_requirements():
     lines = [line.split("==") for line in (ROOT / "constraints.txt").read_text("utf-8").split()]
     pins = {canonicalize_name(name): version for name, version in lines}
     project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
-    for text in project["dependencies"] + project["optional-dependencies"]["dev"]:
+    for text in project["dependencies"] + sum(project["optional-dependencies"].values(), []):
         requirement = Requirement(text)
         assert requirement.specifier.contains(pins[canonicalize_name(requirement.name)]), text
 

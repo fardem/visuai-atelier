@@ -19,3 +19,14 @@ jobs:
           python-version: "3.13"
       - run: pip install -c constraints.txt -e '.[dev]'
       - run: timeout 600 pytest
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -c constraints.txt -e '.[dev,browser]'
+      - run: playwright install --with-deps chromium
+      - run: timeout 600 pytest -m browser
