@@ -3415,6 +3415,25 @@ body.ref-dragging * {
   clip-path: inset(50%);
 }
 
+/* Upload shows only its icon where the row would otherwise break */
+@media (min-width: 1100px) and (max-width: 1649px) {
+  .shelf:not([hidden]) ~ .library .library-search {
+    flex-basis: 5rem;
+  }
+
+  .library-upload .btn {
+    padding-inline: 0.7rem;
+  }
+
+  .library-upload .btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .pager .size-chip {
   margin-right: auto;
 }

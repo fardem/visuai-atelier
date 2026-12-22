@@ -241,6 +241,22 @@ def test_images_per_page_are_chosen_below_the_library(page, many):
     expect(chip.locator(".chip-value")).to_have_text("25")
 
 
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+@pytest.mark.parametrize("width", [1440, 1649, 1650, 1680])
+def test_the_head_of_the_library_is_one_row(page, many, width, lang):
+    page.set_viewport_size({"width": width, "height": 920})
+    page.goto("/projects/Film/generate")
+    page.request.post("/language", form={"lang": lang})
+    open_with_draft(page, draft(12, "image"))
+    expect(page.locator("#selected-count")).to_have_text("12")
+    middles = page.locator(".library-head > *").evaluate_all(
+        "all => all.map(e => e.getBoundingClientRect()).map(box => Math.round((box.top + box.bottom) / 2))")
+    assert max(middles) - min(middles) <= 2, middles
+    upload = page.locator(".library-upload .btn")
+    assert (upload.bounding_box()["width"] < 45) == (width < 1650)
+    assert upload.get_attribute("title")
+
+
 def test_five_references_keep_their_width(page, many):
     page.set_viewport_size({"width": 1240, "height": 800})
     for count in (2, 5, 8):
