@@ -20,6 +20,7 @@ Settings assign the model groups to the services as tags, and every job shows it
 
 - Settings: Service per model group shows the model groups as tags below reAPI and kie.ai. A click moves a group to the other service and saves at once. The default service is gone; groups that used it keep their service.
 - Large view: a clip starts with a sharper preview image, up to 1280 px instead of 384 px.
+- Generate: the chips for model, service and settings are smaller and stand in one line. On a narrow card the provider and the label Service are left out. Phones keep the larger chips.
 - The image is built with fixed package versions from `constraints.txt`.
 
 ### Fixed

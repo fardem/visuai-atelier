@@ -2008,6 +2008,36 @@ label.check {
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
+/* The model row takes one line for every model: chips smaller than elsewhere, 11 to 12 px with the width of the card.
+   Below 700 px the labels of provider and service go too. */
+@media (min-width: 640px) {
+  .job-card {
+    container: job-card / inline-size;
+    z-index: 2; /* a container is a stacking context in some browsers: keeps open panels above the Library */
+  }
+
+  #model-row {
+    gap: 0.25rem;
+  }
+
+  #model-row > :not(.info-chip) > .chip-button {
+    gap: 0.3rem;
+    min-height: 30px;
+    padding: 0 0.4rem 0 0.45rem;
+    font-size: clamp(11px, 1.58cqi, 12px);
+  }
+}
+
+@container job-card (max-width: 699px) {
+  #model-row > :not(.info-chip) > .chip-button {
+    font-size: clamp(11px, 1.83cqi, 12px);
+  }
+
+  #model-row :is(.model-provider, .service-chip .chip-label) {
+    display: none;
+  }
+}
+
 #model-chip,
 #model-chip .chip-button,
 #model-chip .chip-value {
