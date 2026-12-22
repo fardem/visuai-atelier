@@ -21,7 +21,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Pages
 
-The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The balance is cached for 60 seconds.
+The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The pointer over the balance shows the credits as well as the dollars. The balance is cached for 60 seconds.
 
 ### Generate
 
@@ -186,7 +186,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 
 The page has three groups: Connection and account, Folders, Public links and server.
 
-- reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Test connection shows the balance. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+- reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Balance shows the credits and dollars left. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
 - Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.

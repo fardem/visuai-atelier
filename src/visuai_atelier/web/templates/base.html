@@ -51,7 +51,7 @@
       <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
       {% endif %}
     </nav>
-    <span class="balance" hx-get="/balance" hx-trigger="load"><span class="balance-label">{{ t('header.balance') }}</span> <b>…</b></span>
+    <span class="balance" hx-get="/balance" hx-trigger="load" hx-swap="outerHTML"><span class="balance-label">{{ t('header.balance') }}</span> <b>…</b></span>
     <div class="topbar-tools">
       <div class="chip lang-chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="lang-panel" title="{{ t('language.label') }}" aria-label="{{ t('language.label') }}: {{ language_names[lang] }}">

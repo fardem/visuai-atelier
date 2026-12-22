@@ -23,7 +23,7 @@ from ..service_choice import active_setting, group_services, is_active, save_cho
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
-from .generate import run_in_worker, usable_services
+from .generate import run_in_worker, service_balance, usable_services
 from .pages import image_or_404, not_found
 
 router = APIRouter()
@@ -274,6 +274,12 @@ async def save_service(
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
     return settings_page_response(request, services={service: {"saved": True, "test": result}})
+
+
+@router.get("/settings/services/{service}/balance", response_class=HTMLResponse)
+def balance_left(request: Request, service: str) -> HTMLResponse:
+    _service_or_404(service)
+    return render(request, "_service_balance.html", balance=service_balance(request.app, service))
 
 
 @router.post("/settings/services/{service}/test", response_class=HTMLResponse)

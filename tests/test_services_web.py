@@ -207,6 +207,35 @@ def test_balance_of_each_service(both):
     assert "kie.ai" not in both.client.get("/balance").text
 
 
+def test_hover_text_of_the_balance_names_credits_and_dollars(both):
+    text = both.client.get("/balance").text
+    assert 'title="reAPI: 19\u202f921 credits ($19.92)&#10;kie.ai: 1\u202f046.22 credits ($5.23)"' in text
+    both.app.state.balance_cache.clear()
+    both.accounts.kie.error = AccountError("down")
+    assert 'credits ($19.92)&#10;kie.ai: —"' in both.client.get("/balance").text
+
+
+def test_settings_show_what_is_left_at_each_service(both):
+    both.db.set_settings({"reapi.api_key": "key-reapi", "kie.api_key": "key-kie"})
+    page = both.client.get("/settings").text
+    assert both.accounts.reapi.balance_calls == 0  # the page does not wait for the services
+    for service, amount in (("reapi", "19\u202f921 credits ($19.92)"), ("kie", "1\u202f046.22 credits ($5.23)")):
+        assert f'hx-get="/settings/services/{service}/balance"' in page
+        assert both.client.get(f"/settings/services/{service}/balance").text.strip() == amount
+    set_active(both.db, "kie", False)
+    assert "$5.23" in both.client.get("/settings/services/kie/balance").text  # the money is still there
+    assert both.client.get("/settings/services/other/balance").status_code == 404
+
+
+def test_settings_say_when_the_balance_is_not_available(both):
+    both.accounts.kie.error = AccountError("down")
+    assert "Test connection shows the reason" in both.client.get("/settings/services/kie/balance").text
+
+
+def test_settings_show_no_balance_without_a_key(client):
+    assert "/balance" not in re.sub(r'hx-get="/balance"', "", client.get("/settings").text)
+
+
 # --- settings ---------------------------------------------------------------------------
 
 

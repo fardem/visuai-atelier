@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -700,23 +700,30 @@ def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
     return dict(row)
 
 
-def service_balances(app) -> list[tuple[str, int | None]]:
-    """Label and balance in micro-USD of each usable service, cached for 60 seconds; None when unknown."""
+class Balance(NamedTuple):
+    label: str
+    amount: int | None  # micro-USD; None when unknown, as the credits
+    credits: float | None
+
+
+def service_balance(app, service: str) -> Balance:
+    """What is left at a service, cached for 60 seconds."""
     state = app.state
-    balances = []
     with state.balance_lock:  # parallel page loads ask each service once
-        for service in usable_services(app):
-            now = state.clock()
-            read_at, credits = state.balance_cache.get(service, (None, None))
-            account = state.accounts.get(service)
-            if account is not None and (read_at is None or now - read_at >= BALANCE_CACHE):
-                try:
-                    credits = account.get_balance()
-                except AccountError:
-                    credits = None
-                state.balance_cache[service] = (state.clock(), credits)
-            balances.append((SERVICES[service].label, SERVICES[service].micros(credits)))
-    return balances
+        now = state.clock()
+        read_at, credits = state.balance_cache.get(service, (None, None))
+        account = state.accounts.get(service)
+        if account is not None and (read_at is None or now - read_at >= BALANCE_CACHE):
+            try:
+                credits = account.get_balance()
+            except AccountError:
+                credits = None
+            state.balance_cache[service] = (state.clock(), credits)
+    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits)
+
+
+def service_balances(app) -> list[Balance]:
+    return [service_balance(app, service) for service in usable_services(app)]
 
 
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)
