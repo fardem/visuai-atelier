@@ -765,6 +765,12 @@ timeout 600 .venv/bin/pytest
 .venv/bin/pip freeze --exclude-editable > constraints.txt
 ```
 
+`scripts/measure_share.py` times the folder listings on the real share, to compare two versions. It only reads and takes half a minute:
+
+```bash
+docker compose exec -T atelier python - < scripts/measure_share.py
+```
+
 Run locally with a `.env` whose `BASE_DIR` and `DATA_DIR` point to local folders, with the marker file in `BASE_DIR` or `BASE_DIR_MARKER=` empty:
 
 ```bash
