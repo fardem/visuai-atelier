@@ -2,7 +2,6 @@
 
 import json
 import re
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,7 +10,7 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
-from .fileops import is_inbox, trash_inbox_result
+from .fileops import is_inbox, put_back, trash_inbox_result, undo_steps, update_result
 from .folders import folder_order
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
@@ -162,7 +161,10 @@ def _checked_filename(filename: str, extension: str) -> str:
 
 
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
-    """Move the inbox file to target_rel/filename and rename its meta file along. Never overwrites."""
+    """Move the inbox file to target_rel/filename and rename its meta file along. Never overwrites.
+
+    On any failure every step done so far is undone before the error goes on.
+    """
     result, project = _inbox_result(settings, db, result_id)
     filename = _checked_filename(filename, file_extension(result["inbox_path"]))
     target_rel = target_rel.strip()
@@ -177,24 +179,32 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     if any(entry.name.casefold() == filename.casefold() for entry in folder.iterdir()):
         raise FileExistsError(f"{target_rel}/{filename} exists")
     dest = folder / filename
-
+    with open(dest, "xb"):
+        pass  # reserved: fails if someone took the name since the check
     source = project / result["inbox_path"]
-    shutil.move(source, dest)
-    saved_rel = dest.relative_to(project.resolve()).as_posix()
-
-    old_meta = project / result["meta_path"]
-    meta = json.loads(old_meta.read_text("utf-8")) if old_meta.is_file() else {}
-    meta["saved_path"] = saved_rel
-    new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
-    write_meta(new_meta, meta)
-    if old_meta != new_meta:
-        old_meta.unlink(missing_ok=True)
-
-    with db.connect() as conn:
-        conn.execute(
-            "UPDATE results SET status = 'saved', saved_path = ?, inbox_path = NULL, meta_path = ? WHERE id = ?",
-            (saved_rel, new_meta.relative_to(project).as_posix(), result_id),
-        )
+    try:
+        source.replace(dest)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    undo: list[Callable[[], object]] = [lambda: put_back(dest, source)]
+    try:
+        saved_rel = dest.relative_to(project.resolve()).as_posix()
+        old_meta = project / result["meta_path"]
+        meta = json.loads(old_meta.read_text("utf-8")) if old_meta.is_file() else {}
+        meta["saved_path"] = saved_rel
+        new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
+        write_meta(new_meta, meta)
+        undo.append(lambda: new_meta.unlink(missing_ok=True))
+        update_result(db, result_id, status="saved", saved_path=saved_rel, inbox_path=None,
+                      meta_path=new_meta.relative_to(project).as_posix())
+        undo.append(lambda: update_result(db, result_id, status="inbox", saved_path=None,
+                                          inbox_path=result["inbox_path"], meta_path=result["meta_path"]))
+        if old_meta != new_meta:
+            old_meta.unlink(missing_ok=True)  # last: up to here it describes the image
+    except BaseException:
+        undo_steps(undo)
+        raise
     return dest
 
 

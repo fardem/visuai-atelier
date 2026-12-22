@@ -510,7 +510,7 @@ def test_move_to_other_project_is_undone_when_the_database_fails(settings, db, p
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(fileops, "_update_result", broken)
+    monkeypatch.setattr(fileops, "update_result", broken)
     with pytest.raises(sqlite3.OperationalError):
         move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
     assert (snapshot(project), snapshot(other), row(db, rid)) == (before, before_other, row_before)
@@ -534,7 +534,7 @@ def test_rename_is_undone_when_the_database_fails(settings, db, project, monkeyp
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(fileops, "_update_result", broken)
+    monkeypatch.setattr(fileops, "update_result", broken)
     with pytest.raises(sqlite3.OperationalError):
         rename_image(settings, db, "Film", "Images", "F1_v1.png", "F1_final")
     assert (snapshot(project), row(db, rid)) == (before, row_before)
@@ -680,7 +680,7 @@ def test_delete_is_undone_when_the_database_fails(settings, db, project, monkeyp
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(fileops, "_update_result", broken)
+    monkeypatch.setattr(fileops, "update_result", broken)
     with pytest.raises(sqlite3.OperationalError):
         delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
     assert snapshot(project) == before
@@ -813,7 +813,7 @@ def test_restore_plain_image_without_json(settings, db, project):
 def test_restore_does_not_revive_a_result_saved_elsewhere(settings, db, project):
     rid = saved_result(settings, db, project, "Images/F1_v1.png")
     delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
-    fileops._update_result(db, rid, status="saved", saved_path="Images/other.png")  # changed meanwhile
+    fileops.update_result(db, rid, status="saved", saved_path="Images/other.png")  # changed meanwhile
     [item] = list_trash(settings, db, "Film", NOW)
     restore_trashed(settings, db, "Film", item.id)
     assert row(db, rid)["saved_path"] == "Images/other.png"
@@ -828,7 +828,7 @@ def test_restore_is_undone_when_the_database_fails(settings, db, project, monkey
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(fileops, "_update_result", broken)
+    monkeypatch.setattr(fileops, "update_result", broken)
     with pytest.raises(sqlite3.OperationalError):
         restore_trashed(settings, db, "Film", item.id)
     assert snapshot(project) == before
