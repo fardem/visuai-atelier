@@ -197,12 +197,10 @@ def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
     return "last_job.age_days", seconds // 86400
 
 
-def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
-    lang = current_language(request)
+def page_context(request: Request) -> dict[str, Any]:
+    """What base.html shows around every page."""
     project = current_project(request)
-    base_context = {
-        "lang": lang,
-        "t": partial(request.app.state.translator.t, lang),
+    return {
         "language_names": LANGUAGE_NAMES,
         "projects": list_projects(request.app.state.settings),
         "current_project": project,
@@ -212,6 +210,14 @@ def render(request: Request, template: str, status_code: int = 200, **context: A
         "version": __version__,
         "user": getattr(request.state, "user", None),
     }
+
+
+def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
+    """A page, or a fragment (`_name.html`): it goes without page_context, which reads all project folders."""
+    lang = current_language(request)
+    base_context = {"lang": lang, "t": partial(request.app.state.translator.t, lang)}
+    if not template.startswith("_"):
+        base_context |= page_context(request)
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
 
 

@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=9.2", "httpx2>=2.18", "pyyaml>=6.0"]
+browser = ["playwright>=1.66"]
 
 [tool.setuptools.dynamic]
 version = { attr = "visuai_atelier.__version__" }
@@ -35,5 +36,8 @@ visuai_atelier = ["i18n/*.json", "web/templates/*.html", "web/static/*", "web/st
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
-markers = ["real_scrypt: hash with the production scrypt cost instead of the small one from conftest.fast_scrypt"]
+addopts = "-q -m 'not browser'"
+markers = [
+    "real_scrypt: hash with the production scrypt cost instead of the small one from conftest.fast_scrypt",
+    "browser: drives the pages in Chromium; run with -m browser, needs the extra of that name",
+]

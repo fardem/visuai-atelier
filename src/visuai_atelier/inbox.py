@@ -19,7 +19,10 @@ from .projects import (
     InvalidName,
     NotFound,
     create_subfolder,
+    folder_names,
     project_dir,
+    read_existing,
+    read_folder,
     references_folder,
     resolve_inside,
     validate_name,
@@ -64,15 +67,15 @@ def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any
     found: list[str] = []
 
     def walk(folder: Path, rel: str, depth: int) -> None:
-        for entry in sorted(folder.iterdir(), key=lambda e: (natural_key if rel else top_key)(e.name)):
-            if not entry.is_dir() or entry.is_symlink() or entry.name.startswith(RESERVED_PREFIXES):
+        for entry in sorted(read_existing(folder), key=lambda e: (natural_key if rel else top_key)(e.name)):
+            if not entry.is_dir(follow_symlinks=False) or entry.name.startswith(RESERVED_PREFIXES):
                 continue
             path = f"{rel}/{entry.name}" if rel else entry.name
             if path in hidden or is_inbox(settings, path):
                 continue
             found.append(path)
             if depth < FOLDER_DEPTH:
-                walk(entry, path, depth + 1)
+                walk(Path(entry.path), path, depth + 1)
 
     walk(project, "", 1)
     return found
@@ -82,7 +85,7 @@ def keep_folder(settings: Settings, db: Database, project: Path, extension: str)
     """The folder that Keep suggests: FOLDER_CLIPS for a clip, the references folder for an image."""
     if not is_video_name(f"clip.{extension}"):
         return references_folder(db, settings, project)
-    present = {entry.name.casefold(): entry.name for entry in project.iterdir() if entry.is_dir()}
+    present = {folder.casefold(): folder for folder in folder_names(read_folder(project))}
     return present.get(FOLDER_CLIPS.casefold(), FOLDER_CLIPS)
 
 

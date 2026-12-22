@@ -245,12 +245,44 @@
     }
     showClear();
     checkLimits();
-    document.dispatchEvent(new CustomEvent("references:changed")); // generate_video.js, before the price is asked for
+    document.dispatchEvent(new CustomEvent("references:changed", // generate_video.js, before the price is asked for
+      { detail: { restoring: !ready } }));
     if (setChanged && form()) {
       form().dispatchEvent(new Event("change", { bubbles: true }));
     }
     scheduleSave();
   }
+
+  /* ---- Price ---- */
+
+  // #price shows the last answer. While a new one is on its way, the old price belongs to other settings:
+  // it goes, and with it estimated_cost, which would be stored with the job.
+  function showPriceNote(text) {
+    var note = document.createElement("span");
+    note.className = "muted";
+    note.textContent = text;
+    document.getElementById("price").replaceChildren(note);
+  }
+
+  function priceChanged() {
+    document.dispatchEvent(new CustomEvent("price:changed")); // the question before sending in generate_video.js
+  }
+
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (event.target.id === "price") {
+      showPriceNote(texts.priceLoading);
+      priceChanged();
+    }
+  });
+
+  document.addEventListener("htmx:afterRequest", function (event) {
+    if (event.target.id === "price") {
+      if (!event.detail.successful) {
+        showPriceNote(texts.priceUnknown);
+      }
+      priceChanged();
+    }
+  });
 
   /* ---- Reference row ---- */
 
@@ -880,6 +912,7 @@
       }),
       fields: chipFields(),
       folder: checkedValue("library-folder"),
+      lengthByHand: form().hasAttribute("data-length-by-hand"), // generate_video.js
     };
   }
 
@@ -902,6 +935,7 @@
   function applyContent(draft) {
     var field = promptField();
     field.value = typeof draft.prompt === "string" ? draft.prompt : "";
+    form().toggleAttribute("data-length-by-hand", draft.lengthByHand === true);
     grow(field);
     setReferences(Array.isArray(draft.references) ? draft.references : []);
     if (typeof draft.folder === "string") {
@@ -973,6 +1007,7 @@
       applyDraft(next).then(applyAddress);
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
+      refresh(false);
       saveNow();
       toast(texts.fromJob, old ? { action: { label: texts.undo, onClick: function () {
         applyDraft(old);
@@ -982,6 +1017,7 @@
       applyDraft(old).then(applyAddress);
     } else {
       ready = true;
+      refresh(false);
       applyAddress();
     }
   }

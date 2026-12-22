@@ -1,12 +1,15 @@
-// Generate page in video mode: length (number and slider), what depends on the number of chosen images
-// (data-rules of #output-row), the H.265 note and the question before sending.
+// Generate page in video mode: length (number, slider, from the prompt), what depends on the number of chosen
+// images (data-rules of #output-row), the H.265 note and the question before sending.
 (function () {
   "use strict";
 
   var HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0"'; // Main 10, which the services deliver
   var hevcChosen = false;
   var picked = false; // the user changed a chip; a restored draft shows no H.265 note
-  var texts = {};
+  var texts = JSON.parse(document.getElementById("generate-texts").textContent);
+  var BY_HAND = "data-length-by-hand"; // on the form: the length is chosen by hand; generate.js keeps it in the draft
+  var named = null; // seconds the prompt names (prompt_length.js)
+  var follows = false; // the length is the one the prompt names, and changes with the model's limits
 
   function row() {
     return document.getElementById("output-row");
@@ -23,21 +26,47 @@
 
   /* ---- Length ---- */
 
-  function nearest(value, first, last, step) {
-    var steps = Math.round((value - first) / step);
-    return first + Math.min(Math.max(steps, 0), Math.floor((last - first) / step)) * step;
+  // The length on the model's steps: Math.round for one typed in, Math.ceil for one that has to suffice.
+  function allowed(value, rounding) {
+    var field = document.getElementById("duration");
+    var first = Number(field.min);
+    var step = Number(field.step);
+    var steps = rounding((value - first) / step);
+    return first + Math.min(Math.max(steps, 0), Math.floor((Number(field.max) - first) / step)) * step;
+  }
+
+  function setLength(value) {
+    document.getElementById("duration").value = String(value);
+    document.getElementById("duration-range").value = String(value);
   }
 
   function fitLength() {
-    var field = document.getElementById("duration");
-    var range = document.getElementById("duration-range");
-    var wanted = parseFloat(field.value);
-    field.value = String(nearest(isNaN(wanted) ? Number(field.min) : wanted,
-      Number(field.min), Number(field.max), Number(field.step)));
-    range.value = field.value;
+    var wanted = parseFloat(document.getElementById("duration").value);
+    setLength(allowed(isNaN(wanted) ? 0 : wanted, Math.round));
   }
 
-  function applyRules() {
+  function form() {
+    return document.querySelector("form.job-card");
+  }
+
+  // Reads the prompt; true when it names another length than before.
+  function readPrompt() {
+    var before = named;
+    named = window.promptLength(document.querySelector("textarea[data-autogrow]").value);
+    return named !== before;
+  }
+
+  function followPrompt() {
+    if (follows) {
+      setLength(allowed(named, Math.ceil));
+    }
+    var max = allowed(Infinity, Math.floor);
+    var note = document.getElementById("length-note");
+    note.hidden = named === null || named <= max;
+    note.textContent = note.hidden ? "" : texts.overLength.replace("{length}", named).replace("{max}", max);
+  }
+
+  function applyRules(restoring) {
     var images = document.querySelectorAll("#selected-references .ref-tile").length;
     var lengths = rules().lengths[Math.min(images, 2)];
     var fixed = lengths[0] === lengths[1];
@@ -51,14 +80,32 @@
     field.readOnly = fixed;
     range.hidden = fixed;
     fitLength();
+    readPrompt();
+    // A draft or an earlier job brings its own length, which follows the prompt only if it is the one named there.
+    // Before the draft is back, the field still shows another length.
+    if (!restoring) {
+      follows = named !== null && !form().hasAttribute(BY_HAND) &&
+        (follows || Number(field.value) === allowed(named, Math.ceil));
+    }
+    followPrompt();
     row().querySelector('[data-chip="aspect"]').hidden = !rules().aspect[Math.min(images, 1)];
   }
 
   document.addEventListener("input", function (event) {
-    if (event.target.id === "duration-range") {
-      document.getElementById("duration").value = event.target.value;
-    } else if (event.target.id === "duration") {
-      document.getElementById("duration-range").value = event.target.value;
+    var id = event.target.id;
+    if (id === "duration" || id === "duration-range") {
+      document.getElementById(id === "duration" ? "duration-range" : "duration").value = event.target.value;
+      form().setAttribute(BY_HAND, "");
+      follows = false;
+    } else if (event.target.matches("textarea[data-autogrow]") && readPrompt()) {
+      var field = document.getElementById("duration");
+      var before = field.value;
+      form().removeAttribute(BY_HAND);
+      follows = named !== null;
+      followPrompt();
+      if (field.value !== before) {
+        field.dispatchEvent(new Event("change", { bubbles: true })); // the price is asked for again
+      }
     }
   });
 
@@ -92,8 +139,8 @@
     }
   });
 
-  document.addEventListener("references:changed", function () {
-    applyRules();
+  document.addEventListener("references:changed", function (event) {
+    applyRules(event.detail.restoring);
     checkHevc();
   });
 
@@ -104,16 +151,21 @@
     return value ? value.textContent.trim() : "";
   }
 
+  function showSendPrice() {
+    document.querySelector("#send-dialog .send-price").textContent = document.querySelector("#price > span").textContent;
+  }
+
+  document.addEventListener("price:changed", showSendPrice);
+
   document.addEventListener("htmx:confirm", function (event) {
     if (!event.detail.elt.matches("form.job-card")) {
       return;
     }
     event.preventDefault();
     var dialog = document.getElementById("send-dialog");
-    var price = document.querySelector("#price > span:not(.muted)");
     dialog.querySelector(".send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"), tierValue(),
       document.getElementById("duration").value + " s"].join(" · ");
-    dialog.querySelector(".send-price").textContent = price ? price.textContent : texts.priceUnknown;
+    showSendPrice();
     dialog.returnValue = "";
     dialog.onclose = function () {
       if (dialog.returnValue === "send") {
@@ -129,9 +181,5 @@
     if (button) {
       button.closest("dialog").close();
     }
-  });
-
-  document.addEventListener("DOMContentLoaded", function () {
-    texts = JSON.parse(document.getElementById("generate-texts").textContent);
   });
 })();

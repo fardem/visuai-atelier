@@ -102,7 +102,7 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
     """An MP4 whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with av.open(str(path), "w", format="mp4") as out:
-        stream = out.add_stream(codec, rate=fps, options={"crf": "8", "preset": "ultrafast"})
+        stream = out.add_stream(codec, rate=fps, options={"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"}))
         stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
         stream.codec_context.colorspace = 1
         sound = out.add_stream("aac", rate=44100) if audio_seconds else None

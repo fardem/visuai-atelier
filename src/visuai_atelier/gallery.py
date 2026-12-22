@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from . import clips
 from .paging import Page
-from .projects import RESERVED_PREFIXES, NotFound, resolve_inside
+from .projects import RESERVED_PREFIXES, NotFound, folder_names, is_gone, read_existing, read_folder, resolve_inside
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov"}
@@ -58,31 +58,41 @@ def is_media_name(name: str) -> bool:
 
 def list_folder(project_dir: Path, rel: str) -> FolderView:
     """Images and clips (newest first) and visible subfolders of a folder inside a project."""
+    folder, own_rel = _folder_in(project_dir, rel)
+    try:
+        subfolders, images = _contents(read_folder(folder), own_rel)
+    except (FileNotFoundError, NotADirectoryError):
+        raise NotFound(rel) from None
+    images.sort(key=lambda image: image.mtime, reverse=True)
+    return FolderView(rel=own_rel, subfolders=subfolders, images=images)
+
+
+def _folder_in(project_dir: Path, rel: str) -> tuple[Path, str]:
+    """The resolved folder and its path relative to the project ("" = the project itself)."""
     root = project_dir.resolve()
     folder = resolve_inside(root, rel) if rel else root
-    if not folder.is_dir():
-        raise NotFound(rel)
+    own_rel = folder.relative_to(root).as_posix()
+    return folder, "" if own_rel == "." else own_rel
+
+
+def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str], list[ImageEntry]]:
+    """Visible subfolders by name, and images and clips, of the folder `rel`; links are followed."""
     subfolders: list[str] = []
     images: list[ImageEntry] = []
-    for entry in folder.iterdir():
+    for entry in entries:
         if entry.name.startswith(RESERVED_PREFIXES):
             continue
-        if entry.is_dir():
-            subfolders.append(entry.name)
-        elif entry.is_file() and is_media_name(entry.name):
-            stat = entry.stat()
-            images.append(
-                ImageEntry(
-                    name=entry.name,
-                    rel_path=entry.relative_to(root).as_posix(),
-                    size_bytes=stat.st_size,
-                    mtime=stat.st_mtime,
-                )
-            )
-    subfolders.sort(key=natural_key)
-    images.sort(key=lambda image: image.mtime, reverse=True)
-    rel_posix = folder.relative_to(root).as_posix()
-    return FolderView(rel="" if rel_posix == "." else rel_posix, subfolders=subfolders, images=images)
+        try:
+            if entry.is_dir():
+                subfolders.append(entry.name)
+            elif is_media_name(entry.name) and entry.is_file():
+                stat = entry.stat()
+                images.append(ImageEntry(name=entry.name, rel_path=f"{rel}/{entry.name}" if rel else entry.name,
+                                         size_bytes=stat.st_size, mtime=stat.st_mtime))
+        except OSError as exc:
+            if not is_gone(exc):
+                raise
+    return sorted(subfolders, key=natural_key), images
 
 
 SORTS = ("newest", "oldest", "name", "name_desc")  # first = default
@@ -122,44 +132,42 @@ def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
 
 
 def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset(),
-              top_key: Callable[[str], Any] = natural_key) -> TreeView:
+              top_key: Callable[[str], Any] = natural_key,
+              read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> TreeView:
     """All images below a folder, one section per folder that holds images.
 
     Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox; without case, as
     on SMB) are left out; symbolic links to folders are not followed. `top_key` sorts the project's top folders.
     """
-    top = list_folder(project_dir, rel)
-    root = project_dir.resolve()
+    top, top_rel = _folder_in(project_dir, rel)
+    if not top.is_dir():
+        raise NotFound(rel)
     skipped = {folder.casefold() for folder in skip}
     sections: list[Section] = []
-    pending = [top.rel]
-    while pending:
-        current = pending.pop()
-        folder = root / current if current else root
-        images: list[ImageEntry] = []
-        for entry in folder.iterdir():
-            if entry.name.startswith(RESERVED_PREFIXES) or entry.is_symlink():
-                continue
-            entry_rel = entry.relative_to(root).as_posix()
-            if entry.is_dir():
-                if entry_rel.casefold() not in skipped:
-                    pending.append(entry_rel)
-            elif entry.is_file() and is_media_name(entry.name):
-                stat = entry.stat()
-                images.append(ImageEntry(name=entry.name, rel_path=entry_rel, size_bytes=stat.st_size,
-                                         mtime=stat.st_mtime))
+
+    def visit(entries: list[os.DirEntry[str]], folder: str, current: str) -> None:
+        subfolders, images = _contents([entry for entry in entries if not entry.is_symlink()], current)
         if images:
-            sub = current[len(top.rel) + 1:] if top.rel else current
+            sub = current[len(top_rel) + 1:] if top_rel else current
             sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort), total=len(images)))
+        for name in subfolders:
+            child = f"{current}/{name}" if current else name
+            if child.casefold() not in skipped:
+                path = os.path.join(folder, name)
+                visit(read(path), path, child)
+
+    top_entries = read(str(top))
+    visit(top_entries, str(top), top_rel)
 
     def tree_position(section: Section) -> tuple[Any, ...]:
         # per path segment, so the sections stand in the order of folder_tree: Scenes/F10 before Scenes-B
         first, *rest = section.rel.split("/")
-        return section.rel != top.rel, (top_key(first), *map(natural_key, rest))
+        return section.rel != top_rel, (top_key(first), *map(natural_key, rest))
 
     sections.sort(key=tree_position)
-    subfolders = top.subfolders if top.rel else sorted(top.subfolders, key=top_key)
-    return TreeView(rel=top.rel, subfolders=subfolders, sections=sections)
+    subfolders = [name for name in folder_names(top_entries) if not name.startswith(RESERVED_PREFIXES)]
+    return TreeView(rel=top_rel, subfolders=sorted(subfolders, key=natural_key if top_rel else top_key),
+                    sections=sections)
 
 
 def filter_sections(sections: list[Section], query: str) -> list[Section]:
@@ -199,7 +207,8 @@ class TreeNode:
 
 
 def folder_tree(project_dir: Path, skip: frozenset[str],
-                top_key: Callable[[str], Any] = natural_key) -> list[TreeNode]:
+                top_key: Callable[[str], Any] = natural_key,
+                read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> list[TreeNode]:
     """The project folder, then each visible folder below it in tree order (`top_key` for the top
     folders, natural order below).
 
@@ -211,14 +220,13 @@ def folder_tree(project_dir: Path, skip: frozenset[str],
     def visit(folder: Path, rel: str, depth: int) -> None:
         subfolders: list[os.DirEntry[str]] = []
         image_count = 0
-        with os.scandir(folder) as listing:
-            for entry in listing:
-                if entry.name.startswith(RESERVED_PREFIXES):
-                    continue
-                if entry.is_dir(follow_symlinks=False):
-                    subfolders.append(entry)
-                elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name):
-                    image_count += 1
+        for entry in read(str(folder)):
+            if entry.name.startswith(RESERVED_PREFIXES):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                subfolders.append(entry)
+            elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name):
+                image_count += 1
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:
             return

@@ -432,6 +432,7 @@
   "generate.no_frames": "Bu model görsel almaz.",
   "generate.over_no_frames": "Bu model görsel almaz. Seçilenleri çıkarın.",
   "generate.over_frames": "Bu model burada en fazla {max} görsel alır. {extra} tanesini çıkarın.",
+  "generate.over_length": "Prompt {length} s anlatıyor; bu model en fazla {max} s üretir.",
   "generate.frame_limit": "En fazla bir başlangıç ve bir bitiş karesi. Başka birini seçmek için birini çıkarın.",
   "generate.frame_limit_one": "En fazla bir başlangıç karesi. Başka birini seçmek için onu çıkarın.",
   "generate.video_placeholder": "Çekimi anlatın: ne oluyor, kamera nasıl hareket ediyor, ne duyuluyor.",

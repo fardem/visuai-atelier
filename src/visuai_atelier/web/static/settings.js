@@ -67,6 +67,15 @@
       });
       showCounts();
     });
+    // Leaving the page drops a choice that waits for the request before it (hx-sync); a beacon still arrives.
+    window.addEventListener("pagehide", function () {
+      var unsaved = assigned().some(function (input) {
+        return saved.indexOf(input) < 0;
+      });
+      if (unsaved) {
+        navigator.sendBeacon(choice.action, new FormData(choice));
+      }
+    });
   }
 
   /* ---- Folder order ---- */

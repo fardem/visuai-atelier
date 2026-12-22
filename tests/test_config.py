@@ -87,7 +87,7 @@ def test_healthz(client):
 
 def test_version_is_semver_and_current_release():
     assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", __version__)
-    assert __version__ == "0.15.1"
+    assert __version__ == "0.15.2"
 
 
 def test_changelog_has_section_for_current_version():

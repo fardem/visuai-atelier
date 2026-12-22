@@ -18,8 +18,8 @@ from .db import Database
 from .errors import UserError
 from .gallery import is_media_name, natural_key
 from .meta import free_meta_path, write_meta
-from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, resolve_inside,
-                       validate_name)
+from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, read_existing,
+                       resolve_inside, validate_name)
 
 NAME_ATTEMPTS = 100
 logger = logging.getLogger("visuai_atelier.files")
@@ -123,17 +123,16 @@ def create_folder(settings: Settings, project: Path, rel: str, name: str) -> str
     return f"{rel}/{name}" if rel else name
 
 
-def target_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
+def target_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key,
+                   read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> list[str]:
     """"" for the top level, then every visible folder depth-first in the order of folder_tree; no Inbox."""
     found = [""]
 
     def walk(folder: str, rel: str) -> None:
-        # scandir knows the entry type from the directory listing: no extra stat per image file
-        with os.scandir(folder) as listing:
-            entries = sorted(
-                (entry for entry in listing if entry.is_dir(follow_symlinks=False)),
-                key=lambda entry: (natural_key if rel else top_key)(entry.name),
-            )
+        entries = sorted(
+            (entry for entry in read(folder) if entry.is_dir(follow_symlinks=False)),
+            key=lambda entry: (natural_key if rel else top_key)(entry.name),
+        )
         for entry in entries:
             if len(found) >= MAX_TARGET_FOLDERS:
                 return
@@ -143,7 +142,7 @@ def target_folders(settings: Settings, project: Path, top_key: Callable[[str], A
             found.append(child)
             walk(entry.path, child)
 
-    walk(str(project), "")
+    walk(str(project.resolve()), "")
     return found[:MAX_TARGET_FOLDERS]
 
 
@@ -192,15 +191,13 @@ def _is_plain_image(folder: Path, name: str) -> bool:
 
 def _meta_candidates(meta_dir: Path, stem: str) -> list[Path]:
     """Meta files named after an image stem: `stem.json` and the fallbacks `stem__….json`."""
-    if not meta_dir.is_dir():
-        return []
     found = [
-        entry
-        for entry in meta_dir.iterdir()
-        if entry.is_file() and (entry.name == f"{stem}.json" or (entry.name.startswith(f"{stem}__")
-                                                                   and entry.name.endswith(".json")))
+        entry.name
+        for entry in read_existing(meta_dir)
+        if (entry.name == f"{stem}.json" or (entry.name.startswith(f"{stem}__") and entry.name.endswith(".json")))
+        and entry.is_file()
     ]
-    return sorted(found, key=lambda entry: (entry.name != f"{stem}.json", entry.name))
+    return [meta_dir / name for name in sorted(found, key=lambda name: (name != f"{stem}.json", name))]
 
 
 def _read_meta(path: Path) -> dict[str, Any] | None:

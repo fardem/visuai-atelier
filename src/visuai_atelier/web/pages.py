@@ -1,6 +1,7 @@
 """User interface pages (behind the login, see web/auth.py)."""
 
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -32,6 +33,7 @@ from ..projects import (
     list_projects,
     list_unusable_folders,
     project_dir,
+    read_existing,
     resolve_inside,
 )
 from .auth import safe_next
@@ -198,10 +200,11 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     density = density if density in DENSITIES else DENSITIES[0]
     rel = path.strip("/")
     inbox = frozenset({settings.folder_inbox})
+    read = cache(read_existing)  # three views of the same folders, one listing each
     top_key = folder_order(db, settings).key
     skip = frozenset() if is_inbox(settings, rel) else inbox
     try:
-        view = list_tree(project, rel, sort, skip=skip, top_key=top_key)
+        view = list_tree(project, rel, sort, skip=skip, top_key=top_key, read=read)
     except NotFound:
         raise not_found() from None
     found = filter_sections(view.sections, query)
@@ -225,10 +228,10 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view=view,
         crumbs=crumbs,
         subfolders=subfolders,
-        tree=folder_tree(project, inbox, top_key),
+        tree=folder_tree(project, inbox, top_key, read),
         open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
-        targets=target_folders(settings, project, top_key) if can_manage and view.sections else [],
+        targets=target_folders(settings, project, top_key, read) if can_manage and view.sections else [],
         sort=sort,
         sorts=SORTS,
         density=density,

@@ -1,0 +1,186 @@
+"""The length of a clip follows the times in the prompt, and the price follows the length."""
+
+import re
+
+import pytest
+from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.browser
+
+TIMES = "Single continuous shot.\n0–2 s: she looks up.\n2–5 s: the camera moves in.\n5–8 s: she smiles."
+LONG = TIMES.replace("5–8 s", "5–20 s")
+
+
+def open_video(page: Page, query: str = "") -> None:
+    page.goto(f"/projects/Film/generate?mode=video{query}")
+    expect(price(page)).to_have_text(re.compile("≈"))
+
+
+def price(page: Page):
+    return page.locator("#price > span:not(.muted)")
+
+
+def expect_length(page: Page, seconds: int) -> None:
+    expect(page.locator("#duration")).to_have_value(str(seconds))
+    expect(page.locator("#duration-range")).to_have_value(str(seconds))
+    expect(price(page)).to_have_text(f"≈ ${seconds / 100:.3f}")
+
+
+def choose(page: Page, chip: str, label: str) -> None:
+    """Pick an entry of a chip and close its panel."""
+    button = page.locator(f"{chip} > .chip-button")
+    with page.expect_response(re.compile("model-fields")):
+        button.click()
+        page.locator(f"{chip} .chip-panel label", has_text=label).first.click()
+    page.keyboard.press("Escape")
+
+
+def set_length(page: Page, seconds: int) -> None:
+    if page.locator("#duration").get_attribute("readonly") is None:  # a model with one length only
+        page.locator("#duration").fill(str(seconds))
+        page.locator("#duration").blur()
+    expect_length(page, seconds)
+
+
+def prompt(page: Page):
+    return page.locator("textarea[name=prompt]")
+
+
+def test_a_pasted_prompt_sets_length_and_price(page):
+    open_video(page)
+    prompt(page).fill(TIMES)
+    expect_length(page, 8)
+    prompt(page).fill(TIMES.replace("5–8 s", "5–12 s"))
+    expect_length(page, 12)
+    prompt(page).fill("A harbour at dusk, 4800K, 16:9.")
+    expect_length(page, 12)
+
+
+def test_a_length_chosen_by_hand_stays_until_the_times_change(page):
+    open_video(page)
+    prompt(page).fill(TIMES)
+    set_length(page, 5)
+    prompt(page).fill(TIMES + " Warm light.")
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    expect(page.locator("#reference-count")).to_have_text(re.compile("^1/"))
+    expect_length(page, 5)
+    prompt(page).fill(TIMES.replace("5–8 s", "5–9 s"))
+    expect_length(page, 9)
+
+
+def test_a_reload_keeps_the_length_of_the_draft(page):
+    open_video(page)
+    start = page.locator("#duration").input_value()  # what the page shows before the draft is back
+    prompt(page).fill(f"0–{start} s: she looks up.")
+    set_length(page, 9)
+    page.reload()
+    expect(prompt(page)).to_have_value(re.compile("she looks up"))
+    expect_length(page, 9)
+    prompt(page).press_sequentially(" Rain.")
+    expect_length(page, 9)
+
+
+def test_a_model_with_other_lengths_gets_the_nearest_that_suffices(page):
+    open_video(page)
+    prompt(page).fill(LONG)
+    expect_length(page, 20)
+    expect(page.locator("#length-note")).to_be_hidden()
+    choose(page, "#model-chip", "Google")
+    expect_length(page, 8)
+    expect(page.locator("#length-note")).to_have_text("The prompt describes 20 s; this model makes at most 8 s.")
+    choose(page, "#model-chip", "Kuaishou")
+    expect_length(page, 20)
+    expect(page.locator("#length-note")).to_be_hidden()
+
+
+def test_a_length_chosen_by_hand_survives_a_model_that_allows_only_that_one(page):
+    open_video(page)
+    prompt(page).fill(LONG)
+    set_length(page, 8)
+    choose(page, "#model-chip", "Google")
+    expect_length(page, 8)
+    choose(page, "#model-chip", "Kuaishou")
+    expect_length(page, 8)
+
+
+def test_a_length_chosen_by_hand_survives_a_reload_at_such_a_model(page):
+    open_video(page)
+    prompt(page).fill(LONG)
+    set_length(page, 8)
+    choose(page, "#model-chip", "Google")
+    expect_length(page, 8)
+    page.reload()
+    expect(page.locator("#length-note")).to_be_visible()
+    choose(page, "#model-chip", "Kuaishou")
+    expect_length(page, 8)
+
+
+def test_a_prompt_pasted_while_the_draft_comes_back_counts(page):
+    open_video(page)
+    prompt(page).fill(TIMES)
+    expect_length(page, 8)
+    waiting = []
+    page.route(re.compile("model-fields"), waiting.append)
+    page.reload()
+    expect(prompt(page)).to_have_value(TIMES)
+    prompt(page).fill(LONG)
+    expect(page.locator("#duration")).to_have_value("20")
+    waiting[0].continue_()
+    expect_length(page, 20)
+    page.wait_for_timeout(200)  # longer than htmx takes to settle the new row
+    expect_length(page, 20)
+
+
+def sent_job(studio) -> tuple[str, int, int | None]:
+    with studio.app.state.db.connect() as conn:
+        return tuple(conn.execute("SELECT id, duration, estimated_cost FROM jobs").fetchone())
+
+
+def test_the_question_before_sending_never_shows_an_old_price(page, studio):
+    open_video(page)
+    studio.prices.delay = 1
+    prompt(page).fill(LONG)
+    page.keyboard.press("Control+Enter")
+    dialog = page.locator("#send-dialog")
+    expect(dialog.locator(".send-facts")).to_contain_text("20 s")
+    assert dialog.locator(".send-price").text_content() == "Price …"
+    expect(dialog.locator(".send-price")).to_have_text("≈ $0.200")
+    dialog.locator("button[type=submit]").click()
+    expect(page.locator(".toast")).to_be_visible()
+    assert sent_job(studio)[1:] == (20, 200_000)
+
+
+def test_a_job_sent_before_the_price_is_there_stores_none(page, studio):
+    open_video(page)
+    studio.prices.delay = 1
+    prompt(page).fill(LONG)
+    page.keyboard.press("Control+Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator(".toast")).to_be_visible()
+    assert sent_job(studio)[1:] == (20, None)
+
+
+def test_a_failed_price_request_shows_no_old_price(page, problems):
+    open_video(page)
+    page.route(re.compile("/estimate"), lambda route: route.fulfill(status=500))
+    prompt(page).fill(LONG)
+    expect(page.locator("#price")).to_have_text("Price unknown")
+    problems.clear()  # the browser logs the 500
+
+
+@pytest.mark.parametrize("provider, length", [("Kuaishou", 6), ("Google", 8)])
+def test_an_earlier_job_keeps_its_own_length(page, studio, provider, length):
+    open_video(page)
+    prompt(page).fill(LONG)
+    if provider != "Kuaishou":
+        choose(page, "#model-chip", provider)
+    set_length(page, length)
+    page.get_by_role("button", name="Generate").click()
+    page.locator("#send-dialog button[type=submit]").click()
+    expect(page.locator(".toast")).to_be_visible()
+    job_id, duration, _ = sent_job(studio)
+    assert duration == length
+    page.evaluate("localStorage.clear()")
+    open_video(page, f"&from={job_id}")
+    expect(prompt(page)).to_have_value(LONG)
+    expect_length(page, length)
