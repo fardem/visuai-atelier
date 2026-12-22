@@ -1,5 +1,5 @@
 {# Needs result_id and keep (inbox.SaveForm). #}
-<form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" hx-disabled-elt="find button[type='submit']" data-inbox-done data-result="{{ result_id }}">
+<form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ result_id }}">
   <label>{{ t('inbox.filename') }}
     <input name="filename" value="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example', extension=keep.extension) }}" required autocomplete="off" spellcheck="false">
   </label>

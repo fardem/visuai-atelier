@@ -94,8 +94,12 @@
     return tile.closest(".inbox-group").querySelector(".inbox-folder input");
   }
 
+  function saveForm(tile) {
+    return tile.querySelector(".tile-save");
+  }
+
   function nameField(tile) {
-    return tile.querySelector(".tile-save").elements.filename;
+    return saveForm(tile).elements.filename;
   }
 
   // defaultValue holds the suggestion, so a name typed by hand differs from it.
@@ -107,10 +111,10 @@
     field.value = field.title = name;
   }
 
-  function suggestUrl(tile) {
+  function suggestUrl(tile, folder) {
     return inbox.getAttribute("data-suggest") + "?" + new URLSearchParams({
-      target: folderField(tile).value.trim(),
-      extension: tile.querySelector(".tile-save").getAttribute("data-extension"),
+      target: folder.trim(),
+      extension: saveForm(tile).getAttribute("data-extension"),
     });
   }
 
@@ -125,9 +129,9 @@
     });
   }
 
-  // The next free number of `name` in the folder of the tile.
-  function askLike(tile, name) {
-    return ask(suggestUrl(tile) + "&like=" + encodeURIComponent(name));
+  // The next free number of `name` in `folder`.
+  function askLike(tile, folder, name) {
+    return ask(suggestUrl(tile, folder) + "&like=" + encodeURIComponent(name));
   }
 
   // One request per folder and extension; a newer call replaces a running one, so no late answer changes a field.
@@ -136,8 +140,9 @@
     timer = 0;
     var names = {}; // by URL
     each(inbox.querySelectorAll(".tile"), function (tile) {
-      if (folderField(tile).value.trim()) {
-        names[suggestUrl(tile)] = "";
+      var folder = folderField(tile).value;
+      if (folder.trim()) {
+        names[suggestUrl(tile, folder)] = "";
       }
     });
     var round = Promise.all(Object.keys(names).map(function (url) {
@@ -151,11 +156,14 @@
       asking = null;
       each(inbox.querySelectorAll(".tile"), function (tile) {
         var field = nameField(tile);
-        var name = names[suggestUrl(tile)];
-        if (name && isSuggested(field)) {
+        var name = names[suggestUrl(tile, folderField(tile).value)];
+        if (!name || field.readOnly) {
+          return; // read-only: locked for its Save
+        }
+        if (isSuggested(field)) {
           setName(field, name);
         }
-        field.defaultValue = name || field.defaultValue;
+        field.defaultValue = name;
       });
       fillLightbox();
     });
@@ -170,6 +178,8 @@
       form.elements.target.value = folderField(tile).value;
       form.elements.filename.defaultValue = nameField(tile).defaultValue;
       form.elements.filename.value = nameField(tile).value;
+      form.elements.filename.readOnly = nameField(tile).readOnly;
+      form.querySelector('button[type="submit"]').disabled = nameField(tile).readOnly;
     }
   }
 
@@ -207,11 +217,20 @@
   /* ---- Save and Discard ---- */
 
   var saves = 0; // running ones
-  var waiting = []; // forms with a suggested name that another Save may take first
-  var checked = false; // the name of the form being sent has just been checked
+  var waiting = []; // tiles with a suggested name that another Save may take first
+  var sending = false; // the submit event comes from send
 
-  function lock(form, locked) {
-    form.querySelector('button[type="submit"]').disabled = locked;
+  // From the click on Save until the answer, here and in the lightbox.
+  function lock(tile, locked) {
+    nameField(tile).readOnly = locked;
+    saveForm(tile).querySelector("button").disabled = locked;
+    fillLightbox();
+  }
+
+  function send(tile) {
+    sending = true;
+    saveForm(tile).requestSubmit(); // does nothing for a tile discarded meanwhile
+    sending = false;
   }
 
   // One after the other: each asks for the next free number of its name when the Save before it is done.
@@ -219,47 +238,48 @@
     if (saves || !waiting.length) {
       return;
     }
-    var form = waiting.shift();
-    var tile = tileOf(form);
-    if (!tile) {
-      saveWaiting();
-      return;
-    }
+    var tile = waiting.shift();
+    var field = nameField(tile);
     saves += 1;
-    askLike(tile, nameField(tile).value).then(function (name) {
+    askLike(tile, saveForm(tile).elements.target.value, field.value).then(function (name) {
       saves -= 1;
-      if (name) {
-        setName(nameField(tile), name);
-        fillLightbox();
-      }
-      lock(form, false);
-      checked = true;
-      (form.isConnected ? form : tile.querySelector(".tile-save")).requestSubmit(); // the lightbox may show another image
-      checked = false;
+      setName(field, name || field.value);
+      fillLightbox();
+      send(tile);
       saveWaiting();
     });
   }
 
-  // Capture phase: before htmx reads the form.
+  // Capture phase: before htmx reads the form; the form of the tile sends every Save, so the lightbox can move on.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var tile = isSaveForm(form) ? tileOf(form) : null;
-    if (!tile) {
+    if (!tile || sending) {
       return;
     }
     var ready = folderField(tile).reportValidity();
-    form.elements.target.value = folderField(tile).value;
-    if (ready && !checked && isSuggested(nameField(tile)) && (saves || asking || timer)) {
-      ready = false;
-      lock(form, true);
-      waiting.push(form);
-      saveWaiting();
+    var wait = isSuggested(nameField(tile)) && (saves || asking || timer);
+    if (ready) {
+      saveForm(tile).elements.target.value = folderField(tile).value; // a folder chosen later counts for the next Save
+      lock(tile, true);
     }
-    if (!ready) {
-      event.preventDefault();
-      event.stopPropagation();
+    if (ready && !wait && form === saveForm(tile)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (ready && wait) {
+      waiting.push(tile);
+      saveWaiting();
+    } else if (ready) {
+      send(tile);
     }
   }, true);
+
+  function isShown(form) {
+    var open = details.querySelector(".keep-form");
+    return !!open && open.getAttribute("data-result") === form.getAttribute("data-result");
+  }
 
   // Not event.detail.successful: the htmx-config of base.html counts 400 and 409 as success.
   function finish(event) {
@@ -267,25 +287,29 @@
     var tile = tileOf(form);
     var status = event.detail.xhr.status;
     var done = status >= 200 && status <= 299;
+    var next = done && isShown(form);
     if (done && tile) {
       tile.remove();
       tidy();
     }
     if (isSaveForm(form)) {
       saves -= 1;
+      if (!done && tile) {
+        lock(tile, false);
+      }
       if (status === 409 && tile) {
-        renumber(tile, event.detail.requestConfig.formData.get("filename"));
+        renumber(tile, nameField(tile).value);
       }
       suggestNames();
       saveWaiting();
     }
-    if (done && form.closest("#lightbox")) {
+    if (next) {
       document.dispatchEvent(new CustomEvent("lightbox:next"));
     }
   }
 
   function renumber(tile, taken) {
-    askLike(tile, taken).then(function (name) {
+    askLike(tile, folderField(tile).value, taken).then(function (name) {
       if (name && nameField(tile).value === taken) {
         setName(nameField(tile), name);
         fillLightbox();

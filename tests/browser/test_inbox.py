@@ -108,6 +108,71 @@ def test_a_quick_save_keeps_the_name_that_was_shown(page, film, held):
     expect(name_of(page, "r3")).to_have_value("boat_v3.png")
 
 
+def test_waiting_saves_all_keep_the_name_that_was_shown(page, film, held):
+    first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
+    page.goto("/projects/Film/inbox")
+    name_of(page, "r1").fill("pier_v7.png")
+    for result in ("r1", "r2", "r3"):
+        save(page, result)
+    first.set()
+    expect(page.locator(".inbox-empty")).to_be_visible()
+    assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png", "pier_v7.png"]
+
+
+def test_a_name_cannot_change_while_its_save_waits_or_runs(page, film, held, problems):
+    first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
+    page.goto("/projects/Film/inbox")
+    save(page, "r1")
+    save(page, "r2")
+    for result in ("r1", "r2"):
+        expect(name_of(page, result)).not_to_be_editable()
+    expect(name_of(page, "r3")).to_be_editable()
+    shutil.copyfile(film.project / "References" / "a.png", film.project / "References" / "boat_v2.png")
+    first.set()
+    expect(toast(page, "This name already exists in the folder.")).to_be_visible()
+    expect(name_of(page, "r1")).to_be_editable()
+    expect(page.locator(".tile[data-result=r2]")).to_have_count(0)
+    problems.clear()  # the browser logs the refusal
+
+
+def test_a_folder_chosen_after_the_click_on_save_counts_for_the_other_images(page, film, held):
+    first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
+    page.goto("/projects/Film/inbox")
+    save(page, "r1")
+    save(page, "r2")
+    folder(page).fill("Images")
+    expect(name_of(page, "r3")).to_have_value("boat_v1.png")
+    first.set()
+    expect(page.locator(".tile")).to_have_count(1)
+    assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png"]
+    assert files(film, "Images") == []
+
+
+def test_an_image_discarded_while_its_save_waits_is_not_saved(page, film, held):
+    first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
+    page.goto("/projects/Film/inbox")
+    for result in ("r1", "r2", "r3"):
+        save(page, result)
+    tile = page.locator(".tile[data-result=r2]")
+    tile.hover()
+    tile.get_by_role("button", name="Discard").click()
+    expect(tile).to_have_count(0)
+    first.set()
+    expect(page.locator(".inbox-empty")).to_be_visible()
+    assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png"]
+
+
+def test_an_image_saved_in_another_tab_is_named_as_such(page, film, problems):
+    page.goto("/projects/Film/inbox")
+    other = page.context.new_page()
+    other.goto("/projects/Film/inbox")
+    save(other, "r1")
+    expect(toast(other, "Saved as References/boat_v2.png.")).to_be_visible()
+    save(page, "r1")
+    expect(toast(page, "This result has already been saved or discarded.")).to_be_visible()
+    problems.clear()  # the browser logs the refusal
+
+
 def test_a_typed_name_stays_and_an_emptied_one_takes_the_suggestion(page, film):
     page.goto("/projects/Film/inbox")
     name_of(page, "r1").fill("pier")
@@ -292,6 +357,27 @@ def test_a_save_in_the_large_view_counts_when_the_next_image_is_shown_meanwhile(
     assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png"]
 
 
+def test_a_running_save_stays_locked_in_the_large_view(page, film, held):
+    first = held("save_result")
+    page.goto("/projects/Film/inbox")
+    page.locator(".inbox a[data-lightbox]").first.click()
+    form, shown = page.locator(".keep-form"), page.locator(".details-name-text")
+    form.locator("[name=filename]").fill("pier_v5.png")
+    form.get_by_role("button", name="Save").click()
+    page.locator(".lightbox-step.is-next").click()
+    expect(shown).to_have_text(re.compile("_2.png"))
+    expect(form.get_by_role("button", name="Save")).to_be_enabled()
+    page.locator(".lightbox-step.is-previous").click()
+    expect(shown).to_have_text(re.compile("_1.png"))
+    expect(form.locator("[name=filename]")).not_to_be_editable()
+    expect(form.get_by_role("button", name="Save")).to_be_disabled()
+    first.set()
+    expect(shown).to_have_text(re.compile("_2.png"))
+    expect(page.locator(".lightbox-count")).to_have_text("1 / 2")
+    expect(form.get_by_role("button", name="Save")).to_be_enabled()
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
 def test_a_click_while_selecting_selects_but_not_on_the_name(page, film):
     page.goto("/projects/Film/inbox")
     first = page.locator(".tile[data-result=r1]")
@@ -347,6 +433,7 @@ def test_large_view_sizes_on_the_desktop(page, film):
         element = page.locator(place)
         assert (element.bounding_box()["height"], element.evaluate("e => getComputedStyle(e).fontSize")) == (height, font), place
     assert page.locator(".details dd").first.evaluate("e => getComputedStyle(e).fontSize") == "12.5px"
+    assert page.locator(".keep-form [name=filename]").evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
     save_box, discard, target = (page.locator(f".keep-form {place}").bounding_box()
                                  for place in (".btn-primary", ".btn-danger", "[name=target]"))
     assert save_box["y"] == discard["y"] == target["y"]

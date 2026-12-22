@@ -44,7 +44,7 @@
       {% set name = r.inbox_path.rpartition('/')[2] %}
       {% set keep = keeps[r.extension] %}
       <figure class="tile managed" data-result="{{ r.id }}">
-        <form class="tile-save" method="post" action="/results/{{ r.id }}/save" hx-post="/results/{{ r.id }}/save" hx-target="#toasts" hx-swap="beforeend" hx-disabled-elt="find button" data-inbox-done data-result="{{ r.id }}" data-extension="{{ r.extension }}">
+        <form class="tile-save" method="post" action="/results/{{ r.id }}/save" hx-post="/results/{{ r.id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ r.id }}" data-extension="{{ r.extension }}">
           <input type="hidden" name="target" value="{{ keep.target }}">
           <input name="filename" value="{{ keep.filename }}" title="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example', extension=r.extension) }}" aria-label="{{ t('inbox.filename') }}: {{ name }}" required autocomplete="off" spellcheck="false">
           <button type="submit" class="btn" aria-label="{{ t('inbox.save') }}: {{ name }}">{{ t('inbox.save') }}</button>
