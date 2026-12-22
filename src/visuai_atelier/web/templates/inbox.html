@@ -28,6 +28,7 @@
   <section class="inbox-group">
     <header class="inbox-group-head">
       <span class="inbox-model mono">{{ group.model_id }}</span>
+      <span>{{ group.service }}</span>
       <span>{{ group.format }}</span>
       <span>{{ t(group.age[0], n=group.age[1]) }}</span>
       <span class="inbox-prompt">{{ group.prompt | truncate(120) }}</span>

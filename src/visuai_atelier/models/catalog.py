@@ -158,6 +158,12 @@ def model_key_for(family: str, variant: str, kind: str = "image") -> tuple[str, 
     return None
 
 
+def model_label(family: str, variant: str, kind: str = "image") -> str | None:
+    """The name of a stored family and variant; None for a model the catalog does not have."""
+    found = model_key_for(family, variant, kind)
+    return model_by_key(found[1], kind).label if found else None
+
+
 def resolve_model(provider: str, model: str, kind: str = "image") -> tuple[Provider, CatalogModel]:
     """A valid provider and model close to the given ones, for showing the form.
 

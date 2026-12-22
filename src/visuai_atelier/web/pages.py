@@ -17,6 +17,7 @@ from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, filter_sections, 
                        list_tree, page_sections, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_form
+from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
 from ..models import offers_resolution
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
@@ -34,7 +35,7 @@ from ..projects import (
     resolve_inside,
 )
 from .auth import safe_next
-from .deps import age_parts, current_project, decimal, render
+from .deps import age_parts, current_project, decimal, duration_text, render
 
 router = APIRouter()
 
@@ -278,6 +279,18 @@ def project_thumbnail(request: Request, name: str, path: str, size: str = "") ->
     return FileResponse(thumb, media_type="image/webp")
 
 
+def processing_time(state, info: ImageDetails) -> str | None:
+    """How long the job of an image or clip took; without its row in the database from the times in its description."""
+    job = state.jobs.get_job(info.job_id) if info.job_id else None
+    if job is not None and job["finished_at"]:
+        return duration_text(job_seconds(job, state.clock()))
+    try:
+        stored, created = (datetime.fromisoformat(info.meta[key]) for key in ("stored_at", "created_at"))
+        return duration_text((stored - created).total_seconds())
+    except (KeyError, TypeError, ValueError):  # no description, no or broken times
+        return None
+
+
 def clip_frames(state, project: Path, info: ImageDetails) -> dict[str, Any]:
     """What the lightbox offers for a clip: frames from a large one, else the same job in 1080p."""
     job = state.jobs.get_job(info.job_id) if info.job_id else None
@@ -311,4 +324,5 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
                   frames=clip_frames(state, project, info) if info.clip and not in_trash else None,
                   repeat=not in_trash and info.job_id is not None,
+                  processing_time=processing_time(state, info),
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

@@ -2,5 +2,5 @@
 <p id="last-job-line" class="last-job"{% if running %} hx-get="/projects/{{ project | urlencode }}/last-job" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <span class="muted">{{ t('last_job.label') }}</span>
   <a href="/jobs/{{ job.id }}"><span class="status status-{{ job.status }}">{{ t(status_key) }}</span></a>
-  <span class="muted">· {{ t(age_key, n=age_number) }}{% if job.inbox %} · {{ t('last_job.inbox', count=job.inbox) }}{% endif %}</span>
+  <span class="muted">· {{ model }} · {{ service_and_channel(job.service, job.channel) }} · {% if running %}{{ t('last_job.since', time=job_time(job)) }}{% else %}{{ t(age_key, n=age_number) }}{% endif %}{% if job.inbox %} · {{ t('last_job.inbox', count=job.inbox) }}{% endif %}</span>
 </p>

@@ -22,6 +22,7 @@ from ..fileops import rename_limit
 from ..gallery import is_video_name
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
+from ..jobs import ACTIVE, job_seconds
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
 from ..services import MICROS_PER_USD, service_label
@@ -60,6 +61,37 @@ def option_text(t: Callable[..., str], name: str, value: object) -> str:
     return t(f"generate.inputs_{value}") if name == "inputs" else str(value)
 
 
+def duration_text(seconds: float) -> str:
+    """How long a job took: 0:42, 12:05, from an hour on 1:02:03."""
+    minutes, rest = divmod(max(int(seconds), 0), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{rest:02d}" if hours else f"{minutes}:{rest:02d}"
+
+
+@pass_context
+def job_time(context: Context, job: dict[str, Any]) -> str:
+    """duration_text of a job row; "" if its end is unknown."""
+    seconds = job_seconds(job, context["request"].app.state.clock())
+    return "" if seconds is None else duration_text(seconds)
+
+
+@pass_context
+def job_time_text(context: Context, job: dict[str, Any]) -> str:
+    """job_time as a phrase that fits the status: "took 2:53", "failed after 0:14"."""
+    time = job_time(context, job)
+    phase = "running" if job["status"] in ACTIVE else job["status"]
+    return context["t"](f"job.time.{phase}", time=time) if time else ""
+
+
+def service_and_channel(service: str, channel: str) -> str:
+    """`kie.ai`, or `reAPI (adobe)`: only reAPI has channels, and they decide the price."""
+    label = service_label(service)
+    return f"{label} ({channel})" if service == "reapi" else label
+
+
+TEMPLATES.env.globals["job_time"] = job_time
+TEMPLATES.env.globals["job_time_text"] = job_time_text
+TEMPLATES.env.globals["service_and_channel"] = service_and_channel
 TEMPLATES.env.filters["seconds"] = seconds
 TEMPLATES.env.globals["option_text"] = option_text
 TEMPLATES.env.filters["usd"] = usd

@@ -227,7 +227,7 @@ def test_last_job_line(web):
     web.clock.advance(minutes=4, seconds=10)
     line = web.client.get("/projects/Film/last-job").text
     assert f'href="/jobs/{job_id}"' in line
-    assert "Queued" in line and "4 min ago" in line
+    assert "Queued" in line and "for 4:10" in line
     assert 'hx-trigger="every 2s"' in line and 'hx-swap="outerHTML"' in line
     assert 'hx-get="/projects/Film/last-job"' in line
 
@@ -1578,7 +1578,7 @@ def test_page_has_the_texts_for_its_script(web):
     page = web.client.get("/projects/Film/generate").text
     texts = json.loads(re.search(r'<script type="application/json" id="generate-texts">(.*?)</script>', page,
                                  re.S).group(1))
-    assert texts["started"] == "Auftrag gestartet" and texts["undo"] == "Rückgängig"
+    assert texts["started"] == "Auftrag bei {service} gestartet" and texts["undo"] == "Rückgängig"
     assert "References/" in texts["drop"]
 
 

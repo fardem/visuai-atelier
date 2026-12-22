@@ -17,7 +17,7 @@ import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,12 @@ PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 # Stored in English for the log; the job page translates it (partly_failed).
 PARTLY_FAILED = "{failed} of {total} images failed"
 PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
+
+
+def job_seconds(job: Mapping[str, Any], now: datetime) -> float | None:
+    """From sending until the result was stored or the job ended; until now while it runs. None if the end is unknown."""
+    end = now if job["status"] in ACTIVE else job["finished_at"] and datetime.fromisoformat(job["finished_at"])
+    return (end - datetime.fromisoformat(job["created_at"])).total_seconds() if end else None
 
 
 def partly_failed(message: str | None) -> tuple[int, int, str | None] | None:

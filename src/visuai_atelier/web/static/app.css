@@ -3003,7 +3003,7 @@ body.ref-dragging * {
 
 .job-list .job-row {
   display: grid;
-  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 3.5rem 5.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 10.5rem 8.25rem minmax(0, 13rem) 7.25rem 5.5rem 4rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.9rem;
   padding: 0.6rem 0.9rem;
@@ -3048,9 +3048,15 @@ body.ref-dragging * {
   white-space: nowrap;
 }
 
+.job-service,
 .job-count,
+.job-took,
 .job-cost {
   white-space: nowrap;
+}
+
+.job-list .job-took {
+  font-size: 12.5px;
 }
 
 .job-cost {
@@ -3058,11 +3064,11 @@ body.ref-dragging * {
   font-variant-numeric: tabular-nums;
 }
 
-/* below 900 px a row takes three lines: status, time and cost; the prompt; model, service and count */
-@media (max-width: 899px) {
+/* below 1200 px a row takes three lines: status, date and cost; the prompt; model, service, count and time taken */
+@media (max-width: 1199px) {
   .job-list .job-row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "status time cost cost" "prompt prompt prompt prompt" "model model service count";
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "status time time cost cost" "prompt prompt prompt prompt prompt" "model model service count took";
     gap: 0.3rem 0.75rem;
     padding: 0.65rem 0.8rem;
   }
@@ -3073,6 +3079,11 @@ body.ref-dragging * {
 
   .job-time {
     grid-area: time;
+    color: var(--text-muted);
+  }
+
+  .job-took {
+    grid-area: took;
     color: var(--text-muted);
   }
 
