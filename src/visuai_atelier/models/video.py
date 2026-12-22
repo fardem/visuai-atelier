@@ -25,7 +25,7 @@ class VideoSpec:
     image_urls: tuple[str, ...]  # FRAMES: start frame, then end frame
     resolution: str
     duration: int  # seconds
-    aspect: str  # ignored where the clip follows the start frame
+    aspect: str  # ignored where the clip has the shape of its image
     options: Mapping[str, Any]
 
     @property

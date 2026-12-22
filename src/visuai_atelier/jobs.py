@@ -117,7 +117,7 @@ class JobRequest:
     channel: str
     prompt: str  # the text that is sent
     references: list[str]  # project-relative paths, in order; as frames: start, end
-    aspect: str  # empty for a clip that follows its start frame
+    aspect: str  # empty for a clip that has the shape of its image
     tier: str  # for video the resolution
     options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames or references
     count: int = 1

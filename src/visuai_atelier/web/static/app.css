@@ -858,6 +858,7 @@ button.danger:not(.icon):hover {
 
 .chip-panel label:has(> input:disabled) {
   color: var(--text-muted);
+  background: transparent;
   cursor: not-allowed;
 }
 

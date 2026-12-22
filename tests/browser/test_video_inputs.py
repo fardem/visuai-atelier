@@ -5,6 +5,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from visuai_atelier.service_choice import save_choice
+
 from .conftest import open_with_draft
 from .test_clip_length import choose, open_video, price
 
@@ -79,6 +81,41 @@ def test_a_switch_that_gives_the_images_another_meaning_says_so(page):
     expect(page.locator(MEANING)).to_be_hidden()
 
 
+def test_an_input_and_a_service_clicked_quickly_show_no_note(page):
+    open_model(page, MUSE, "a", "b")
+    asked = []
+    page.route(re.compile("/model-fields"), lambda route: route.continue_() if asked else asked.append(route))
+    page.locator("[data-chip=inputs] > .chip-button").click()
+    with page.expect_request(re.compile("/model-fields")):
+        page.locator("#inputs-panel label", has_text="References").click()
+    page.keyboard.press("Escape")
+    switch(page, "kie.ai")
+    expect(page.locator(".ref-number").first).to_have_text("@Image1")
+    expect(page.locator(MEANING)).to_be_hidden()
+
+
+def test_references_stay_references_after_a_reload(page):
+    """kie.ai takes only references for Muse Video 2; a reload goes back to the service from the settings."""
+    open_model(page, MUSE, "a", "b")
+    switch(page, "kie.ai")
+    expect(page.locator(".ref-number").first).to_have_text("@Image1")
+    page.reload()
+    page.wait_for_function("window.atelierCard && !atelierCard.loading")
+    expect(page.locator(".service-chip .chip-value")).to_have_text("reAPI")
+    expect(page.locator(".ref-number").first).to_have_text("@Image1")
+    assert page.evaluate("atelierCard.fields().inputs") == "references"
+
+
+def test_a_start_frame_for_a_service_without_frames_says_what_it_becomes(page, studio):
+    save_choice(studio.app.state.db, {"muse-video": "kie"})
+    open_model(page, MUSE)
+    page.goto("/projects/Film/generate?mode=video&start=References/a.png")
+    expect(page.locator(".ref-number")).to_have_text("@Image1")
+    expect(page.locator(MEANING)).to_have_text("The image now counts as a reference.")
+    pick(page, "b")
+    expect(page.locator(MEANING)).to_be_hidden()
+
+
 def test_both_notes_stand_when_too_many_references_become_frames(page):
     open_model(page, MUSE | {"inputs": "references"}, "a", "b", "c")
     choose(page, "#model-chip", "Kuaishou")
@@ -120,6 +157,10 @@ def test_a_resolution_for_one_start_frame_gives_way(page, studio):
     assert last_priced(studio) == ("720p", 3)
     page.locator("[data-chip=tier] > .chip-button").click()
     expect(page.locator("#tier-panel .chip-note")).to_contain_text("1080p is only possible without an image")
+    blocked = page.locator("#tier-panel label", has_text="1080p")
+    blocked.hover()
+    page.wait_for_timeout(300)  # the transition of the hover colour
+    expect(blocked).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     page.keyboard.press("Escape")
     pick(page, "b")
     expect(page.locator("input[name=tier][value='1080p']")).to_be_enabled()

@@ -190,7 +190,7 @@
   }
 
   // References past the model's limit, missing references and a prompt longer than the model takes
-  // are marked and block Generate, as does a missing start frame; nothing is removed or shortened.
+  // are marked and block Generate, as does a missing image that the model needs; nothing is removed or shortened.
   function checkLimits() {
     var fields = modelRow();
     if (!fields) {
@@ -395,14 +395,17 @@
     showNote("reference-meaning", text);
   }
 
-  document.addEventListener("htmx:beforeSwap", function (event) {
-    if (event.detail.target.id !== "model-row") {
-      return;
-    }
-    if (event.detail.requestConfig.elt.name === "inputs") {
+  document.addEventListener("change", function (event) {
+    if (event.target.name === "inputs") {
       meaning = null; // chosen by the user
-    } else if (!meaning && maximum()) {
-      meaning = { frames: asFrames(), paths: tilePaths().join("\n") };
+    }
+  });
+
+  // The field and not the row: a click on another model can end the request that would bring the row of the input.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var inputs = form() && form().elements.inputs; // clips only
+    if (event.detail.target.id === "model-row" && inputs && !meaning && maximum()) {
+      meaning = { frames: inputs.value === "frames", paths: tilePaths().join("\n") };
     }
   });
 
@@ -1054,6 +1057,9 @@
     NOT_IN_DRAFT.forEach(function (name) {
       delete fields[name];
     });
+    if (form().getAttribute("data-kind") === "video" && tiles().length && !asFrames()) {
+      fields.inputs = "references"; // also without a choice: another service would open the images as frames
+    }
     return Object.assign({
       prompt: promptField().value,
       references: tilePaths(),
@@ -1415,7 +1421,11 @@
       var next = old || currentDraft();
       next.references = [start];
       next.fields = Object.assign({}, next.fields, { inputs: "frames" });
-      applyDraft(next).then(applyAddress);
+      applyDraft(next).then(function () {
+        meaning = { frames: true, paths: tilePaths().join("\n") }; // the service may take only references
+        showMeaning();
+        applyAddress();
+      });
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
       refresh(false);
