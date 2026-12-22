@@ -13,7 +13,8 @@ from ..clips import ClipError
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
-from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, is_media_name, list_tree, page_sections, thumbnail
+from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, filter_sections, folder_tree, is_image_name, is_media_name,
+                       list_tree, page_sections, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_form
 from ..library import ImageDetails, image_details
@@ -266,10 +267,12 @@ def project_file(request: Request, name: str, path: str, download: bool = False)
 
 
 @router.get("/thumbs/{name}/{path:path}")
-def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
+def project_thumbnail(request: Request, name: str, path: str, size: str = "") -> FileResponse:
+    """The tile's thumbnail; with ?size=large the start picture of the player."""
     file = media_or_404(request, name, path)
+    edge = POSTER_MAX_EDGE if size == "large" else THUMB_MAX_EDGE
     try:
-        thumb = thumbnail(request.app.state.settings.data_dir, file, slots=request.app.state.thumb_slots)
+        thumb = thumbnail(request.app.state.settings.data_dir, file, edge, slots=request.app.state.thumb_slots)
     except (UnidentifiedImageError, ClipError, OSError, Image.DecompressionBombError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
