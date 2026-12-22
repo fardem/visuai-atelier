@@ -26,10 +26,17 @@ from ..jobs import ACTIVE, job_seconds, partly_failed
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
+from ..service_choice import is_active
 from ..services import MICROS_PER_USD, SERVICES, has_channels, service_label
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 TEMPLATES.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # entries.js shows the settings in their order
+
+
+def usable_services(app) -> list[str]:
+    """The services that take new jobs: switched on and with a key."""
+    state = app.state
+    return [key for key in SERVICES if state.jobs.clients.get(key) is not None and is_active(state.db, key)]
 
 
 def usd(micros: int, digits: int = 3) -> str:

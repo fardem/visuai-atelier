@@ -105,13 +105,15 @@ def kind_of(adapter: Any) -> str:
     return getattr(adapter, "kind", "image")
 
 
-def offers_resolution(job: dict[str, Any], resolution: str) -> bool:
-    """Whether the model of a stored video job can also deliver `resolution` with the images of the job."""
+def offers_resolution(job: dict[str, Any], resolution: str, service: str) -> bool:
+    """Whether the model of a stored video job delivers `resolution` at `service` with the images of the job."""
     try:
-        adapter = get_adapter(job["family"], job["service"])
-        return kind_of(adapter) == "video" and \
-            resolution in adapter.capabilities(job["variant"], job["channel"]).resolutions_for(
-                job["options"].get("inputs", FRAMES), len(job["references"]))
+        adapter = get_adapter(job["family"], service)
+        if kind_of(adapter) != "video":
+            return False
+        channel = job["channel"] if job["channel"] in adapter.channels else adapter.channels[0]
+        return resolution in adapter.capabilities(job["variant"], channel).resolutions_for(
+            job["options"].get("inputs", FRAMES), len(job["references"]))
     except ValueError:  # no longer offered
         return False
 

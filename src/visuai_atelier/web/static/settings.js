@@ -1,7 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id, one with data-copy
-// copies the text of the element with that id, one with data-dialog opens the dialog with that id; the rows of
-// .folder-order move with ↑ and ↓ or by dragging, and the form sends the ticked folders in row order; #notify
-// switches the messages of finished.js on and off.
+// copies the text of the element with that id, one with data-dialog opens the dialog with that id. The form sends the
+// ticked folders of .folder-order in row order.
 (function () {
   "use strict";
 
@@ -69,6 +68,7 @@
       saved = sent;
       return;
     }
+    sent = saved;
     saved.forEach(function (input) {
       input.checked = true;
     });
@@ -77,7 +77,7 @@
   // Leaving the page drops a choice that waits for the request before it (hx-sync); a beacon still arrives.
   window.addEventListener("pagehide", function () {
     var unsaved = assigned().some(function (input) {
-      return saved.indexOf(input) < 0;
+      return saved.indexOf(input) < 0 || sent.indexOf(input) < 0;
     });
     if (unsaved) {
       navigator.sendBeacon(choice.action, new FormData(choice));
@@ -100,11 +100,11 @@
       if (event.detail.successful) {
         savedTick = sentTick;
       } else {
-        tick.checked = savedTick;
+        tick.checked = sentTick = savedTick;
       }
     });
     window.addEventListener("pagehide", function () {
-      if (tick.checked !== savedTick) {
+      if (tick.checked !== savedTick || tick.checked !== sentTick) {
         navigator.sendBeacon(tick.getAttribute("hx-post"), new URLSearchParams({ active: tick.checked ? "1" : "0" }));
       }
     });

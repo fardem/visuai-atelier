@@ -1,6 +1,6 @@
 """The video models on reAPI. Fields and limits follow the docs and request schemas read on 21.12.2026.
 
-Those of Muse Video 2, Vidu Q4 and Grok Imagine Video were measured with jobs on 22.12.2026.
+Those of Muse Video 2, Vidu Q4 and Grok Imagine Video follow those read on 22.12.2026 and the test jobs of that day.
 """
 
 from dataclasses import replace

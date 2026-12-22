@@ -65,7 +65,7 @@ class VideoCapabilities:
     min_images: int = 0  # 1: a prompt alone is not enough
     mention: str = MENTION
     role_separator: str = ROLE_SEPARATOR
-    settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the clip always has sound
+    settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the sound cannot be chosen
     hevc: tuple[str, ...] = ()  # resolutions delivered as H.265
     pair_lengths: Lengths | None = None  # with start and end frame
     reference_lengths: Lengths | None = None
@@ -176,7 +176,7 @@ class VideoAdapter:
         return self.caps
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
-        """The fields besides model and prompt; `audio` is True for a model that always has sound."""
+        """The fields besides model and prompt; `audio` is True for a model without the choice."""
         raise NotImplementedError
 
     def _payload(self, model: str, fields: dict[str, Any]) -> dict[str, Any]:

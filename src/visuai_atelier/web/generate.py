@@ -31,9 +31,10 @@ from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
 from ..reference_roles import remember_roles
-from ..service_choice import is_active, pick_service
+from ..service_choice import pick_service
 from ..services import SERVICES, AccountError, service_label
-from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
+from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, usable_services,
+                   wants_json)
 from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
@@ -85,12 +86,6 @@ def run_in_worker(app, func, *args) -> None:
 
 def start_job(app, job_id: str) -> None:
     run_in_worker(app, app.state.jobs.run_job, job_id)
-
-
-def usable_services(app) -> list[str]:
-    """The services that take new jobs: switched on and with a key."""
-    state = app.state
-    return [key for key in SERVICES if state.jobs.clients.get(key) is not None and is_active(state.db, key)]
 
 
 def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, bool] | None:

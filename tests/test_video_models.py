@@ -214,10 +214,11 @@ def test_nearest_length():
 def test_offers_resolution():
     job = {"family": "kling-4.5-preview", "variant": "", "service": "kie", "channel": "standard", "options": {},
            "references": []}
-    assert offers_resolution(job, "1080p") and not offers_resolution(job, "4K")
-    assert not offers_resolution(job | {"family": "gone"}, "1080p")
-    assert not offers_resolution(job | {"family": "gpt-image-2"}, "1080p")
+    assert offers_resolution(job, "1080p", "kie") and not offers_resolution(job, "4K", "kie")
+    assert not offers_resolution(job | {"family": "gone"}, "1080p", "kie")
+    assert not offers_resolution(job | {"family": "gpt-image-2"}, "1080p", "kie")
+    assert offers_resolution(job | {"family": "seedance-2.5", "service": "reapi", "channel": "pr"}, "1080p", "kie")
     grok = job | {"family": "grok-imagine-video-1.5", "options": {"inputs": FRAMES}, "references": ["a.png"]}
-    assert offers_resolution(grok, "1080p")
-    assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p")
-    assert offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p")
+    assert offers_resolution(grok, "1080p", "kie") and not offers_resolution(grok, "1080p", "reapi")
+    assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p", "kie")
+    assert offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p", "kie")

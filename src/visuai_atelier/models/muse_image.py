@@ -1,4 +1,4 @@
-"""Muse Image 2 on reAPI: an exact pixel size, one image per task. Limits were measured with jobs on 22.12.2026."""
+"""Muse Image 2 on reAPI: an exact pixel size, one image per task. Limits follow docs and schema read on 22.12.2026."""
 
 from typing import Any
 

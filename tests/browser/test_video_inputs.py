@@ -135,6 +135,34 @@ def test_a_job_and_a_draft_that_open_at_another_service_say_what_the_images_beco
     expect(page.locator(MEANING)).to_have_text("The images now count as references.")
 
 
+def test_a_preset_that_gives_the_images_another_meaning_says_so(page):
+    values = {"model": "kling-4.5-preview", "channel": "standard", "inputs": "frames", "aspect": "16:9", "tier": "480p",
+              "duration": "5"}
+    saved = page.request.post("/projects/Film/presets", data={"kind": "video", "name": "Kling", "values": values})
+    assert saved.ok, saved.text()
+    open_model(page, MUSE | {"inputs": "references"}, "a", "b")
+    page.locator("#preset-row .tag", has_text="Kling").click()
+    expect(page.locator(MEANING)).to_have_text("The first image is now the start frame, the second one the end frame.")
+    page.locator(".toast button", has_text="Undo").click()
+    expect(page.locator(".ref-number").first).to_have_text("@Image1")
+    expect(page.locator(MEANING)).to_be_hidden()
+
+
+def test_a_refused_job_says_what_the_images_become(page, studio, problems):
+    page.goto("/projects/Film/generate?mode=video")
+    choose(page, "#model-chip", "Meta")
+    pick(page, "a")
+    pick(page, "b")
+    page.locator("#prompt").fill("Waves roll in")
+    expect(submit(page)).to_be_enabled()
+    set_active(studio.app.state.db, "reapi", False)
+    submit(page).click()
+    page.locator("#send-dialog button[type=submit]").click()
+    expect(page.locator(".service-chip .chip-value")).to_have_text("kie.ai")
+    expect(page.locator(MEANING)).to_have_text("The images now count as references.")
+    problems.clear()  # the browser logs the 409
+
+
 def test_both_notes_stand_when_too_many_references_become_frames(page):
     open_model(page, MUSE | {"inputs": "references"}, "a", "b", "c")
     choose(page, "#model-chip", "Kuaishou")

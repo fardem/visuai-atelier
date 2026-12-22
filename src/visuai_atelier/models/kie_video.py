@@ -1,7 +1,7 @@
 """The video models on kie.ai, under the family and variant names that the reAPI adapters use.
 
 A payload is `{model, input}`. Fields and limits follow the kie.ai docs read on 21.12.2026; those of Muse Video 2,
-Vidu Q4 and Grok Imagine Video were measured with jobs on 22.12.2026.
+Vidu Q4 and Grok Imagine Video follow the docs and the test jobs of 22.12.2026.
 """
 
 from dataclasses import replace

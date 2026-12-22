@@ -15,6 +15,7 @@ from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
+from visuai_atelier.service_choice import set_active
 from visuai_atelier.services import TaskState
 from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 
@@ -306,6 +307,18 @@ def test_repeat_without_the_start_frame_leaves_out_the_end_frame(web):
     page = web.client.get(f"/projects/Film/generate?from={job['id']}").text
     assert "Left out, no longer in the project: References/b.png</p>" in page
     assert 'data-path="References/a.png"' in page.split('id="selected-references"')[1].split("</form>")[0]
+
+
+@pytest.mark.parametrize("kie_active", [True, False])
+def test_1080p_is_offered_only_where_the_repeated_job_opens(both, clip_file, monkeypatch, kie_active):  # noqa: F811
+    monkeypatch.setitem(both.app.state.jobs.clients, "kie", VideoClient(clip_file))
+    (both.project / "References" / "a.png").write_bytes(png_bytes())
+    job = run(both, **GROK | {"tier": "720p", "references": ["References/a.png"]})
+    assert job["status"] == "completed", job["error"]
+    set_active(both.app.state.db, "kie", kie_active)  # reAPI has Grok in 480p and 720p
+    path = job["results"][0]["inbox_path"]
+    page = both.client.get("/projects/Film/details", params={"path": path, "from": "job"}).text
+    assert ("tier=1080p" in page) is kie_active
 
 
 def test_repeat_and_repeat_in_1080p(web):

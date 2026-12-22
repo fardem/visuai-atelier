@@ -23,8 +23,8 @@ from ..service_choice import active_setting, group_services, is_active, save_cho
 from ..services import (MICROS_PER_USD, SERVICES, AccountError, KeyConfig, validate_key, validate_service_url,
                         without_key)
 from ..users import MIN_PASSWORD_LENGTH
-from .deps import current_project, render
-from .generate import run_in_worker, service_balance, usable_services
+from .deps import current_project, render, usable_services
+from .generate import run_in_worker, service_balance
 from .pages import image_or_404, not_found
 
 router = APIRouter()
@@ -181,7 +181,9 @@ def settings_page_response(
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request) -> HTMLResponse:
-    return settings_page_response(request)
+    response = settings_page_response(request)
+    response.headers["Cache-Control"] = "no-store"  # Back would show the services as they were on the first visit
+    return response
 
 
 def _field_errors(api_key: str, addresses: dict[str, str]) -> dict[str, str]:

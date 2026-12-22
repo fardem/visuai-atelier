@@ -15,7 +15,7 @@
   </div>
   {% else %}<input type="hidden" name="inputs" value="{{ values.inputs }}">{% endif %}
   {% if caps.aspect_possible(values.inputs) %}
-  <div class="chip" data-chip="aspect"{% if not aspect_applies %} hidden{% endif %}>
+  <div class="chip" data-chip="aspect" data-default="{{ caps.aspects[0] }}"{% if not aspect_applies %} hidden{% endif %}>
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="aspect-panel">
       <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
       <span class="chip-value">{{ values.aspect }}</span>

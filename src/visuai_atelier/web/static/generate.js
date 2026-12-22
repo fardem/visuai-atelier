@@ -406,10 +406,16 @@
   });
 
   // The field and not the row: a click on another model can end the request that would bring the row of the input.
-  document.addEventListener("htmx:beforeSwap", function (event) {
+  function keepMeaning() {
     var inputs = form() && form().elements.inputs;
-    if (event.detail.target.id === "model-row" && inputs && !meaning && maximum()) {
+    if (inputs && !meaning && maximum()) {
       meaning = chosenAs(inputs.value);
+    }
+  }
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (["model-row", "generate-main"].indexOf(event.detail.target.id) >= 0) {
+      keepMeaning();
     }
   });
 
@@ -1191,7 +1197,7 @@
   // price is asked for at that moment.
   function swapRows(html) {
     pendingFields = null;
-    meaning = null;
+    keepMeaning();
     var part = document.createElement("template");
     part.innerHTML = html;
     var rows = ["model-row", "output-row"].map(function (id) {
@@ -1285,6 +1291,7 @@
     var fields = modelRow();
     var sent = chipFields();
     var onlyInput = document.querySelector('#output-row input[type="hidden"][name="inputs"]');
+    var ratio = document.querySelector('#output-row [data-chip="aspect"][data-default]');
     if (onlyInput) {
       sent.inputs = onlyInput.value; // another service of the model may have a choice
     }
@@ -1295,6 +1302,7 @@
       fields: sent,
       firstChannel: fields.getAttribute("data-first-channel"),
       defaults: defaults,
+      ratio: ratio ? ratio.getAttribute("data-default") : null,
       hidden: hidden,
       texts: window.promptCard.texts(),
       lengthFromText: window.clipLength ? window.clipLength.fromText() : null,

@@ -28,7 +28,8 @@ One card in Settings for all services, four new models, and shorter rows on Gene
 ### Fixed
 
 - Large view: Generate again in 1080p is no longer offered for a clip that was ordered in 1080p already.
-- README: the Veo 3.1 models on reAPI deliver without sound, according to its documentation.
+- Settings: after Back the page shows the stored state again.
+- README: the Veo 3.1 models on reAPI deliver without sound, according to its documentation. The FLUX models take 5,000 prompt characters on kie.ai.
 
 ### Updating from 0.17.0
 

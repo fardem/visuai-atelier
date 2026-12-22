@@ -132,6 +132,16 @@ class JobRequest:
     send_roles: bool = True
 
 
+def share_of(sizes: Sequence[int], total: int) -> int:
+    """Bytes a file may have so that all fit into `total`; what the small files leave goes to the large ones."""
+    left = total
+    for count, size in zip(range(len(sizes), 0, -1), sorted(sizes), strict=True):
+        if size * count > left:
+            return left // count
+        left -= size
+    return total
+
+
 class JobService:
     def __init__(
         self,
@@ -260,7 +270,7 @@ class JobService:
                 together = getattr(adapter, "max_total_reference_bytes", None)
                 max_bytes = adapter.max_reference_bytes
                 if together is not None:
-                    max_bytes = min(max_bytes, together // len(files))
+                    max_bytes = min(max_bytes, share_of([path.stat().st_size for path in files], together))
                 publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
                                                     formats=adapter.reference_formats,
                                                     max_pixels=adapter.max_reference_pixels)

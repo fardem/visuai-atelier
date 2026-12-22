@@ -241,12 +241,26 @@ def test_two_quick_clicks_end_in_the_state_of_the_last(page, studio, connect, sl
     assert is_active(studio) is True
 
 
-def test_a_tick_still_waiting_is_saved_when_the_page_is_left(page, studio, connect, slow):
+@pytest.mark.parametrize("clicks", [1, 2, 3])
+def test_a_tick_still_waiting_is_saved_when_the_page_is_left(page, studio, connect, slow, clicks):
     page.goto("/settings")
-    for _ in range(3):  # off is sent, on and off wait
+    for _ in range(clicks):  # the first is sent, the others wait
         tick(page).click()
     page.goto("about:blank")
     time.sleep(1.2)
+    assert is_active(studio) is (clicks == 2)
+
+
+def test_back_shows_the_stored_state(page, studio, connect):
+    page.goto("/settings")
+    with page.expect_response(re.compile("/services/kie/active")):
+        tick(page).click()
+    with page.expect_response(re.compile("/services/choice")):
+        block(page).locator("label.tag", has_text="Seedream").click()
+    page.goto("/projects")
+    page.go_back()
+    expect(block(page).locator(".tag-count")).to_have_text("1 group")
+    expect(tick(page)).not_to_be_checked()
     assert is_active(studio) is False
 
 

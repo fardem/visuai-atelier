@@ -7,7 +7,7 @@ from PIL import Image
 
 from visuai_atelier.db import Database
 from visuai_atelier.handover import Publication
-from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService, sent_roles
+from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService, sent_roles, share_of
 from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
@@ -313,11 +313,19 @@ def test_job_passes_reference_formats(settings, db, project, handover, clock, fa
     assert handover.max_pixels == [max_pixels]
 
 
-@pytest.mark.parametrize("count,each", [(1, 11 * 1024 * 1024), (2, 11 * 1024 * 1024 // 2)])
-def test_references_share_the_limit_for_all_together(settings, db, project, handover, clock, count, each):
-    refs = ["References/F1 sheet.png", "References/jacket.png"][:count]
+@pytest.mark.parametrize("sizes,share", [([7], 11), ([12], 11), ([7, 1, 1], 11), ([9, 1, 9], 5), ([6, 6], 5), ([1, 20], 10)])
+def test_large_references_get_what_the_small_ones_leave(sizes, share):
+    assert share_of(sizes, 11) == share
+    assert sum(min(size, share) for size in sizes) <= 11
+
+
+def test_references_share_the_limit_for_all_together(settings, db, project, handover, clock):
+    refs = ["References/F1 sheet.png", "References/jacket.png"]
+    for name in refs:
+        with (project / name).open("ab") as file:
+            file.write(b"0" * 7 * 1024 * 1024)
     run(make_service(settings, db, handover, FakeClient(), clock), request(family="muse-image-2", variant="", references=refs))
-    assert [max_bytes for _, _, max_bytes in handover.published] == [each]
+    assert [max_bytes for _, _, max_bytes in handover.published] == [11 * 1024 * 1024 // 2]
 
 
 def test_references_kept_when_delete_on_complete_off(tmp_path, clock, handover):

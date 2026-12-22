@@ -73,7 +73,7 @@ They stand as tags above the Library, in one row while everything fits and other
 ![Generate page for video](docs/screenshots/generate-video.webp)
 
 - The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone, if the model can do that.
-- Models that take reference images have the chip Frames / References. A job takes one of the two. If another model or service turns frames into references or the other way round, a line below the images says so.
+- Models that take both frames and references have the chip Frames / References. A job takes one of the two. Muse Video 2 on kie.ai takes references only. If another model or service turns frames into references or the other way round, a line below the images says so.
 - Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
 - Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change. Without times in the prompt, those in the text after it count, then those in the text before it, then the length of the preset.
 - Start and end frames have no roles.
@@ -682,16 +682,17 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 - On a model change, settings the new model also has keep their value; the others take its defaults. If more references are chosen than the new model takes, or the prompt is too long, a note says so and Generate stays blocked. Nothing is removed or shortened automatically.
 - Z-Image and Z-Image Pro take no reference images. The Library shows "This model takes no reference images." and adds no image to the row.
 - The size goes to the model in one of three forms. The Atelier then scales the result to cover the target size and crops the centre.
-  - Pixel size: GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash, both MiniMax models, Qwen Image 3.0 and 3.0 Pro, both Wan 2.7 models, Z-Image Pro and Muse Image 2. For GPT Image and Muse the Atelier rounds both edges up to a multiple of 16 (1920×1088).
-  - Aspect ratio and level: GPT Image 2, Nano Banana 3 and 2.1 (1k, 2k, 4k), Seedream 5.0 Lite (2K, 3K, 4K), Qwen Image 2.1 (1K, 2K) and Kling Image 4 (2k, 4k).
+  - Pixel size: GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash, both MiniMax models, Qwen Image 3.0 and 3.0 Pro, both Wan 2.7 models, Z-Image Pro, FLUX.2 Pro and Muse Image 2. For GPT Image, FLUX and Muse the Atelier rounds both edges up to a multiple of 16 (1920×1088).
+  - Aspect ratio and level: GPT Image 2, Nano Banana 3 and 2.1 (1k, 2k, 4k), Seedream 5.0 Lite (2K, 3K, 4K), Qwen Image 2.1 (1K, 2K), Kling Image 4 (2k, 4k) and FLUX 3 Image (1k, 1.5k, 2k, 4k).
   - Aspect ratio only: Nano Banana 2 Lite, Qwen Image 2 and Z-Image. Z-Image gets 21:9 as 16:9; Qwen Image 2 does too when no reference is chosen.
 - A size larger than the model delivers is marked "upscaled" in the size list. This applies to:
   - 4K UHD on Seedream 5.0 Pro and Flash and Muse Image 2 (limit about 4.6 megapixels), Qwen Image 3.0, 3.0 Pro and 2.1, both Wan 2.7 models and Z-Image Pro
+  - 4K UHD and 1:1 in 2K on FLUX.2 Pro (limit 4 megapixels)
   - Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9)
   - Qwen Image 2 above 2,073,600 pixels (1920×1080) and Z-Image above 921,600 pixels (1280×720)
 - Wan 2.7 Image Pro delivers 4K UHD at full size when no reference is chosen; the size list marks it "upscaled" all the same.
 - Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down.
-- GPT Image 2 standard and beta, Nano Banana, Seedream, Qwen Image 2.1 and 2, both Z-Image models and Muse Image 2 make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
+- GPT Image 2 standard and beta, Nano Banana, Seedream, Qwen Image 2.1 and 2, both Z-Image models, both FLUX models and Muse Image 2 make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
 - Nano Banana 3 and 2.1 take Thinking: minimal, medium or high.
 - Wan 2.7 Image and Image Pro take Thinking mode: on or off. It acts only without reference images.
 - Seedream 5.0 Lite takes JPEG and PNG references up to 36 megapixels; the Atelier hands WebP and larger images over as PNG that fits.
@@ -721,12 +722,12 @@ kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro, FLUX 3 Image and 
 | Wan 2.7 Image, Image Pro | Thinking mode (on) | 9 | 5,000 | 4 |
 | Z-Image | none | none | 1,000 | 10 |
 | Kling Image 4 | none | 10 | 20,000 | 9 |
-| FLUX.2 Pro | none | 8 | 20,000 | 10 |
-| FLUX 3 Klein | Prompt enhancement (on) | 10 | 20,000 | 4 |
+| FLUX.2 Pro | none | 8 | 5,000 | 10 |
+| FLUX 3 Klein | Prompt enhancement (on) | 10 | 5,000 | 4 |
 
 - GPT Image 2.6 is billed by Quality and level: one Sunburst image in Full HD at max costs about $0.15, on reAPI's standard channel $0.01. With Quality auto the price is unknown.
 - All models except MiniMax H3 take an aspect ratio and, where the model has one, a level. The Atelier asks for the smallest level that covers the target size. MiniMax H3 takes the exact pixel size.
-- Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.0 Pro and Flash, the Qwen models and both Wan 2.7 models, above about 1 megapixel on Nano Banana 2 Lite and above 1280×720 on Z-Image.
+- Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.0 Pro and Flash, the Qwen models, both Wan 2.7 models and FLUX.2 Pro, above about 1 megapixel on Nano Banana 2 Lite and above 1280×720 on Z-Image.
 - MiniMax H3 allows Prompt enhancement off with references too.
 
 ### Video models

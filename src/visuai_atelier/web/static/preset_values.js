@@ -54,8 +54,10 @@
     }
     compare("service", preset.service, serviceOf(preset, form));
     COMMON.forEach(function (key) {
-      if (key in preset.values && key in form.fields) {
-        compareValue(key);
+      // A preset saved where the clip has the shape of its image names no ratio.
+      var fallback = key === "aspect" && sameModel(preset, form) ? form.ratio : null;
+      if ((key in preset.values || fallback) && key in form.fields) {
+        compareValue(key, fallback);
       }
     });
     if (sameModel(preset, form)) {
