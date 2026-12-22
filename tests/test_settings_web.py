@@ -1,11 +1,13 @@
 """Settings page: reAPI key and addresses, connection test, account messages, server card."""
 
 import re
+import sqlite3
 import threading
 
 import pytest
 
 from visuai_atelier.db import Database
+from visuai_atelier.kie.settings import load_kie_config
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.mcp import McpError
@@ -16,6 +18,7 @@ from visuai_atelier.reapi.settings import (
     load_reapi_config,
     save_reapi_config,
 )
+from visuai_atelier.web import settings_page
 
 from .conftest import make_settings, signed_in
 from .test_generate_web import FakeMcp
@@ -125,6 +128,7 @@ def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
         client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
         assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
+        assert client.app.state.db.get_setting("reapi.active") is False  # not ticked in the form
 
 
 def test_empty_key_field_keeps_the_key(web, factory):
@@ -172,6 +176,79 @@ def test_bad_address_is_not_saved(web, factory):
     assert "The address must start with https://" in response.text
     assert 'value="http://api.reapi.ai/v1"' in response.text
     assert "sk-other" not in response.text
+
+
+@pytest.mark.parametrize("setting", ["reapi.api_key", "reapi.base_url", "reapi.mcp_url", "reapi.active"])
+def test_a_failure_while_saving_changes_nothing(web, setting):
+    db, running = web.app.state.db, web.app.state.jobs.clients["reapi"]
+    with db.connect() as conn:
+        for event in ("INSERT", "UPDATE"):
+            conn.execute(f"CREATE TRIGGER fail_{event} BEFORE {event} ON settings WHEN NEW.key = '{setting}' "
+                         "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    data = {"api_key": "sk-new-key-5678", "base_url": "https://proxy.example.com/v1",
+            "mcp_url": "https://proxy.example.com/mcp"}
+    with pytest.raises(sqlite3.IntegrityError, match="disk full"):
+        web.post("/settings/services/reapi", data=data)
+    assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    assert db.get_setting("reapi.active") is None
+    assert web.app.state.jobs.clients["reapi"] is running
+
+
+KEY_REFUSED = "The key contains characters that a key cannot have."
+KIE_FORM = {"base_url": "https://api.kie.ai", "active": "1"}
+
+
+@pytest.mark.parametrize("key", ["••••1234", "sk-abc\u200bdef12345", "sk-abc\ndef12345"])
+def test_a_key_that_cannot_be_sent_is_refused(web, factory, key):
+    built = len(factory.configs)
+    data = {"api_key": key, **FORM, "mcp_url": "https://proxy.example.com/mcp"}
+    response = web.post("/settings/services/reapi", data=data)
+    assert response.status_code == 400
+    assert KEY_REFUSED in response.text and 'value="https://proxy.example.com/mcp"' in response.text
+    assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    test = web.post("/settings/services/reapi/test", data=data)
+    assert test.status_code == 200 and KEY_REFUSED in test.text
+    assert len(factory.configs) == built
+
+
+@pytest.mark.parametrize("url", ["https://api.kie.ai\u200b", "https://api.kie.ai/v1\u200b", "https://“api.kie.ai”"])
+def test_an_address_with_a_character_that_cannot_be_seen_or_opened_is_refused(client, url):
+    data = {"api_key": "good-key-1234", "active": "1", "base_url": url}
+    response = client.post("/settings/services/kie", data=data)
+    assert response.status_code == 400 and "The address must start with https://" in response.text
+    assert client.app.state.db.get_setting("kie.api_key") is None
+    assert client.app.state.db.get_setting("kie.base_url") is None
+    test = client.post("/settings/services/kie/test", data=data)
+    assert test.status_code == 200 and "The address must start with https://" in test.text
+
+
+@pytest.mark.parametrize("setting, value", [("kie.api_key", "sk-abc\u200bdef12345"),
+                                            ("kie.base_url", "https://api.kie.ai\u200b")])
+def test_an_unusable_stored_value_switches_off_only_its_service(settings, clock, caplog, monkeypatch, setting, value):
+    monkeypatch.setattr(settings_page, "_balance_check", lambda *args: {"state": "ok", "balance": 1_000_000})
+    db = database(settings)
+    save_reapi_config(db, STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    db.set_settings({"kie.api_key": "good-key-1234", setting: value})
+    app = create_app(settings, clock)
+    assert "kie is off: its key or address cannot be used" in caplog.text and "abc" not in caplog.text
+    with signed_in(app) as client:
+        assert app.state.jobs.clients["kie"] is None and app.state.jobs.clients["reapi"] is not None
+        assert client.get("/settings").status_code == 200
+        response = client.post("/settings/services/kie", data={"api_key": "good-key-1234", **KIE_FORM})
+        assert response.status_code == 200 and "Saved" in response.text
+        assert app.state.jobs.clients["kie"] is not None
+
+
+def test_an_unusable_stored_key_is_named_until_it_is_replaced_or_removed(settings, clock):
+    db = database(settings)
+    db.set_setting("kie.api_key", "sk-abc\u200bdef12345")
+    with signed_in(create_app(settings, clock)) as client:
+        test = client.post("/settings/services/kie/test", data=KIE_FORM)
+        assert test.status_code == 200 and KEY_REFUSED in test.text
+        saved = client.post("/settings/services/kie", data=KIE_FORM)
+        assert saved.status_code == 400 and KEY_REFUSED in saved.text
+        assert client.post("/settings/services/kie", data={"remove_key": "1"}).status_code == 200
+        assert load_kie_config(db).api_key == ""
 
 
 def test_connection_test_uses_unsaved_values(web, factory):

@@ -51,6 +51,19 @@ def test_import_skips_unsafe_address(tmp_path, db):
     assert load_reapi_config(db).base_url == DEFAULT_BASE_URL
 
 
+def test_import_skips_an_unusable_key_until_it_is_corrected(tmp_path, db, caplog):
+    assert import_reapi_from_env(db, make_settings(tmp_path, reapi_api_key="sk-abc\u200bdef12345")) == []
+    assert "REAPI_API_KEY from .env has characters that a key cannot have; ignored" in caplog.text
+    assert "def12345" not in caplog.text
+    assert import_reapi_from_env(db, make_settings(tmp_path, reapi_api_key="sk-abcdefgh1234")) == ["REAPI_API_KEY"]
+    assert load_reapi_config(db).api_key == "sk-abcdefgh1234"
+
+
+def test_import_skips_an_address_with_an_invisible_character(tmp_path, db):
+    assert import_reapi_from_env(db, make_settings(tmp_path, reapi_base_url="https://api.reapi.ai/v1\u200b")) == []
+    assert load_reapi_config(db).base_url == DEFAULT_BASE_URL
+
+
 def test_env_leftovers(tmp_path):
     assert env_leftovers(make_settings(tmp_path, reapi_api_key="sk-x")) == ["REAPI_API_KEY"]
     assert env_leftovers(make_settings(tmp_path)) == []

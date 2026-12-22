@@ -262,6 +262,8 @@ async def save_service(
         return settings_page_response(request, 400, services={service: shown})
     try:
         new_key = "" if removing else validate_key(api_key) or None
+        if new_key is None:
+            validate_key(stored.api_key)
     except UserError as exc:
         shown = {"form": form, "active": active_now, "error": exc.key}
         return settings_page_response(request, 400, services={service: shown})
@@ -289,10 +291,10 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
         except UserError as exc:
             return render(request, "_service_test.html", test={"state": "bad_url", "field": field, "key": exc.key})
     try:
-        key = validate_key(api_key)
+        key = validate_key(api_key.strip() or connector.load(app.state.db).api_key)
     except UserError as exc:
         return render(request, "_service_test.html", test={"state": "bad_key", "key": exc.key})
-    config = connector.config(key or connector.load(app.state.db).api_key, **addresses)
+    config = connector.config(key, **addresses)
     result = await run_in_threadpool(_trial, service, app.state.factories[service], config)
     return render(request, "_service_test.html", test=result)
 
