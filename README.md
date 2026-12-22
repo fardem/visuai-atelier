@@ -238,10 +238,11 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
   atelier.db                 SQLite: users, sessions, jobs, settings, trash, access log
+  atelier.db.v8              copy from before a database change, see Updating
   thumbs/                    thumbnail cache
 ```
 
-`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` holds the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
+`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, the other names from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text: protect backups of `DATA_DIR` like a password.
 
 ## Installation
 
@@ -480,9 +481,23 @@ Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `do
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
+If a version changes the database, the app first copies it to `atelier.db.v<number>` in `DATA_DIR`; the number is the old database version. Going back to an older version needs this copy. Jobs since the update are then missing from the database; their images stay on the share.
+
+1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 8; as root, leave out `sudo`):
+
+   ```bash
+   docker compose stop
+   ```
+
+   ```bash
+   sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo cp -a data/atelier.db.v8 data/atelier.db
+   ```
+
+2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
+
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 7. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 8. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 

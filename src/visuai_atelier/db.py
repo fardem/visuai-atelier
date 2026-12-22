@@ -5,11 +5,14 @@ SQLite file locking over SMB/NFS is unreliable.
 """
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger("visuai_atelier.db")
 
 MIGRATIONS: list[str] = [
     # 1: settings, webtemp tokens and access log
@@ -222,10 +225,34 @@ class Database:
         finally:
             conn.close()
 
+    def backup_path(self, version: int) -> Path:
+        """Where migrate() keeps the copy of a database of this schema version."""
+        return self.path.with_name(f"{self.path.name}.v{version}")
+
+    def _back_up(self, conn: sqlite3.Connection, version: int) -> None:
+        target = self.backup_path(version)
+        partial = target.with_name(f"{target.name}.partial")
+        try:
+            copy = sqlite3.connect(partial)
+            try:
+                conn.backup(copy)  # includes what is still in the WAL file, unlike a copy of the file
+            finally:
+                copy.close()
+            partial.replace(target)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+        logger.info("database version %s copied to %s", version, target)
+
     def migrate(self) -> int:
-        """Apply pending migrations and return the resulting schema version."""
+        """Apply pending migrations and return the resulting schema version.
+
+        A database with data is copied to backup_path() first; without the copy nothing is migrated.
+        """
         with self.connect() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < version < len(MIGRATIONS):
+                self._back_up(conn, version)
             for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
                 conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {number};\nCOMMIT;")
             return conn.execute("PRAGMA user_version").fetchone()[0]
