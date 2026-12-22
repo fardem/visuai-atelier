@@ -29,6 +29,7 @@ Presets set the whole form with one click, snippets put stored text into the pro
 
 - Large view: for an image moved to another project, Repeat with these settings and Generate again in 1080p led to a page not found. They are no longer offered there.
 - A prompt that starts with a line break lost it after a refusal and after Repeat with these settings.
+- Right after a change of model, the price of the previous model could stand next to a service.
 
 ### Updating from 0.15.2
 

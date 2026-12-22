@@ -78,7 +78,7 @@ def test_create_list_and_change_a_preset(web):
                    service="reapi", before="", after="No logo.", values=GPT | {"count": "3", "channel": "official"})
     assert changed["entries"] == [changed["entry"]] and changed["entry"]["version"] == 2
     assert changed["entry"]["summary"] == (
-        "GPT Image 2.6 Sunburst · reAPI · 16:9 · Full HD · 3 images · Quality max · Complexity high")
+        "GPT Image 2.6 Sunburst · reAPI · official · 16:9 · Full HD · 3 images · Quality max · Complexity high")
     assert changed["entry"]["labels"]["channel"] == ["Channel", "official"]
     assert changed["entry"]["labels"]["service"] == ["Service", "reAPI"]
 

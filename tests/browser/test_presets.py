@@ -227,6 +227,22 @@ def test_the_last_of_two_quick_clicks_counts(page):
     expect(button).to_be_enabled()
 
 
+def test_a_price_on_its_way_ends_with_its_rows(page, studio):
+    """Its answer names the prices of both services; the next model has only reAPI."""
+    add_preset(page, "Flux", kind="video", values={"model": "flux-3-video"})
+    open_page(page, "?mode=video")
+    studio.prices.delay = 0.5
+    page.locator("#duration").fill("10")
+    page.keyboard.press("Tab")
+    apply(page, "Flux")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text(re.compile("≈"))
+    page.locator('[data-chip="model"] > .chip-button').click()
+    page.locator('[data-chip="model"] .chip-panel label').get_by_text("Google").click()
+    expect(page.locator("#price > span.muted").first).to_have_text(re.compile("…"))
+    expect(page.locator("#price > span:not(.muted)")).to_have_text(re.compile("≈"))
+    page.wait_for_timeout(700)  # both answers would be here; the fixture checks the console
+
+
 def test_nothing_is_sent_while_a_preset_loads(page, studio):
     add_preset(page, "Film still", values=GPT)
     open_page(page)
@@ -271,6 +287,23 @@ def test_a_change_from_another_tab_is_not_overwritten(page, problems):
     dialog.locator("#preset-after").fill("No logo.")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
+    problems.clear()  # the browser logs the 409
+
+
+def test_overwrite_a_change_from_another_tab(page, problems):
+    preset = add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    apply(page, "Film still")
+    menu(page, "Film still", "Edit …")
+    dialog = page.locator("#preset-dialog")
+    dialog.locator("#preset-after").fill("No logo.")
+    path = f"/projects/Film/presets/{preset['id']}"
+    assert page.request.post(path, data={"version": preset["version"], "after": "From another tab."}).ok
+    dialog.get_by_role("button", name="Save").click()
+    dialog.get_by_role("button", name="Overwrite").click()
+    expect(dialog).to_be_hidden()
+    entries = page.request.get("/projects/Film/presets?kind=image").json()["entries"]
+    assert [entry["after"] for entry in entries] == ["No logo."]
     problems.clear()  # the browser logs the 409
 
 

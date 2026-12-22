@@ -2168,7 +2168,7 @@ label.check {
 }
 
 #prompt.is-scrolled {
-  mask-image: linear-gradient(transparent, var(--text) 1rem);
+  mask-image: linear-gradient(transparent, var(--text-primary) 1rem);
 }
 
 .prompt-clear {
@@ -2556,7 +2556,7 @@ label.check {
 }
 
 .role.is-cut {
-  mask-image: linear-gradient(var(--text) calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(var(--text-primary) calc(100% - 1.5rem), transparent);
 }
 
 .roles-off .role {
@@ -5731,7 +5731,7 @@ body.row-dragging * {
   }
 
   .role.is-cut {
-    mask-image: linear-gradient(90deg, var(--text) calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(90deg, var(--text-primary) calc(100% - 1.5rem), transparent);
   }
 
   /* a tap opens the field over the full width below the images; roles.js sets the place */

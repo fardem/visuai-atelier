@@ -301,6 +301,18 @@
     }
   });
 
+  // No hx-swap-oob: an answer for a row that is gone would look for its services in the new one.
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.target.id === "price") {
+      Array.prototype.forEach.call(event.target.querySelectorAll("[data-service-price]"), function (price) {
+        var place = document.getElementById("service-price-" + price.getAttribute("data-service-price"));
+        if (place) {
+          place.textContent = price.textContent;
+        }
+      });
+    }
+  });
+
   /* ---- Reference row ---- */
 
   function newTile(path, src) {

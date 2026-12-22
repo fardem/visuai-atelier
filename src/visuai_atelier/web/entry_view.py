@@ -44,7 +44,7 @@ def _preset_json(t: Text, preset: Preset, assigned: Mapping[str, str]) -> dict[s
     output = [labels[name][1] for name in ("aspect", "tier", "inputs", "duration") if name in labels]
     others = {"model", "channel", *OUTPUT_VALUES[preset.kind]}
     settings = [" ".join(labels[name]) for name in values if name not in others]
-    summary = (labels["model"][1], service_label(preset.service), *output,
+    summary = (labels["model"][1], service_label(preset.service), values["channel"], *output,
                t("jobs.images", count=count) if count > 1 else "", *settings)
     return {"service": preset.service, "services": offered, "before": preset.before, "after": preset.after,
             "values": values, "gone": "" if model else t("preset.model_gone", model=values["model"]),

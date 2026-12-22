@@ -145,3 +145,14 @@ def test_the_tags_move_with_the_width(page):
     expect(page.locator("#shelf")).to_be_hidden()
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.locator("#shelf #preset-row")).to_be_visible()
+
+
+def test_images_per_page_are_chosen_below_the_library(page, many):
+    page.goto("/projects/Film/generate")
+    chip = page.locator('[data-chip="library-size"]')
+    grid, foot = page.locator(".library-grid").bounding_box(), chip.bounding_box()
+    assert foot["y"] >= grid["y"] + grid["height"]
+    chip.locator(".chip-button").click()
+    expect(page.locator("#library-size-panel")).to_be_in_viewport(ratio=1)
+    page.locator("#library-size-panel label", has_text=re.compile("^25$")).click()
+    expect(chip.locator(".chip-value")).to_have_text("25")
