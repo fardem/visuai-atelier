@@ -4,6 +4,7 @@
   "use strict";
 
   var PREFIX = { image: "atelier.draft.", video: "atelier.videoDraft." };
+  var BROWSER = "atelier.browser";
   var SEND_MS = 2700; // with SAVE_MS of generate.js, the server has a change after 3 seconds
   var RETRY_MS = 30000; // after a request that failed
   var ANSWER_MS = 30000; // longest wait for an answer
@@ -12,7 +13,8 @@
 
   var data = JSON.parse(document.getElementById("draft-data").textContent);
   var texts = JSON.parse(document.getElementById("generate-texts").textContent);
-  var page = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); // randomUUID needs https
+  var browser = browserId();
+  var page = browser + "." + random();
   var pages = {}; // the changes in the card: opened page → number of its last one
   var base = data.stored ? data.stored.version : 0; // the version that the card goes on from
   var known = null; // the card as the server has it, as text; null while that is open
@@ -27,6 +29,22 @@
   var card = null; // window.atelierCard
 
   pages[page] = 0;
+
+  function random() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); // randomUUID needs https
+  }
+
+  // The same in all tabs.
+  function browserId() {
+    var id = random();
+    try {
+      id = window.localStorage.getItem(BROWSER) || id;
+      window.localStorage.setItem(BROWSER, id);
+    } catch (error) {
+      // private mode
+    }
+    return id;
+  }
 
   function text() {
     return JSON.stringify(card.draft());
@@ -196,7 +214,8 @@
 
   /* ---- A version from elsewhere ---- */
 
-  function take(stored) {
+  // back: the page was restored by the Back button, so its text is as old as in a page opened anew.
+  function take(stored, back) {
     var mine = card.draft();
     var now = text();
     var unsent = now !== known && !(now === kept && isIn({ page: page, pages: pages }, stored.pages));
@@ -208,6 +227,8 @@
       send();
     } else if (typed) {
       ask(stored);
+    } else if (!back && stored.page.split(".")[0] === browser) {
+      settled(); // written in another tab: this one keeps its text, and the next change in it asks
     } else {
       card.holdGenerate();
       show(stored, unsent || hasText(mine, stored.draft) ? mine : null);
@@ -257,7 +278,7 @@
 
   /* ---- Looking at the server ---- */
 
-  function check() {
+  function check(back) {
     if (asking || sending !== null || card.busy()) {
       return;
     }
@@ -270,7 +291,7 @@
       asking = false;
       var stored = result.status === 200 ? result.answer : null;
       if (stored && stored.version > (other || { version: base }).version && sending === null && !card.busy()) {
-        take(stored);
+        take(stored, back);
       }
     });
   }
@@ -288,12 +309,14 @@
         leave();
       }
     });
-    window.addEventListener("focus", check);
+    window.addEventListener("focus", function () {
+      check();
+    });
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) { // the answers to requests from before may never come
         sending = null;
         asking = false;
-        check();
+        check(true);
       }
     });
     window.addEventListener("pagehide", leave);

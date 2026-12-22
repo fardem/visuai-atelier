@@ -14,6 +14,7 @@
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
   var DRAG_EDGE = 28; // pixels: a reference dragged this close to the end of a scrolling row scrolls it
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
+  var UNDO_MS = 10000; // for a message that brings back a replaced draft
   var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
   var UNREAD_MS = 1000; // a click on Generate this soon after the draft was replaced meant the one before
 
@@ -1365,7 +1366,7 @@
       ready = true;
       refresh(false);
       saveNow();
-      toast(texts.fromJob, old ? { action: { label: texts.undo, onClick: function () {
+      toast(texts.fromJob, old ? { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
         applyDraft(old);
       } } } : {});
       applyAddress();
@@ -1394,7 +1395,7 @@
     notify("prompt", true);
     saveNow();
     promptField().focus();
-    toast(texts.cleared, { action: { label: texts.undo, onClick: function () {
+    toast(texts.cleared, { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
       applyContent(old);
       window.cardRoles.setSwitch(old.sendRoles);
       if (window.clipLength) {

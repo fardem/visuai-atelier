@@ -160,7 +160,7 @@ def test_the_phone_goes_on_and_the_pc_follows(page, phone):
     come_back(page)
     expect(prompt(page)).to_have_value("Night at the lake.")
     expect(note(page)).to_be_hidden()
-    undo(page, "Continued from elsewhere.")
+    undo(page, "Newer version loaded.")
     expect(prompt(page)).to_have_value("Night.")
     expect_stored(page, "Night.")
 
@@ -170,7 +170,7 @@ def test_the_offer_to_undo_goes_with_the_next_change(page, phone):
     prompt(page).fill("Night.")
     expect_stored(page, "Night.")
     open_page(phone)
-    toasts = phone.locator(".toast", has_text="Continued from elsewhere.")
+    toasts = phone.locator(".toast", has_text="Newer version loaded.")
     for text in ("Night at the lake.", "Night in the city."):
         prompt(page).fill(text)
         expect_stored(page, text)
@@ -493,7 +493,7 @@ def test_the_user_decides_and_until_then_nothing_is_overwritten(both, problems):
     note(page).get_by_role("button", name="Show it").click()
     expect(prompt(page)).to_have_value("Night on the phone.")
     expect(note(page)).to_be_hidden()
-    undo(page, "Continued from elsewhere.")
+    undo(page, "Newer version loaded.")
     expect(prompt(page)).to_have_value("Night on the PC, more.")
     expect_stored(page, "Night on the PC, more.")
     come_back(phone)
@@ -552,7 +552,7 @@ def test_a_text_before_the_prompt_counts_like_a_prompt(page, phone, broken, prob
     expect(prompt(page)).to_have_value("Night.")
     page.wait_for_timeout(SAVED_MS)
     assert before_the_prompt(page) == "" and stored(page)["version"] == 1
-    undo(page, "Continued from elsewhere.")
+    undo(page, "Newer version loaded.")
     page.wait_for_function("atelierCard.texts().before === 'A long description of the style.'")
     problems.clear()  # the browser logs the 500 and the 409
 
@@ -567,7 +567,7 @@ def test_a_text_before_the_prompt_that_is_replaced_comes_back_with_undo(page, ph
     phone.wait_for_timeout(SAVED_MS + 300)
     come_back(page)
     page.wait_for_function("atelierCard.texts().before === 'Other.'")
-    undo(page, "Continued from elsewhere.")
+    undo(page, "Newer version loaded.")
     page.wait_for_function("atelierCard.texts().before === 'A long description of the style.'")
 
 
@@ -588,7 +588,9 @@ def test_the_note_fits(both):
 # --- two tabs, Clear, an earlier job, an earlier version -----------------------------------------
 
 
-def test_two_tabs_in_one_browser(page):
+@pytest.fixture
+def tabs(page):
+    """The second one opened with "One." and has saved "Two."; the first one still shows "One."."""
     open_page(page)
     prompt(page).fill("One.")
     expect_stored(page, "One.")
@@ -597,15 +599,84 @@ def test_two_tabs_in_one_browser(page):
     expect(prompt(second)).to_have_value("One.")
     prompt(second).fill("Two.")
     expect_stored(second, "Two.")
+    return page, second
+
+
+def test_two_tabs_in_one_browser_keep_their_text(tabs, problems):
+    first, second = tabs
+    seen = requests(first)
+    with first.expect_response(DRAFTS):
+        come_back(first)
+    first.wait_for_timeout(SAVED_MS)
+    assert seen == ["GET"]
+    expect(prompt(first)).to_have_value("One.")
+    expect(note(first)).to_be_hidden()
+    expect(first.locator(".toast")).to_have_count(0)
+    prompt(first).fill("Three.")
+    expect(note(first)).to_be_visible()
+    assert stored(first)["draft"]["prompt"] == "Two."
+    note(first).get_by_role("button", name="Keep this one").click()
+    expect_stored(first, "Three.")
+    expect(prompt(second)).to_have_value("Two.")
+    expect(note(second)).to_be_hidden()
+    problems.clear()  # the 409
+
+
+def test_a_tab_follows_another_device_after_a_second_tab(tabs, phone):
+    first, second = tabs
+    open_page(phone)
+    prompt(phone).fill("Night.")
+    expect_stored(phone, "Night.")
+    for tab in tabs:
+        come_back(tab)
+        expect(prompt(tab)).to_have_value("Night.")
+        expect(note(tab)).to_be_hidden()
+
+
+def test_clear_in_a_tab_leaves_the_text_of_the_other(tabs, problems):
+    first, second = tabs
+    first.locator("[data-action=clear-draft]").click()
+    first.wait_for_timeout(SAVED_MS)
+    come_back(first)
+    first.wait_for_timeout(SAVED_MS)
+    expect(prompt(first)).to_have_value("")
+    expect(note(first)).to_be_hidden()
+    assert stored(first)["draft"]["prompt"] == "Two." and unconfirmed(first) == []
+    prompt(first).fill("Three.")
+    expect(note(first)).to_be_visible()
+    problems.clear()  # the 409
+
+
+def test_repeating_a_job_in_a_second_tab_leaves_the_first_alone(page):
+    open_page(page)
+    prompt(page).fill("A boat.")
+    page.get_by_role("button", name="Generate").click()
+    link = page.locator(".toast", has_text="Job started").get_by_role("link").get_attribute("href")
+    prompt(page).fill("Night at the lake.")
+    expect_stored(page, "Night at the lake.")
+    second = page.context.new_page()
+    second.goto(f"/projects/Film/generate?from={link.rsplit('/', 1)[1]}")
+    expect_stored(second, "A boat.")
+    with page.expect_response(DRAFTS):
+        come_back(page)
+    page.wait_for_timeout(300)
+    expect(prompt(page)).to_have_value("Night at the lake.")
+
+
+def test_the_tab_selected_follows_a_version_from_elsewhere(page, phone):
+    open_page(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    prompt(page).fill("Night.")
+    expect_stored(page, "Night.")
+    page.locator(".library [value=selected]").check(force=True)
+    expect(page.locator(".library .tile.pick")).to_have_count(1)
+    open_page(phone)
+    phone.locator(".tile.pick[data-path='References/b.png']").click()
+    prompt(phone).fill("Night at the lake.")
+    expect_stored(phone, "Night at the lake.")
     come_back(page)
-    expect(prompt(page)).to_have_value("Two.")
-    expect(note(page)).to_be_hidden()
-    prompt(page).fill("Three.")
-    prompt(second).fill("Four.")
-    page.wait_for_timeout(SAVED_MS)
-    texts = [prompt(tab).input_value() for tab in (page, second)]
-    assert texts == ["Three.", "Four."]
-    assert [note(tab).is_visible() for tab in (page, second)].count(True) == 1
+    expect(prompt(page)).to_have_value("Night at the lake.")
+    expect(page.locator(".library .tile.pick")).to_have_count(2)
 
 
 def test_two_tabs_closed_while_the_server_saves_nothing(page, broken, problems):
@@ -640,7 +711,7 @@ def test_clear_on_one_device(page, phone):
     come_back(phone)
     expect(prompt(phone)).to_have_value("")
     expect(phone.locator(".ref-tile")).to_have_count(0)
-    undo(phone, "Continued from elsewhere.")
+    undo(phone, "Newer version loaded.")
     expect(prompt(phone)).to_have_value("Night.")
     expect(phone.locator(".ref-tile")).to_have_count(1)
 
@@ -672,7 +743,7 @@ def test_repeating_a_job_replaces_the_draft_and_offers_it_back(page, phone):
     expect_stored(page, "A boat.")
     come_back(phone)
     expect(prompt(phone)).to_have_value("A boat.")
-    undo(phone, "Continued from elsewhere.")
+    undo(phone, "Newer version loaded.")
     expect_stored(phone, "Night.")
     page.goto(f"/projects/Film/generate?from={link.rsplit('/', 1)[1]}")
     page.locator(".toast").get_by_role("button", name="Undo").click()

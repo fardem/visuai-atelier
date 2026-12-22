@@ -398,7 +398,7 @@
   "generate.prompt_placeholder": "Beschreibe das Bild. Die Referenzen unten heißen {first}, {second}, …",
   "generate.clear_draft": "Prompt und Referenzen leeren",
   "generate.draft_cleared": "Prompt und Referenzen geleert.",
-  "generate.draft_taken": "Stand von anderer Stelle übernommen.",
+  "generate.draft_taken": "Neuerer Stand geladen.",
   "generate.draft_other": "Dieser Prompt wurde auch an anderer Stelle geändert.",
   "generate.draft_show": "Anzeigen",
   "generate.draft_keep": "Diesen behalten",

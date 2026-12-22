@@ -46,7 +46,7 @@ The screenshot at the top shows this page.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
-Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are saved on the server within 3 seconds, per user, project and kind of job, so another device goes on with them; without a connection they stay in the browser until the server has them. If a prompt was changed in two places, a line above the card offers both versions. The width of the card is kept in the browser.
+Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are saved on the server within 3 seconds, per user, project and kind of job, so another device goes on with them; without a connection they stay in the browser until the server has them. If a prompt was changed in two places, a line above the card offers both versions. A second tab of the same browser does not change the text in the first. The width of the card is kept in the browser.
 
 Each image leaves three files in the project:
 

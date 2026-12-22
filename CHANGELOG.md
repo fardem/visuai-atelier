@@ -10,7 +10,7 @@ A prompt begun on the PC goes on at the phone, the browser tells when a job ends
 
 ### Added
 
-- Prompt, references, roles, texts and settings of Generate are kept on the server, per project and for images and clips apart. Another device goes on where the last one stopped. If both have changed something, a line above the prompt lets you choose; nothing is overwritten before.
+- Prompt, references, roles, texts and settings of Generate are kept on the server, per project and for images and clips apart. Another device goes on where the last one stopped. If both have changed something, a line above the prompt lets you choose; nothing is overwritten before. Tabs of one browser each keep their own text.
 - Message when a job ends, also for failed jobs. While the Atelier is in front, the app shows it with a link to the job; otherwise the browser shows it as a message of the operating system. It is switched on in Settings for each browser and needs https or localhost and an open tab. Without it, the title of the tab carries `●`.
 - Library: the tab Selected shows only the references of the prompt, in their order and from every folder.
 - Daily check of the services, started by the first page opened on a day. The app looks for new and missing models and changed fields at reAPI and compares its prices for kie.ai with the public price list. It creates no job and costs nothing. The result stands in the card of the service in Settings; a yellow dot on Settings marks what nobody has read. Models still change only with an update.
