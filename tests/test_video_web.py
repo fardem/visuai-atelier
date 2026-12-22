@@ -203,6 +203,20 @@ def test_video_is_polled_longer(web):
     assert jobs._max_poll_seconds("video") == MAX_VIDEO_POLL_SECONDS > jobs._max_poll_seconds("image")
 
 
+def test_repeat_without_the_start_frame_leaves_out_the_end_frame(web):
+    job = run(web, references=["References/a.png", "References/b.png"], roles=["left over", ""])
+    (web.project / "References" / "a.png").unlink()
+    page = web.client.get(f"/projects/Film/generate?from={job['id']}").text
+    assert "Left out, no longer in the project: References/a.png<br>" in page  # frames have no roles
+    assert "The end frame References/b.png is left out too, because it would become the start frame." in page
+    assert 'data-path="References/b.png" ' not in page.split('id="selected-references"')[1].split("</form>")[0]
+    (web.project / "References" / "a.png").write_bytes(png_bytes())
+    (web.project / "References" / "b.png").unlink()
+    page = web.client.get(f"/projects/Film/generate?from={job['id']}").text
+    assert "Left out, no longer in the project: References/b.png</p>" in page
+    assert 'data-path="References/a.png"' in page.split('id="selected-references"')[1].split("</form>")[0]
+
+
 def test_repeat_and_repeat_in_1080p(web):
     job = run(web, references=["References/a.png"], duration="7")
     page = web.client.get(f"/projects/Film/generate?from={job['id']}").text

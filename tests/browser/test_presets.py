@@ -290,6 +290,42 @@ def test_a_change_from_another_tab_is_not_overwritten(page, problems):
     problems.clear()  # the browser logs the 409
 
 
+def test_back_shows_the_entries_of_now(page):
+    open_page(page)
+    add_preset(page, "Film still", values=GPT)
+    page.goto("/projects/Film/gallery")
+    page.go_back()
+    expect(tag(page, "Film still")).to_be_visible()
+
+
+def test_a_preset_without_its_model_is_not_duplicated(page, studio):
+    add_preset(page, "Old", values=GPT)
+    with studio.app.state.db.connect() as conn:
+        conn.execute("UPDATE presets SET values_json = ?", ('{"model": "gone", "channel": ""}',))
+    open_page(page)
+    page.locator("#preset-row [data-all]").click()
+    page.locator(".list-row .edit").click()
+    dialog = page.locator("#preset-dialog")
+    expect(dialog.get_by_role("button", name="Delete")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Duplicate")).to_be_hidden()
+
+
+def test_the_values_of_a_preset_stand_in_one_order(page):
+    add_preset(page, "Clip", kind="video", values=CLIP | {"model": "seedance-2.6", "tier": "720p"})
+    open_page(page, "?mode=video")
+    order = ["16:9", "720p", "Frames", "5 s"]
+    for _ in range(2):  # before and after saving
+        page.locator("#preset-row [data-all]").click()
+        listed = page.locator(".list-row small").inner_text().split(" · ")
+        page.locator(".list-row .edit").click()
+        dialog = page.locator("#preset-dialog")
+        held = dialog.locator(".entry-values p").inner_text().split(" · ")
+        assert [part for part in listed if part in order] == [part for part in held if part in order]
+        assert len([part for part in held if part in order]) >= 3
+        dialog.get_by_role("button", name="Save").click()
+        expect(dialog).to_be_hidden()
+
+
 def test_overwrite_a_change_from_another_tab(page, problems):
     preset = add_preset(page, "Film still", values=GPT)
     open_page(page)
@@ -348,6 +384,58 @@ def test_a_fixed_service_that_is_switched_off_is_replaced(page, studio):
     expect(tag(page, "Kie")).not_to_have_class(re.compile("is-changed"))
 
 
+def pick_service(page: Page, name: str) -> None:
+    page.locator('[data-chip="service"] > .chip-button').click()
+    with page.expect_response(re.compile("/model-fields")):
+        page.locator('[data-chip="service"] .chip-panel label').get_by_text(name).click()
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text(name)
+    page.keyboard.press("Escape")
+
+
+def test_channel_and_settings_come_back_with_the_service(page):
+    add_preset(page, "Official", values={"model": "nano-banana-3", "channel": "official", "aspect": "16:9",
+                                         "tier": "Full HD", "count": "1", "thinking_level": "minimal"})
+    open_page(page)
+    apply(page, "Official")
+    before = page.evaluate("atelierCard.fields()")
+    assert (before["channel"], before["thinking_level"]) == ("official", "minimal")
+    pick_service(page, "kie.ai")
+    assert "channel" not in page.evaluate("atelierCard.fields()")
+    pick_service(page, "reAPI")
+    after = page.evaluate("atelierCard.fields()")
+    assert (after["channel"], after["thinking_level"]) == ("official", "minimal")
+    expect(tag(page, "Official")).not_to_have_class(re.compile("is-changed"))
+    pick_service(page, "kie.ai")
+    page.reload()
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("reAPI")
+    expect(tag(page, "Official")).to_have_class(re.compile("is-on"))
+    after = page.evaluate("atelierCard.fields()")
+    assert (after["channel"], after["thinking_level"]) == ("official", "minimal")
+
+
+def test_a_preset_waits_for_the_draft(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    choose(page, "count", "3")
+    page.wait_for_timeout(600)  # the draft is written
+    drafts, presets = [], []
+    page.route(re.compile("/model-fields"), drafts.append)
+    page.route(re.compile("/presets/1/fields"), presets.append)
+    page.reload()
+    tag(page, "Film still").click()
+    page.wait_for_timeout(200)
+    assert len(drafts) == 1 and presets == []
+    drafts[0].continue_()
+    page.wait_for_function("atelierCard.fields().count === '3'")
+    expect(page.get_by_role("button", name="Generate")).to_be_disabled()
+    page.wait_for_timeout(200)
+    presets[0].continue_()
+    expect(tag(page, "Film still")).to_have_class(re.compile("is-on"))
+    page.unroute_all()
+    toast(page, "Film still").get_by_role("button", name="Undo").click()
+    page.wait_for_function("atelierCard.fields().count === '3'")
+
+
 def test_the_length_of_the_preset_gives_way_to_the_times(page):
     add_preset(page, "Clip", kind="video", values=CLIP, after="Duration: 9 s")
     add_preset(page, "Plain", kind="video", values=CLIP)
@@ -390,3 +478,422 @@ def test_a_draft_with_a_deleted_preset_keeps_the_form(page):
     assert state(page)["chosen"] is None
     assert value(page, "tier") == "QHD"
     expect(page.locator("#around-before .line")).to_have_text("Film still.")
+
+
+def stored(page: Page, preset: dict, kind: str = "video") -> dict:
+    entries = page.request.get(f"/projects/Film/presets?kind={kind}").json()["entries"]
+    return next(entry for entry in entries if entry["id"] == preset["id"])
+
+
+def edit(page: Page, name: str, item: str = "Edit …"):
+    menu(page, name, item)
+    dialog = page.locator("#preset-dialog")
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_a_draft_that_does_not_load_is_kept(page, problems):
+    open_page(page)
+    choose(page, "count", "3")
+    page.wait_for_timeout(600)  # the draft is written
+    page.route(re.compile("/model-fields"), lambda route: route.fulfill(status=503))
+    page.reload()
+    expect(toast(page, "503")).to_be_visible()
+    page.wait_for_timeout(600)
+    problems.clear()  # the browser logs the 503
+    page.unroute_all()
+    page.reload()
+    page.wait_for_function("atelierCard.fields().count === '3'")
+
+
+def test_leaving_while_the_draft_loads_keeps_it(page):
+    open_page(page)
+    choose(page, "count", "3")
+    page.wait_for_timeout(600)  # the draft is written
+    page.route(re.compile("/model-fields"), lambda route: None)
+    page.reload()
+    page.locator("#prompt").fill("Night.")
+    page.wait_for_timeout(600)
+    page.unroute_all()
+    page.reload()
+    page.wait_for_function("atelierCard.fields().count === '3'")
+
+
+def test_undo_can_be_repeated_after_a_failed_request(page, problems):
+    add_preset(page, "Film still", values=GPT | {"tier": "QHD"})
+    open_page(page)
+    choose(page, "count", "3")
+    apply(page, "Film still")
+    page.route(re.compile("/model-fields"), lambda route: route.fulfill(status=503))
+    toast(page, "chosen").get_by_role("button", name="Undo").click()
+    expect(toast(page, "503")).to_be_visible()
+    problems.clear()  # the browser logs the 503
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    assert (value(page, "tier"), value(page, "count")) == ("QHD", "1")
+    page.unroute_all()
+    toast(page, "chosen").locator("visible=true").last.get_by_role("button", name="Undo").click()
+    page.wait_for_function("atelierCard.fields().count === '3'")
+    expect(page.locator("#preset-row .is-on")).to_have_count(0)
+
+
+def test_changed_texts_of_the_chosen_preset_set_the_length(page, studio):
+    preset = add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    dialog = edit(page, "Clip")
+    dialog.locator("#preset-after").fill("Duration: 9 s")
+    dialog.locator("[type=submit]").click()
+    expect(page.locator("#duration")).to_have_value("9")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.090")
+    expect(tag(page, "Clip")).not_to_have_class(re.compile("is-changed"))
+    assert stored(page, preset)["values"]["duration"] == "5"
+
+
+def test_clearing_the_prompt_leaves_the_length_of_the_preset(page):
+    add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("0–2 s: she looks up.\n2–7 s: she smiles.")
+    expect(page.locator("#duration")).to_have_value("7")
+    page.locator("[data-action=clear-draft]").click()
+    expect(page.locator("#duration")).to_have_value("5")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.050")
+    toast(page, "cleared").get_by_role("button", name="Undo").click()
+    expect(page.locator("#duration")).to_have_value("7")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.070")
+
+
+def test_the_length_waits_while_a_time_is_typed(page):
+    add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("Duration: 9 s")
+    expect(page.locator("#duration")).to_have_value("9")
+    asked = []
+    page.on("request", lambda request: "/estimate" in request.url and asked.append(request.url))
+    page.keyboard.press("Backspace")
+    page.keyboard.type("seconds")
+    page.wait_for_timeout(800)
+    expect(page.locator("#duration")).to_have_value("9")
+    assert asked == []
+
+
+def test_a_length_typed_during_the_pause_stays(page):
+    add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("Duration: 9 s")
+    expect(page.locator("#duration")).to_have_value("9")
+    page.locator("#prompt").fill("Night.")
+    page.locator("#duration").fill("7")
+    page.wait_for_timeout(800)
+    expect(page.locator("#duration")).to_have_value("7")
+
+
+def test_a_new_preset_takes_the_service_of_the_form(page):
+    add_preset(page, "Fixed", values=GPT, service="reapi")
+    open_page(page)
+    apply(page, "Fixed")
+    pick_service(page, "kie.ai")
+    dialog = edit(page, "Fixed", "Save as new preset …")
+    expect(dialog.locator("label", has_text="Always kie.ai").locator("input")).to_be_checked()
+    dialog.locator("#preset-name").fill("Second")
+    dialog.locator("[type=submit]").click()
+    expect(tag(page, "Second")).to_have_class(re.compile("is-on"))
+    expect(tag(page, "Second")).not_to_have_class(re.compile("is-changed"))
+
+
+def test_the_dialog_shows_the_length_it_saves(page):
+    preset = add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("Duration: 9 s")
+    expect(page.locator("#duration")).to_have_value("9")
+    choose(page, "aspect", "9:16")
+    dialog = edit(page, "Clip")
+    dialog.get_by_role("button", name="Replace with the current ones").click()
+    expect(dialog.locator(".entry-values p")).to_contain_text("9:16")
+    expect(dialog.locator(".entry-values p")).to_contain_text("5 s")
+    expect(dialog.locator("[type=submit]")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    assert stored(page, preset)["values"]["duration"] == "5"
+
+
+def test_an_answer_belongs_to_the_dialog_it_was_asked_from(page, problems):
+    first, second = (add_preset(page, name, values=GPT) for name in ("One", "Two"))
+    open_page(page)
+    waiting = []
+    page.route(re.compile(f"/presets/{first['id']}$"), waiting.append)
+    dialog = page.locator("#preset-dialog")
+
+    def open_dialog(preset):
+        page.locator("#preset-row [data-all]").click()
+        page.locator(f".list-row[data-id='{preset['id']}'] .edit").click()
+        expect(dialog).to_be_visible()
+
+    open_dialog(first)
+    dialog.locator("#preset-after").fill("No text.")
+    dialog.locator("[type=submit]").click()
+    page.keyboard.press("Escape")
+    open_dialog(second)
+    dialog.locator("#preset-after").fill("No logo.")
+    waiting[0].continue_()
+    expect(toast(page, "Preset “One” saved.")).to_be_visible()
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#preset-after")).to_have_value("No logo.")
+    page.keyboard.press("Escape")
+    open_dialog(first)
+    dialog.locator("[type=submit]").click()
+    page.keyboard.press("Escape")
+    waiting[1].fulfill(status=409, json={"error": "Refused."})
+    expect(toast(page, "Refused.")).to_be_visible()
+    problems.clear()  # the browser logs the 409
+
+
+def test_only_the_last_update_can_be_undone(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    apply(page, "Film still")
+    for quality in ("low", "high"):
+        choose(page, "quality", quality)
+        menu(page, "Film still", "Update preset")
+        expect(tag(page, "Film still")).not_to_have_class(re.compile("is-changed"))
+    expect(toast(page, "updated")).to_have_count(1)
+    toast(page, "updated").get_by_role("button", name="Undo").dblclick()
+    tag(page, "Film still").click()
+    expect(page.locator(".menu-panel .note")).to_have_text("Changed: Quality low → high")
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
+def test_a_preset_is_not_changed_while_the_draft_loads(page):
+    add_preset(page, "Film still", values=GPT | {"tier": "QHD"})
+    open_page(page)
+    apply(page, "Film still")
+    page.wait_for_timeout(600)  # the draft is written
+    waiting = []
+    page.route(re.compile("/model-fields"), waiting.append)
+    page.reload()
+    expect(tag(page, "Film still")).to_have_class(re.compile("is-on"))
+    expect(tag(page, "Film still")).not_to_have_class(re.compile("is-changed"))
+    assert value(page, "tier") != "QHD"
+    waiting[0].continue_()
+    page.wait_for_function("atelierCard.fields().tier === 'QHD'")
+    expect(tag(page, "Film still")).not_to_have_class(re.compile("is-changed"))
+
+
+def test_the_copy_of_a_long_name_can_be_saved(page):
+    add_preset(page, "N" * 60, values=GPT)
+    open_page(page)
+    page.locator("#preset-row [data-all]").click()
+    page.locator(".list-row .edit").click()
+    dialog = page.locator("#preset-dialog")
+    dialog.get_by_role("button", name="Duplicate").click()
+    expect(dialog.locator("#preset-name")).to_have_value("N" * 55 + " copy")
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_a_drag_goes_on_when_an_entry_disappears(page, problems):
+    presets = [add_preset(page, name, values=GPT) for name in ("One", "Two", "Three")]
+    open_page(page)
+    waiting = []
+    page.route(re.compile(f"/presets/{presets[1]['id']}/fields"), waiting.append)
+    tag(page, "Two").click()
+    assert page.request.post(f"/projects/Film/presets/{presets[1]['id']}/delete", data={}).ok
+    start, end = tag(page, "One").bounding_box(), tag(page, "Three").bounding_box()
+    page.mouse.move(start["x"] + 5, start["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(end["x"] + end["width"] - 2, end["y"] + 5, steps=5)
+    with page.expect_response(re.compile("/fields")):
+        waiting[0].continue_()
+    page.wait_for_timeout(100)
+    with page.expect_response(re.compile("/order")):
+        page.mouse.up()
+    expect(tag(page, "Two")).to_have_count(0)
+    assert names(page) == ["Three", "One"]
+    assert [problem for problem in problems if "404" not in problem] == []
+    problems.clear()
+
+
+def test_a_press_that_hardly_moves_is_a_click(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    box = tag(page, "Film still").bounding_box()
+    page.mouse.move(box["x"] + 10, box["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 17, box["y"] + 8, steps=3)
+    page.mouse.up()
+    expect(tag(page, "Film still")).to_have_class(re.compile("is-on"))
+
+
+def test_the_input_of_a_clip_comes_back_with_the_service(page):
+    """reAPI takes no images for Veo 3.1 Lite."""
+    preset = add_preset(page, "Veo", kind="video", service="kie",
+                        values={"model": "veo-3.1:lite", "inputs": "references", "tier": "720p", "duration": "8"})
+    open_page(page, "?mode=video")
+    apply(page, "Veo")
+    assert page.evaluate("atelierCard.fields().inputs") == "references"
+    pick_service(page, "reAPI")
+    tag(page, "Veo").click()
+    expect(page.locator(".menu-panel .note")).to_have_text("Changed: Service kie.ai → reAPI")
+    page.keyboard.press("Escape")
+    pick_service(page, "kie.ai")
+    assert page.evaluate("atelierCard.fields().inputs") == "references"
+    expect(tag(page, "Veo")).not_to_have_class(re.compile("is-changed"))
+    assert stored(page, preset)["values"]["inputs"] == "references"
+
+
+def test_leaving_during_the_pause_brings_the_length_of_the_preset_back(page):
+    add_preset(page, "Clip", kind="video", values=CLIP)
+    open_page(page, "?mode=video")
+    apply(page, "Clip")
+    page.locator("#prompt").fill("Boat, 12 s clip")
+    expect(page.locator("#duration")).to_have_value("12")
+    page.locator("#prompt").fill("Boat")
+    page.reload()
+    expect(tag(page, "Clip")).to_have_class(re.compile("is-on"))
+    expect(page.locator("#duration")).to_have_value("5")
+
+
+def test_undo_after_the_session_has_ended(page, problems):
+    add_preset(page, "Film still", values=GPT | {"tier": "QHD"})
+    open_page(page)
+    choose(page, "count", "3")
+    apply(page, "Film still")
+    page.context.clear_cookies()
+    toast(page, "chosen").get_by_role("button", name="Undo").click()
+    expect(toast(page, "401")).to_be_visible()
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    assert value(page, "tier") == "QHD"
+    problems.clear()  # the browser logs the 401
+
+
+def test_a_new_service_saved_while_the_draft_loads_keeps_the_draft(page):
+    add_preset(page, "Film still", values=GPT | {"tier": "QHD", "count": "3"})
+    open_page(page)
+    apply(page, "Film still")
+    page.wait_for_timeout(600)  # the draft is written
+    waiting = []
+    page.route(re.compile("/model-fields"), waiting.append)
+    page.reload()
+    dialog = edit(page, "Film still")
+    dialog.locator("label", has_text="Always kie.ai").click()
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    waiting[0].continue_()
+    page.unroute_all()
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("kie.ai")
+    assert (value(page, "tier"), value(page, "count")) == ("QHD", "3")
+
+
+def test_replace_follows_the_rules_of_update(page, studio):
+    """reAPI is switched off and kie.ai stands in: service and channel of the preset stay."""
+    preset = add_preset(page, "Official", service="reapi", values={
+        "model": "nano-banana-3", "channel": "official", "aspect": "16:9", "tier": "Full HD", "count": "1"})
+    set_active(studio.app.state.db, "reapi", False)
+    open_page(page)
+    apply(page, "Official")
+    choose(page, "count", "3")
+    dialog = edit(page, "Official")
+    dialog.get_by_role("button", name="Replace with the current ones").click()
+    expect(dialog.locator("label", has_text="Always reAPI").locator("input")).to_be_checked()
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    entry = stored(page, preset, "image")
+    assert (entry["service"], entry["values"]["channel"], entry["values"]["count"]) == ("reapi", "official", "3")
+
+
+def test_the_price_at_the_other_service_belongs_to_the_preset(page):
+    add_preset(page, "Official", values={"model": "nano-banana-3", "channel": "official", "aspect": "16:9",
+                                         "tier": "Full HD", "count": "1", "thinking_level": "minimal"})
+    open_page(page)
+    apply(page, "Official")
+    with page.expect_request(re.compile("/estimate")) as asked:
+        pick_service(page, "kie.ai")
+    assert "channel=official" in asked.value.post_data and "thinking_level=minimal" in asked.value.post_data
+
+
+def test_a_preset_from_a_service_without_inputs_stores_them(page):
+    add_preset(page, "Veo", kind="video", service="reapi", values={"model": "veo-3.1:lite"})
+    open_page(page, "?mode=video")
+    apply(page, "Veo")
+    page.locator("#preset-row [data-new]").click()
+    dialog = page.locator("#preset-dialog")
+    expect(dialog.locator(".entry-values p")).to_contain_text("Frames")
+    dialog.locator("#preset-name").fill("Second")
+    dialog.locator("[type=submit]").click()
+    expect(tag(page, "Second")).to_have_class(re.compile("is-on"))
+    pick_service(page, "kie.ai")
+    page.locator('[data-chip="inputs"] > .chip-button').click()
+    with page.expect_response(re.compile("/model-fields")):
+        page.locator('[data-chip="inputs"] label', has_text="References").click()
+    page.keyboard.press("Escape")
+    tag(page, "Second").click()
+    expect(page.locator(".menu-panel .note")).to_contain_text("Frames → References")
+
+
+def test_a_change_of_another_preset_leaves_undo(page):
+    for name in ("One", "Two"):
+        add_preset(page, name, values=GPT)
+    open_page(page)
+    apply(page, "One")
+    choose(page, "quality", "low")
+    menu(page, "One", "Update preset")
+    expect(toast(page, "updated")).to_be_visible()
+    page.locator("#preset-row [data-all]").click()
+    page.locator(".list-row .edit").nth(1).click()
+    page.locator("#preset-name").fill("Other")
+    page.locator("#preset-dialog [type=submit]").click()
+    expect(tag(page, "Other")).to_be_visible()
+    toast(page, "updated").get_by_role("button", name="Undo").click()
+    expect(tag(page, "One")).to_have_class(re.compile("is-changed"))
+
+
+def test_a_double_click_on_delete_deletes_once(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    page.locator("#preset-row [data-all]").click()
+    page.locator(".list-row .edit").click()
+    page.locator("#preset-dialog [data-delete]").dblclick()
+    expect(toast(page, "deleted.")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
+def test_a_click_that_moves_closes_the_menu(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    apply(page, "Film still")
+    tag(page, "Film still").click()
+    expect(page.locator(".menu-panel")).to_be_visible()
+    box = tag(page, "Film still").bounding_box()
+    page.mouse.move(box["x"] + 10, box["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 17, box["y"] + 8, steps=3)
+    page.mouse.up()
+    expect(page.locator(".menu-panel")).to_have_count(0)
+
+
+def test_a_drag_given_up_after_an_entry_disappeared(page, problems):
+    presets = [add_preset(page, f"Preset number {number}", values=GPT) for number in range(30)]
+    open_page(page)
+    row = page.locator("#preset-row")
+    height = row.bounding_box()["height"]
+    waiting = []
+    page.route(re.compile(f"/presets/{presets[0]['id']}/fields"), waiting.append)
+    tag(page, "Preset number 0").click()
+    assert page.request.post(f"/projects/Film/presets/{presets[0]['id']}/delete", data={}).ok
+    box = tag(page, "Preset number 1").bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 60, box["y"] + 5, steps=5)
+    with page.expect_response(re.compile("/fields")):
+        waiting[0].continue_()
+    page.wait_for_timeout(100)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(tag(page, "Preset number 0")).to_have_count(0)
+    assert row.bounding_box()["height"] == height
+    assert [problem for problem in problems if "404" not in problem] == []
+    problems.clear()

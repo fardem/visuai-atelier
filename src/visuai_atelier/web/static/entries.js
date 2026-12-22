@@ -17,7 +17,7 @@
   var changes = { presets: 0, snippets: 0 }; // requests sent that change the list
   var queue = Promise.resolve(); // changes run one after another
   var applying = 0; // number of the last preset clicked; an answer for an earlier one is void
-  var message = null; // the message that goes with the next change: { remove, by: values of card:changed }
+  var messages = {}; // by kind, messages that go with the next change: { remove, by: values of card:changed }
   var visited = null; // the prompt field that has had the focus, so that its caret means something
 
   // One pass, so that a placeholder inside a name stays text.
@@ -40,15 +40,15 @@
   }
 
   // A message whose button puts back what the next change would make worthless.
-  function sayUntil(by, text, label, action) {
-    dropMessage();
-    message = { by: by, remove: say(text, label, action) };
+  function sayUntil(kind, by, text, label, action) {
+    dropMessage(kind);
+    messages[kind] = { by: by, remove: say(text, label, action) };
   }
 
-  function dropMessage() {
-    if (message) {
-      message.remove();
-      message = null;
+  function dropMessage(kind) {
+    if (messages[kind]) {
+      messages[kind].remove();
+      delete messages[kind];
     }
   }
 
@@ -98,6 +98,7 @@
   function change(list, path, body) {
     changes[list] += 1;
     var number = changes[list];
+    dropMessage(list + path.split("/").slice(0, 2).join("/")); // its "Undo" names the version before this change
     var send = function () {
       return request(list + path, Object.assign({ kind: card.kind }, body));
     };
@@ -193,8 +194,8 @@
   // `channel`: "" for the first one, which every service has.
   function facts(labels, channel) {
     var out = channel ? [labels.model[1], channel] : [labels.model[1]];
-    Object.keys(labels).forEach(function (key) {
-      if (OUTPUT.indexOf(key) >= 0) {
+    OUTPUT.forEach(function (key) {
+      if (labels[key]) {
         out.push(labels[key][1]);
       }
     });
@@ -278,7 +279,7 @@
 
   function drawPresets() {
     var chosen = current();
-    var found = chosen ? window.presetValues.differences(chosen, card.form()) : [];
+    var found = chosen && !card.loading ? window.presetValues.differences(chosen, card.form()) : [];
     markCard(chosen, found);
     presetRow.draw(sortedOut(lists.presets.map(function (preset) {
       var on = preset === chosen;
@@ -325,12 +326,13 @@
 
   function sort(list, ids) {
     var old = lists[list];
-    var next = ids.slice();
+    var known = ids.filter(function (id) { return find(list, id); }); // one may be gone since the drag began
+    var sorted = known.slice();
     lists[list] = old.map(function (entry) {
-      return ids.indexOf(entry.id) < 0 ? entry : find(list, next.shift());
+      return known.indexOf(entry.id) < 0 ? entry : find(list, sorted.shift());
     });
     refresh();
-    change(list, "/order", { ids: ids }).catch(function (error) {
+    change(list, "/order", { ids: known }).catch(function (error) {
       if (!error.entries) {
         take(list, old);
       }
@@ -399,9 +401,13 @@
         return fill(texts.preset.valueReplaced, value);
       }));
     if (details.length || isLoss(before, state(), found)) {
-      sayUntil(["values", "texts"], [fill(words, { name: preset.name })].concat(details).join(" "), texts.undo,
-        function () {
-          card.restore(old);
+      sayUntil("preset", ["values", "texts"], [fill(words, { name: preset.name })].concat(details).join(" "), texts.undo,
+        function again() {
+          card.restore(old).then(function (done) {
+            if (!done) {
+              sayUntil("preset", ["values", "texts"], fill(words, { name: preset.name }), texts.undo, again);
+            }
+          });
         });
     }
   }
@@ -410,8 +416,16 @@
   function apply(id, words) {
     applying += 1;
     var number = applying;
+    dropMessage("preset");
+    card.settled().then(function () { // "Undo" brings the values of the draft back
+      if (number === applying) {
+        load(id, number, words);
+      }
+    });
+  }
+
+  function load(id, number, words) {
     var fields = card.fields();
-    dropMessage();
     card.abort();
     card.lock(true);
     request("presets/" + id + "/fields?" + new URLSearchParams({
@@ -496,10 +510,12 @@
   }
 
   function updatePreset(preset) {
-    var next = Object.assign({ version: preset.version }, window.presetValues.merged(preset, card.form()));
-    change("presets", "/" + preset.id, next).then(function (entry) {
+    card.settled().then(function () {
+      var next = Object.assign({ version: preset.version }, window.presetValues.merged(preset, card.form()));
+      return change("presets", "/" + preset.id, next);
+    }).then(function (entry) {
       keepChosen(preset, entry);
-      say(fill(texts.preset.updated, { name: entry.name }), texts.undo, function () {
+      sayUntil("presets/" + entry.id, [], fill(texts.preset.updated, { name: entry.name }), texts.undo, function () {
         change("presets", "/" + entry.id, Object.assign({ version: entry.version }, stored(preset)))
           .then(function (back) {
             keepChosen(entry, back);
@@ -549,6 +565,7 @@
     var submit = dialog.querySelector('[type="submit"]');
     var areas = Array.prototype.slice.call(dialog.querySelectorAll("textarea"));
     var entry = null; // the entry that is edited; null for a new one
+    var shows = 0; // counts what the dialog shows, so that an answer does not close it for another entry
 
     function button(action) {
       return dialog.querySelector("[data-" + action + "]");
@@ -586,10 +603,12 @@
     // `edited`: the entry to change, null for a new one with the values of `values`.
     function show(edited, values) {
       entry = edited;
+      shows += 1;
       clearError();
-      submit.disabled = false;
+      submit.disabled = button("delete").disabled = false;
       dialog.querySelector("h2").textContent = edited ? texts[kind].editTitle : texts[kind].newTitle;
-      button("delete").hidden = button("duplicate").hidden = !edited;
+      button("delete").hidden = !edited;
+      button("duplicate").hidden = !edited || !!edited.gone; // the server takes no new preset with a model that is gone
       name.value = values.name;
       check(dialog, kind + "-project", values.orphan ? "" : values.project);
       own.write(values, edited);
@@ -603,19 +622,32 @@
       return Object.assign({ name: name.value, project: picked(dialog, kind + "-project") }, own.read());
     }
 
+    function closeAfter(answer) {
+      var number = shows;
+      answer.then(function () {
+        if (number === shows) {
+          close();
+        }
+      }, function (refusal) {
+        if (number !== shows) {
+          fail(refusal);
+          return;
+        }
+        submit.disabled = button("delete").disabled = false;
+        showError(refusal);
+      });
+    }
+
     // `version`: null overwrites a change from another tab.
     function save(version) {
       var before = entry;
+      var values = held;
       clearError();
       submit.disabled = true;
-      change(list, before ? "/" + before.id : "", before ? Object.assign({ version: version }, read()) : read())
-        .then(function (saved) {
-          own.saved(before, saved);
-          close();
-        }, function (refusal) {
-          submit.disabled = false;
-          showError(refusal);
-        });
+      closeAfter(change(list, before ? "/" + before.id : "",
+        before ? Object.assign({ version: version }, read()) : read()).then(function (saved) {
+        own.saved(before, saved, values);
+      }));
     }
 
     // The tag that had the focus may have been drawn anew.
@@ -639,13 +671,20 @@
     button("close").addEventListener("click", function () {
       dialog.close();
     });
+    dialog.addEventListener("close", function () {
+      shows += 1;
+    });
     button("overwrite").addEventListener("click", function () {
       save(null);
     });
     button("reload").addEventListener("click", function () {
+      var number = shows;
       request(list + "?kind=" + card.kind).then(function (answer) {
         take(list, answer.entries);
         var fresh = find(list, entry.id);
+        if (number !== shows) {
+          return;
+        }
         if (fresh) {
           show(fresh, fresh);
         } else {
@@ -654,15 +693,24 @@
       }, showError);
     });
     button("delete").addEventListener("click", function () {
-      remove(list, entry).then(close, showError);
+      button("delete").disabled = true;
+      closeAfter(remove(list, entry));
     });
     button("duplicate").addEventListener("click", function () {
       var copy = read();
-      copy.name = fill(texts.copyName, { name: copy.name });
+      copy.name = copyName(copy.name, name.maxLength);
       show(null, Object.assign(own.copy(entry), copy));
       name.focus();
     });
     return show;
+  }
+
+  function copyName(name, most) {
+    var letters = Array.from(name.trim());
+    while (fill(texts.copyName, { name: letters.join("") }).length > most) {
+      letters.pop();
+    }
+    return fill(texts.copyName, { name: letters.join("").trim() });
   }
 
   function check(dialog, name, value) {
@@ -711,9 +759,17 @@
 
     takeButton.addEventListener("click", function () {
       var service = picked(dialog, "preset-service");
-      held = formValues(window.presetValues.merged(edited, card.form()).values);
-      offer(service || channelService(held.values));
+      var next = window.presetValues.merged(edited, card.form());
+      held = formValues(next.values);
+      Object.keys(held.values).forEach(function (key) { // merged() keeps what the card does not show
+        if (held.values[key] === edited.values[key] && edited.labels[key]) {
+          held.labels[key] = edited.labels[key];
+        }
+      });
+      offer((held.values.channel !== edited.values.channel && channelService(held.values)) ||
+        (service === edited.service ? next.service : service));
       draw();
+      dialog.querySelector('[type="submit"]').focus(); // the button has hidden itself
     });
 
     return {
@@ -750,29 +806,40 @@
       showPresetDialog(preset, preset);
       return;
     }
+    card.settled().then(newPreset);
+  }
+
+  function newPreset() {
     var chosen = current();
     var now = state();
     var values = card.fields();
     if (values.channel === card.form().firstChannel) {
       values.channel = "";
     }
-    showPresetDialog(null, Object.assign(formValues(values), {
+    var fresh = formValues(values);
+    if (card.kind === "video" && !values.inputs) { // no chip for it, but another service may have one
+      values.inputs = document.querySelector('#output-row input[name="inputs"]').value;
+      fresh.labels.inputs = ["", texts.inputs[values.inputs]];
+    }
+    showPresetDialog(null, Object.assign(fresh, {
       name: "", project: "", before: now.before, after: now.after,
-      service: (chosen && chosen.service) || channelService(values),
+      service: channelService(values) || (chosen ? window.presetValues.merged(chosen, card.form()).service : ""),
     }));
   }
 
-  function presetSaved(old, preset) {
+  function presetSaved(old, preset, values) {
     var text = fill(texts.preset.saved, { name: preset.name });
     if (!old) {
-      if (!held.copy) {
+      if (!values.copy) {
         card.choose(preset);
         holdService(preset.service);
         refresh();
       }
       say(text);
     } else if (isChosen(preset)) {
-      followEdit(old, preset, text);
+      card.settled().then(function () {
+        followEdit(old, preset, text);
+      });
     } else {
       say(text);
     }
@@ -790,6 +857,9 @@
     card.choose(preset);
     if (next.before !== now.before || next.after !== now.after) {
       card.setTexts(next);
+      if (window.clipLength && window.clipLength.update()) {
+        document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true })); // asks for the price
+      }
     }
     if (preset.service === old.service || !showsOld) {
       keepChosen(old, preset);
@@ -873,13 +943,16 @@
     var left = text.slice(0, from);
     var right = text.slice(to);
     var put = snippet.text;
-    if (left && !/\s$/.test(left)) {
+    if (left && !/\s$/.test(left) && !/^[.,;:!?]/.test(put)) {
       put = (/^(\n|$)/.test(right) ? "\n" : " ") + put;
     }
     if (right && !/^[\s.,;:!?]/.test(right)) {
       put += /\n$/.test(left) ? "\n" : " ";
     }
     write(from, to, put);
+    if (!right) {
+      field.scrollTop = field.scrollHeight;
+    }
   }
 
   function removeSnippet(snippet, from) {
@@ -892,7 +965,7 @@
     }
     var cut = text.slice(from, to);
     write(from, to, "");
-    sayUntil(["prompt"], fill(texts.snippet.removed, { name: snippet.name }), texts.undo, function () {
+    sayUntil("snippet", ["prompt"], fill(texts.snippet.removed, { name: snippet.name }), texts.undo, function () {
       write(from, from, cut);
     });
   }
@@ -906,9 +979,10 @@
     } else if (from >= 0) {
       removeSnippet(snippet, from);
     } else if (beside) {
-      say(fill(texts.snippet[beside], { name: snippet.name }), texts.snippet.insertAnyway, function () {
-        insertSnippet(snippet);
-      });
+      sayUntil("snippet", ["prompt", "texts"], fill(texts.snippet[beside], { name: snippet.name }),
+        texts.snippet.insertAnyway, function () {
+          insertSnippet(snippet);
+        });
     } else {
       insertSnippet(snippet);
     }
@@ -992,9 +1066,11 @@
 
   document.addEventListener("card:changed", function (event) {
     var detail = event.detail;
-    if (message && message.by.indexOf(detail.what) >= 0 && (detail.user || detail.what === "prompt")) {
-      dropMessage();
-    }
+    Object.keys(messages).forEach(function (kind) {
+      if (messages[kind].by.indexOf(detail.what) >= 0 && (detail.user || detail.what === "prompt")) {
+        dropMessage(kind);
+      }
+    });
     if (detail.what === "draft") {
       checkDraft();
     }

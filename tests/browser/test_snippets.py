@@ -166,3 +166,83 @@ def test_by_touch(studio, chromium, problems):
     expect_prompt(page, "")
     context.close()
     assert problems == []
+
+
+def test_a_snippet_that_starts_with_a_comma(page):
+    add_snippet(page, "Soft", ", soft light")
+    open_page(page, "Start here. End here.", 10)
+    tag(page, "Soft").click()
+    expect_prompt(page, "Start here, soft light. End here.")
+
+
+def test_a_snippet_at_the_end_of_a_long_prompt_is_in_view(page):
+    add_snippet(page, "Push", "slow push-in")
+    open_page(page, "A line.\n" * 60)
+    page.wait_for_timeout(600)  # the draft is written
+    page.reload()
+    expect(page.locator("#prompt")).to_have_value(re.compile("A line"))
+    tag(page, "Push").click()
+    prompt = page.locator("#prompt")
+    assert prompt.evaluate("field => field.scrollHeight - field.scrollTop - field.clientHeight") <= 1
+
+
+def test_undo_goes_with_the_text_it_belongs_to(page):
+    add_snippet(page, "Lake", "at the lake")
+    open_page(page, "Night at the lake.")
+    tag(page, "Lake").click()
+    expect(page.locator(".toast", has_text="Lake")).to_have_count(1)
+    page.locator("[data-action=clear-draft]").click()
+    expect(page.locator(".toast", has_text="Lake")).to_have_count(0)
+
+
+def test_a_finger_that_rests_chooses_the_entry_and_nothing_else(studio, chromium):
+    """The click after the release would go to what the closed list has covered, for example Generate."""
+    context = chromium.new_context(base_url=studio.url, viewport={"width": 390, "height": 844}, has_touch=True,
+                                   is_mobile=True, locale="en-US")
+    page = context.new_page()
+    assert page.request.post("/login", form={"username": TEST_USER, "password": TEST_PASSWORD}).ok
+    for number in range(18):
+        add_snippet(page, f"Snippet {number}", f"text {number}.")
+    open_page(page, "Night.")
+    page.evaluate("""() => {
+      window.clicks = [];
+      addEventListener("click", event => event.isTrusted && clicks.push(event.target.className || event.target.tagName));
+    }""")
+    touch = context.new_cdp_session(page)
+
+    def hold(box, ms):
+        point = {"x": box["x"] + 30, "y": box["y"] + box["height"] / 2}
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+        page.wait_for_timeout(ms)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    hold(tag(page, "Snippet 0").bounding_box(), 400)
+    expect_prompt(page, "Night.\ntext 0.")
+    for number in range(1, 13):
+        page.locator("#snippet-row [data-all]").tap()
+        entry = page.locator(".list-row .pick").nth(number)
+        entry.scroll_into_view_if_needed()
+        page.evaluate("clicks.length = 0")
+        hold(entry.bounding_box(), 270 + 10 * number)
+        expect(page.locator("#prompt")).to_have_value(re.compile(rf"text {number}\."))
+        expect(page.locator(".list-panel")).to_have_count(0)
+        page.wait_for_timeout(100)
+        assert page.evaluate("clicks") == [], number
+    assert studio.reapi.submits == studio.kie.submits == []
+    context.close()
+
+
+def test_escape_closes_the_list_before_the_text(page):
+    add_preset(page, "Film still", before="Film still.")
+    open_page(page, "Night.")
+    with page.expect_response(re.compile("/fields")):
+        page.locator("#preset-row .tags .tag").first.click()
+    page.locator("#around-before .line").click()
+    page.locator("#snippet-row [data-first]").wait_for()
+    page.locator("#preset-row [data-all]").click()
+    expect(page.locator(".list-panel")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".list-panel")).to_have_count(0)
+    expect(page.locator("#around-before")).to_have_class(re.compile("is-open"))
+    page.keyboard.press("Escape")
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-open"))

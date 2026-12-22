@@ -670,10 +670,9 @@ def _drop_trash_row(db: Database, trash_id: int) -> None:
 
 
 def _leave_trash(db: Database, found: Any, new_rel: str) -> None:
-    """The image of the trash row is at new_rel: the role it was deleted with goes there, the row goes."""
+    """The image of the trash row is at new_rel: the role it was deleted with, or none, goes there, the row goes."""
     with db.connect() as conn:
-        if found["role"] is not None:
-            set_role(conn, found["project"], new_rel, found["role"])
+        set_role(conn, found["project"], new_rel, found["role"])
         conn.execute("DELETE FROM trash WHERE id = ?", (found["id"],))
 
 

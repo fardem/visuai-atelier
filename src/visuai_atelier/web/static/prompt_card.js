@@ -8,9 +8,10 @@
   var MIN_PX = 150;
   var MIN_PHONE_PX = 140;
   var CARD_SHARE = 0.4; // the card takes this share of the window …
-  var CARD_REST_PX = 295; // … and what its other rows need with one row of references
+  var CARD_REST_PX = 250; // … and what its other rows need with one row of references
   var EDGE_PX = 16; // distance of the card to the end of the window
   var STRIP_MIN_PX = 96; // the images of one row of references
+  var LOW_WINDOW_PX = 700; // in a lower window the card does not fit even with one row of references
   var AROUND_MAX_PX = 113; // six lines
 
   var pressed = false; // a mouse button or finger is down
@@ -44,8 +45,9 @@
 
   /* ---- Nothing moves between press and release, or the click misses its button ---- */
 
-  document.addEventListener("pointerdown", function () {
-    pressed = true;
+  // Not the right button: on Linux and macOS its context menu takes the release.
+  document.addEventListener("pointerdown", function (event) {
+    pressed = event.button === 0;
   }, true);
 
   function release() {
@@ -190,7 +192,7 @@
   });
 
   document.addEventListener("focusout", function (event) {
-    if (event.target.matches(".around textarea")) {
+    if (event.target.closest(".around.is-open")) {
       var part = partOf(event.target);
       whenReleased(function () {
         if (!line(part).contains(document.activeElement)) {
@@ -201,7 +203,8 @@
   });
 
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && event.target.matches(".around textarea")) {
+    if (event.key === "Escape" && event.target.matches(".around textarea") &&
+        !document.querySelector(".pop > .chip-panel")) { // tag_rows.js closes the list first
       event.preventDefault();
       prompt().focus();
     }
@@ -310,7 +313,7 @@
       var free = room(rest);
       var base = savedHeight() || (twoColumns() ? CARD_SHARE * window.innerHeight + CARD_REST_PX - rest : 0);
       height = Math.max(MIN_PX, Math.min(Math.max(base, textHeight(field)), free));
-      if (twoColumns() && free < MIN_PX) {
+      if (window.innerHeight >= LOW_WINDOW_PX && free < MIN_PX) {
         strip.style.maxHeight = Math.max(STRIP_MIN_PX, strip.offsetHeight - (MIN_PX - free)) + "px";
         strip.scrollTop = scrolled;
       }

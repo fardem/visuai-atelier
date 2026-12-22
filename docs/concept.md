@@ -483,7 +483,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
   - Text vor und nach dem Prompt
 - Offen: Zielordner und Namensschema im Preset.
 - Beispiele:
-  - „Figuren-Sheet“: GPT 2.6 Sunburst, 16:9 QHD, max, neutraler Hintergrund im Nachspann.
+  - „Figuren-Sheet“: GPT 2.6 Sunburst, 16:9 QHD, max, neutraler Hintergrund im Text nach dem Prompt.
   - „Startframe 16:9“: GPT 2.6 Sunburst, Full HD, max.
   - „Startframe 9:16“: GPT 2.6 Sunburst, Full HD hoch, max.
   - „Entwurf schnell“: GPT 2.6 Flare, Full HD.
@@ -534,7 +534,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - **Oberfläche:** Grundsprache Englisch, umschaltbar auf Deutsch und Türkisch. Sprachdateien z. B. `i18n/en.json`, `de.json`, `tr.json`. Die gewählte Sprache bleibt gespeichert.
 - **Code:** Bezeichner, Kommentare, Commit-Messages und README auf Englisch.
 - **Bau mit Claude Code:** Die Unterhaltung läuft auf Deutsch.
-- **Prompts an die Modelle:** so, wie eingegeben. Der automatische Rollen-Vorspann („Image 1: …“) ist auf Englisch.
+- **Prompts an die Modelle:** so, wie eingegeben. Rollen stehen in der Schreibweise des Modells davor („Image 1: …“).
 
 ## 14. Technik (Vorschlag)
 
@@ -551,7 +551,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 1. Grundgerüst: Einstellungen, Projekte, Ordner, Galerie, Sprachumschaltung, Übergabeordner `webtemp` mit automatischer Löschung.
 2. GPT Image 2.6 Sunburst und Flare mit Referenzen, Größenauswahl samt Zuschnitt, Eingang (benennen, speichern), JSON, Kosten.
-3. Presets, Standardwerte, Prompt-Bausteine, Rollen-Vorspann.
+3. Presets, Standardwerte, Prompt-Bausteine, Rollen je Referenz.
 4. Nano Banana 3, Pro und 2.1.
 5. Freigabe mit Schreibschutz, Bearbeitung in Etappen („Als Referenz übernehmen“).
 6. Später: Nano-Banana-Upscale, Masken.

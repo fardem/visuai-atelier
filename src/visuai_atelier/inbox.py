@@ -19,6 +19,7 @@ from .projects import (
     InvalidName,
     NotFound,
     create_subfolder,
+    existing_spelling,
     folder_names,
     project_dir,
     read_existing,
@@ -187,6 +188,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
         raise ValueError(f"invalid target folder: {target_rel}")
     target_rel = target_rel.strip("/")
     try:
+        target_rel = existing_spelling(project, target_rel)  # the paths of roles and results tell case apart
         create_subfolder(project, target_rel)
         folder = resolve_inside(project, target_rel)  # also catches symlinks leading out
     except (InvalidName, NotFound) as exc:

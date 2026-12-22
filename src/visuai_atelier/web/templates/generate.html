@@ -14,7 +14,7 @@
 </div>
 <div class="generate-grid">
 <div id="generate-main">
-{% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing_roles' if missing_roles else 'generate.from_job_missing', paths=missing_from_job | join(', ')) }}</p>{% endif %}
+{% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing_roles' if missing_roles else 'generate.from_job_missing', paths=missing_from_job | join(', ')) }}{% if end_frame %}<br>{{ t('generate.from_job_end_frame', path=end_frame) }}{% endif %}</p>{% endif %}
 {% if not usable_services %}<p class="error">{{ t('generate.no_key') }} <a href="/settings">{{ t('nav.settings') }}</a></p>{% endif %}
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}

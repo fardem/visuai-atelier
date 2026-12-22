@@ -74,7 +74,7 @@
       {% set roles = meta.reference_roles or [] %}
       {% for ref in meta.references %}{% set role = roles[loop.index0] %}
       <figure title="{{ ref }}{% if role %}&#10;{{ role }}{% endif %}">
-        <img loading="lazy" alt="" src="/thumbs/{{ project | urlencode }}/{{ ref | urlencode }}">
+        <img loading="lazy" alt="" src="/thumbs/{{ references_project | urlencode }}/{{ ref | urlencode }}">
         {% if role %}<figcaption>{{ role }}</figcaption>{% endif %}
       </figure>
       {% endfor %}
@@ -82,11 +82,11 @@
     {% endif %}
     {% endif %}
   </dl>
-  {% if use_reference or info.job_id %}
+  {% if use_reference or has_job %}
   <div class="details-actions">
     {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>{% endif %}
     {% if repeat %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>{% endif %}
-    {% if info.job_id %}<a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
+    {% if has_job %}<a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
   </div>
   {% endif %}
 </div>

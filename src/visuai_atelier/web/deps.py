@@ -29,6 +29,7 @@ from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
 from ..services import MICROS_PER_USD, service_label
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+TEMPLATES.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # entries.js shows the settings in their order
 
 
 def usd(micros: int, digits: int = 3) -> str:

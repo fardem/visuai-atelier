@@ -23,6 +23,8 @@ from ..test_generate_web import FakeMcp
 from ..test_jobs import CDN, FakeClient
 
 WAIT_MS = 5000
+# htmx logs these two when hx-sync ends a price request for a newer one.
+ABORTED = ("htmx:afterRequest", "htmx:sendAbort")
 # Written while the page is left, because the page keeps its own draft then.
 KEEP_DRAFT = """([key, draft]) => addEventListener("pagehide", () => localStorage.setItem(key, draft))"""
 
@@ -119,7 +121,8 @@ def visitor(studio, chromium, problems) -> Iterator:
     page = context.new_page()
     page.set_default_timeout(WAIT_MS)
     page.on("pageerror", lambda error: problems.append(f"script error: {error}"))
-    page.on("console", lambda message: message.type == "error" and problems.append(f"console: {message.text}"))
+    page.on("console", lambda message: message.type == "error" and not message.text.startswith(ABORTED)
+            and problems.append(f"console: {message.text}"))
     page.on("request", lambda request: request.url.startswith((studio.url, "data:", "blob:"))
             or problems.append(f"foreign server: {request.url}"))
     yield page

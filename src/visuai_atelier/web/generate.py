@@ -299,6 +299,7 @@ def generate_page(
     from_job: str | None = None,
     missing_from_job: list[str] | None = None,
     missing_roles: bool = False,
+    end_frame: str = "",
     mode: str = "",
 ) -> HTMLResponse:
     project = project_or_404(request, name)
@@ -311,7 +312,7 @@ def generate_page(
     images = len(form.references)
     fields = model_fields_context(request.app, dict(form.values), images, service)
     request.app.state.db.keep_setting("ui.generate_mode", fields["kind"])
-    return render(
+    response = render(
         request,
         "generate.html",
         status_code=status_code,
@@ -330,8 +331,11 @@ def generate_page(
         from_job=from_job,
         missing_from_job=missing_from_job or [],
         missing_roles=missing_roles,
+        end_frame=end_frame,
         entry_data=page_entries(request, name, fields["kind"]),
     )
+    response.headers["Cache-Control"] = "no-store"  # Back would show the presets and roles of the first visit
+    return response
 
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
@@ -371,10 +375,14 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
             form.roles.append(role)
         except UserError:
             missing[path] = role
+    end_frame = ""
+    if job["kind"] == "video" and job["options"].get("inputs", FRAMES) == FRAMES and job["references"][:1] == list(missing)[:1]:
+        end_frame = "".join(form.references)  # alone it would become the start frame
+        form.references, form.roles = [], []
     if tier:
         form.values["tier"] = tier
     return generate_page(request, name, form=form, from_job=from_job, missing_from_job=list(missing),
-                         missing_roles=any(missing.values()))
+                         missing_roles=takes_roles(job) and any(missing.values()), end_frame=end_frame)
 
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)

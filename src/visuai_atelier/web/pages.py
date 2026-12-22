@@ -323,9 +323,12 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
             can_rename = False
     job = state.jobs.get_job(info.job_id) if info.job_id else None
     own_job = job if job is not None and job["project"] == name else None  # an image can come from another project
+    # A project folder renamed on the share keeps its references, but the job still has the old name.
+    of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
     return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
                   frames=clip_frames(state, project, info, own_job) if info.clip and not in_trash else None,
-                  repeat=not in_trash and own_job is not None,
+                  repeat=not in_trash and own_job is not None, has_job=job is not None,
+                  references_project=job["project"] if of_job else name,
                   processing_time=processing_time(state, info, job),
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

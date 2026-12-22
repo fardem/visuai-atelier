@@ -163,12 +163,12 @@ def test_delete_keeps_the_role_and_restore_brings_it_to_the_new_name(settings, d
                                     "References/a-2.png": "role of References/a.png"}
 
 
-def test_restore_of_an_image_deleted_without_a_role_changes_none(settings, db, project):
+def test_an_image_deleted_without_a_role_comes_back_without_one(settings, db, project):
     image(project / "References" / "a.png")
     [trash_id] = delete_images(settings, db, "Film", "References", ["a.png"], NOW).trash_ids
     remember(db, "References/a.png")
     restore_trashed(settings, db, "Film", trash_id)
-    assert roles_of(db, "Film") == {"References/a.png": "role of References/a.png"}
+    assert roles_of(db, "Film") == {}
 
 
 def test_undo_discard_brings_the_role_to_the_new_name(settings, db, project):

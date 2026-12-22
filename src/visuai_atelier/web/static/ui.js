@@ -422,7 +422,7 @@
           action.onClick(event);
         }
         leave(toast);
-      });
+      }, { once: true }); // it stays clickable while it fades
       toast.appendChild(control);
     }
     region.appendChild(toast);

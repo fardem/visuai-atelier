@@ -203,6 +203,18 @@ def test_a_refusal_keeps_everything(page, studio, problems):
     problems.clear()  # the browser logs the refusal
 
 
+def test_enter_on_send_roles_sends_nothing(page, studio):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    pick(page, "a")
+    page.locator("#roles-on").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    assert sent_jobs(studio) == []
+    page.keyboard.press("Control+Enter")
+    expect(page.locator(".toast", has_text="Job started")).to_be_visible()
+
+
 def test_a_text_is_changed_for_this_job_only(page, studio):
     open_page(page)
     page.locator("#prompt").fill("Night.")
@@ -287,3 +299,69 @@ def test_repeat_brings_the_roles_of_the_job(page, studio):
     assert roles(page) == ["a red boat", "b "]
     expect(page.locator("#around-before .line")).to_have_text("Film still.")
     expect(page.locator("#prompt")).to_have_value("Night.")
+
+
+def test_a_job_ends_the_typed_roles_of_removed_images(page, studio):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    pick(page, "a")
+    role(page, "a").fill("red boat")
+    tile(page, "a").hover()
+    tile(page, "a").locator(".ref-remove").click()
+    send(page)
+    pick(page, "a")
+    expect(role(page, "a")).to_have_value("")
+
+
+def test_a_text_closes_from_its_button_too(page):
+    open_page(page)
+    set_texts(page, "Film still.")
+    page.locator("#around-before .line").click()
+    page.keyboard.press("Tab")
+    expect(page.locator("#around-before button").locator("visible=true").first).to_be_visible()
+    assert page.evaluate("document.getElementById('around-before').contains(document.activeElement)")
+    page.locator("#prompt").click()
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-open"))
+
+
+def test_a_context_menu_holds_nothing_back(page):
+    open_page(page)
+    set_texts(page, "Film still.")
+    page.locator("#around-before .line").click()
+    page.evaluate("""() => {
+      const at = { bubbles: true, button: 2, pointerId: 1 };
+      document.getElementById("prompt").dispatchEvent(new PointerEvent("pointerdown", at));
+      document.getElementById("prompt").focus(); // its release went to the menu
+    }""")
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-open"))
+
+
+def test_what_is_typed_while_a_job_is_refused_stays(page, studio, problems):
+    open_page(page)
+    pick(page, "a")
+    page.locator("#prompt").fill("Night.")
+    (studio.project / "References" / "a.png").unlink()
+    waiting = []
+    page.route(re.compile("/generate$"), waiting.append)
+    page.get_by_role("button", name="Generate").click()
+    page.locator("#prompt").press_sequentially(" One more line.")
+    waiting[0].continue_()
+    page.unroute_all()
+    expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
+    expect(page.locator("#prompt")).to_have_value("Night. One more line.")
+    page.wait_for_timeout(600)  # the draft is written
+    page.reload()
+    expect(page.locator("#prompt")).to_have_value("Night. One more line.")
+    problems.clear()  # the browser logs the 400 and the missing image
+
+
+def test_text_typed_while_the_draft_loads_is_saved(page):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    page.wait_for_timeout(600)  # the draft is written
+    page.route(re.compile("/model-fields"), lambda route: None)
+    page.reload()
+    page.locator("#prompt").press_sequentially(" One more line.")
+    page.wait_for_timeout(600)
+    draft = page.evaluate("JSON.parse(localStorage.getItem('atelier.draft.Film'))")
+    assert draft["prompt"].endswith("One more line.")

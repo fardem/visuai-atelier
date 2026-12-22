@@ -1,9 +1,5 @@
 // Rows of tags (.tag-row in _shelf.html): as many tags as fit, a list of all of them, a menu at a tag, sorting by
-// dragging. window.tagRows.create(element, options) → { element, draw, setTwoLines, fit, focus }.
-// Options, all functions but the first: newLabel, allLabel(count), editLabel(name), pick(id), edit(id), add(),
-// sort(ids), menu(id) → { note: Node[], changed, items: [{ label, action } or null for a line] }
-// Entry for draw(): { id, name, title, small, mark, state, on, keep, off, sent, menu, listOnly }. keep: always visible;
-// small and mark: second line and note in the list; state: what a screen reader adds to the name.
+// dragging.
 (function () {
   "use strict";
 
@@ -11,6 +7,7 @@
   var HOLD_MS = 250; // a finger holds a tag this long before it can be dragged
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls instead
+  var TAP_MS = 500; // the click of a finger comes this long after its release at most
   var SCROLL_EDGE = 28; // pixels at the ends of the list where it scrolls during a drag
   var PANEL_EDGE = 12; // distance of a panel to the edge of the window
   var MIN_PANEL = 180;
@@ -50,7 +47,7 @@
 
   // Opened with the mouse, a panel leaves the focus where it was, for example in the prompt.
   function hasFocus() {
-    return document.activeElement === document.body || open.button.parentNode.contains(document.activeElement);
+    return open.button.parentNode.contains(document.activeElement);
   }
 
   // As high as the free space of the window, upwards where that is larger.
@@ -80,6 +77,7 @@
 
   // iOS Safari sends no click for a tap on content that is not interactive.
   document.addEventListener("pointerdown", function (event) {
+    dropped = false;
     if (open && !open.button.parentNode.contains(event.target)) {
       closePanel();
     }
@@ -88,6 +86,17 @@
   document.addEventListener("focusin", function (event) {
     if (open && !open.button.parentNode.contains(event.target)) {
       closePanel();
+    }
+  });
+
+  window.addEventListener("resize", function () {
+    if (open) {
+      var rows = open.panel.querySelector(".list-rows");
+      var top = rows ? rows.scrollTop : 0;
+      placePanel(open.button, open.panel);
+      if (rows) {
+        rows.scrollTop = top;
+      }
     }
   });
 
@@ -115,6 +124,7 @@
       }
       drag = {
         box: box, item: item, selector: selector, upright: upright, done: done, next: item.nextElementSibling,
+        pressed: event.target.closest("button"), far: false, // a press that hardly moves stays a click
         pointer: event.pointerId, touch: event.pointerType !== "mouse", active: false, timer: null, scrollTimer: null,
         startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
       };
@@ -126,6 +136,9 @@
 
   function startDrag() {
     if (!drag.upright) {
+      if (open && open.button === drag.pressed) {
+        drag.pressed = null; // the click on it would open the panel again
+      }
       closePanel();
     }
     drag.active = true;
@@ -155,6 +168,11 @@
     });
     if (nearest) {
       var before = nearest.after ? nearest.item.nextElementSibling : nearest.item;
+      var hidden = drag.upright ? null : nearest.item.previousElementSibling;
+      while (hidden && hidden.hidden) { // behind hidden tags stands the chosen one, any other would be hidden there
+        before = hidden;
+        hidden = hidden.previousElementSibling;
+      }
       if (before !== drag.item && before !== drag.item.nextElementSibling) {
         nearest.item.parentNode.insertBefore(drag.item, before);
       }
@@ -184,15 +202,18 @@
     }
     was.item.classList.remove("is-dragging");
     document.documentElement.classList.remove("is-sorting");
-    dropped = true;
-    setTimeout(function () {
-      dropped = false;
-    }, 0);
-    if (!keep) {
+    if (!keep || !was.far) {
       was.item.parentNode.insertBefore(was.item, was.next);
     } else if (was.item.nextElementSibling !== was.next) {
       was.done();
     }
+    if (keep && !was.far && was.pressed) {
+      was.pressed.click();
+    }
+    dropped = true;
+    setTimeout(function () {
+      dropped = false;
+    }, was.touch ? TAP_MS : 0);
     fitWaiting();
   }
 
@@ -202,8 +223,9 @@
     }
     drag.x = event.clientX;
     drag.y = event.clientY;
+    var moved = Math.max(Math.abs(drag.x - drag.startX), Math.abs(drag.y - drag.startY));
+    drag.far = drag.far || moved > TOUCH_SLOP;
     if (!drag.active) {
-      var moved = Math.max(Math.abs(drag.x - drag.startX), Math.abs(drag.y - drag.startY));
       if (drag.touch && moved > TOUCH_SLOP) {
         endDrag(false);
         return;
@@ -273,6 +295,8 @@
     return tops.length;
   }
 
+  // options, all functions but the first: newLabel, allLabel(count), editLabel(name), pick(id), edit(id), add(),
+  // sort(ids), menu(id) → { note: Node[], changed, items: [{ label, action } or null for a line] }
   function create(element, options) {
     var first = element.querySelector("[data-first]");
     var box = element.querySelector(".tags");
@@ -316,8 +340,13 @@
       if (!element.clientWidth || !entries.length) {
         return;
       }
-      var tags = Array.prototype.slice.call(box.children);
-      tags.forEach(function (tag) {
+      var tags = Array.prototype.filter.call(box.children, function (tag) {
+        return entryOf(idOf(tag.firstElementChild));
+      });
+      each(box.querySelectorAll(".pop"), function (tag) {
+        if (tags.indexOf(tag) < 0) {
+          tag.remove(); // its entry is gone since the drag began
+        }
         tag.hidden = false;
       });
       add.parentNode.hidden = false;
@@ -341,9 +370,26 @@
         return;
       }
       showAll(true);
-      for (var i = tags.length - 1; i >= 0 && lineCount(tags) > 2; i--) {
-        tags[i].hidden = !isKept(tags[i]);
+      var free = tags.filter(function (tag) {
+        return !isKept(tag);
+      });
+      var show = function (count) {
+        free.forEach(function (tag, index) {
+          tag.hidden = index >= count;
+        });
+      };
+      var fits = 0;
+      var most = free.length;
+      while (fits < most) { // halving, because every count lays out the whole row
+        var middle = Math.ceil((fits + most) / 2);
+        show(middle);
+        if (lineCount(tags) > 2) {
+          most = middle - 1;
+        } else {
+          fits = middle;
+        }
       }
+      show(fits);
     }
 
     // The button for a new entry goes when that makes room for one more tag; it also stands in the list.
@@ -406,6 +452,8 @@
       tag.classList.toggle("is-kept", !!entry.keep);
     }
 
+    // Entry: { id, name, title, small, mark, state, on, keep, off, sent, menu, listOnly }. keep: always visible; small
+    // and mark: second line and note in the list; state: what a screen reader adds to the name.
     function draw(next) {
       entries = next;
       var tags = next.filter(function (entry) {
@@ -416,7 +464,10 @@
         closePanel();
       }
       first.hidden = next.length > 0;
-      box.hidden = all.parentNode.hidden = add.parentNode.hidden = !next.length;
+      box.hidden = all.parentNode.hidden = !next.length;
+      if (!next.length) {
+        add.parentNode.hidden = true; // otherwise fit() decides
+      }
       var nodes = tags.map(function (entry) {
         var button = tagOf(entry.id);
         var tag = button ? button.parentNode : fromTemplate("tag-template");

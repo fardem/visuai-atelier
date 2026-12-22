@@ -65,11 +65,79 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+@pytest.mark.parametrize("width, height", [(800, 900), (1024, 768)])
+def test_many_references_scroll_in_one_column_too(page, many, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    open_with_draft(page, draft(16, "image"))
+    button = page.get_by_role("button", name="Generate").bounding_box()
+    assert button["y"] + button["height"] <= height
+
+
 def test_generate_is_above_the_tab_bar_of_a_phone(page, many):
     page.set_viewport_size({"width": 390, "height": 844})
+    add_preset(page, "Film still")
     open_with_draft(page, draft(3, "image"))
-    button = page.get_by_role("button", name="Generate").bounding_box()
-    assert button["y"] + button["height"] <= page.locator(".tabbar").bounding_box()["y"]
+    button = page.get_by_role("button", name="Generate")
+    box = button.bounding_box()
+    assert box["y"] + box["height"] <= page.locator(".tabbar").bounding_box()["y"]
+    page.locator("#preset-row .tag", has_text="Film still").click()
+    message = page.locator(".toast").bounding_box()
+    assert message["y"] + message["height"] < button.bounding_box()["y"]
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_a_message_leaves_the_tags_of_a_phone_free(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    add_preset(page, "Kie still", service="kie")
+    add_preset(page, "Plain")
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        open_with_draft(page, draft(0, "image"))
+        page.locator("#preset-row .tag", has_text="Kie still").click()
+        message = page.locator(".toast").bounding_box()
+        assert message["y"] + message["height"] < page.locator("#preset-row").bounding_box()["y"], lang
+
+
+def test_marks_and_roles_on_a_phone(page, many):
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_with_draft(page, draft(3, "image"))
+    removes, marks = page.locator(".ref-remove"), page.locator(".ref-number")
+    for number in (0, 1):
+        remove = removes.nth(number).bounding_box()
+        assert remove["x"] + remove["width"] <= marks.nth(number + 1).bounding_box()["x"]
+    role = page.locator(".ref-tile .role").nth(1)
+    role.click()
+    short = role.bounding_box()["height"]
+    role.fill(ROLE * 3)
+    assert role.bounding_box()["height"] > short + 30
+    assert role.bounding_box()["y"] + role.bounding_box()["height"] <= page.locator(".role-switch").bounding_box()["y"]
+
+
+# The visible buttons of a row that reach into the next one, and names that are cut.
+CRAMPED = """row => {
+  const shown = [...row.querySelectorAll(".tag")].filter(tag => tag.offsetWidth);
+  const boxes = shown.map(tag => tag.getBoundingClientRect());
+  return shown.filter((tag, at) => boxes[at + 1] && boxes[at + 1].top < boxes[at].bottom &&
+    boxes[at + 1].left < boxes[at].right - 0.5 || tag.firstElementChild.scrollWidth > tag.firstElementChild.clientWidth + 1)
+    .map(tag => tag.textContent);
+}"""
+
+
+@pytest.mark.parametrize("width", [360, 412, 800])
+def test_tags_keep_their_room_after_a_change_in_the_card(page, many, width):
+    page.request.post("/language", form={"lang": "de"})
+    for name in ("Film still", "Shot", "Reference", "Sheet", "Night"):
+        add_preset(page, name)
+        data = {"name": name[:5], "text": name}
+        assert page.request.post("/projects/Film/snippets", data=data).ok
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto("/projects/Film/generate")
+    page.locator("#preset-row .tags .tag", has_text="Film still").click()
+    expect(page.locator("#preset-row .tags .is-on")).to_have_count(1)
+    page.locator(".tile.pick").first.click()
+    expect(page.locator(".ref-tile")).to_have_count(1)
+    for row in ("#preset-row", "#snippet-row"):
+        assert page.locator(row).evaluate(CRAMPED) == [], row
 
 
 # Puts the row of each model and service into the page, as a click in the chip does, and measures the "i".
@@ -156,3 +224,96 @@ def test_images_per_page_are_chosen_below_the_library(page, many):
     expect(page.locator("#library-size-panel")).to_be_in_viewport(ratio=1)
     page.locator("#library-size-panel label", has_text=re.compile("^25$")).click()
     expect(chip.locator(".chip-value")).to_have_text("25")
+
+
+def test_five_references_keep_their_width(page, many):
+    page.set_viewport_size({"width": 1240, "height": 800})
+    for count in (2, 5, 8):
+        open_with_draft(page, draft(count, "image"))
+        expect(page.locator(".ref-tile")).to_have_count(count)
+        widths = page.locator(".ref-tile").evaluate_all("tiles => tiles.map(tile => tile.offsetWidth)")
+        assert min(widths) >= 110 and max(widths) <= 145, count
+
+
+def test_the_numbers_of_the_library_pass_below_the_tags(page, many):
+    add_preset(page, "Film still")
+    page.set_viewport_size({"width": 1680, "height": 700})
+    open_with_draft(page, draft(8, "image"))
+    above = page.evaluate("""() => {
+      const badge = [...document.querySelectorAll(".tile .ref-badge")].find(one => one.textContent === "1");
+      const shelf = document.getElementById("shelf");
+      document.body.style.minHeight = "3000px";
+      scrollBy(0, badge.getBoundingClientRect().top - 20);
+      const at = badge.getBoundingClientRect();
+      const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      return [shelf.getBoundingClientRect().top, at.top, at.bottom, shelf.getBoundingClientRect().bottom, top.className];
+    }""")
+    assert above[:4] == sorted(above[:4])
+    assert "ref-badge" not in above[4]
+
+
+def test_an_open_list_stays_in_the_window(page):
+    for number in range(20):
+        add_preset(page, f"Preset number {number}")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.goto("/projects/Film/generate")
+    page.locator("#preset-row [data-all]").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.locator(".list-panel")).to_be_in_viewport(ratio=1)
+
+
+def test_a_long_name_leaves_the_button_of_a_message_visible(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    add_preset(page, "N" * 60, values={"model": "gpt-image-2.6:sunburst", "tier": "QHD"})
+    open_with_draft(page, draft(0, "image"))
+    page.locator("#preset-row [data-all]").click()
+    page.locator(".list-row .pick").click()
+    expect(page.locator(".toast").get_by_role("button", name="Undo")).to_be_in_viewport(ratio=1)
+
+
+def test_a_tag_dropped_at_the_chosen_one_stays_visible(page):
+    for number in range(30):
+        add_preset(page, f"Preset number {number}")
+    page.set_viewport_size({"width": 1680, "height": 920})
+    page.goto("/projects/Film/generate")
+    row = page.locator("#preset-row")
+    row.locator("[data-all]").click()
+    page.locator(".list-row .pick", has_text="Preset number 29").click()
+    chosen = row.locator(".tags .is-on")
+    expect(chosen).to_be_visible()
+    first, last = row.locator(".tags .tag").first.bounding_box(), chosen.bounding_box()
+    page.mouse.move(first["x"] + 10, first["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(last["x"] + last["width"] - 4, last["y"] + 8, steps=8)
+    with page.expect_response(re.compile("/order")):
+        page.mouse.up()
+    moved = row.locator(".tags .tag", has_text=re.compile("^Preset number 0$"))
+    expect(moved).to_be_visible()
+    assert moved.bounding_box()["y"] == pytest.approx(chosen.bounding_box()["y"], abs=2)
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_the_names_of_the_references_are_shown(page, many, kind):
+    open_with_draft(page, draft(1, kind) | {"prompt": ""})
+    mention = page.locator("#model-row").get_attribute("data-mention").format(n=1)
+    expect(page.locator(".ref-hint .if-filled")).to_contain_text(mention)
+    expect(page.locator("#prompt")).to_have_attribute("placeholder", re.compile(re.escape(mention)))
+
+
+@pytest.mark.parametrize("height", [650, 800])
+def test_a_panel_of_the_card_lies_over_the_tags(page, height):
+    add_preset(page, "Film still")
+    page.set_viewport_size({"width": 1240, "height": height})
+    page.goto("/projects/Film/generate")
+    page.locator("#model-chip > .chip-button").click()
+    covered = page.evaluate("""() => {
+      const panel = document.getElementById("model-panel");
+      panel.style.width = "900px";
+      panel.style.maxWidth = "none";
+      const shelf = document.getElementById("shelf").getBoundingClientRect();
+      const at = panel.getBoundingClientRect();
+      const x = Math.max(at.left, shelf.left) + 20;
+      const y = Math.max(at.top, shelf.top) + 4;
+      return y < shelf.bottom && !panel.contains(document.elementFromPoint(x, y));
+    }""")
+    assert covered is False

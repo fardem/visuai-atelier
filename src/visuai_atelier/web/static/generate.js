@@ -27,7 +27,12 @@
   var libraryTimer = null;
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
-  var chosen = null; // the chosen preset: {id, version, duration}
+  var chosen = null; // the chosen preset: {id, version, values}
+  var drafting = Promise.resolve(); // done when the values of a draft are there
+  var pendingFields = null; // the values of a draft that the rows do not show yet
+  var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
+  var sentPrompt = ""; // the prompt when Generate was pressed
+  var typedSince = null; // the prompt typed meanwhile, which a refusal must not take away
 
   /* ---- Lookups ---- */
 
@@ -153,9 +158,7 @@
     var add = strip.querySelector(".ref-add");
     add.querySelector("span").textContent = !frames ? texts.chooseFiles : tiles().length ? texts.endFrame : texts.startFrame;
     add.hidden = maximum() > 0 && tiles().length >= maximum();
-    if (fields.hasAttribute("data-prompt-placeholder")) {
-      promptField().placeholder = fields.getAttribute("data-prompt-placeholder");
-    }
+    promptField().placeholder = fields.getAttribute("data-prompt-placeholder");
   }
 
   // Only a button this script disabled is enabled again: without an API key it stays disabled.
@@ -208,7 +211,7 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || missing || tooLong || locked);
+    blockSubmit(extra > 0 || missing || tooLong || locked || rowsRequest !== null);
   }
 
   function showClear() {
@@ -289,6 +292,11 @@
     if (event.target.id === "price") {
       showPriceNote(texts.priceLoading);
       priceChanged();
+    } else if (event.target.closest("#model-row, #output-row")) {
+      rowsRequest = event.detail.xhr;
+      checkLimits();
+    } else if (event.target === form()) {
+      sentPrompt = promptField().value;
     }
   });
 
@@ -298,6 +306,15 @@
         showPriceNote(texts.priceUnknown);
       }
       priceChanged();
+    } else if (event.detail.xhr === rowsRequest) {
+      rowsRequest = null;
+      checkLimits();
+    }
+  });
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.target && event.detail.target.id === "generate-main") {
+      typedSince = promptField().value === sentPrompt ? null : promptField().value;
     }
   });
 
@@ -925,14 +942,17 @@
 
   // The service comes from the settings or from the chosen preset (fixed_service) each time, so the draft leaves it out.
   var NOT_IN_DRAFT = ["service", "service_for", "service_from"];
+  var BY_SERVICE = ["channel", "inputs"]; // hidden fields where the service has only one
+  var NO_CHOICE = BY_SERVICE.concat("estimated_cost");
 
-  // The named values of both chip rows.
+  // The named values of both chip rows; channel and input only where there is a choice.
   function chipFields() {
     var fields = {};
     ["model-row", "output-row"].forEach(function (id) {
       var part = document.getElementById(id);
       Array.prototype.forEach.call(part ? part.querySelectorAll("input[name]") : [], function (input) {
-        if (input.name !== "estimated_cost" && (input.type !== "radio" || input.checked)) {
+        var none = input.type === "radio" ? !input.checked : NO_CHOICE.indexOf(input.name) >= 0;
+        if (!none) {
           fields[input.name] = input.value;
         }
       });
@@ -957,6 +977,10 @@
     NOT_IN_DRAFT.forEach(function (name) {
       delete fields[name];
     });
+    if (pendingFields) {
+      var fromText = window.clipLength && window.clipLength.fromText() !== null;
+      fields = Object.assign({}, pendingFields, fromText ? { duration: fields.duration } : {});
+    }
     return Object.assign({
       prompt: promptField().value,
       references: tiles().map(function (tile) {
@@ -973,13 +997,13 @@
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    if (ready && form()) {
+    if ((ready || pendingFields) && form()) {
       writeDraft(currentDraft());
     }
   }
 
   function scheduleSave() {
-    if (ready && !saveTimer) {
+    if ((ready || pendingFields) && !saveTimer) {
       saveTimer = setTimeout(saveNow, SAVE_MS);
     }
   }
@@ -1009,7 +1033,9 @@
       setFolder(draft.folder);
     }
     refresh(false);
-    return loadRows(draft.fields && typeof draft.fields === "object" ? draft.fields : {}).then(function (loaded) {
+    var fields = draft.fields && typeof draft.fields === "object" ? draft.fields : {};
+    pendingFields = fields;
+    drafting = loadRows(withPreset(fields)).then(function (loaded) {
       ready = true;
       locked = false;
       lockRows();
@@ -1018,13 +1044,39 @@
       saveNow();
       notify("draft", false);
     });
+    return drafting;
   }
 
   /* ---- Chip rows from the server ---- */
 
+  function hasChoice(name) {
+    return !!document.querySelector('.job-row input[type="radio"][name="' + name + '"]');
+  }
+
+  // What `fields` lacks, because the service before did not have it, as the chosen preset has it.
+  function withPreset(fields) {
+    var values = (chosen && chosen.values) || {};
+    return values.model === fields.model ? Object.assign({}, values, fields) : fields;
+  }
+
+  document.addEventListener("htmx:configRequest", function (event) {
+    // The price at the other service belongs to the values that a switch to it brings.
+    if (!event.target.matches('#price, #model-row input[name="service"], #model-row input[name="channel"]')) {
+      return;
+    }
+    var sent = event.detail.parameters;
+    var full = withPreset(chipFields());
+    Object.keys(full).forEach(function (key) {
+      if (sent[key] === undefined || (BY_SERVICE.indexOf(key) >= 0 && !hasChoice(key))) {
+        sent[key] = full[key];
+      }
+    });
+  });
+
   // Puts both rows of an answer into the card. What depends on them is set before htmx gets to know them, because the
   // price is asked for at that moment.
   function swapRows(html) {
+    pendingFields = null;
     var part = document.createElement("template");
     part.innerHTML = html;
     var rows = ["model-row", "output-row"].map(function (id) {
@@ -1042,9 +1094,23 @@
     notify("rows", false);
   }
 
+  // Not the length that generate_video.js sets from the texts.
+  document.addEventListener("change", function (event) {
+    if (event.target.closest("#model-row, #output-row") && (event.isTrusted || event.target.type === "radio")) {
+      pendingFields = null;
+    }
+  });
+
   function abortRows() {
     rowsSeq += 1;
     htmx.trigger(modelRow(), "htmx:abort"); // a request of a chip, hx-sync="#model-row:replace"
+  }
+
+  function rowsFailed(status) {
+    var region = document.getElementById("toasts");
+    toast(status ? region.getAttribute("data-request-failed").replace("{status}", String(status))
+      : region.getAttribute("data-no-connection"), { error: true });
+    return null;
   }
 
   // Resolves to false when the server gave no rows; before() runs right before they are put in.
@@ -1058,11 +1124,14 @@
       }
     });
     var source = modelRow().querySelector("[hx-get]");
-    return fetch(source.getAttribute("hx-get") + "?" + query.toString(), { credentials: "same-origin" })
+    return fetch(source.getAttribute("hx-get") + "?" + query.toString(), {
+      credentials: "same-origin", headers: { Accept: "application/json" }, // 401 instead of the sign-in page
+    })
       .then(function (response) {
-        return response.ok ? response.text() : null;
-      }, function () {
-        return null;
+        return response.ok || seq !== rowsSeq ? response.text() : rowsFailed(response.status);
+      })
+      .catch(function () {
+        return seq !== rowsSeq ? null : rowsFailed(0);
       })
       .then(function (html) {
         if (html === null || seq !== rowsSeq) {
@@ -1090,9 +1159,11 @@
     var hidden = Array.prototype.map.call(document.querySelectorAll("#output-row [data-chip][hidden]"), function (chip) {
       return chip.getAttribute("data-chip");
     });
-    if (!document.querySelector('#model-row input[type="radio"][name="channel"]')) {
-      hidden.push("channel");
-    }
+    BY_SERVICE.forEach(function (name) {
+      if (!hasChoice(name)) {
+        hidden.push(name);
+      }
+    });
     Array.prototype.forEach.call(document.querySelectorAll("#model-row [data-default]"), function (chip) {
       defaults[chip.getAttribute("data-chip")] = chip.getAttribute("data-default");
     });
@@ -1113,7 +1184,7 @@
   }
 
   function choose(entry) {
-    chosen = entry ? { id: entry.id, version: entry.version, duration: entry.values.duration || "" } : null;
+    chosen = entry ? { id: entry.id, version: entry.version, values: entry.values } : null;
     scheduleSave();
   }
 
@@ -1121,11 +1192,23 @@
     return { fields: chipFields(), texts: window.promptCard.texts(), chosen: chosen, lengthByHand: lengthByHand() };
   }
 
+  // Resolves to false when the request failed; nothing has changed then.
   function restoreSnapshot(old) {
-    return loadRows(old.fields, function () {
+    locked = true;
+    lockRows();
+    var loading = loadRows(old.fields, function () {
       window.promptCard.setTexts(old.texts);
       chosen = old.chosen;
       setLengthByHand(old.lengthByHand);
+    });
+    var seq = rowsSeq;
+    return loading.then(function (loaded) {
+      if (seq !== rowsSeq) {
+        return true; // another request has the rows now
+      }
+      locked = false;
+      lockRows();
+      return loaded;
     });
   }
 
@@ -1148,6 +1231,12 @@
     restore: restoreSnapshot,
     swap: swapRows,
     abort: abortRows,
+    settled: function () {
+      return drafting;
+    },
+    get loading() {
+      return !ready; // the rows do not show the values of the draft yet
+    },
     lock: function (on) {
       locked = on;
       lockRows();
@@ -1228,12 +1317,23 @@
     }
     var old = currentDraft();
     applyContent({}); // the roles typed go too, the texts around the prompt stay like the chips
+    if (window.clipLength) {
+      window.clipLength.update();
+    }
     refresh(true);
+    var cleared = currentDraft();
+    notify("prompt", true);
     saveNow();
     promptField().focus();
     toast(texts.cleared, { action: { label: texts.undo, onClick: function () {
       applyContent(old);
       window.cardRoles.setSwitch(old.sendRoles);
+      if (window.clipLength) {
+        var now = currentDraft();
+        var same = now.fields.duration === cleared.fields.duration && now.lengthByHand === cleared.lengthByHand;
+        document.getElementById("duration").value = same ? old.fields.duration : now.fields.duration;
+        setLengthByHand(same ? old.lengthByHand : now.lengthByHand);
+      }
       verifyTiles();
       refresh(true);
     } } });
@@ -1514,6 +1614,11 @@
   });
 
   document.addEventListener("htmx:load", function (event) {
+    if (event.target.id === "generate-main" && typedSince !== null) {
+      promptField().value = typedSince;
+      typedSince = null;
+      scheduleSave();
+    }
     if (event.target.matches("#generate-main, #model-row, #output-row")) {
       init();
       notify("rows", false);

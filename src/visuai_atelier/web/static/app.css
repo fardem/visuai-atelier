@@ -1035,7 +1035,7 @@ button.danger:not(.icon):hover {
   pointer-events: none;
 }
 
-/* Messages after an action: bottom right (phones: above the tab bar), gone after 4 s. */
+/* Messages after an action: bottom right (phones: above the tab bar); ui.js removes them. */
 .toasts {
   position: fixed;
   right: 1rem;
@@ -1072,6 +1072,11 @@ button.danger:not(.icon):hover {
 .toast.is-leaving {
   opacity: 0;
   transform: translateY(4px);
+}
+
+.toast > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* the action in a message ("Undo", "Open") */
@@ -2017,7 +2022,7 @@ label.check {
 @media (min-width: 640px) {
   .job-card {
     container: job-card / inline-size;
-    z-index: 2; /* a container is a stacking context in some browsers: keeps open panels above the Library */
+    z-index: 3; /* a container is a stacking context in some browsers: keeps open panels above .shelf */
   }
 
   #model-row {
@@ -2458,8 +2463,8 @@ label.check {
 
 .ref-row {
   display: grid;
-  flex: 0 1 auto;
-  grid-template-columns: repeat(var(--columns, 5), minmax(0, 9rem));
+  flex: 0 1 calc(var(--columns, 5) * 9.6rem - 0.6rem); /* as wide as the largest tiles and their gaps */
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 0.65rem 0.6rem;
   min-width: 0;
 }
@@ -2641,6 +2646,10 @@ label.check {
   cursor: grabbing;
   box-shadow: var(--shadow-pop);
   transition: none;
+}
+
+.ref-ghost .role {
+  display: none;
 }
 
 body.ref-dragging,
@@ -3290,14 +3299,13 @@ body.ref-dragging * {
   #generate-main {
     position: sticky;
     top: 1rem;
-    z-index: 2;
+    z-index: 3; /* its open panels lie over .shelf */
   }
 }
 
 /* ---- Presets and snippets ---- */
 
-/* Above the library, in one frame with it. Over the job card only while a panel is open, else it would cover the
-   panels of the card. */
+/* Above the library, in one frame with it */
 .library-column {
   min-width: 0;
 }
@@ -3305,7 +3313,7 @@ body.ref-dragging * {
 .shelf {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2; /* over the numbers on the library tiles */
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.4rem 0.7rem;
@@ -3317,7 +3325,7 @@ body.ref-dragging * {
 }
 
 .shelf:has(.chip-panel) {
-  z-index: 3;
+  z-index: 4; /* over #generate-main */
 }
 
 .shelf-name {
@@ -3727,7 +3735,7 @@ button.tag.is-icon > span {
   white-space: nowrap;
 }
 
-.list-panel .pick.is-current small {
+.list-panel .pick.is-current :is(em, small) {
   color: var(--text-secondary);
 }
 
@@ -3764,7 +3772,7 @@ dialog.entry-dialog {
 
 .entry-rows {
   display: grid;
-  grid-template-columns: 7.2rem minmax(0, 1fr);
+  grid-template-columns: 7.8rem minmax(0, 1fr);
   gap: 0.6rem 0.9rem;
   align-items: center;
 }
@@ -5547,6 +5555,12 @@ body.row-dragging * {
     max-width: none;
   }
 
+  /* over the page header: Generate and the tags stay free */
+  body:has(.job-card) .toasts {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+
   /* Projects: two cards side by side */
   .project-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5736,7 +5750,15 @@ body.row-dragging * {
 
   /* a tap opens the field over the full width below the images; roles.js sets the place */
   .ref-row:has(.is-editing) {
-    margin-bottom: 3.2rem;
+    margin-bottom: calc(var(--role-height, 2.75rem) + 0.45rem);
+  }
+
+  .ref-number {
+    left: 0; /* beside the ✕ of the image before */
+  }
+
+  .sent-panel {
+    width: calc(100vw - 2.6rem);
   }
 
   .ref-tile.is-editing {
@@ -5750,7 +5772,7 @@ body.row-dragging * {
     left: var(--at-x);
     z-index: 2;
     width: var(--at-w);
-    height: 2.75rem;
+    height: var(--role-height, 2.75rem);
     margin: 0;
     font-size: 16px; /* as all other fields on a phone */
     line-height: 1.3;

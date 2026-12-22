@@ -184,3 +184,74 @@ def test_an_earlier_job_keeps_its_own_length(page, studio, provider, length):
     open_video(page, f"&from={job_id}")
     expect(prompt(page)).to_have_value(LONG)
     expect_length(page, length)
+
+
+def test_nothing_is_sent_while_a_chip_loads(page, studio):
+    """The price of the values before would go with the job."""
+    open_video(page)
+    prompt(page).fill(TIMES)
+    expect_length(page, 8)
+    waiting = []
+    page.route(re.compile("model-fields"), waiting.append)
+    page.locator("#model-chip > .chip-button").click()
+    page.locator("#model-chip .chip-panel label", has_text="Google").first.click()
+    page.keyboard.press("Escape")
+    button = page.get_by_role("button", name="Generate")
+    expect(button).to_be_disabled()
+    page.keyboard.press("Control+Enter")
+    expect(page.locator("#send-dialog")).to_be_hidden()
+    waiting[0].continue_()
+    expect(button).to_be_enabled()
+    page.keyboard.press("Control+Enter")
+    expect(page.locator("#send-dialog .send-facts")).to_contain_text("Veo")
+
+
+def test_a_chip_that_does_not_load_unlocks_generate(page, problems):
+    open_video(page)
+    page.route(re.compile("model-fields"), lambda route: route.fulfill(status=500))
+    page.locator("#model-chip > .chip-button").click()
+    page.locator("#model-chip .chip-panel label", has_text="Google").first.click()
+    expect(page.locator(".toast", has_text="500")).to_be_visible()
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    problems.clear()  # the browser logs the 500
+
+
+def test_the_length_does_not_jump_while_times_are_typed(page):
+    open_video(page)
+    lengths = []
+    page.expose_function("note", lengths.append)
+    page.evaluate("document.addEventListener('change', event => event.target.id === 'duration' && note(event.target.value))")
+    prompt(page).press_sequentially("0-5 seconds: boat. 5-12 seconds: lake.", delay=20)
+    expect_length(page, 12)
+    page.wait_for_timeout(800)
+    assert lengths in (["12"], ["5", "12"])  # 5 is also what the model starts with
+    prompt(page).fill("0-5 seconds: boat.")
+    expect_length(page, 5)
+
+
+def test_a_time_typed_while_the_draft_loads_is_kept(page):
+    open_video(page)
+    prompt(page).fill("A boat.")
+    set_length(page, 5)
+    page.wait_for_timeout(500)  # the draft is written
+    page.route(re.compile("model-fields"), lambda route: None)
+    page.reload()
+    prompt(page).fill("A 12 second clip of a boat.")
+    expect(page.locator("#duration")).to_have_value("12")
+    page.unroute_all()
+    page.reload()
+    expect(prompt(page)).to_have_value("A 12 second clip of a boat.")
+    expect_length(page, 12)
+    prompt(page).fill("A 9 second clip of a boat.")
+    expect_length(page, 9)
+
+
+def test_undo_of_clearing_leaves_a_length_chosen_since(page):
+    open_video(page)
+    prompt(page).fill("A boat.")
+    set_length(page, 5)
+    page.locator("[data-action=clear-draft]").click()
+    set_length(page, 9)
+    page.locator(".toast").get_by_role("button", name="Undo").click()
+    expect(prompt(page)).to_have_value("A boat.")
+    expect_length(page, 9)

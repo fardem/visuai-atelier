@@ -19,7 +19,8 @@ from visuai_atelier import __version__
 from visuai_atelier.i18n import Translator
 from visuai_atelier.jobs import FINAL, JobRequest
 from visuai_atelier.main import create_app
-from visuai_atelier.models.catalog import model_key_for, resolve_choice
+from visuai_atelier.models import get_adapter, services_with
+from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
 from visuai_atelier.projects import create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
 from visuai_atelier.service_choice import save_choice, set_active
@@ -2418,3 +2419,35 @@ def test_refusal_shows_the_service_that_was_sent(with_kie):
     set_active(with_kie.app.state.db, "reapi", False)
     response = with_kie.client.post("/projects/Film/generate", data=form())
     assert response.status_code == 409 and shown_service(response.text) == ("kie", "", "")
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_values_of_the_other_service_leave_the_price_alone(web, kind):
+    """generate.js adds the values of a preset that the shown service lacks, for the price at the other one."""
+    app = web.app
+    seen = 0
+    for provider in providers_of(kind):
+        for model in provider.models:
+            services = services_with(model.family, model.variant)
+            for service, other in [(a, b) for a in services for b in services if a != b]:
+                caps = resolve_choice(provider.key, model.key, "", service, kind).capabilities
+                single = [name for name, choices in (("channel", get_adapter(model.family, service).channels),
+                                                     ("inputs", getattr(caps, "inputs", ()))) if len(choices) == 1]
+                for channel in get_adapter(model.family, other).channels:
+                    away = resolve_choice(provider.key, model.key, channel, other, kind).capabilities
+                    preset = {setting.name: setting.values[-1] for setting in away.settings} | {"channel": channel}
+                    for inputs in getattr(away, "inputs", ("",)):
+                        form = {"kind": kind, "provider": provider.key, "model": model.key, "inputs": inputs}
+                        for images in range(3):
+                            shown = generate_module.defaults_of(kind) | form
+                            context = generate_module.model_fields_context(app, shown, images, service)
+                            if images > context["max_references"]:
+                                break
+                            extra = {key: value for key, value in (preset | {"inputs": inputs}).items()
+                                     if key not in shown or key in single}
+                            references = [f"References/{number}.png" for number in range(images)]
+                            sent, priced = (generate_module.estimate_payloads(app, "Film", values, references, service)
+                                            for values in (shown, shown | extra))
+                            assert priced == sent, (model.key, service, channel, inputs, images)
+                            seen += 1
+    assert seen > 20

@@ -119,7 +119,7 @@ Ohne Einträge steht je ein Tag „+ Preset anlegen“ und „+ Baustein anlegen
   Ist kein Preset gewählt, steht sie immer, wenn sich etwas ändert. Sie verschwindet, sobald danach ein Wert geändert
   wird.
 - „Rückgängig“ stellt Werte, Texte, Dienst, Länge und die vorige Wahl her. Prompt, Referenzen und Rollen bleiben, wie
-  sie sind.
+  sie sind. Schlägt die Anfrage fehl, steht die Meldung mit „Rückgängig“ wieder da.
 - Der gewählte Tag ist gelb gefüllt. Er bleibt nach dem Senden und nach einem Neuladen der Seite gewählt. Ohne Entwurf,
   zum Beispiel in einem neuen Projekt, ist keiner gewählt.
 - „Nochmal mit diesen Einstellungen“ und das Löschen des gewählten Presets heben nur die Wahl auf. Das Formular bleibt;
@@ -193,7 +193,8 @@ Klick auf den gewählten Tag öffnet:
 ### Dienst
 
 - „Wie in den Einstellungen“ (vorgewählt), „Immer reAPI“, „Immer kie.ai“. Es stehen nur Dienste zur Wahl, die das Modell
-  haben. Wird aus einem Preset mit festem Dienst ein neues gespeichert, ist dieser vorgewählt.
+  haben. Wird aus einem Preset mit festem Dienst ein neues gespeichert, ist dieser vorgewählt, nach einer Wahl von Hand
+  der gewählte.
 - Ein Kanal außer dem ersten existiert nur bei reAPI. Dann ist „Immer reAPI“ vorgewählt.
 - „Wie in den Einstellungen“ lässt einen von Hand gewählten Dienst stehen, solange die Modellgruppe dieselbe bleibt.
   Einen Dienst, der vom vorigen Preset oder aus einem früheren Auftrag stammt, ersetzt es durch den zugeordneten.
@@ -295,9 +296,11 @@ Klick auf den gewählten Tag öffnet:
 ## 10. Video
 
 - **Länge:** Zeitangaben im Prompt gehen vor, dann die im Text danach, dann die im Text davor, dann die Länge des
-  Presets. Rollen werden dafür nie gelesen. Fallen die Zeitangaben weg, gilt wieder die Länge des Presets. Eine Länge
-  von Hand bleibt, bis sich die Zeitangaben ändern oder ein Preset gewählt wird. Ein früherer Auftrag und ein Entwurf
-  bringen ihre eigene Länge mit; weicht sie von den Zeitangaben ab, gilt sie als von Hand gewählt.
+  Presets. Rollen werden dafür nie gelesen. Eine kürzere Zeitangabe gilt nach 0,6 Sekunden ohne Eingabe, damit die
+  Länge beim Tippen nicht springt. Fallen die Zeitangaben weg, gilt nach derselben Pause wieder die Länge des Presets,
+  ohne Preset bleibt die Länge. Eine Länge von Hand bleibt, bis sich die Zeitangaben ändern oder ein
+  Preset gewählt wird. Ein früherer Auftrag und ein Entwurf bringen ihre eigene Länge mit; weicht sie von den
+  Zeitangaben ab, gilt sie als von Hand gewählt.
 - **H.265:** Der Dialog entfällt. Kommt die gewählte Auflösung als H.265 und kann der Browser es nicht, steht unter dem
   Prompt „Dieser Browser spielt H.265 nicht ab.“ Das gilt auch, wenn der Wert aus einem Preset, einem Entwurf oder einem
   Auftrag kommt. Die Zeile sperrt nichts. Die Angabe „H.265“ in der Auswahl und die Meldung der Großansicht bleiben.

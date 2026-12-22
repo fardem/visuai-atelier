@@ -6,7 +6,7 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.16.0] - 2026-12-22
 
-Presets set the whole form with one click, snippets put stored text into the prompt, and each reference has a role that is sent to the model. The database changes by itself at the first start; `.env` stays as it is.
+Presets set model, settings and texts with one click, snippets put stored text into the prompt, and each reference has a role that is sent to the model. The database changes by itself at the first start; `.env` stays as it is.
 
 ### Added
 
@@ -30,6 +30,9 @@ Presets set the whole form with one click, snippets put stored text into the pro
 - Large view: for an image moved to another project, Repeat with these settings and Generate again in 1080p led to a page not found. They are no longer offered there.
 - A prompt that starts with a line break lost it after a refusal and after Repeat with these settings.
 - Right after a change of model, the price of the previous model could stand next to a service.
+- If the server did not answer while the Generate page was loading, the draft was overwritten with the default model and its settings.
+- A job sent right after a click on model, service or size could store the price of the values before. Generate now waits for the new values.
+- Text typed while a job was being sent was lost if the server refused the job.
 
 ### Updating from 0.15.2
 

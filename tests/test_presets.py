@@ -145,7 +145,9 @@ def test_texts_are_limited(presets, snippets):
 def test_a_name_stands_once_among_the_entries_seen_together(presets):
     preset(presets, "Style", project="Film")
     error = refused(preset, presets, " STYLE ")
-    assert (error.reason, error.key, error.params) == ("name_taken", "error.entry_name_taken", {"name": "Style"})
+    assert (error.reason, error.key, error.params) == (
+        "name_taken", "error.entry_name_taken_in", {"name": "Style", "project": "Film"})
+    assert refused(presets.create, "image", {"name": "Style", "values": GPT, "project": "Film"}).key == "error.entry_name_taken"
     for project in ("", "Film"):  # for all projects: against every entry of the list
         fields = {"name": "style", "values": GPT, "project": project}
         assert refused(presets.create, "image", fields).reason == "name_taken"

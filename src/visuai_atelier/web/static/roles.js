@@ -4,8 +4,9 @@
   "use strict";
 
   var OPEN_HEIGHT = 70; // pixels, four lines; a longer role scrolls while it is edited
+  var PHONE_HEIGHTS = [44, 90]; // two to four lines of the open field on a phone
   var remembered = {}; // path → the role last sent with this image
-  var typed = {}; // path → a role typed since the last job, also of images no longer in the row
+  var typed = {}; // path → a role typed since the last job, until then also of images taken out of the row
   var cleared = {}; // path → true: the user emptied the field, which makes the next job forget the role
   var sending = null; // the roles of the job being sent
 
@@ -133,6 +134,10 @@
       var area = field(tile);
       var active = document.activeElement === area;
       area.style.height = "";
+      if (active && isPhone()) {
+        row().style.setProperty("--role-height", PHONE_HEIGHTS[0] + "px");
+        row().style.setProperty("--role-height", Math.min(area.scrollHeight + 2, PHONE_HEIGHTS[1]) + "px");
+      }
       if (area.scrollHeight > area.clientHeight && !isPhone()) {
         area.style.height = Math.min(area.scrollHeight, OPEN_HEIGHT) + "px";
       }
@@ -201,6 +206,10 @@
   });
 
   document.addEventListener("keydown", function (event) {
+    if (event.target.id === "roles-on" && event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault(); // Enter in a checkbox would send the surrounding form
+      return;
+    }
     if (!event.target.matches(".ref-tile .role") || event.isComposing) {
       return;
     }
@@ -274,6 +283,13 @@
       if (typed[item.path] === item.role) {
         delete typed[item.path];
         delete cleared[item.path];
+      }
+    });
+    var kept = tiles().map(path);
+    Object.keys(Object.assign({}, typed, cleared)).forEach(function (key) {
+      if (kept.indexOf(key) < 0) {
+        delete typed[key];
+        delete cleared[key];
       }
     });
     sending = null;

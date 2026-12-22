@@ -125,13 +125,32 @@ def test_large_view_without_roles_shows_the_references(web):
 def test_an_image_from_another_project_offers_the_job_but_no_repeat(web):
     settings, db = web.settings, web.app.state.db
     create_project(settings, "Other")
-    job = finished(web)
+    job = finished(web, references=[REFERENCES[0]])
     save_result(settings, db, job["results"][0]["id"], "Images", "F1_v1.png")
     assert f"/projects/Film/generate?from={job['id']}" in details(web.client, "Film", "Images/F1_v1.png")
     move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
     panel = details(web.client, "Other", "Images/F1_v1.png")
     assert "generate?from=" not in panel and f'href="/jobs/{job["id"]}"' in panel
     assert "Processing time" in text_of(panel)
+    assert f'src="/thumbs/Film/{REFERENCES[0]}"' in panel  # Other may have a file of the same name
+
+
+def test_the_large_view_links_no_job_that_is_not_in_the_database(web):
+    job = finished(web)
+    save_result(web.settings, web.app.state.db, job["results"][0]["id"], "Images", "F1_v1.png")
+    with web.app.state.db.connect() as conn:
+        for table in ("results", "job_tasks", "jobs"):
+            conn.execute(f"DELETE FROM {table}")
+    panel = details(web.client, "Film", "Images/F1_v1.png")
+    assert "/jobs/" not in panel and "generate?from=" not in panel and "Prompt" in text_of(panel)
+
+
+def test_the_references_of_a_renamed_project_are_still_shown(web):
+    job = finished(web, references=[REFERENCES[0]])
+    save_result(web.settings, web.app.state.db, job["results"][0]["id"], "Images", "F1_v1.png")
+    web.project.rename(web.project.with_name("Film 2"))
+    panel = details(web.client, "Film 2", "Images/F1_v1.png")
+    assert f'src="/thumbs/Film%202/{REFERENCES[0]}"' in panel
 
 
 def test_a_clip_from_another_project_offers_no_1080p(video):

@@ -146,6 +146,14 @@ def test_save_appends_png_extension(settings, db, project):
     assert dest.name == "F1_v1.png"
 
 
+def test_save_into_a_folder_typed_in_another_letter_case(settings, db, project):
+    (project / "Shots" / "Take 1").mkdir(parents=True)
+    dest = save_result(settings, db, add_result(db, project), "shots/TAKE 1/new", "S01_v1.png")
+    assert dest == project / "Shots" / "Take 1" / "new" / "S01_v1.png"
+    (project / "shots").mkdir()  # only where the disk tells case apart
+    assert save_result(settings, db, add_result(db, project, 2), "shots", "S02_v1.png").parent == project / "shots"
+
+
 def test_save_creates_missing_subfolder(settings, db, project):
     dest = save_result(settings, db, add_result(db, project), "Shots/S01", "S01_v1.png")
     assert dest == project / "Shots" / "S01" / "S01_v1.png"

@@ -179,7 +179,9 @@ class _Store:
             # not in projects: for all projects, or without one; both kinds are listed in every project
             together = row["project"] == project or row["project"] not in projects or project not in projects
             if together and row["id"] != entry_id and row["name"].casefold() == name.casefold():
-                raise EntryError("name_taken", "error.entry_name_taken", name=row["name"])
+                if row["project"] in ("", project):
+                    raise EntryError("name_taken", "error.entry_name_taken", name=row["name"])
+                raise EntryError("name_taken", "error.entry_name_taken_in", name=row["name"], project=row["project"])
 
     def create(self, kind: str, fields: Mapping[str, Any]) -> Any:
         kind = self.checked_kind(kind)

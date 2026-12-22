@@ -8,6 +8,8 @@
   var texts = JSON.parse(document.getElementById("generate-texts").textContent);
   var named = null; // seconds the texts name (prompt_length.js)
   var follows = false; // the length is the one the texts name, and changes with the model's limits
+  var PAUSE_MS = 600; // while "5–12 seconds" is typed, "5–12 se" names no length or a shorter one
+  var pause = null; // runs until such a change counts
 
   function row() {
     return document.getElementById("output-row");
@@ -59,7 +61,7 @@
   }
 
   function followTexts() {
-    if (follows) {
+    if (follows && named !== null) {
       setLength(allowed(named, Math.ceil));
     }
     var max = allowed(Infinity, Math.floor);
@@ -69,8 +71,48 @@
   }
 
   function follow() {
+    stopPause();
     readTexts();
     follows = named !== null && byHand().value !== "1";
+  }
+
+  function stopPause() {
+    clearTimeout(pause);
+    pause = null;
+  }
+
+  function presetLength() {
+    var preset = window.atelierCard.chosen;
+    if (named === null && preset && preset.values && preset.values.duration) {
+      setLength(preset.values.duration);
+      fitLength();
+    }
+  }
+
+  // True when action() has changed the length; the price is then asked for by a change event.
+  function changes(action) {
+    var field = document.getElementById("duration");
+    var before = field.value;
+    action();
+    return field.value !== before;
+  }
+
+  function askPrice() {
+    document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Other times in the texts end a length by hand; without any the length of the chosen preset counts again.
+  function takeTexts() {
+    byHand().value = "";
+    follow();
+    presetLength();
+    followTexts();
+  }
+
+  function endPause() {
+    if (pause !== null && changes(takeTexts)) {
+      askPrice();
+    }
   }
 
   function applyRules(restoring) {
@@ -104,38 +146,48 @@
       document.getElementById(id === "duration" ? "duration-range" : "duration").value = event.target.value;
       byHand().value = "1";
       follows = false;
+      stopPause();
     }
   });
 
-  // Other times in the texts end a length by hand; without any the length of the chosen preset counts again.
   document.addEventListener("card:changed", function (event) {
-    if (!event.detail.user || (event.detail.what !== "prompt" && event.detail.what !== "texts") || !readTexts()) {
+    if (!event.detail.user || (event.detail.what !== "prompt" && event.detail.what !== "texts")) {
       return;
     }
-    var field = document.getElementById("duration");
-    var before = field.value;
-    var preset = window.atelierCard.chosen;
-    byHand().value = "";
-    follow();
-    if (named === null && preset && preset.duration) {
-      setLength(preset.duration);
-      fitLength();
+    var before = named;
+    var waits = pause !== null;
+    if (readTexts()) {
+      waits = before !== null && (named === null || named < before);
+      if (!waits && changes(takeTexts)) {
+        askPrice();
+      }
     }
-    followTexts();
-    if (field.value !== before) {
-      field.dispatchEvent(new Event("change", { bubbles: true })); // the price is asked for again
+    if (waits) {
+      clearTimeout(pause);
+      pause = setTimeout(endPause, PAUSE_MS);
+    }
+  });
+
+  window.addEventListener("pagehide", function () {
+    if (pause !== null) {
+      endPause();
+      window.atelierCard.save();
     }
   });
 
   window.clipLength = {
     follow: follow,
+    // After a script has changed the texts; true when the length is another one now.
+    update: function () {
+      return readTexts() && changes(takeTexts);
+    },
     // A draft is put back: its length is compared with the texts once its values are there.
     restart: function () {
       follows = false;
     },
     // The length while it follows the texts, else null.
     fromText: function () {
-      return follows ? Number(document.getElementById("duration").value) : null;
+      return follows || pause !== null ? Number(document.getElementById("duration").value) : null;
     },
   };
 
@@ -181,6 +233,7 @@
       return;
     }
     event.preventDefault();
+    endPause();
     var dialog = document.getElementById("send-dialog");
     dialog.querySelector(".send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"), tierValue(),
       document.getElementById("duration").value + " s"].join(" · ");

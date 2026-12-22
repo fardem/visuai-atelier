@@ -45,7 +45,7 @@ The screenshot at the top shows this page.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
-Prompt, references, roles, chip values, the chosen preset and the Library folder are kept per project in this browser, the width of the card for all projects.
+Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are kept per project in this browser, the width of the card for all projects.
 
 Each image leaves three files in the project:
 
@@ -59,7 +59,7 @@ They stand as tags above the Library; below 1100 px window width, the presets st
 
 - A preset holds the model, the channel, the settings, ratio, size and number of images, for clips inputs, resolution and length, and a text before and after the prompt. Images and clips have separate presets.
 - A click sets all values of the preset. Prompt, references and roles stay. If this replaces values you set yourself, the message offers Undo.
-- The chosen preset is yellow. If a value differs, its border is dashed and the chip is yellow. A click on the chosen preset opens Update preset, Save as new preset, Reset and Edit.
+- The chosen preset is yellow. If a value differs, its border is dashed and the chip is yellow. A click on the chosen preset opens Edit and, if a value differs, Update preset, Save as new preset and Reset.
 - The texts before and after the prompt stand above and below it. A click opens one for this job; Leave out takes it out of the job. The preset stays as it is.
 - Service of a preset: As in Settings, Always reAPI or Always kie.ai. If the fixed service has no key or is switched off, the other one is used and the message names both.
 - A snippet is put in at the caret. It is yellow while its text stands in the prompt; another click takes it out. `+` takes the marked text of the prompt.
@@ -518,7 +518,7 @@ Going back to an older version: if the database has not changed since then, step
 
 ### Upgrading from 0.8
 
-At the first start the database is migrated from version 3 to 8. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
+At the first start the database is migrated from version 3 to 9. Migrations only go forward: going back to 0.8.0 needs the copies from step 1.
 
 1. Stop the app. Note the commit that `git rev-parse` prints: 0.8.0 has no tag. Copy the data folder (`HOST_DATA_DIR`, here `./data`; as root, leave out `sudo`) and `.env`: step 4 removes the reAPI key from `.env`, and 0.8.0 reads the key only from there.
 
