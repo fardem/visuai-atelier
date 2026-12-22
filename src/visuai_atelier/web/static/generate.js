@@ -395,6 +395,10 @@
     showNote("reference-meaning", text);
   }
 
+  function chosenAs(inputs) {
+    return inputs ? { frames: inputs === "frames", paths: tilePaths().join("\n") } : null; // clips only
+  }
+
   document.addEventListener("change", function (event) {
     if (event.target.name === "inputs") {
       meaning = null; // chosen by the user
@@ -403,9 +407,9 @@
 
   // The field and not the row: a click on another model can end the request that would bring the row of the input.
   document.addEventListener("htmx:beforeSwap", function (event) {
-    var inputs = form() && form().elements.inputs; // clips only
+    var inputs = form() && form().elements.inputs;
     if (event.detail.target.id === "model-row" && inputs && !meaning && maximum()) {
-      meaning = { frames: inputs.value === "frames", paths: tilePaths().join("\n") };
+      meaning = chosenAs(inputs.value);
     }
   });
 
@@ -1142,6 +1146,7 @@
       locked = false;
       lockRows();
       verifyTiles();
+      meaning = chosenAs(fields.inputs);
       refresh(!loaded); // rows from the server load their price themselves
       if (stored && byUser(currentDraft()) === shown) {
         window.cardDrafts.settled();
@@ -1421,13 +1426,10 @@
       var next = old || currentDraft();
       next.references = [start];
       next.fields = Object.assign({}, next.fields, { inputs: "frames" });
-      applyDraft(next).then(function () {
-        meaning = { frames: true, paths: tilePaths().join("\n") }; // the service may take only references
-        showMeaning();
-        applyAddress();
-      });
+      applyDraft(next).then(applyAddress);
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
+      meaning = chosenAs(form().getAttribute("data-inputs"));
       refresh(false);
       saveNow();
       toast(texts.fromJob, old ? { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {

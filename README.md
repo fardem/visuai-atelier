@@ -73,7 +73,7 @@ They stand as tags above the Library, in one row while everything fits and other
 ![Generate page for video](docs/screenshots/generate-video.webp)
 
 - The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone, if the model can do that.
-- Models that take reference images have the chip Frames / References. A job takes one of the two. If a change of model or service turns frames into references or the other way round, a line below the images says so.
+- Models that take reference images have the chip Frames / References. A job takes one of the two. If another model or service turns frames into references or the other way round, a line below the images says so.
 - Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
 - Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change. Without times in the prompt, those in the text after it count, then those in the text before it, then the length of the preset.
 - Start and end frames have no roles.
@@ -752,7 +752,7 @@ kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro, FLUX 3 Image and 
 | Grok Imagine Video 1.5 | kie.ai | 480p, 720p, 1080p | 1–15 s | start, end | 1 | on/off |
 
 - Vidu Q4, and Grok on reAPI, need an image: a start frame or, for Vidu, references. The others also make a clip from the prompt alone.
-- Grok on kie.ai: with start and end frame from 3 s on. 1080p only without an image or with a start frame alone.
+- Grok on kie.ai: with an end frame from 3 s on and not in 1080p.
 - Veo 3.1 Quality is untested: another service switched it off on 2026-12-12, reAPI still lists it. The Veo 3.1 models on reAPI deliver without sound, according to its documentation.
 
 - PixVerse V6 on reAPI makes a clip with start and end frame only in 5 or 8 s.

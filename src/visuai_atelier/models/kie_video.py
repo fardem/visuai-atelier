@@ -163,7 +163,7 @@ class KieGrokImagineVideo15Adapter(_KieVideo):
     models = {"": "grok-imagine-video-1-5-preview"}
     caps = VideoCapabilities(resolutions=("480p", "720p", "1080p"), lengths=Lengths(1, 15), max_prompt_chars=4_096,
                              aspects=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), max_references=1,
-                             mention="@image{n}", aspect_with_references=False, one_frame_resolutions=("1080p",),
+                             mention="@image{n}", aspect_with_references=False, no_end_frame=("1080p",),
                              pair_lengths=Lengths(3, 15))  # in 1 s the clip does not reach the end frame
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:

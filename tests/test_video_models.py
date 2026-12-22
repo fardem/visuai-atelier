@@ -178,9 +178,7 @@ def test_where_the_ratio_applies(service, family, inputs, images, applies):
     ("kie", "vidu-q4", {}, "error.start_frame_needed"),
     ("kie", "vidu-q4", {"inputs": REFERENCES}, "error.reference_needed"),
     ("reapi", "grok-imagine-video-1.5", {}, "error.start_frame_needed"),
-    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.one_frame_resolution"),
-    ("kie", "grok-imagine-video-1.5", {"images": [A], "inputs": REFERENCES, "resolution": "1080p"},
-     "error.one_frame_resolution"),
+    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.end_frame_resolution"),
     ("kie", "grok-imagine-video-1.5", {"images": [A, B], "duration": 2}, "error.length"),
     ("kie", "muse-video-2", {"images": [A]}, "error.video_images"),
 ])
@@ -190,9 +188,9 @@ def test_limits_that_depend_on_the_images(service, family, changes, key):
     assert error.value.key == key
 
 
-def test_grok_takes_1080p_without_an_image_and_with_one_frame():
-    for images in ([], [A]):
-        assert payload("kie", "grok-imagine-video-1.5", images=images, resolution="1080p")["input"]["resolution"] == "1080p"
+@pytest.mark.parametrize("changes", [{}, {"images": [A]}, {"images": [A], "inputs": REFERENCES}])
+def test_grok_takes_1080p_without_an_end_frame(changes):
+    assert payload("kie", "grok-imagine-video-1.5", resolution="1080p", **changes)["input"]["resolution"] == "1080p"
 
 
 @pytest.mark.parametrize("wanted,images,level", [
@@ -222,4 +220,4 @@ def test_offers_resolution():
     grok = job | {"family": "grok-imagine-video-1.5", "options": {"inputs": FRAMES}, "references": ["a.png"]}
     assert offers_resolution(grok, "1080p")
     assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p")
-    assert not offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p")
+    assert offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p")

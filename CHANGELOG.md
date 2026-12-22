@@ -13,7 +13,7 @@ One card in Settings for all services, four new models, and shorter rows on Gene
 - Video models: Muse Video 2 and Vidu Q4 on reAPI and kie.ai, Grok Imagine Video 1.5 on both. Image model: Muse Image 2 on reAPI. Lengths, resolutions and limits stand in the README under Video models.
 - Four model groups: Muse Image and Muse Video start at reAPI, Vidu and Grok Video at kie.ai, where they cost less. If that service has no key, another one is used. Existing assignments stay.
 - Models that need an image: without one, a line says so and Generate stays blocked. The price is shown all the same.
-- If a change of model or service turns start and end frame into references, or the other way round, a line below the images says so.
+- If another model or service turns start and end frame into references, or the other way round, a line below the images says so.
 - The daily check compares the kie.ai prices of the new models, too.
 
 ### Changed

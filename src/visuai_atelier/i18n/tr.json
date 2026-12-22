@@ -514,7 +514,7 @@
   "error.video_images": "Bu model burada en fazla {max} görsel alır.",
   "error.start_frame_needed": "Bu model bir başlangıç karesi gerektirir.",
   "error.reference_needed": "Bu model en az bir referans gerektirir.",
-  "error.one_frame_resolution": "Bu modelde {resolution} yalnızca görselsiz veya tek bir başlangıç karesiyle mümkündür.",
+  "error.end_frame_resolution": "Bu modelde {resolution} bitiş karesiyle mümkün değildir.",
   "files.no_image_selected": "Klipler referans olamaz. En az bir görsel seçin.",
   "generate.start": "Baş",
   "generate.end": "Son",

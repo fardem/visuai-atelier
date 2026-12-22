@@ -311,6 +311,7 @@ def generate_page(
     missing_from_job: list[str] | None = None,
     missing_roles: bool = False,
     end_frame: str = "",
+    job_inputs: str = "",
     mode: str = "",
 ) -> HTMLResponse:
     project = project_or_404(request, name)
@@ -344,6 +345,7 @@ def generate_page(
         missing_from_job=missing_from_job or [],
         missing_roles=missing_roles,
         end_frame=end_frame,
+        job_inputs=job_inputs,
         entry_data=page_entries(request, name, fields["kind"]),
         draft_data={"user": request.state.user.id, "stored": draft and draft.as_json()},
     )
@@ -395,7 +397,8 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
     if tier:
         form.values["tier"] = tier
     return generate_page(request, name, form=form, from_job=from_job, missing_from_job=list(missing),
-                         missing_roles=takes_roles(job) and any(missing.values()), end_frame=end_frame)
+                         missing_roles=takes_roles(job) and any(missing.values()), end_frame=end_frame,
+                         job_inputs=form.values.get("inputs", ""))
 
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)

@@ -160,14 +160,14 @@ def test_the_ratio_is_offered_only_where_it_can_apply(both):  # noqa: F811
     assert checked(page, "tier") == "480p" and rules_of(page)["aspect"] == [False, False]
 
 
-def test_a_resolution_for_one_start_frame_only(both):  # noqa: F811
+def test_a_resolution_that_an_end_frame_rules_out(both):  # noqa: F811
     def level(**query) -> tuple[str, bool]:
         page = both.client.get("/projects/Film/model-fields", params=GROK | {"tier": "1080p"} | query).text
-        assert "1080p is only possible without an image or with a single start frame" in page
+        assert "1080p is not possible with an end frame" in page
         return checked(page, "tier"), bool(re.search(r'name="tier" value="1080p"[^>]* disabled', page))
 
-    assert level() == level(images="1") == ("1080p", False)
-    assert level(images="2") == level(images="1", inputs="references") == ("720p", True)
+    assert level() == level(images="1") == level(images="1", inputs="references") == ("1080p", False)
+    assert level(images="2") == ("720p", True)
     page = both.client.get("/projects/Film/model-fields", params=GROK).text
     assert rules_of(page)["blocked"] == [[], [], ["1080p"]]
 

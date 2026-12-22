@@ -720,7 +720,7 @@ Testaufträge vom 22.12.2026 zu Muse, Vidu und Grok, zusammen 2,68 $. Die Berech
 
 - Vidu Q4 kommt in 2K und 4K als H.265 (Main 10, `hvc1`), in 1080p als H.264.
 - Die Clips von Grok tragen das Titelbild als zweite Videospur (MJPEG).
-- Grok bei kie.ai: `image_urls` ist entgegen der Doku kein Pflichtfeld und wirkt als Referenz, nicht als Startframe. Das Seitenverhältnis gilt nur ohne Bild. 1080p lehnt der Dienst mit Start- und Endframe ab (Fehler 400, 0 Credits). In 1 s wird das Endframe nicht erreicht, in 3 s schon.
+- Grok bei kie.ai: `image_urls` ist entgegen der Doku kein Pflichtfeld und wirkt als Referenz, nicht als Startframe. Das Seitenverhältnis gilt nur ohne Bild. 1080p geht mit einem Bild, mit Start- und Endframe lehnt der Dienst es ab (Fehler 400, 0 Credits). In 1 s wird das Endframe nicht erreicht, in 3 s schon.
 - Grok `official` bei reAPI: Die Form folgt dem Startframe, was `aspect_ratio` auch sagt; `audio: false` bleibt ohne Wirkung.
 - Vidu Q4 bei reAPI: Ein einzelnes Bild in `image_urls` gilt als Startframe. Als Referenz braucht es in `image_with_roles` die Rolle `reference_image`.
 - Ohne Testauftrag: Startframe von Vidu Q4 bei reAPI, Startframe allein und nur Text bei Muse Video 2, Grok in 720p.

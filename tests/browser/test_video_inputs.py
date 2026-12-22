@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from visuai_atelier.service_choice import save_choice
+from visuai_atelier.service_choice import save_choice, set_active
 
 from .conftest import open_with_draft
 from .test_clip_length import choose, open_video, price
@@ -116,6 +116,25 @@ def test_a_start_frame_for_a_service_without_frames_says_what_it_becomes(page, s
     expect(page.locator(MEANING)).to_be_hidden()
 
 
+def test_a_job_and_a_draft_that_open_at_another_service_say_what_the_images_become(page, studio):
+    open_model(page, MUSE, "a", "b")
+    submit(page).click()
+    page.locator("#send-dialog button[type=submit]").click()
+    expect(page.locator(".toast")).to_contain_text("Job started at reAPI")
+    with studio.app.state.db.connect() as conn:
+        job = conn.execute("SELECT id FROM jobs").fetchone()["id"]
+    page.goto(f"/projects/Film/generate?from={job}")
+    expect(page.locator(".toast")).to_be_visible()
+    expect(page.locator(MEANING)).to_be_hidden()
+    save_choice(studio.app.state.db, {"muse-video": "kie"})
+    set_active(studio.app.state.db, "reapi", False)
+    page.goto("/projects/Film/generate?mode=video")
+    expect(page.locator(MEANING)).to_have_text("The images now count as references.")
+    page.goto(f"/projects/Film/generate?from={job}")
+    expect(page.locator(".service-chip .chip-value")).to_have_text("kie.ai")
+    expect(page.locator(MEANING)).to_have_text("The images now count as references.")
+
+
 def test_both_notes_stand_when_too_many_references_become_frames(page):
     open_model(page, MUSE | {"inputs": "references"}, "a", "b", "c")
     choose(page, "#model-chip", "Kuaishou")
@@ -144,7 +163,7 @@ def last_priced(studio) -> tuple[str, int]:
     return sent["resolution"], sent["duration"]
 
 
-def test_a_resolution_for_one_start_frame_gives_way(page, studio):
+def test_a_resolution_gives_way_to_an_end_frame(page, studio):
     open_model(page, GROK, "a")
     tier = page.locator("[data-chip=tier] .chip-value")
     expect(tier).to_have_text("1080p")
@@ -156,7 +175,7 @@ def test_a_resolution_for_one_start_frame_gives_way(page, studio):
     expect(price(page)).to_be_visible()
     assert last_priced(studio) == ("720p", 3)
     page.locator("[data-chip=tier] > .chip-button").click()
-    expect(page.locator("#tier-panel .chip-note")).to_contain_text("1080p is only possible without an image")
+    expect(page.locator("#tier-panel .chip-note")).to_contain_text("1080p is not possible with an end frame.")
     blocked = page.locator("#tier-panel label", has_text="1080p")
     blocked.hover()
     page.wait_for_timeout(300)  # the transition of the hover colour

@@ -514,7 +514,7 @@
   "error.video_images": "Dieses Modell nimmt hier höchstens {max} Bilder.",
   "error.start_frame_needed": "Dieses Modell braucht einen Startframe.",
   "error.reference_needed": "Dieses Modell braucht mindestens eine Referenz.",
-  "error.one_frame_resolution": "{resolution} gibt es bei diesem Modell nur ohne Bild oder mit einem einzelnen Startframe.",
+  "error.end_frame_resolution": "{resolution} gibt es bei diesem Modell nicht mit Endframe.",
   "files.no_image_selected": "Clips können keine Referenz sein. Wähle mindestens ein Bild aus.",
   "generate.start": "Start",
   "generate.end": "Ende",

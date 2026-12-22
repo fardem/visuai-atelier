@@ -20,7 +20,7 @@
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
 {# autocomplete: after Back the browser would put its old values over the draft, also those of hidden fields #}
-<form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
+<form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}" data-inputs="{{ job_inputs }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
       hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-sync="this:drop" hx-disinherit="*">
   <input type="hidden" name="client_token" value="{{ client_token }}">

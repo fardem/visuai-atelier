@@ -71,7 +71,7 @@ class VideoCapabilities:
     reference_lengths: Lengths | None = None
     aspect_with_frame: bool = False  # the ratio also applies with a start frame
     aspect_with_references: bool = True  # False: the clip has the shape of the reference
-    one_frame_resolutions: tuple[str, ...] = ()  # only without an image or with a single start frame
+    no_end_frame: tuple[str, ...] = ()  # resolutions that are not possible with an end frame
     max_count: int = 1
 
     @property
@@ -100,9 +100,9 @@ class VideoCapabilities:
         return self.aspect_applies(inputs, 0) or self.aspect_applies(inputs, 1)
 
     def resolutions_for(self, inputs: str, images: int) -> tuple[str, ...]:
-        if images <= (1 if inputs == FRAMES else 0):
+        if inputs == REFERENCES or images < 2:
             return self.resolutions
-        return tuple(level for level in self.resolutions if level not in self.one_frame_resolutions)
+        return tuple(level for level in self.resolutions if level not in self.no_end_frame)
 
     def closest_resolution(self, wanted: str, inputs: str, images: int) -> str:
         """`wanted`, else the next lower one that the images allow; the lowest for one that the model does not have."""
@@ -132,7 +132,7 @@ def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
         raise UserError(f"unknown resolution: {spec.resolution}", "error.size")
     if spec.resolution not in caps.resolutions_for(spec.inputs, images):
         raise UserError(f"{spec.resolution} is not possible with {images} images as {spec.inputs}",
-                        "error.one_frame_resolution", resolution=spec.resolution)
+                        "error.end_frame_resolution", resolution=spec.resolution)
     lengths = caps.lengths_for(spec.inputs, images)
     if spec.duration not in lengths:
         raise UserError(f"length not possible: {spec.duration} s", "error.length", first=lengths.first,
