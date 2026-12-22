@@ -31,7 +31,7 @@ The screenshot at the top shows this page.
 - Model row: provider · model · channel, the service, the settings of the model, and `i` for its limits. See [Models](#models).
 - Service: reAPI or kie.ai, with the price at each. The preselection comes from the chosen preset or from [Settings](#settings); a change applies to the model group until the page is reloaded.
 - The prompt grows up to 12 lines. ✕ in the prompt is Clear prompt and references.
-- The mark on each reference is the name under which the model knows it: `Image 1` for most models, `@Image 1`, `@Image1`, `@image_1`, `Image1` or `<Picture 1>` for some. Use the same name in the prompt:
+- The mark on each reference is the name under which the model knows it: `Image 1` for most models, `@Image 1`, `@Image1`, `@image1`, `@image_1`, `Image1`, `reference image 1` or `<Picture 1>` for some. Use the same name in the prompt:
 
   > Put the red bag from Image 2 into the scene from Image 1. Keep the lighting of Image 1.
 
@@ -43,6 +43,7 @@ The screenshot at the top shows this page.
 - The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai from a price list in the app (`kie/prices.py`), in which the daily check on the [Settings](#settings) page replaces changed prices. "Price unknown" means there is no estimate for the job.
 - If reAPI no longer offers the chosen model or has changed its fields, a line below the model says so. The job can still be sent. The line about changed fields goes away with Mark as read in Settings.
 - Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The message after sending and the line Last job name the service.
+- Some video models need an image. Without one, a line says so and Generate stays blocked.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
@@ -56,13 +57,13 @@ Each image leaves three files in the project:
 
 ### Presets and snippets
 
-They stand as tags above the Library; below 1100 px window width, the presets stand next to Image | Video and the snippets below the prompt. The pencil or All opens the list, where entries are edited and sorted; from 12 entries on it has a filter. `+` creates a new entry.
+They stand as tags above the Library, in one row while everything fits and otherwise in one row each; below 1100 px window width, the presets stand next to Image | Video and the snippets below the prompt. The pencil or All opens the list, where entries are edited and sorted; from 12 entries on it has a filter. `+` creates a new entry.
 
 - A preset holds the model, the channel, the settings, ratio, size and number of images, for clips inputs, resolution and length, and a text before and after the prompt. Images and clips have separate presets.
 - A click sets all values of the preset. Prompt, references and roles stay. If this replaces values you set yourself, the message offers Undo.
 - The chosen preset is yellow. If a value differs, its border is dashed and the chip is yellow. A click on the chosen preset opens Edit and, if a value differs, Update preset, Save as new preset and Reset.
 - The texts before and after the prompt stand above and below it. A click opens one for this job; Leave out takes it out of the job. The preset stays as it is.
-- Service of a preset: As in Settings, Always reAPI or Always kie.ai. If the fixed service has no key or is switched off, the other one is used and the message names both.
+- Service of a preset: As in Settings, Always reAPI or Always kie.ai. If the fixed service has no key or is switched off, another one is used and the message names both.
 - A snippet is put in at the caret. It is yellow while its text stands in the prompt; another click takes it out. `+` takes the marked text of the prompt.
 - Both apply to all projects or to the current one. Drag a tag or a line of the list to change the order; in the list also Alt+↑ and Alt+↓.
 - If a project is gone, its entries stay in the list, marked "without a project". Edit assigns them again.
@@ -71,12 +72,12 @@ They stand as tags above the Library; below 1100 px window width, the presets st
 
 ![Generate page for video](docs/screenshots/generate-video.webp)
 
-- The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone.
-- Models that take reference images have the chip Frames / References. A job takes one of the two.
+- The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone, if the model can do that.
+- Models that take both frames and references have the chip Frames / References. A job takes one of the two. Muse Video 2 on kie.ai takes references only. If another model or service turns frames into references or the other way round, a line below the images says so.
 - Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
 - Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change. Without times in the prompt, those in the text after it count, then those in the text before it, then the length of the preset.
 - Start and end frames have no roles.
-- With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 keeps the chip.
+- With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 keeps the chip. Grok also follows a reference.
 - Generate asks first and shows model, resolution, length and price. One job makes one clip.
 - Some resolutions come as H.265 and are marked so. If the browser does not play H.265, a line below the prompt says so. The preview image is always shown.
 - A clip leaves two files: `Inbox/<job>_<n>.mp4` as the service delivered it, and `_meta/<job>_<n>.json`. There is no copy in `_original/`.
@@ -104,9 +105,9 @@ The Large view opens from every image tile: ⤢ (Show large) on a Library image,
 The details show the service, the processing time and the cost of a generated image or clip. A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
 
 - `<` and `>` (keys `,` and `.`) step one frame.
-- Save this frame and Save last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
-- Frames can be saved from clips of 1080p and more. Below that, Generate again in 1080p opens Generate with the settings of the clip.
-- If the browser cannot play a clip, a message says so. Save last frame and Download work all the same.
+- Save: This frame and Last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
+- Frames can be saved from clips whose short edge has at least 1080 pixels, in 21:9 also from slightly flatter ones. For a clip ordered below 1080p, Generate again in 1080p opens Generate with its settings, if the model offers 1080p.
+- If the browser cannot play a clip, a message says so. Last frame and Download work all the same.
 
 The actions depend on the page:
 
@@ -166,7 +167,7 @@ The app does not delete or rename folders; use SMB for that.
 - A job page shows the status (updated every 2 seconds), the service, the processing time, the prompt with Copy, the texts before and after it, the settings, the references with their roles and the results with Download. Copy text sent appears if the text sent differs from the prompt. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
 - Processing time runs from sending until the results are stored on the server, or until the job ends with an error. After Check again it runs until that fetch.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
-- Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to the other one: check the task list at the service first.
+- Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to another one: check the task list at the service first.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
 - Results are fetched only from public `https://` addresses, also after a redirect. If a service names another address, the job fails and shows its host.
 - After a restart, jobs with a task ID are polled again. Jobs without one are marked failed or unknown and never sent again.
@@ -207,9 +208,11 @@ Limits:
 
 The page has three groups: Connection and account, Folders, Public links and server.
 
-- reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Balance shows the credits and dollars left. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+- Services: one line per service with the number of its model groups, Active, the balance in credits and dollars, and the state of its key.
+  - Active off hides the service on Generate; running jobs are still fetched. Without a key it cannot be switched on. The first key switches it on.
+  - A click on the key opens the setup. New key empty keeps the current key. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
+  - Below stand the model groups. Each belongs to one service; a click moves it there and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, another one is preselected. A group that a service does not have is not listed there.
 - Daily check: the first page opened on a day starts it in the background. The app compares the models of reAPI and the fields they accept with what the first check saw, and its own prices for kie.ai with the public price list. It creates no job and costs nothing. A changed price is taken over and counts for the next estimate. Only reported are: the prices of GPT Image 2.6, which kie.ai lists per token, a price that is more than three times the one in use or less than a third of it, and a row without a clear price. New models and changed fields need an update of the app. After an error the next page an hour later tries again. New findings put a yellow dot on Settings (on the phone also on More) until Mark as read. New models at kie.ai are not reported.
-- Service per model group: each of the 14 model groups belongs to reAPI or kie.ai. A click moves it to the other service and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Message when a job ends: Switch on asks the browser for permission and shows a test message. It applies to this browser only; see [Message when a job ends](#message-when-a-job-ends).
@@ -321,7 +324,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.17.0
+    image: fardem/visuai-atelier:0.18.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -422,7 +425,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.17.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.18.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -451,9 +454,9 @@ services:
 
 ### Keys of the services
 
-Open Settings and enter the key in the card of the service: reAPI from <https://reapi.ai/settings/apikeys>, kie.ai from <https://kie.ai/api-key>. One of the two is enough. Without a key the app runs, but generating, prices and the balance are off. The addresses only change if a service moves them.
+Open Settings, click Set up at the service and enter its key: reAPI from <https://reapi.ai/settings/apikeys>, kie.ai from <https://kie.ai/api-key>. One of the two is enough. Without a key the app runs, but generating, prices and the balance are off. The addresses only change if a service moves them.
 
-`REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` from an older `.env` fill only entries the app does not have yet. Delete them from `.env` afterwards; the reAPI card lists any that remain.
+`REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` from an older `.env` fill only entries the app does not have yet. Delete them from `.env` afterwards; the card Services lists any that remain.
 
 ### Security: who can reach the app
 
@@ -514,7 +517,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.17.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.18.0`.
 2. Download the image and restart:
 
    ```bash
@@ -561,20 +564,20 @@ At the first start the database is migrated from version 3 to 10. Migrations onl
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.17.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.18.0`, then:
 
    ```bash
    docker compose up -d
    ```
 
 3. Create the first user with the setup code from the log: see [First user and forgotten password](#first-user-and-forgotten-password). Authelia stays in front; the app's own sign-in follows. The Authelia rule for `/webtemp/` stays as it is.
-4. At the start in step 2 the app takes `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` over from `.env` ([Keys of the services](#keys-of-the-services)). Open Settings → reAPI and click Test connection; it shows the credit balance. Delete the three lines from `.env`, then restart:
+4. At the start in step 2 the app takes `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` over from `.env` ([Keys of the services](#keys-of-the-services)). Open Settings; under Services, reAPI shows the balance. Delete the three lines from `.env`, then restart:
 
    ```bash
    docker compose up -d
    ```
 
-   The reAPI card then lists no values from `.env`.
+   The card Services then lists no values from `.env`.
 
 5. Check the version, then run the [First test](#first-test):
 
@@ -582,7 +585,7 @@ At the first start the database is migrated from version 3 to 10. Migrations onl
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.17.0"`.
+   The answer contains `"version":"0.18.0"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -606,13 +609,13 @@ test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.17.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.18.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.17.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.18.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -624,7 +627,7 @@ docker compose up -d --build
 
 ## Check the connection
 
-Test connection in the reAPI and kie.ai cards on the Settings page shows the balance and costs nothing.
+Settings → Services → the key of a service → Test connection shows the balance and costs nothing.
 
 For reAPI, the same check runs on the command line with the key and addresses from the database:
 
@@ -671,6 +674,7 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 | Kuaishou | Kling Image 4 | standard | none | 10 | 21,000 | 9 |
 | Black Forest Labs | FLUX 3 Image | standard | none | 10 | 20,000 | 10 |
 | Black Forest Labs | FLUX.2 Pro | standard | none | 8 | 20,000 | 10 |
+| Meta | Muse Image 2 | standard | none | 10 | 32,000 | 10 |
 
 - Channels: on GPT Image and Nano Banana, standard is a flat price per image; adobe is priced by quality level, official is billed by tokens. MiniMax is billed by tokens although its channel is named standard. Official at a high quality can cost much more; check the price before sending.
 - Qwen Image 3.0, 3.0 Pro and Kling Image 4 charge 3 credits per reference.
@@ -678,27 +682,29 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 - On a model change, settings the new model also has keep their value; the others take its defaults. If more references are chosen than the new model takes, or the prompt is too long, a note says so and Generate stays blocked. Nothing is removed or shortened automatically.
 - Z-Image and Z-Image Pro take no reference images. The Library shows "This model takes no reference images." and adds no image to the row.
 - The size goes to the model in one of three forms. The Atelier then scales the result to cover the target size and crops the centre.
-  - Pixel size: GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash, both MiniMax models, Qwen Image 3.0 and 3.0 Pro, both Wan 2.7 models and Z-Image Pro. For GPT Image the Atelier rounds both edges up to a multiple of 16 (1920×1088).
-  - Aspect ratio and level: GPT Image 2, Nano Banana 3 and 2.1 (1k, 2k, 4k), Seedream 5.0 Lite (2K, 3K, 4K), Qwen Image 2.1 (1K, 2K) and Kling Image 4 (2k, 4k).
+  - Pixel size: GPT Image 2.6 and 2.5, Seedream 5.5, 5.0 Pro and 5.0 Flash, both MiniMax models, Qwen Image 3.0 and 3.0 Pro, both Wan 2.7 models, Z-Image Pro, FLUX.2 Pro and Muse Image 2. For GPT Image, FLUX and Muse the Atelier rounds both edges up to a multiple of 16 (1920×1088).
+  - Aspect ratio and level: GPT Image 2, Nano Banana 3 and 2.1 (1k, 2k, 4k), Seedream 5.0 Lite (2K, 3K, 4K), Qwen Image 2.1 (1K, 2K), Kling Image 4 (2k, 4k) and FLUX 3 Image (1k, 1.5k, 2k, 4k).
   - Aspect ratio only: Nano Banana 2 Lite, Qwen Image 2 and Z-Image. Z-Image gets 21:9 as 16:9; Qwen Image 2 does too when no reference is chosen.
 - A size larger than the model delivers is marked "upscaled" in the size list. This applies to:
-  - 4K UHD on Seedream 5.0 Pro and Flash (limit about 4.6 megapixels), Qwen Image 3.0, 3.0 Pro and 2.1, both Wan 2.7 models and Z-Image Pro
+  - 4K UHD on Seedream 5.0 Pro and Flash and Muse Image 2 (limit about 4.6 megapixels), Qwen Image 3.0, 3.0 Pro and 2.1, both Wan 2.7 models and Z-Image Pro
+  - 4K UHD and 1:1 in 2K on FLUX.2 Pro (limit 4 megapixels)
   - Nano Banana 2 Lite above about 1 megapixel (it delivers about 1376×768 at 16:9)
   - Qwen Image 2 above 2,073,600 pixels (1920×1080) and Z-Image above 921,600 pixels (1280×720)
 - Wan 2.7 Image Pro delivers 4K UHD at full size when no reference is chosen; the size list marks it "upscaled" all the same.
 - Seedream's smallest size is about 0.9 megapixels: XGA (1024×768) is asked for at 1120×832 and scaled down.
-- GPT Image 2 standard and beta, Nano Banana, Seedream, Qwen Image 2.1 and 2 and both Z-Image models make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
+- GPT Image 2 standard and beta, Nano Banana, Seedream, Qwen Image 2.1 and 2, both Z-Image models, both FLUX models and Muse Image 2 make one image per request; the Atelier sends one request per image, still as one job. The other models make all images of a job in one request.
 - Nano Banana 3 and 2.1 take Thinking: minimal, medium or high.
 - Wan 2.7 Image and Image Pro take Thinking mode: on or off. It acts only without reference images.
 - Seedream 5.0 Lite takes JPEG and PNG references up to 36 megapixels; the Atelier hands WebP and larger images over as PNG that fits.
 - Kling Image 4 takes JPEG and PNG references only; the Atelier hands WebP over as PNG. reAPI requires each side of a Kling reference to be at least 300 px and its aspect ratio to lie between 2:5 and 5:2.
 - Seedream 5.0 Pro charges an image even when its content filter blocks it.
+- Muse Image 2 takes references of together 11 MiB; larger ones are handed over smaller.
 - MiniMax Prompt enhancement on: MiniMax first rewrites a short prompt into a detailed description. Off sends the prompt word for word; MiniMax allows that only without references, so with references the Atelier shows "Price unknown" and sends nothing.
 - Prompt enhancement on Qwen Image 3.0, 3.0 Pro and 2.1 and Z-Image Pro: on lets the model expand the prompt. Off sends the prompt word for word, also with references.
 
 ### Models on kie.ai
 
-kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro and FLUX 3 Image are on reAPI only, FLUX 3 Klein on kie.ai only. There are no channels. Settings, limits and prices differ from reAPI:
+kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro, FLUX 3 Image and Muse Image 2 are on reAPI only, FLUX 3 Klein on kie.ai only. There are no channels. Settings, limits and prices differ from reAPI:
 
 | Model | Settings (default) | References | Prompt characters | Images per job |
 |---|---|---|---|---|
@@ -716,12 +722,12 @@ kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro and FLUX 3 Image a
 | Wan 2.7 Image, Image Pro | Thinking mode (on) | 9 | 5,000 | 4 |
 | Z-Image | none | none | 1,000 | 10 |
 | Kling Image 4 | none | 10 | 20,000 | 9 |
-| FLUX.2 Pro | none | 8 | 20,000 | 10 |
-| FLUX 3 Klein | Prompt enhancement (on) | 10 | 20,000 | 4 |
+| FLUX.2 Pro | none | 8 | 5,000 | 10 |
+| FLUX 3 Klein | Prompt enhancement (on) | 10 | 5,000 | 4 |
 
 - GPT Image 2.6 is billed by Quality and level: one Sunburst image in Full HD at max costs about $0.15, on reAPI's standard channel $0.01. With Quality auto the price is unknown.
 - All models except MiniMax H3 take an aspect ratio and, where the model has one, a level. The Atelier asks for the smallest level that covers the target size. MiniMax H3 takes the exact pixel size.
-- Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.0 Pro and Flash, the Qwen models and both Wan 2.7 models, above about 1 megapixel on Nano Banana 2 Lite and above 1280×720 on Z-Image.
+- Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.0 Pro and Flash, the Qwen models, both Wan 2.7 models and FLUX.2 Pro, above about 1 megapixel on Nano Banana 2 Lite and above 1280×720 on Z-Image.
 - MiniMax H3 allows Prompt enhancement off with references too.
 
 ### Video models
@@ -736,14 +742,23 @@ kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro and FLUX 3 Image a
 | Seedance 2.6 | both | 720p, 1080p, 4K | 4–30 s | start, end | 30 | on/off |
 | Seedance 2.5 | both | 480p, 720p, 1080p, 4K | 4–30 s | start, end | 30 | on/off |
 | Veo 3.1 Lite | kie.ai | 720p, 1080p, 4K | 4, 6, 8 s | start, end | 3 (8 s) | always on |
-| Veo 3.1 Lite | reAPI | 720p, 1080p, 4K | 8 s | none | none | always on |
-| Veo 3.1 Fast | reAPI | 720p, 1080p, 4K | 8 s | start, end | 3 | always on |
-| Veo 3.1 Quality | reAPI | 720p, 1080p, 4K | 8 s | start, end | none | always on |
+| Veo 3.1 Lite | reAPI | 720p, 1080p, 4K | 8 s | none | none | none |
+| Veo 3.1 Fast | reAPI | 720p, 1080p, 4K | 8 s | start, end | 3 | none |
+| Veo 3.1 Quality | reAPI | 720p, 1080p, 4K | 8 s | start, end | none | none |
 | FLUX 3 Video | reAPI | 720p, 1080p | 5–20 s | start, end | none | on/off |
+| Muse Video 2 | reAPI | 720p | 4–30 s | start, end | 20 | always on |
+| Muse Video 2 | kie.ai | 720p | 4–30 s | none | 20 | always on |
+| Vidu Q4 | both | 540p, 720p, 1080p, 2K, 4K | 3–16 s | start | 15 | on/off |
+| Grok Imagine Video 1.5 | reAPI | 480p, 720p | 6–15 s | start | none | always on |
+| Grok Imagine Video 1.5 | kie.ai | 480p, 720p, 1080p | 1–15 s | start, end | 1 | on/off |
+
+- Vidu Q4, and Grok on reAPI, need an image: a start frame or, for Vidu, references. The others also make a clip from the prompt alone.
+- Grok on kie.ai: with an end frame from 3 s on and not in 1080p.
+- Veo 3.1 Quality is untested: another service switched it off on 2026-12-12, reAPI still lists it. The Veo 3.1 models on reAPI deliver without sound, according to its documentation.
 
 - PixVerse V6 on reAPI makes a clip with start and end frame only in 5 or 8 s.
 - Seedance 2.5 on reAPI has three channels: pr (up to 1080p), eco (720p and 1080p) and face (all four).
-- Delivered as H.265: Seedance 2.6 in 1080p and 4K, Seedance 2.5 and HappyWan Prime in 4K.
+- Delivered as H.265: Seedance 2.6 in 1080p and 4K, Vidu Q4 in 2K and 4K, Seedance 2.5 and HappyWan Prime in 4K.
 - FLUX 3 Video delivers 1280×704 at 720p and 16:9.
 
 ## Versioning
@@ -767,15 +782,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.17.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.18.0`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.17.0
+  git tag v0.18.0
   ```
 
   ```bash
-  git push origin v0.17.0
+  git push origin v0.18.0
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.

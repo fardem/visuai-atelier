@@ -19,7 +19,7 @@ from .db import Database
 from .kie.price_check import expected_rows
 from .kie.settings import KEY_PRICES
 from .models import get_adapter, services_with
-from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
+from .models.catalog import all_models
 from .reapi.mcp import McpToolError
 from .services import SERVICES, AccountError, without_key
 
@@ -40,8 +40,7 @@ Answer = tuple[list[Finding], dict[str, Any]]  # with the settings to store
 
 def built_in_ids() -> set[str]:
     """The id at reAPI of every model and channel that this version can send."""
-    models = [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models
-              if "reapi" in services_with(model.family, model.variant)]
+    models = [model for model in all_models() if "reapi" in services_with(model.family, model.variant)]
     return {adapter.model_id(model.variant, channel)
             for model in models for adapter in [get_adapter(model.family)] for channel in adapter.channels}
 
@@ -209,7 +208,8 @@ class ServiceCheck:
             logger.info("service check of %s: %s", service, added)
 
     def view(self, service: str) -> dict[str, Any]:
-        """What _service_check.html shows: the last try, the last result and the findings that nobody marked as read."""
+        """What the settings show: the last try, the last result, the findings that nobody marked as read and, read or
+        not, the models that are gone."""
         result = self._results().get(service, {"tried_at": None, "error": None, "checked_at": None})
         found: dict[str, list[Finding]] = {}
         for kind, *finding in _unread(result):
@@ -238,6 +238,7 @@ class ServiceCheck:
             "taken": prices("taken"),
             "prices": prices("price"),
             "unlisted": [finding[0] for finding in found.get("unlisted", [])],
+            "not_offered": [name for kind, name, *_ in result.get("findings", []) if kind == "gone"],
         }
 
     def warning(self, service: str, model: str) -> str:

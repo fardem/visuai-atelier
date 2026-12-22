@@ -117,7 +117,7 @@ class JobRequest:
     channel: str
     prompt: str  # the text that is sent
     references: list[str]  # project-relative paths, in order; as frames: start, end
-    aspect: str  # empty for a clip that follows its start frame
+    aspect: str  # empty for a clip that has the shape of its image
     tier: str  # for video the resolution
     options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames or references
     count: int = 1
@@ -130,6 +130,16 @@ class JobRequest:
     prompt_after: str = ""
     roles: list[str] = field(default_factory=list)  # one per reference, also empty ones
     send_roles: bool = True
+
+
+def share_of(sizes: Sequence[int], total: int) -> int:
+    """Bytes a file may have so that all fit into `total`; what the small files leave goes to the large ones."""
+    left = total
+    for count, size in zip(range(len(sizes), 0, -1), sorted(sizes), strict=True):
+        if size * count > left:
+            return left // count
+        left -= size
+    return total
 
 
 class JobService:
@@ -257,7 +267,11 @@ class JobService:
             if job["references"]:
                 project = self._project(job["project"])
                 files = [self._reference_file(project, ref) for ref in job["references"]]
-                publication = self.handover.publish(files, job_id=job_id, max_bytes=adapter.max_reference_bytes,
+                together = getattr(adapter, "max_total_reference_bytes", None)
+                max_bytes = adapter.max_reference_bytes
+                if together is not None:
+                    max_bytes = min(max_bytes, share_of([path.stat().st_size for path in files], together))
+                publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
                                                     formats=adapter.reference_formats,
                                                     max_pixels=adapter.max_reference_pixels)
                 self._update(job_id, handover_handle=publication.handle)

@@ -32,7 +32,9 @@
       <textarea id="preset-after" rows="1"></textarea>
       <span class="is-top">{{ t('preset.values') }}</span>
       <div class="entry-values"><p></p><button type="button" data-take>{{ t('preset.take_current') }}</button></div>
-      {{ choices('preset-service', t('generate.service'), [('', t('preset.service_settings')), ('reapi', t('preset.service_always', service='reapi' | service_label)), ('kie', t('preset.service_always', service='kie' | service_label))]) }}
+      {% set service_options = [('', t('preset.service_settings'))] %}
+      {% for service in services.values() %}{% set _ = service_options.append((service.key, t('preset.service_always', service=service.label))) %}{% endfor %}
+      {{ choices('preset-service', t('generate.service'), service_options) }}
       {{ choices('preset-project', t('entry.applies_to'), scopes) }}
     </div>
     {{ dialog_end() }}

@@ -1,0 +1,26 @@
+{% set check = card.check %}
+<div id="notices-{{ card.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if card.env_leftovers %}<p class="notice">{{ t('settings.service.env_leftovers', names=card.env_leftovers | join(', ')) }}</p>{% endif %}
+  {% if check and check.unread %}
+  <div class="notice">
+    <ul>
+      <li>{{ t('settings.check.found', date=check.checked_at[:10], service=card.label) }}</li>
+      {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
+      {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
+      {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
+      {% for model, fields in check.added.items() %}<li>{{ t('settings.check.added', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
+      {% for key, prices in (('settings.check.taken', check.taken), ('settings.check.price', check.prices)) %}
+      {% for name, ours, theirs in prices %}
+      {% set digits = 6 if theirs is not none and ours | usd(4) == theirs | usd(4) else 4 %}
+      <li>{{ t(key, name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
+      {% endfor %}
+      {% endfor %}
+      {% for name in check.unlisted %}<li>{{ t('settings.check.unlisted', name=name) }}</li>{% endfor %}
+    </ul>
+    <form class="undo" method="post" action="/settings/services/{{ card.key }}/check/read">
+      <input type="hidden" name="checked_at" value="{{ check.checked_at }}">
+      <button type="submit" class="btn" id="read-{{ card.key }}">{{ t('settings.check.read') }}</button>
+    </form>
+  </div>
+  {% endif %}
+</div>

@@ -24,13 +24,13 @@ def payloads(family, variant="", size=FULL_HD, references=0, count=1, prompt="A 
 def test_models_missing_on_kie():
     assert len(ON_KIE) == 23
     assert [model.key for model in CATALOG if model not in ON_KIE] == ["minimax-h3-image:highspeed", "z-image-pro",
-                                                                            "flux-3-image"]
+                                                                            "flux-3-image", "muse-image-2"]
 
 
 def test_every_model_belongs_to_a_group():
     keys = {key for key, _, _ in GROUPS}
     models = [*CATALOG, *(model for provider in VIDEO_PROVIDERS for model in provider.models)]
-    assert {model.group for model in models} == keys and len(keys) == 14
+    assert {model.group for model in models} == keys and len(keys) == 18
 
 
 def follows_a_change(payload: dict) -> bool:

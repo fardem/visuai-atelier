@@ -20,7 +20,7 @@
 {% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
 {% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
 {# autocomplete: after Back the browser would put its old values over the draft, also those of hidden fields #}
-<form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
+<form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}" data-inputs="{{ job_inputs }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
       hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" hx-sync="this:drop" hx-disinherit="*">
   <input type="hidden" name="client_token" value="{{ client_token }}">
@@ -58,6 +58,8 @@
     </div>
     <template id="ref-tile-template">{% with path='', number='', role='', cleared=False %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
+    {% if kind == 'video' %}<p id="reference-needed" class="job-hint" role="status" hidden></p>
+    <p id="reference-meaning" class="job-hint" role="status" hidden></p>{% endif %}
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
     {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>
     <input type="hidden" name="length_by_hand" value="{{ values.length_by_hand }}">{% endif %}
@@ -87,6 +89,10 @@
   'notSelectedNoReferences': t('generate.not_selected_no_references', count='{count}'),
   'uploadFailed': t('generate.upload_error'),
   'chooseFiles': t('generate.choose_files'),
+  'nowReference': t('generate.now_reference'),
+  'nowReferences': t('generate.now_references'),
+  'nowStart': t('generate.now_start'),
+  'nowFrames': t('generate.now_frames'),
   'startFrame': t('generate.start_frame'),
   'endFrame': t('generate.end_frame'),
   'start': t('generate.start'),

@@ -1,14 +1,15 @@
 """The video models on kie.ai, under the family and variant names that the reAPI adapters use.
 
-A payload is `{model, input}`. Fields and limits follow the kie.ai docs read on 21.12.2026.
+A payload is `{model, input}`. Fields and limits follow the kie.ai docs read on 21.12.2026; those of Muse Video 2,
+Vidu Q4 and Grok Imagine Video follow the docs and the test jobs of 22.12.2026.
 """
 
 from dataclasses import replace
 from typing import Any
 
-from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, PIXVERSE_6, PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS,
-                    REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31, Lengths, VideoAdapter,
-                    VideoCapabilities, VideoSpec, named_references)
+from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6, PIXVERSE_7,
+                    PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
+                    VIDU_Q4, WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, named_references)
 
 
 class _KieVideo(VideoAdapter):
@@ -132,5 +133,47 @@ class KieVeo31Adapter(_KieVideo):
         return fields
 
 
+class KieMuseVideo2Adapter(_KieVideo):
+    family = "muse-video-2"
+    models = {"": "muse/video-2-0"}
+    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0)
+    max_reference_bytes = MUSE_REFERENCE_BYTES
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution, "ratio": spec.aspect}
+        if spec.references:
+            fields["reference_images"] = list(spec.references)
+        return fields
+
+
+class KieViduQ4Adapter(_ByMode):
+    family = "vidu-q4"
+    models = {"": "vidu-q4"}
+    caps = VIDU_Q4
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(), "audio": audio}
+        if spec.frames:
+            return fields | {"image_url": spec.frames[0]}
+        return fields | {"aspect_ratio": spec.aspect, "reference_image_urls": list(spec.references)}
+
+
+class KieGrokImagineVideo15Adapter(_KieVideo):
+    family = "grok-imagine-video-1.5"
+    models = {"": "grok-imagine-video-1-5-preview"}
+    caps = VideoCapabilities(resolutions=("480p", "720p", "1080p"), lengths=Lengths(1, 15), max_prompt_chars=4_096,
+                             aspects=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), max_references=1,
+                             mention="@image{n}", aspect_with_references=False, no_end_frame=("1080p",),
+                             pair_lengths=Lengths(3, 15))  # in 1 s the clip does not reach the end frame
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution, "enable_audio": audio,
+                                  "aspect_ratio": "auto" if spec.image_urls else spec.aspect}
+        if spec.references:
+            return fields | {"image_urls": list(spec.references)}
+        return fields | dict(zip(("first_frame_url", "last_frame_url"), spec.frames, strict=False))
+
+
 KIE_VIDEO_ADAPTERS = (KieKling45Adapter, KiePixVerse7Adapter, KiePixVerse6Adapter, KieHappyWanAdapter,
-                      KieSeedance26Adapter, KieSeedance25Adapter, KieVeo31Adapter)
+                      KieSeedance26Adapter, KieSeedance25Adapter, KieVeo31Adapter, KieMuseVideo2Adapter,
+                      KieViduQ4Adapter, KieGrokImagineVideo15Adapter)

@@ -8,7 +8,7 @@ from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, VIDEO_PROVID
 
 def test_openai_models_in_order():
     assert [provider.key for provider in PROVIDERS] == ["openai", "google", "bytedance", "minimax", "alibaba", "kuaishou",
-                                                         "bfl"]
+                                                         "bfl", "meta"]
     openai = PROVIDERS[0]
     assert openai.label == "OpenAI"
     assert [(m.key, m.label) for m in openai.models] == [
@@ -90,6 +90,15 @@ def test_flux_models_in_order():
         ("flux-3-image", "FLUX 3 Image"), ("flux-3-klein", "FLUX 3 Klein"), ("flux-2-pro", "FLUX.2 Pro")]
 
 
+def test_models_of_meta_vidu_and_xai():
+    assert [(m.key, m.label) for m in PROVIDERS[7].models] == [("muse-image-2", "Muse Image 2")]
+    assert [(p.key, p.label, [(m.key, m.label, m.group) for m in p.models]) for p in VIDEO_PROVIDERS[-3:]] == [
+        ("meta", "Meta", [("muse-video-2", "Muse Video 2", "muse-video")]),
+        ("vidu", "Vidu", [("vidu-q4", "Vidu Q4", "vidu")]),
+        ("xai", "xAI", [("grok-imagine-video-1.5", "Grok Imagine Video 1.5", "grok")]),
+    ]
+
+
 def test_image_and_video_models_stay_apart():
     assert model_by_key("kling-4.5-preview", "video").group == "kling-video"
     with pytest.raises(UserError):
@@ -153,6 +162,12 @@ def test_model_by_key():
     ("kling-image-4-0", "", "kie", "@image_{n}", ": "),
     ("minimax-h3-image", "", "reapi", "<Picture {n}>", ": "),
     ("minimax-h3-image", "", "kie", "<Picture {n}>", ": "),
+    ("muse-image-2", "", "reapi", "@Image{n}", ": "),
+    ("muse-video-2", "", "reapi", "@Image{n}", ": "),
+    ("muse-video-2", "", "kie", "@Image{n}", ": "),
+    ("vidu-q4", "", "reapi", "reference image {n}", ": "),
+    ("vidu-q4", "", "kie", "reference image {n}", ": "),
+    ("grok-imagine-video-1.5", "", "kie", "@image{n}", ": "),
 ])
 def test_how_the_prompt_names_a_reference(family, variant, service, mention, separator):
     adapter = get_adapter(family, service)

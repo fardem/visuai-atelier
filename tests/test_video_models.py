@@ -30,14 +30,14 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
     adapter = get_adapter(model.family, service)
     for channel in adapter.channels:
         caps = adapter.capabilities(model.variant, channel)
-        assert caps.lengths.last <= MAX_SECONDS and set(caps.hevc) <= {"1080p", "4K"}
-        for inputs, count in [(FRAMES, n) for n in range(caps.max_frames + 1)] + \
+        assert caps.lengths.last <= MAX_SECONDS and set(caps.hevc) <= {"1080p", "2K", "4K"}
+        for inputs, count in [(FRAMES, n) for n in range(caps.min_images, caps.max_frames + 1)] + \
                              [(REFERENCES, n) for n in (1, caps.max_references) if caps.max_references]:
-            for resolution in caps.resolutions:
+            for resolution in caps.resolutions_for(inputs, count):
                 lengths = caps.lengths_for(inputs, count)
                 for duration in (lengths.first, lengths.last):
                     built = payload(service, model.family, model.variant, [A] * count, inputs, resolution, duration,
-                                    caps.aspects[0], channel)
+                                    caps.aspects[0] if caps.aspects else "", channel)
                     if service == "kie":
                         assert set(built) == {"model", "input"}
                         assert credits_for(built["model"], built["input"]) > 0
@@ -67,6 +67,17 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
     ("veo-3.1", "quality", [A], FRAMES, "veo3.1-quality",
      {"aspect_ratio": "9:16", "image_urls": [A], "generation_type": "frame"}),
     ("flux-3-video", "", [A, B], FRAMES, "flux-3-video", {"audio": True, "aspect_ratio": "auto", "image_urls": [A, B]}),
+    ("muse-video-2", "", [], REFERENCES, "muse-video-2", {"aspect_ratio": "9:16"}),
+    ("muse-video-2", "", [A], FRAMES, "muse-video-2",
+     {"aspect_ratio": "auto", "generation_type": "frame", "first_frame_image": A}),
+    ("muse-video-2", "", [A, B], FRAMES, "muse-video-2",
+     {"aspect_ratio": "auto", "generation_type": "first_last", "first_frame_image": A, "last_frame_image": B}),
+    ("muse-video-2", "", [A, B], REFERENCES, "muse-video-2",
+     {"aspect_ratio": "9:16", "generation_type": "reference", "image_urls": [A, B]}),
+    ("vidu-q4", "", [A], FRAMES, "viduq4-preview", {"audio": True, "first_frame_image": A}),
+    ("vidu-q4", "", [A], REFERENCES, "viduq4-preview",
+     {"audio": True, "aspect_ratio": "9:16", "image_with_roles": [{"url": A, "role": "reference_image"}]}),
+    ("grok-imagine-video-1.5", "", [A], FRAMES, "grok-imagine-video-1.5-official", {"image_urls": [A]}),
 ])
 def test_reapi_payload(family, variant, images, inputs, model, fields):
     resolution = "480p" if family == "kling-4.5-preview" else "720p"
@@ -101,6 +112,19 @@ def test_reapi_payload(family, variant, images, inputs, model, fields):
     ("veo-3.1", "lite", [A, B], FRAMES, "veo-3-1",
      {"model": "veo3_lite", "resolution": "720p", "aspect_ratio": "9:16", "image_urls": [A, B],
       "generation_type": "FIRST_AND_LAST_FRAMES_2_VIDEO"}, 30),
+    ("muse-video-2", "", [], REFERENCES, "muse/video-2-0", {"resolution": "720p", "ratio": "9:16"}, 48),
+    ("muse-video-2", "", [A, B], REFERENCES, "muse/video-2-0",
+     {"resolution": "720p", "ratio": "9:16", "reference_images": [A, B]}, 48),
+    ("vidu-q4", "", [A], FRAMES, "vidu-q4/image-to-video",
+     {"resolution": "720p", "audio": True, "image_url": A}, 121.6),
+    ("vidu-q4", "", [A, B], REFERENCES, "vidu-q4/reference-to-video",
+     {"resolution": "720p", "audio": True, "aspect_ratio": "9:16", "reference_image_urls": [A, B]}, 121.6),
+    ("grok-imagine-video-1.5", "", [], FRAMES, "grok-imagine-video-1-5-preview",
+     {"resolution": "720p", "enable_audio": True, "aspect_ratio": "9:16"}, 36),
+    ("grok-imagine-video-1.5", "", [A, B], FRAMES, "grok-imagine-video-1-5-preview",
+     {"resolution": "720p", "enable_audio": True, "aspect_ratio": "auto", "first_frame_url": A, "last_frame_url": B}, 36),
+    ("grok-imagine-video-1.5", "", [A], REFERENCES, "grok-imagine-video-1-5-preview",
+     {"resolution": "720p", "enable_audio": True, "aspect_ratio": "auto", "image_urls": [A]}, 36),
 ])
 def test_kie_payload_and_price(family, variant, images, inputs, model, fields, credits):
     built = payload("kie", family, variant, images, inputs, "480p" if family == "kling-4.5-preview" else "720p")
@@ -138,6 +162,44 @@ def test_ratio_is_ignored_with_a_start_frame():
     assert "aspect_ratio" not in payload("reapi", "kling-4.5-preview", images=[A], resolution="480p", aspect="")
 
 
+@pytest.mark.parametrize("service,family,inputs,images,applies", [
+    ("reapi", "vidu-q4", FRAMES, 0, False),  # an image is required, so the ratio never applies
+    ("reapi", "vidu-q4", REFERENCES, 0, True),
+    ("kie", "grok-imagine-video-1.5", REFERENCES, 0, True),
+    ("kie", "grok-imagine-video-1.5", REFERENCES, 1, False),
+    ("reapi", "grok-imagine-video-1.5", FRAMES, 0, False),
+    ("kie", "muse-video-2", REFERENCES, 20, True),
+])
+def test_where_the_ratio_applies(service, family, inputs, images, applies):
+    assert get_adapter(family, service).capabilities("", "standard").aspect_applies(inputs, images) is applies
+
+
+@pytest.mark.parametrize("service,family,changes,key", [
+    ("kie", "vidu-q4", {}, "error.start_frame_needed"),
+    ("kie", "vidu-q4", {"inputs": REFERENCES}, "error.reference_needed"),
+    ("reapi", "grok-imagine-video-1.5", {}, "error.start_frame_needed"),
+    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.end_frame_resolution"),
+    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "duration": 2}, "error.length"),
+    ("kie", "muse-video-2", {"images": [A]}, "error.video_images"),
+])
+def test_limits_that_depend_on_the_images(service, family, changes, key):
+    with pytest.raises(UserError) as error:
+        payload(service, family, **changes)
+    assert error.value.key == key
+
+
+@pytest.mark.parametrize("changes", [{}, {"images": [A]}, {"images": [A], "inputs": REFERENCES}])
+def test_grok_takes_1080p_without_an_end_frame(changes):
+    assert payload("kie", "grok-imagine-video-1.5", resolution="1080p", **changes)["input"]["resolution"] == "1080p"
+
+
+@pytest.mark.parametrize("wanted,images,level", [
+    ("1080p", 0, "1080p"), ("1080p", 1, "1080p"), ("1080p", 2, "720p"), ("480p", 2, "480p"), ("4K", 2, "480p")])
+def test_the_next_lower_resolution_that_the_images_allow(wanted, images, level):
+    caps = get_adapter("grok-imagine-video-1.5", "kie").capabilities("", "standard")
+    assert caps.closest_resolution(wanted, FRAMES, images) == level
+
+
 def test_seedance_resolutions_per_channel():
     adapter = get_adapter("seedance-2.5")
     assert [adapter.capabilities("", channel).resolutions for channel in adapter.channels] == [
@@ -150,7 +212,13 @@ def test_nearest_length():
 
 
 def test_offers_resolution():
-    job = {"family": "kling-4.5-preview", "variant": "", "service": "kie", "channel": "standard"}
-    assert offers_resolution(job, "1080p") and not offers_resolution(job, "4K")
-    assert not offers_resolution(job | {"family": "gone"}, "1080p")
-    assert not offers_resolution(job | {"family": "gpt-image-2"}, "1080p")
+    job = {"family": "kling-4.5-preview", "variant": "", "service": "kie", "channel": "standard", "options": {},
+           "references": []}
+    assert offers_resolution(job, "1080p", "kie") and not offers_resolution(job, "4K", "kie")
+    assert not offers_resolution(job | {"family": "gone"}, "1080p", "kie")
+    assert not offers_resolution(job | {"family": "gpt-image-2"}, "1080p", "kie")
+    assert offers_resolution(job | {"family": "seedance-2.5", "service": "reapi", "channel": "pr"}, "1080p", "kie")
+    grok = job | {"family": "grok-imagine-video-1.5", "options": {"inputs": FRAMES}, "references": ["a.png"]}
+    assert offers_resolution(grok, "1080p", "kie") and not offers_resolution(grok, "1080p", "reapi")
+    assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p", "kie")
+    assert offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p", "kie")

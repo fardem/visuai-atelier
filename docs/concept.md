@@ -27,6 +27,8 @@ Entscheidungen (21.12.2026):
 Entscheidungen (22.12.2026):
 - Die Einstellungen zeigen die Modellgruppen als Tags unter dem Dienst, zu dem sie gehören. Einen Standarddienst gibt es nicht mehr.
 - Jeder Auftrag zeigt überall seinen Dienst und seine Bearbeitungszeit: vom Absenden, bis das Ergebnis auf dem Server liegt oder der Auftrag scheitert.
+- Eine Karte „Dienste“ regelt Schlüssel, „Aktiv“ und Zuordnung. Die Karten je Dienst entfallen.
+- Muse, Vidu und Grok kommen mit 0.18.0 dazu. Bei Grok gibt es bei reAPI nur `official`, bei Muse Video kommen Frames nur über reAPI.
 - Presets und Bausteine stehen als Tags über der Bibliothek. Ein Preset ändert nie Prompt, Referenzen oder Rollen.
 - Der getippte Prompt wird nie umgeschrieben. Rollen und Texte des Presets kommen beim Senden dazu.
 - Der Entwurf auf „Generieren“ liegt je Benutzer, Projekt und Art auf dem Server, damit ein am PC begonnener Prompt am Handy weitergeht. Ist er an zwei Stellen geändert, wählt der Nutzer den Stand.
@@ -637,7 +639,7 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 
 ### Modelle
 
-23 der 26 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 27 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -666,7 +668,7 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Modelle, Längen und Grenzen stehen in der README unter „Video models“.
 
 - Ergebnisse landen in `Inbox/`. Beim Speichern ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
-- Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080p.
+- Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080 px kurzer Kante oder 1.800.000 Pixeln, weil 21:9 in 1080p bei manchen Modellen weniger Zeilen hat.
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
@@ -693,4 +695,32 @@ Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der S
 
 - Alle Clips kamen als MP4 mit H.264 und 24 Bildern je Sekunde.
 - HappyWan bei reAPI nimmt Bilder nur über die Liste `media`. Die Felder `first_frame_url` und `reference_image_urls` aus der `llms.txt` nimmt die API ohne Fehler an und ignoriert sie.
-- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, alle Stufen mit H.265.
+- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, die Stufen mit H.265 bei HappyWan Prime und Seedance.
+- Veo 3.1 bei reAPI liefert laut Doku ohne Ton. Veo 3.1 Quality ist ungetestet (4,95 $ je Clip); ein Test ist nicht geplant (Entscheidung vom 22.12.2026).
+
+Testaufträge vom 22.12.2026 zu Muse, Vidu und Grok, zusammen 2,68 $. Die Berechnung entspricht der Schätzung.
+
+| Modell | Dienst | angefragt | geliefert | Preis |
+|---|---|---|---|---|
+| Muse Image 2 | reAPI | 9:16 `1K`, nur Text / 1 Referenz | 720×1280 WebP | je 0,005 $ |
+| Muse Image 2 | reAPI | `2K`: 4:3 nur Text / 16:9 mit 2 Referenzen | 2304×1728 / 2560×1440 WebP | je 0,008 $ |
+| Muse Image 2 | reAPI | `1024x768` / `1920x1088` mit 1 Referenz | wie bestellt | 0,005 / 0,008 $ |
+| Muse Video 2 | reAPI | 4 s, Start- und Endframe 9:16 / 2 Referenzen, 3:2 | 720×1280 / 960×640 mit Ton | je 0,044 $ |
+| Muse Video 2 | kie.ai | 4 s, 2 Referenzen, 1:1 | 720×720 mit Ton | 0,120 $ |
+| Vidu Q4 | reAPI | 540p, 3 s, 1 Referenz, 9:16, ohne Ton | 528×960 | 0,159 $ |
+| Vidu Q4 | kie.ai | 540p, 3 s, Startframe 9:16 | 540×960 mit Ton | 0,108 $ |
+| Vidu Q4 | kie.ai | 540p, 3 s, 2 Referenzen, 1:1, ohne Ton | 720×720 | 0,108 $ |
+| Vidu Q4 | kie.ai | 3 s, Startframe 4:3, 1080p / 2K / 4K | 1664×1246 / 2216×1660 / 3324×2492 | 0,288 / 0,456 / 0,936 $ |
+| Grok 1.5 `official` | reAPI | 480p, 6 s, Startframe 9:16, 16:9, ohne Ton | 384×736 mit Ton | 0,240 $ |
+| Grok 1.5 | kie.ai | 480p, 1 s, nur Text, 3:2 | 672×448 | 0,012 $ |
+| Grok 1.5 | kie.ai | 480p, 1 s, Startframe 9:16 | 384×736 | 0,012 $ |
+| Grok 1.5 | kie.ai | 480p, Start- und Endframe, 1 s / 3 s | 416×752 | 0,012 / 0,036 $ |
+| Grok 1.5 | kie.ai | 480p, 1 s, 1 Referenz 9:16, 16:9 | 416×752 | 0,012 $ |
+| Grok 1.5 | kie.ai | 1080p, 1 s, 1 Bild 4:3 | 1664×1248 mit Ton | 0,040 $ |
+
+- Vidu Q4 kommt in 2K und 4K als H.265 (Main 10, `hvc1`), in 1080p als H.264.
+- Die Clips von Grok tragen das Titelbild als zweite Videospur (MJPEG).
+- Grok bei kie.ai: `image_urls` ist entgegen der Doku kein Pflichtfeld und wirkt als Referenz, nicht als Startframe. Das Seitenverhältnis gilt nur ohne Bild. 1080p geht mit einem Bild, mit Start- und Endframe lehnt der Dienst es ab (Fehler 400, 0 Credits). In 1 s wird das Endframe nicht erreicht, in 3 s schon.
+- Grok `official` bei reAPI: Die Form folgt dem Startframe, was `aspect_ratio` auch sagt; `audio: false` bleibt ohne Wirkung.
+- Vidu Q4 bei reAPI: Ein einzelnes Bild in `image_urls` gilt als Startframe. Als Referenz braucht es in `image_with_roles` die Rolle `reference_image`.
+- Ohne Testauftrag: Startframe von Vidu Q4 bei reAPI, Startframe allein und nur Text bei Muse Video 2, Grok in 720p.

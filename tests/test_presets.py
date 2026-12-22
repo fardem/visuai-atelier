@@ -66,6 +66,15 @@ def test_a_preset_keeps_model_output_and_settings(presets):
     assert presets.get(entry.id) == entry
 
 
+@pytest.mark.parametrize("model,inputs,kept", [
+    ("vidu-q4", "frames", False), ("vidu-q4", "references", True),
+    ("grok-imagine-video-1.5", "frames", True),  # at kie.ai it applies without an image
+    ("kling-4.5-preview", "frames", True)])
+def test_a_preset_has_no_ratio_where_none_applies(presets, model, inputs, kept):
+    values = {"model": model, "inputs": inputs, "aspect": "9:16", "tier": "480p", "duration": "5"}
+    assert ("aspect" in preset(presets, kind="video", values=values).values) is kept
+
+
 def test_a_video_preset_keeps_input_and_length_but_no_count(presets):
     entry = preset(presets, kind="video", values=SEEDANCE | {"count": "3"})
     assert entry.values == SEEDANCE | {"channel": ""}

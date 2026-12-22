@@ -4,11 +4,13 @@ from collections.abc import Collection
 
 from .db import Database
 from .models import services_with
-from .models.catalog import GROUPS, CatalogModel
+from .models.catalog import GROUPS, CatalogModel, all_models
 from .services import SERVICES
 
 DEFAULT_SETTING = "service.default"  # from older databases, no longer written: the service of groups not in GROUPS_SETTING
 GROUPS_SETTING = "service.groups"
+# Group → the cheaper service, for groups without an entry in GROUPS_SETTING; goes before DEFAULT_SETTING
+PRESELECTED = {"muse-image": "reapi", "muse-video": "reapi", "vidu": "kie", "grok": "kie"}
 
 
 def active_setting(service: str) -> str:
@@ -28,17 +30,29 @@ def _fallback(db: Database) -> str:
     return saved if saved in SERVICES else next(iter(SERVICES))
 
 
+def services_by_group() -> dict[str, list[str]]:
+    """Model group → the services that have at least one of its models."""
+    offered: dict[str, set[str]] = {key: set() for key, _, _ in GROUPS}
+    for model in all_models():
+        if model.group in offered:
+            offered[model.group].update(services_with(model.family, model.variant))
+    return {key: [service for service in SERVICES if service in found] for key, found in offered.items()}
+
+
 def group_services(db: Database) -> dict[str, str]:
     """Model group → its assigned service, for every group."""
     saved, fallback = db.get_setting(GROUPS_SETTING), _fallback(db)
     saved = saved if isinstance(saved, dict) else {}
-    return {key: saved[key] if saved.get(key) in SERVICES else fallback for key, _, _ in GROUPS}
+    return {key: next(service for service in (saved.get(key), PRESELECTED.get(key), fallback, *offered)
+                      if service in offered)
+            for key, offered in services_by_group().items()}
 
 
 def save_choice(db: Database, groups: dict[str, str]) -> None:
-    """Assign the given groups; the others and unknown services stay as they are."""
+    """Assign the given groups; the others stay as they are, and so does one named with a service that lacks it."""
+    offered = services_by_group()
     db.set_setting(GROUPS_SETTING, group_services(db)
-                   | {key: service for key, service in groups.items() if service in SERVICES})
+                   | {key: service for key, service in groups.items() if service in offered.get(key, ())})
 
 
 def assigned_service(db: Database, model: CatalogModel) -> str:
@@ -46,7 +60,7 @@ def assigned_service(db: Database, model: CatalogModel) -> str:
 
 
 def pick_service(db: Database, model: CatalogModel, usable: Collection[str], wanted: str = "") -> str:
-    """`wanted` if the model can be sent there, else the assigned service, else the other one.
+    """`wanted` if the model can be sent there, else the assigned service, else the first that takes it.
 
     Without a usable service the answer is one that has the model, so that the form can still be shown.
     """

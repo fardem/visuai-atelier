@@ -1,6 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id, one with data-copy
-// copies the text of the element with that id; the rows of .folder-order move with ↑ and ↓ or by dragging, and the
-// form sends the ticked folders in row order; #notify switches the messages of finished.js on and off.
+// copies the text of the element with that id, one with data-dialog opens the dialog with that id. The form sends the
+// ticked folders of .folder-order in row order.
 (function () {
   "use strict";
 
@@ -35,48 +35,109 @@
     });
   }
 
-  /* ---- Service per model group ---- */
+  /* ---- Services: the service of each model group ---- */
 
-  var choice = document.querySelector("#service-choice form");
+  var card = document.getElementById("service-choice");
+  var choice = document.getElementById("choice-form");
 
   function assigned() {
-    return Array.prototype.slice.call(choice.querySelectorAll("input:checked"));
+    return Array.prototype.filter.call(choice.elements, function (input) {
+      return input.checked;
+    });
   }
 
   function showCounts() {
-    choice.querySelectorAll("[data-count-of]").forEach(function (count) {
-      count.textContent = choice.querySelectorAll('input[value="' + count.getAttribute("data-count-of") + '"]:checked').length;
+    var tags = assigned();
+    card.querySelectorAll("[data-count-of]").forEach(function (count) {
+      var service = count.getAttribute("data-count-of");
+      var number = tags.filter(function (input) { return input.value === service; }).length;
+      count.textContent = number === 1 ? count.getAttribute("data-one")
+        : count.getAttribute("data-many").replace("{n}", number);
     });
   }
 
-  if (choice) {
-    var saved = assigned();
-    var sent = saved;
-    choice.addEventListener("change", showCounts);
-    choice.addEventListener("htmx:beforeRequest", function () {
-      sent = assigned();
+  var saved = assigned();
+  var sent = saved;
+  card.addEventListener("change", showCounts);
+  choice.addEventListener("htmx:beforeRequest", function () {
+    sent = assigned();
+  });
+  // A refused or lost request: back to what the server has; ui.js shows the message.
+  choice.addEventListener("htmx:afterRequest", function (event) {
+    if (event.detail.successful) {
+      saved = sent;
+      return;
+    }
+    sent = saved;
+    saved.forEach(function (input) {
+      input.checked = true;
     });
-    // A refused or lost request: back to what the server has; ui.js shows the message.
-    choice.addEventListener("htmx:afterRequest", function (event) {
+    showCounts();
+  });
+  // Leaving the page drops a choice that waits for the request before it (hx-sync); a beacon still arrives.
+  window.addEventListener("pagehide", function () {
+    var unsaved = assigned().some(function (input) {
+      return saved.indexOf(input) < 0 || sent.indexOf(input) < 0;
+    });
+    if (unsaved) {
+      navigator.sendBeacon(choice.action, new FormData(choice));
+    }
+  });
+
+  /* ---- Services: the tick "Active" ---- */
+
+  card.querySelectorAll("input[name=active]").forEach(function (tick) {
+    var savedTick = tick.checked;
+    var sentTick = savedTick;
+    tick.addEventListener("htmx:beforeRequest", function () {
+      sentTick = tick.checked;
+    });
+    // 409 (the key was removed in another tab) is no error in htmx-config, see base.html.
+    tick.addEventListener("htmx:beforeSwap", function (event) {
+      event.detail.isError = event.detail.xhr.status >= 400;
+    });
+    tick.addEventListener("htmx:afterRequest", function (event) {
       if (event.detail.successful) {
-        saved = sent;
-        return;
+        savedTick = sentTick;
+      } else {
+        tick.checked = sentTick = savedTick;
       }
-      saved.forEach(function (input) {
-        input.checked = true;
-      });
-      showCounts();
     });
-    // Leaving the page drops a choice that waits for the request before it (hx-sync); a beacon still arrives.
     window.addEventListener("pagehide", function () {
-      var unsaved = assigned().some(function (input) {
-        return saved.indexOf(input) < 0;
-      });
-      if (unsaved) {
-        navigator.sendBeacon(choice.action, new FormData(choice));
+      if (tick.checked !== savedTick || tick.checked !== sentTick) {
+        navigator.sendBeacon(tick.getAttribute("hx-post"), new URLSearchParams({ active: tick.checked ? "1" : "0" }));
       }
     });
-  }
+  });
+
+  /* ---- Services: key and addresses in a dialog ---- */
+
+  var toasts = document.getElementById("toasts");
+  var toastsPlace = toasts.nextSibling;
+
+  card.querySelectorAll("button[data-dialog]").forEach(function (button) {
+    var dialog = document.getElementById(button.getAttribute("data-dialog"));
+
+    function show() {
+      dialog.appendChild(toasts); // the top layer covers everything else, as in lightbox.js
+      dialog.showModal();
+    }
+
+    button.addEventListener("click", show);
+    dialog.querySelector("[data-close]").addEventListener("click", function () {
+      dialog.close();
+    });
+    dialog.addEventListener("close", function () {
+      toastsPlace.parentNode.insertBefore(toasts, toastsPlace);
+      button.focus();
+    });
+    // The answer to its form: open without JavaScript is not modal, and a reload must not send the form again.
+    if (dialog.open) {
+      dialog.removeAttribute("open");
+      show();
+      history.replaceState(null, "", "/settings");
+    }
+  });
 
   /* ---- Message when a job ends ---- */
 

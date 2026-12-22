@@ -77,6 +77,18 @@ def test_every_table_is_covered():
     assert wanted <= values
 
 
+@pytest.mark.parametrize("row,key", [
+    ("Muse Video 2.0, video generation, 720p", "muse/video-2-0 720p"),
+    ("Vidu Q4, image-to-video, 540p", "vidu-q4 540p"),
+    ("Vidu Q4, reference-to-video, 2k", "vidu-q4 2k"),
+    ("grok-imagine-video-1-5-preview, 1080p", "grok-imagine-video-1-5-preview 1080p"),
+])
+def test_the_rows_of_the_list_are_found(row, key):
+    """Names as in kie.ai's list."""
+    found = differences(listed() + [{"modelDescription": row, "creditPrice": "9999"}])
+    assert [(difference.name, difference.key) for difference in found] == [(row, key)]
+
+
 # ---- Prices taken over from the list ----
 
 ROW, KEY = "Qwen Image 2, x-to-image", "qwen2"  # 5.6 credits in prices.py

@@ -33,6 +33,7 @@
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
   var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
+  var meaning = null; // {frames, paths}: the chosen images before another model or service took them as something else
   var sentPrompt = ""; // the prompt when Generate was pressed
   var typedSince = null; // {text, start, end}: the prompt typed meanwhile, which a refusal must not take away
 
@@ -137,13 +138,16 @@
 
   /* ---- Limits, numbers and the Generate button ---- */
 
+  function asFrames() {
+    return modelRow().getAttribute("data-frames") === "true";
+  }
+
   // "Start" and "End" for a clip's frames, else the name the model knows the image by.
   function placeName(index) {
-    var fields = modelRow();
-    if (fields.getAttribute("data-frames") === "true" && index < maximum()) {
+    if (asFrames() && index < maximum()) {
       return index ? texts.end : texts.start;
     }
-    return window.promptText.mentionName(fields.getAttribute("data-mention"), index + 1);
+    return window.promptText.mentionName(modelRow().getAttribute("data-mention"), index + 1);
   }
 
   // The chosen model's reference limit and texts onto the row and the library note.
@@ -161,7 +165,7 @@
     var strip = current.closest(".ref-strip");
     strip.querySelector(".if-empty").textContent = fields.getAttribute("data-refs-empty");
     strip.querySelector(".if-filled").textContent = fields.getAttribute("data-refs-hint");
-    var frames = fields.getAttribute("data-frames") === "true";
+    var frames = asFrames();
     strip.classList.toggle("is-frames", frames);
     var add = strip.querySelector(".ref-add");
     add.querySelector("span").textContent = !frames ? texts.chooseFiles : tiles().length ? texts.endFrame : texts.startFrame;
@@ -186,7 +190,7 @@
   }
 
   // References past the model's limit, missing references and a prompt longer than the model takes
-  // are marked and block Generate; nothing is removed or shortened.
+  // are marked and block Generate, as does a missing image that the model needs; nothing is removed or shortened.
   function checkLimits() {
     var fields = modelRow();
     if (!fields) {
@@ -199,6 +203,8 @@
       tile.classList.toggle("over-limit", index >= max);
     });
     showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    var needed = list.length ? "" : fields.getAttribute("data-needed-text");
+    showNote("reference-needed", needed);
     var missing = list.some(function (tile) {
       return tile.classList.contains("is-missing");
     });
@@ -219,7 +225,7 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || missing || tooLong || locked || unread !== null || rowsRequest !== null);
+    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || unread !== null || rowsRequest !== null);
   }
 
   function holdGenerate() {
@@ -284,6 +290,7 @@
     current.style.setProperty("--columns", Math.min(list.length, 5)); // so few tiles leave their room to .ref-add
     window.cardRoles.draw(texts);
     showClear();
+    showMeaning();
     checkLimits();
     document.dispatchEvent(new CustomEvent("references:changed", // generate_video.js, before the price is asked for
       { detail: { restoring: !ready } }));
@@ -369,6 +376,46 @@
           place.textContent = price.textContent;
         }
       });
+    }
+  });
+
+  /* ---- Frames that become references, or the other way round ---- */
+
+  // The note stays until the images change or are again what they were before.
+  function showMeaning() {
+    if (meaning && meaning.paths !== tilePaths().join("\n")) {
+      meaning = null;
+    }
+    var count = Math.min(tiles().length, maximum());
+    var text = "";
+    if (meaning && count && meaning.frames !== asFrames()) {
+      text = !asFrames() ? (count > 1 ? texts.nowReferences : texts.nowReference)
+        : count > 1 ? texts.nowFrames : texts.nowStart;
+    }
+    showNote("reference-meaning", text);
+  }
+
+  function chosenAs(inputs) {
+    return inputs ? { frames: inputs === "frames", paths: tilePaths().join("\n") } : null; // clips only
+  }
+
+  document.addEventListener("change", function (event) {
+    if (event.target.name === "inputs") {
+      meaning = null; // chosen by the user
+    }
+  });
+
+  // The field and not the row: a click on another model can end the request that would bring the row of the input.
+  function keepMeaning() {
+    var inputs = form() && form().elements.inputs;
+    if (inputs && !meaning && maximum()) {
+      meaning = chosenAs(inputs.value);
+    }
+  }
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (["model-row", "generate-main"].indexOf(event.detail.target.id) >= 0) {
+      keepMeaning();
     }
   });
 
@@ -1020,6 +1067,9 @@
     NOT_IN_DRAFT.forEach(function (name) {
       delete fields[name];
     });
+    if (form().getAttribute("data-kind") === "video" && tiles().length && !asFrames()) {
+      fields.inputs = "references"; // also without a choice: another service would open the images as frames
+    }
     return Object.assign({
       prompt: promptField().value,
       references: tilePaths(),
@@ -1102,6 +1152,7 @@
       locked = false;
       lockRows();
       verifyTiles();
+      meaning = chosenAs(fields.inputs);
       refresh(!loaded); // rows from the server load their price themselves
       if (stored && byUser(currentDraft()) === shown) {
         window.cardDrafts.settled();
@@ -1126,6 +1177,9 @@
   }
 
   document.addEventListener("htmx:configRequest", function (event) {
+    if (event.target.matches("#model-row input, #output-row input")) {
+      event.detail.parameters.images = String(tiles().length);
+    }
     // The price at the other service belongs to the values that a switch to it brings.
     if (!event.target.matches('#price, #model-row input[name="service"], #model-row input[name="channel"]')) {
       return;
@@ -1143,6 +1197,7 @@
   // price is asked for at that moment.
   function swapRows(html) {
     pendingFields = null;
+    keepMeaning();
     var part = document.createElement("template");
     part.innerHTML = html;
     var rows = ["model-row", "output-row"].map(function (id) {
@@ -1183,7 +1238,7 @@
   function loadRows(fields, before) {
     abortRows();
     var seq = rowsSeq;
-    var query = new URLSearchParams();
+    var query = new URLSearchParams({ images: String(tiles().length) });
     Object.keys(fields).forEach(function (key) {
       if (typeof fields[key] === "string") {
         query.append(key, fields[key]);
@@ -1236,18 +1291,24 @@
     var fields = modelRow();
     var sent = chipFields();
     var onlyInput = document.querySelector('#output-row input[type="hidden"][name="inputs"]');
+    var ratio = document.querySelector('#output-row [data-chip="aspect"][data-default]');
     if (onlyInput) {
       sent.inputs = onlyInput.value; // another service of the model may have a choice
+    }
+    if (!hasChoice("aspect")) {
+      delete sent.aspect; // the hidden field only keeps the ratio for another model
     }
     return {
       fields: sent,
       firstChannel: fields.getAttribute("data-first-channel"),
       defaults: defaults,
+      ratio: ratio ? ratio.getAttribute("data-default") : null,
       hidden: hidden,
       texts: window.promptCard.texts(),
       lengthFromText: window.clipLength ? window.clipLength.fromText() : null,
       group: fields.getAttribute("data-group"),
       usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
+      withChannels: fields.getAttribute("data-with-channels").split(" ").filter(Boolean),
       offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
         return radio.value;
       }),
@@ -1376,6 +1437,7 @@
       applyDraft(next).then(applyAddress);
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
+      meaning = chosenAs(form().getAttribute("data-inputs"));
       refresh(false);
       saveNow();
       toast(texts.fromJob, old ? { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {

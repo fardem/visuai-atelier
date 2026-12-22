@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_up, icon_down, icon_grip %}
+{% from "_icons.html" import icon_up, icon_down, icon_grip, icon_next %}
 {% block title %}{{ t('nav.settings') }} – {{ t('app.name') }}{% endblock %}
 {% block main_class %} is-narrow{% endblock %}
 {% block content %}
@@ -7,22 +7,31 @@
 <div class="settings">
 
 <h2 class="settings-group">{{ t('settings.group.connection') }}</h2>
-{% for card in service_cards %}{% include "_service_card.html" %}
-{% endfor %}
 <section class="card" id="service-choice">
   <h3>{{ t('settings.choice.title') }}</h3>
-  <form method="post" action="/settings/services/choice" hx-post="/settings/services/choice" hx-trigger="change" hx-sync="this:queue last" hx-swap="none" autocomplete="off" aria-describedby="choice-hint">
-    {% for service in service_choice %}
-    <fieldset class="tag-cloud">
-      <legend>{{ service.label }} <span class="tag-count mono" data-count-of="{{ service.key }}">{{ service.count }}</span>{% if not service.usable %} <small>{{ t('generate.service_off') }}</small>{% endif %}</legend>
-      <div class="tags">
-        {% for group in service.groups %}
-        <label class="tag"{% if group.missing %} title="{{ t('settings.choice.missing', service=service.label, models=group.missing | join(', ')) }}"{% endif %}><input type="radio" name="group-{{ group.key }}" value="{{ service.key }}"{% if group.chosen %} checked{% endif %}>{{ group.label }}</label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endfor %}
-  </form>
+  {# empty: the tags name it in their attribute "form", so the ticks between them do not belong to it #}
+  <form id="choice-form" method="post" action="/settings/services/choice" hx-post="/settings/services/choice" hx-trigger="change from:.tag-cloud" hx-sync="this:queue last" hx-swap="none"></form>
+  {% for card in service_cards %}{% set count = card.groups | selectattr('chosen') | list | length %}
+  <div class="service-block" id="service-{{ card.key }}" role="group" aria-labelledby="service-{{ card.key }}-name" aria-describedby="choice-hint">
+    <div class="service-head">
+      <h4><span id="service-{{ card.key }}-name">{{ card.label }}</span> <span class="tag-count" data-one="{{ t('settings.choice.groups_one') }}" data-many="{{ t('settings.choice.groups', n='{n}') }}" data-count-of="{{ card.key }}">{{ t('settings.choice.groups_one') if count == 1 else t('settings.choice.groups', n=count) }}</span></h4>
+      <label class="check"><input type="checkbox" name="active" value="1" autocomplete="off" hx-post="/settings/services/{{ card.key }}/active" hx-sync="this:queue last" hx-swap="none"{% if card.active %} checked{% endif %}{% if not card.config.has_key %} disabled{% endif %}>{{ t('settings.service.active') }}</label>
+      {% if card.config.has_key and not card.broken %}<span class="service-balance" title="{{ t('header.balance') }}" hx-get="/settings/services/{{ card.key }}/balance" hx-trigger="load">…</span>{% endif %}
+      <button type="button" class="service-key{% if card.broken %} is-broken{% endif %}" aria-haspopup="dialog" data-dialog="setup-{{ card.key }}"><span>
+        {%- if card.broken %}{{ t('settings.service.broken') }} <b>{{ t('settings.service.change') }}</b>
+        {%- elif card.config.has_key %}{{ t('settings.service.key') }} <span class="mono">{{ card.config.masked_key }}</span>
+        {%- else %}{{ t('settings.service.no_key') }} <b>{{ t('settings.service.setup') }}</b>
+        {%- endif %}</span>{{ icon_next() }}</button>
+    </div>
+    {% if card.notice %}<p class="notice is-ok" role="status">{{ t(card.notice) }}</p>{% endif %}
+    {% include "_service_notices.html" %}
+    <div class="tags tag-cloud">
+      {% for group in card.groups %}
+      <label class="tag"{% if group.missing %} title="{{ t('settings.choice.missing', service=card.label, models=group.missing | join(', ')) }}"{% endif %}><input type="radio" name="group-{{ group.key }}" value="{{ card.key }}"{% if group.chosen %} checked{% endif %} form="choice-form" autocomplete="off">{{ group.label }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
   <p class="muted" id="choice-hint">{{ t('settings.choice.hint') }}</p>
 </section>
 
@@ -204,5 +213,7 @@
 </section>
 
 </div>
+{% for card in service_cards %}{% include "_service_dialog.html" %}
+{% endfor %}
 <script src="{{ static('settings.js') }}" defer></script>
 {% endblock %}

@@ -25,6 +25,7 @@ from visuai_atelier.services import SERVICES, AccountError
 
 from .conftest import signed_in
 from .test_jobs import FakeClient
+from .test_settings_web import service_block, setup_dialog
 
 KEY = "sk-abcdefgh1234"
 SCHEMA = {
@@ -145,10 +146,10 @@ def test_a_built_in_model_missing_at_the_first_run_is_reported(check, reapi):
 
 def test_new_models_for_images_and_videos_are_reported(check, reapi):
     check.run("reapi")
-    reapi.others += [{"id": "muse-video-2", "endpoint": "videos"}, {"id": "suno-2", "endpoint": "audio"}]
+    reapi.others += [{"id": "muse-video-3", "endpoint": "videos"}, {"id": "suno-2", "endpoint": "audio"}]
     check.run("reapi")
     view = check.view("reapi")
-    assert view["new"] == ["muse-video-2"] and view["gone"] == [] and view["fields"] == {}
+    assert view["new"] == ["muse-video-3"] and view["gone"] == [] and view["fields"] == {}
 
 
 def changes(edit) -> list[str]:
@@ -211,7 +212,9 @@ def test_a_model_that_is_gone_is_warned_of_until_it_is_back(check, reapi):
     check.run("reapi")
     schema = reapi.schemas.pop(MODEL)
     check.run("reapi")
+    assert check.view("reapi")["gone"] == check.view("reapi")["not_offered"] == [MODEL]
     read(check, "reapi")
+    assert check.view("reapi")["gone"] == [] and check.view("reapi")["not_offered"] == [MODEL]
     assert check.warning("reapi", MODEL) == "gone" and check.warning("reapi", f"{MODEL}-adobe") == ""
     assert check.warning("kie", MODEL) == ""
     reapi.schemas[MODEL] = schema
@@ -272,7 +275,7 @@ def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
-    assert "only 0 of 86 known prices" in view["error"] and not view["unread"]
+    assert "only 0 of 95 known prices" in view["error"] and not view["unread"]
 
 
 # ---- When it runs ----
@@ -449,6 +452,9 @@ def test_a_stopped_run_stores_nothing(check, reapi, db, clock, caplog, then):
 
 # ---- Settings page and the mark in the header ----
 
+DOT_OFF = 'class="dot" hidden'
+
+
 @pytest.fixture
 def web(settings, clock, reapi, kie):
     """Signed in, both services with a key."""
@@ -458,9 +464,11 @@ def web(settings, clock, reapi, kie):
 
 
 def card(client, service="kie") -> str:
-    page = client.get("/settings").text
-    start = page.index(f'id="service-{service}"')
-    return page[start:page.index("</section>", start)]
+    return service_block(client.get("/settings").text, service)
+
+
+def dialog(client, service="kie") -> str:
+    return setup_dialog(client.get("/settings").text, service)
 
 
 def test_the_app_checks_with_its_own_accounts(web, reapi, kie):
@@ -468,29 +476,56 @@ def test_the_app_checks_with_its_own_accounts(web, reapi, kie):
     assert len(reapi.asked) == 1 + len(built_in_ids()) and kie.asked == 1
 
 
-def test_the_card_shows_the_state_of_the_check(web, kie, clock):
-    assert "Not checked yet" in card(web)
+def test_the_dialog_shows_the_state_of_the_check(web, kie, clock):
+    assert "Not checked yet" in dialog(web)
     check = web.app.state.service_check
     check.run("kie")
-    assert "Checked on 2026-12-17: nothing new" in card(web) and "Mark as read" not in card(web)
+    assert "Checked on 2026-12-17: nothing new" in dialog(web)
+    assert "Checked on" not in card(web) and "Mark as read" not in card(web)
     clock.advance(days=1)
     kie.price_differences = lambda: 1 / 0
     check.run("kie")
-    text = card(web)
+    text = dialog(web)
     assert text.index("Last try on 2026-12-18 failed: unexpected answer") < text.index("Checked on 2026-12-17: nothing new")
-    assert "Not checked yet" in card(web, "reapi")
+    assert "Not checked yet" in dialog(web, "reapi")
 
 
 def test_a_first_failure_stands_alone(web, reapi):
     reapi.error = McpError("MCP HTTP 503")
     web.app.state.service_check.run("reapi")
-    text = card(web, "reapi")
+    text = dialog(web, "reapi")
     assert "failed: MCP HTTP 503" in text and "Not checked yet" not in text and "Checked on" not in text
 
 
-def test_a_service_that_is_off_shows_no_check(web):
+def test_a_service_that_is_off_shows_no_check(web, kie):
+    kie.found = [price()]
+    web.app.state.service_check.run("kie")
+    assert "nano-banana-2-lite" in card(web) and "Checked on" in dialog(web)
     set_active(web.app.state.db, "kie", False)
-    assert "Daily check" not in card(web, "kie") and "Daily check" in card(web, "reapi")
+    assert "nano-banana-2-lite" not in card(web) and "Checked on" not in dialog(web)
+    assert "Daily check" not in dialog(web) and "Daily check" in dialog(web, "reapi")
+
+
+def test_the_switch_answers_with_the_check_of_its_service(web, kie):
+    web.app.state.db.set_setting("kie.api_key", "key-kie")
+    kie.found = [price()]
+    web.app.state.service_check.run("kie")
+    label = 'aria-label="Settings – Daily check found changes"'
+    off = web.post("/settings/services/kie/active").text
+    assert "nano-banana-2-lite" not in off and "Checked on" not in off and label not in off
+    assert off.count('class="dot"') == off.count(DOT_OFF) == 2  # gear, tab bar
+    on = web.post("/settings/services/kie/active", data={"active": "1"}).text
+    assert "nano-banana-2-lite" in on and "Checked on 2026-12-17: kie.ai has changed." in on and label in on
+    assert on.count('class="dot"') == 2 and DOT_OFF not in on
+
+
+def test_a_model_that_is_gone_stays_in_the_dialog_after_reading(web, reapi):
+    check = web.app.state.service_check
+    del reapi.schemas["veo3.1-fast"]
+    check.run("reapi")
+    assert "No longer offered: veo3.1-fast" in card(web, "reapi")
+    read(check, "reapi")
+    assert "No longer offered" not in card(web, "reapi") and "No longer offered: veo3.1-fast" in dialog(web, "reapi")
 
 
 def test_every_kind_of_finding_has_a_line(web, reapi, kie):
@@ -562,7 +597,7 @@ def test_a_price_taken_over_counts_for_the_next_estimate(settings, clock):
 
     app = main.create_app(settings, clock, factories={"kie": build})
     with signed_in(app) as client:
-        client.post("/settings/services/kie", data={"api_key": "kie-secret", "base_url": "https://api.kie.ai", "active": "1"})
+        client.post("/settings/services/kie", data={"api_key": "kie-secret", "base_url": "https://api.kie.ai"})
         assert "≈ $0.040" in estimate()
         app.state.service_check.run("kie")
         assert "≈ $0.050" in estimate()
@@ -573,11 +608,13 @@ def test_mark_as_read_removes_the_notice_and_the_mark(web, kie):
     kie.found = [price()]
     check = web.app.state.service_check
     check.run("kie")
-    assert web.get("/projects").text.count('class="dot"') == 3  # gear, More and Settings in it
+    page = web.get("/projects").text
+    assert page.count('class="dot"') == 3 and DOT_OFF not in page  # gear, More and Settings in it
     [checked_at] = re.findall(r'name="checked_at" value="([^"]+)"', card(web))
     response = web.post("/settings/services/kie/check/read", data={"checked_at": checked_at}, follow_redirects=False)
     assert (response.status_code, response.headers["location"]) == (303, "/settings#service-kie")
-    assert 'class="dot"' not in web.get("/projects").text and "nothing new" in card(web)
+    assert web.get("/projects").text.count(DOT_OFF) == 3
+    assert "Mark as read" not in card(web) and "nothing new" in dialog(web)
 
 
 def test_the_mark_has_a_text(web, kie):
@@ -605,14 +642,20 @@ def until(condition, seconds=5):
 def test_the_first_page_of_the_day_starts_the_check(web, kie, clock):
     gate = threading.Event()
     kie.price_differences = lambda: gate.wait(5) and Kie.price_differences(kie)
-    assert "Checking now" in card(web)  # the page is there while the service has not answered yet
+    assert "Checking now" in dialog(web)  # the page is there while the service has not answered yet
     assert web.get("/projects").status_code == 200
     fragment = web.get("/settings/services/kie/check").text
     assert "Checking now" in fragment and "<html" not in fragment
+    kie.found = [price()]
     gate.set()
-    until(lambda: "nothing new" in web.get("/settings/services/kie/check").text)
-    assert "hx-get" not in web.get("/settings/services/kie/check").text  # no more questions
-    web.get("/projects")
+    until(lambda: "hx-get" not in web.get("/settings/services/kie/check").text)  # no more questions
+    fragment = web.get("/settings/services/kie/check").text
+    assert {'id="notices-kie" hx-swap-oob="true"', 'id="check-kie" hx-swap-oob="true"'} == set(
+        re.findall(r'id="(?:notices|check)-\w+" hx-swap-oob="true"', fragment))
+    assert "Checked on" in fragment and "nano-banana-2-lite" in fragment and DOT_OFF not in fragment
+    page = web.get("/settings").text
+    ids = re.findall(r' id="([^"]+)"', page)
+    assert len(set(ids)) == len(ids)
     assert kie.asked == 1
     clock.advance(days=1)
     web.get("/projects")

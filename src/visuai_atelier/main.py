@@ -31,7 +31,8 @@ from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages,
                   webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
-from .web.generate import run_in_worker, usable_services
+from .web.deps import usable_services
+from .web.generate import run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600

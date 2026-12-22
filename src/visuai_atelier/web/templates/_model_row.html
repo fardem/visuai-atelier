@@ -2,17 +2,18 @@
 {% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #output-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
 {% if kind == 'video' %}
 {% set limits = t('generate.video_info', first=caps.lengths.first, last=caps.lengths.last, prompt=caps.max_prompt_chars | grouped) %}
-{% if caps.max_references %}{% set limits = limits ~ ' · ' ~ t('generate.video_info_references', count=caps.max_references) %}{% endif %}
+{% if caps.max_references %}{% set limits = limits ~ ' · ' ~ (t('generate.video_info_reference_one') if caps.max_references == 1 else t('generate.video_info_references', count=caps.max_references)) %}{% endif %}
 {% endif %}
 {% if kind == 'video' and values.inputs == 'frames' %}
-{% set refs_empty = t('generate.start_empty') if max_references == 1 else t('generate.frames_empty') %}
+{% set refs_empty = t('generate.start_empty_needed') if caps.min_images else t('generate.start_empty') if max_references == 1 else t('generate.frames_empty') %}
 {% set refs_hint = t('generate.start_hint') if max_references == 1 else t('generate.frames_hint') %}
 {% if not caps.aspect_with_frame %}{% set refs_hint = refs_hint ~ ' ' ~ t('generate.aspect_follows') %}{% endif %}
 {% set limit_text = t('generate.no_frames') if not max_references else t('generate.frame_limit_one') if max_references == 1 else t('generate.frame_limit') %}
 {% set over_references_text = t('generate.over_no_frames') if not max_references else t('generate.over_frames', max='{max}', extra='{extra}') %}
 {% else %}
 {% set refs_empty = t('generate.refs_empty') %}
-{% set refs_hint = t('generate.mention_hint', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) %}
+{% set mention_hint = t('generate.mention_hint_one', first=caps.mention.format(n=1)) if max_references == 1 else t('generate.mention_hint', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) %}
+{% set refs_hint = mention_hint ~ ' ' ~ t('generate.aspect_follows_reference') if kind == 'video' and not caps.aspect_with_references else mention_hint %}
 {% if max_references == 1 %}
 {% set limit_text = t('generate.reference_limit_one') %}
 {% set over_references_text = t('generate.over_references_one', extra='{extra}') %}
@@ -35,13 +36,14 @@
 {% endif %}
 <div id="model-row" class="job-row" data-max-references="{{ max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
      data-frames="{{ 'true' if kind == 'video' and values.inputs == 'frames' else 'false' }}"
+     data-needed-text="{% if kind == 'video' and caps.min_images %}{{ t(image_needed_key) }}{% endif %}"
      data-refs-empty="{{ refs_empty }}"
      data-refs-hint="{{ refs_hint }}"
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
      data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
-     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}"
-     data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}{% else %}{{ t('generate.video_placeholder') }}{% if values.inputs == 'references' and max_references %} {{ refs_hint }}{% endif %}{% endif %}"
+     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}" data-with-channels="{{ services.values() | selectattr('has_channels') | map(attribute='key') | join(' ') }}"
+     data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}{% else %}{{ t('generate.video_placeholder') }}{% if values.inputs == 'references' and max_references %} {{ mention_hint }}{% endif %}{% endif %}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">
@@ -106,6 +108,6 @@
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="limits-panel" title="{{ limits }}" aria-label="{{ t('generate.limits') }}">i</button>
     <div class="chip-panel is-end" id="limits-panel" hidden><p class="chip-note mono">{{ limits }}</p></div>
   </div>
-  {% if usable_services and not can_generate %}<p class="job-note" role="status">{{ t('generate.service_missing', model=choice.model.label, services=offered_services | map('service_label') | join(', ')) }} <a href="/settings">{{ t('nav.settings') }}</a></p>
+  {% if usable_services and not can_generate %}<p class="job-note" role="status">{{ t('generate.service_missing', model=choice.model.label, services=offered_services | map('service_label') | join(', ')) }} <a href="/settings#service-{{ offered_services[0] if offered_services | length == 1 else 'choice' }}">{{ t('nav.settings') }}</a></p>
   {% elif can_generate and model_warning %}<p class="job-note" role="status">{{ t('generate.model_' ~ model_warning, model=choice.model.label, service=service | service_label) }} <a href="/settings#service-{{ service }}">{{ t('nav.settings') }}</a></p>{% endif %}
 </div>

@@ -31,9 +31,10 @@ from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
 from ..reference_roles import remember_roles
-from ..service_choice import is_active, pick_service
+from ..service_choice import pick_service
 from ..services import SERVICES, AccountError, service_label
-from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
+from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, usable_services,
+                   wants_json)
 from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
@@ -85,12 +86,6 @@ def run_in_worker(app, func, *args) -> None:
 
 def start_job(app, job_id: str) -> None:
     run_in_worker(app, app.state.jobs.run_job, job_id)
-
-
-def usable_services(app) -> list[str]:
-    """The services that take new jobs: switched on and with a key."""
-    state = app.state
-    return [key for key in SERVICES if state.jobs.clients.get(key) is not None and is_active(state.db, key)]
 
 
 def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, bool] | None:
@@ -311,6 +306,7 @@ def generate_page(
     missing_from_job: list[str] | None = None,
     missing_roles: bool = False,
     end_frame: str = "",
+    job_inputs: str = "",
     mode: str = "",
 ) -> HTMLResponse:
     project = project_or_404(request, name)
@@ -344,6 +340,7 @@ def generate_page(
         missing_from_job=missing_from_job or [],
         missing_roles=missing_roles,
         end_frame=end_frame,
+        job_inputs=job_inputs,
         entry_data=page_entries(request, name, fields["kind"]),
         draft_data={"user": request.state.user.id, "stored": draft and draft.as_json()},
     )
@@ -395,7 +392,8 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
     if tier:
         form.values["tier"] = tier
     return generate_page(request, name, form=form, from_job=from_job, missing_from_job=list(missing),
-                         missing_roles=takes_roles(job) and any(missing.values()), end_frame=end_frame)
+                         missing_roles=takes_roles(job) and any(missing.values()), end_frame=end_frame,
+                         job_inputs=form.values.get("inputs", ""))
 
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)
@@ -434,12 +432,16 @@ def last_job(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
 def model_fields(request: Request, name: str) -> HTMLResponse:
-    """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id."""
+    """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id.
+
+    `images` is the number of chosen images.
+    """
     project_or_404(request, name)
     query = dict(request.query_params)
     values = defaults_of("video" if is_video(query) else "image") | query
     values.pop("prompt", None)
-    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values))
+    images = decimal(values.pop("images", ""), 3) or 0
+    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values, images))
     template = "_video_row.html" if is_video(values) else "_image_row.html"
     output_row = TEMPLATES.get_template(template).render(row.context | {"oob": True})
     return HTMLResponse(row.body.decode() + output_row)
@@ -452,7 +454,9 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
     values["service"] = service
     if is_video(values):
-        fit_video_values(values, choice.capabilities, len(references))
+        caps = choice.capabilities
+        references = references or [""] * caps.min_images  # the price is shown before the image is chosen
+        fit_video_values(values, caps, len(references))
     else:
         try:
             # A draft can carry a size tier that the chosen aspect ratio does not offer.

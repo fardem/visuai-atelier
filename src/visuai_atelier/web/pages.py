@@ -22,6 +22,7 @@ from ..inbox import count_inbox, file_extension, save_form
 from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
 from ..models import offers_resolution
+from ..models.catalog import model_by_key, model_key_for
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import (
     InvalidName,
@@ -37,8 +38,9 @@ from ..projects import (
     read_existing,
     resolve_inside,
 )
+from ..service_choice import pick_service
 from .auth import safe_next
-from .deps import age_parts, current_project, decimal, duration_text, render
+from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
 
 router = APIRouter()
 
@@ -306,13 +308,27 @@ def processing_time(state, info: ImageDetails, job: dict[str, Any] | None) -> st
         return None
 
 
-def clip_frames(state, project: Path, info: ImageDetails, job: dict[str, Any] | None) -> dict[str, Any]:
-    """What the lightbox offers for a clip: frames from a large one, else `job` in 1080p."""
+FROM_1080P = ("1080p", "2K", "4K")
+
+
+def repeats_in_1080p(app, job: dict[str, Any]) -> bool:
+    """Whether Generate, filled from the job, can offer 1080p at the service it opens with."""
+    key = model_key_for(job["family"], job["variant"], job["kind"])
+    if key is None or job["tier"] in FROM_1080P:
+        return False
+    service = pick_service(app.state.db, model_by_key(key[1], job["kind"]), usable_services(app), job["service"])
+    return offers_resolution(job, "1080p", service)
+
+
+def clip_frames(app, project: Path, info: ImageDetails, job: dict[str, Any] | None) -> dict[str, Any]:
+    """What the lightbox offers for a clip: frames from a large one, else `job` in 1080p, unless it was ordered in
+    that or more."""
+    state = app.state
     return {
         "usable": info.clip.frames_usable,
         "start_folder": references_folder(state.db, state.settings, project),
         "keep_folder": state.settings.folder_images,
-        "larger": not info.clip.frames_usable and job is not None and offers_resolution(job, "1080p"),
+        "larger": not info.clip.frames_usable and job is not None and repeats_in_1080p(app, job),
     }
 
 
@@ -340,7 +356,7 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
     return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
-                  frames=clip_frames(state, project, info, own_job) if info.clip and not in_trash else None,
+                  frames=clip_frames(request.app, project, info, own_job) if info.clip and not in_trash else None,
                   repeat=not in_trash and own_job is not None, has_job=job is not None,
                   references_project=job["project"] if of_job else name,
                   processing_time=processing_time(state, info, job),

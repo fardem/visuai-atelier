@@ -22,6 +22,7 @@ IMAGE_FORM = {
     "firstChannel": "standard", "defaults": {"quality": "max", "complexity": "high"}, "hidden": [],
     "texts": {"before": "Film still.", "after": "No text.", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "gpt-image", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
+    "withChannels": ["reapi"],
 }
 VIDEO = {
     "id": 2, "version": 1, "name": "Start frame", "project": "", "service": "", "before": "", "after": "",
@@ -32,9 +33,10 @@ VIDEO_FORM = {
     "fields": {"kind": "video", "provider": "kuaishou", "model": "kling-4.5-preview", "channel": "standard",
                "service": "reapi", "service_for": "", "service_from": "", "fixed_service": "", "inputs": "frames",
                "aspect": "16:9", "tier": "720p", "duration": "5", "audio": "on"},
-    "firstChannel": "standard", "defaults": {"audio": "on"}, "hidden": [],
+    "firstChannel": "standard", "defaults": {"audio": "on"}, "ratio": "16:9", "hidden": [],
     "texts": {"before": "", "after": "", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "kling-video", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
+    "withChannels": ["reapi"],
 }
 
 
@@ -80,6 +82,11 @@ CASES = {
         VIDEO, changed(VIDEO_FORM, fields={"duration": "8"}, lengthFromText=8), [], {}),
     "ratio that does not apply": (
         VIDEO, changed(VIDEO_FORM, fields={"aspect": "9:16"}, hidden=["aspect"]), [], {}),
+    "ratio that the preset lacks, at its default": (
+        changed(VIDEO, values={"aspect": None}), VIDEO_FORM, [], {"values": {"aspect": "16:9"}}),
+    "ratio that the preset lacks, changed": (
+        changed(VIDEO, values={"aspect": None}), changed(VIDEO_FORM, fields={"aspect": "3:2"}),
+        [diff("aspect", "16:9", "3:2")], {"values": {"aspect": "3:2"}}),
     "setting that the preset lacks, at its default": (
         changed(IMAGE, values={"quality": None}), IMAGE_FORM, [], {"values": {"quality": "max"}}),
     "setting that the preset lacks, changed": (

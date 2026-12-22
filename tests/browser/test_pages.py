@@ -2,6 +2,7 @@
 
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -9,7 +10,7 @@ from playwright.sync_api import Page, expect
 from visuai_atelier.service_choice import group_services
 from visuai_atelier.web import settings_page
 
-from ..conftest import TEST_PASSWORD, TEST_USER
+from ..conftest import TEST_PASSWORD, TEST_USER, make_clip
 from ..test_inbox import add_result
 
 pytestmark = pytest.mark.browser
@@ -107,6 +108,44 @@ def test_large_view_pages_plays_and_saves_a_frame(page, studio):
     page.get_by_role("button", name="Save last frame").click()
     page.locator("[data-frame-use=keep]").click()
     expect(toast(page, "Saved as")).to_be_visible()
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+@pytest.mark.parametrize("width, height", [(1680, 920), (390, 844)])
+def test_the_counter_stands_centred_above_the_buttons_that_save_a_frame(page, width, height, lang):
+    page.set_viewport_size({"width": width, "height": height})
+    page.request.post("/language", form={"lang": lang})
+    page.goto("/projects/Film/gallery")
+    page.locator(".folder-section[data-rel=Shots] a[data-lightbox]").click()
+    page.wait_for_function("document.querySelector('.lightbox-video').duration > 0")
+    expect(page.locator(".clip-time")).to_have_text(re.compile(r"^0[.,]00 s$"))
+
+    def box(selector):
+        at = page.locator(selector).bounding_box()
+        return SimpleNamespace(**at, right=at["x"] + at["width"], bottom=at["y"] + at["height"],
+                               middle=at["y"] + at["height"] / 2)
+
+    back, time_text, forward = box("[data-frame-step='-1']"), box(".clip-time"), box("[data-frame-step='1']")
+    label, this, last = box(".clip-save-label"), box("[data-frame-save=current]"), box("[data-frame-save=last]")
+    assert back.middle == pytest.approx(time_text.middle, abs=1) and back.y == forward.y
+    assert this.y == last.y and this.middle == pytest.approx(label.middle, abs=1)
+    assert label.right < this.x and this.right < last.x and back.bottom < this.y
+    centre = (this.x + last.right) / 2
+    assert (back.x + forward.right) / 2 == pytest.approx(centre, abs=1)
+    assert time_text.x + time_text.width / 2 == pytest.approx(centre, abs=1)
+    assert label.height < 30 and last.right <= box(".details").right
+    page.locator("[data-frame-step='1']").click()
+    expect(page.locator(".clip-time")).not_to_have_text(re.compile(r"^0[.,]00 s$"))
+    assert (box("[data-frame-step='-1']"), box(".clip-time"), box("[data-frame-step='1']")) == (back, time_text, forward)
+
+
+def test_the_counter_of_a_small_clip_stands_on_the_left(page, studio):
+    make_clip(studio.project / "Shots" / "S01.mp4", size=(1280, 720), codec="libvpx-vp9")
+    page.goto("/projects/Film/gallery")
+    page.locator(".folder-section[data-rel=Shots] a[data-lightbox]").click()
+    expect(page.locator(".clip-time")).to_have_text("0.00 s")
+    expect(page.locator("[data-frame-save]")).to_have_count(0)
+    assert page.locator("[data-frame-step='-1']").bounding_box()["x"] == page.locator(".clip-tools").bounding_box()["x"]
 
 
 def test_a_model_group_changes_its_service(page, studio):

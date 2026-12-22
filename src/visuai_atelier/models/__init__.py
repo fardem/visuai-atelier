@@ -76,6 +76,7 @@ class ModelAdapter(Protocol):
     max_reference_bytes: int
     reference_formats: tuple[str, ...] | None  # e.g. ("png", "jpg"); None: PNG, JPEG and WebP
     max_reference_pixels: int | None  # larger references are scaled down on hand-over; None: no limit
+    # optional: max_total_reference_bytes: int, for all references of a job together
 
     def model_id(self, variant: str, channel: str) -> str: ...
 
@@ -104,12 +105,15 @@ def kind_of(adapter: Any) -> str:
     return getattr(adapter, "kind", "image")
 
 
-def offers_resolution(job: dict[str, Any], resolution: str) -> bool:
-    """Whether the model of a stored video job can also deliver `resolution`."""
+def offers_resolution(job: dict[str, Any], resolution: str, service: str) -> bool:
+    """Whether the model of a stored video job delivers `resolution` at `service` with the images of the job."""
     try:
-        adapter = get_adapter(job["family"], job["service"])
-        return kind_of(adapter) == "video" and \
-            resolution in adapter.capabilities(job["variant"], job["channel"]).resolutions
+        adapter = get_adapter(job["family"], service)
+        if kind_of(adapter) != "video":
+            return False
+        channel = job["channel"] if job["channel"] in adapter.channels else adapter.channels[0]
+        return resolution in adapter.capabilities(job["variant"], channel).resolutions_for(
+            job["options"].get("inputs", FRAMES), len(job["references"]))
     except ValueError:  # no longer offered
         return False
 
@@ -126,17 +130,19 @@ from .minimax import MiniMaxH3Adapter  # noqa: E402
 from .qwen import Qwen2Adapter, Qwen3Adapter, Qwen21Adapter  # noqa: E402
 from .kling import KlingImage4Adapter  # noqa: E402
 from .flux import Flux2ProAdapter, Flux3ImageAdapter  # noqa: E402
+from .muse_image import MuseImage2Adapter  # noqa: E402
 from .wan import WanAdapter  # noqa: E402
 from .z_image import ZImageAdapter, ZImageProAdapter  # noqa: E402
 from .seedream import (  # noqa: E402
     Seedream50FlashAdapter, Seedream50LiteAdapter, Seedream50ProAdapter, Seedream55Adapter)
 from .reapi_video import REAPI_VIDEO_ADAPTERS  # noqa: E402
+from .video import FRAMES  # noqa: E402
 
 ADAPTERS.update({adapter.family: adapter for adapter in (
     Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
     Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter, MiniMaxH3Adapter,
     Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter, ZImageProAdapter, ZImageAdapter,
-    KlingImage4Adapter, Flux3ImageAdapter, Flux2ProAdapter, *REAPI_VIDEO_ADAPTERS)})
+    KlingImage4Adapter, Flux3ImageAdapter, Flux2ProAdapter, MuseImage2Adapter, *REAPI_VIDEO_ADAPTERS)})
 
 from .kie import KIE_ADAPTER_CLASSES  # noqa: E402
 from .kie_video import KIE_VIDEO_ADAPTERS  # noqa: E402
