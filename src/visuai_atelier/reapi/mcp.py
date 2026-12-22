@@ -1,6 +1,6 @@
-"""Minimal client for reAPI's MCP endpoint: price estimate and balance only.
+"""Minimal client for reAPI's MCP endpoint: price estimate, balance, models and their schemas.
 
-The OpenAPI spec has no REST endpoint for either, so the app calls two MCP
+The OpenAPI spec has no REST endpoint for these, so the app calls four MCP
 tools. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
 
@@ -86,6 +86,22 @@ class ReapiMcp:
             return int(data["balance"])
         except (KeyError, TypeError, ValueError) as exc:
             raise McpError("get_balance: unreadable result") from exc
+
+    def list_models(self) -> list[dict[str, str]]:
+        """Every model with at least its `id` and `endpoint` (images, videos, audio, text)."""
+        models = self._call_tool("list_models", {}).get("models")
+        if not isinstance(models, list) or not all(
+                isinstance(model, dict) and isinstance(model.get("id"), str) and isinstance(model.get("endpoint"), str)
+                for model in models):
+            raise McpError("list_models: unreadable result")
+        return models
+
+    def get_model_schema(self, model: str) -> dict[str, Any]:
+        """The JSON schema of the request body, always with `properties`."""
+        schema = self._call_tool("get_model_schema", {"model": model}).get("input_schema")
+        if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
+            raise McpError(f"get_model_schema {model}: unreadable result")
+        return schema
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         params = {"name": name, "arguments": arguments}

@@ -7,6 +7,7 @@ from pydantic import SecretStr
 
 from ..services import AccountError
 from .client import envelope_error, open_http, read_envelope
+from .price_check import Difference, differences, fetch_rows
 from .prices import credits_for
 
 
@@ -14,6 +15,7 @@ class KieAccount:
     def __init__(self, base_url: str, api_key: SecretStr, transport: httpx.BaseTransport | None = None,
                  timeout: float = 20.0) -> None:
         self._http = open_http(base_url, api_key, transport, timeout)
+        self._transport, self._timeout = transport, timeout
 
     def __repr__(self) -> str:
         return f"KieAccount({self._http.base_url})"
@@ -36,3 +38,12 @@ class KieAccount:
         if not isinstance(body.get("data"), int | float):
             raise AccountError("kie.ai sent no balance")
         return float(body["data"])
+
+    def price_differences(self) -> list[Difference]:
+        """Where kie.ai's price list differs from kie/prices.py. The list is public, so it is read without the key."""
+        try:
+            with httpx.Client(base_url=self._http.base_url, transport=self._transport, timeout=self._timeout) as http:
+                return differences(fetch_rows(http))
+        except (httpx.HTTPError, ValueError) as exc:
+            reason = str(exc).partition("\n")[0]  # httpx adds a line with a link to the HTTP status
+            raise AccountError(f"price list not readable: {reason}") from exc

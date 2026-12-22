@@ -5,7 +5,7 @@
 
 import sys
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -50,6 +50,13 @@ VIDEO_ROWS = {
 }
 
 
+class Difference(NamedTuple):
+    name: str
+    ours: float
+    theirs: float | None  # None: listed without a price, or not listed
+    listed: bool
+
+
 def expected_rows() -> list[tuple[str, float]]:
     """Pattern of `modelDescription` in the list and the credits that prices.py has for it."""
     rows: list[tuple[str, float]] = []
@@ -81,17 +88,22 @@ def _credits(row: dict[str, Any]) -> float | None:
         return None
 
 
-def compare(rows: list[dict[str, Any]]) -> list[str]:
-    """One line per price that differs and per price that the list no longer has."""
+def differences(rows: list[dict[str, Any]]) -> list[Difference]:
+    """The prices that differ and the prices that the list no longer has, in credits."""
     named = [(str(row.get("modelDescription", "")).strip(), _credits(row)) for row in rows]
-    differences = []
+    result = []
     for pattern, expected in expected_rows():
         found = [(name, credits) for name, credits in named if fnmatchcase(name.casefold(), pattern.casefold())]
         if not found:
-            differences.append(f"{pattern}: no longer in the list")
-        differences += [f"{name}: Atelier {expected:g}, kie.ai {'without a price' if credits is None else f'{credits:g}'}"
-                        for name, credits in found if credits != expected]
-    return differences
+            result.append(Difference(pattern, expected, None, False))
+        result += [Difference(name, expected, credits, True) for name, credits in found if credits != expected]
+    return result
+
+
+def compare(rows: list[dict[str, Any]]) -> list[str]:
+    """One line per difference."""
+    return [f"{name}: Atelier {ours:g}, kie.ai {'without a price' if theirs is None else f'{theirs:g}'}" if listed
+            else f"{name}: no longer in the list" for name, ours, theirs, listed in differences(rows)]
 
 
 def fetch_rows(http: httpx.Client) -> list[dict[str, Any]]:
@@ -118,15 +130,15 @@ def main(http: httpx.Client | None = None) -> int:
     """0: all prices agree, 1: differences, 2: the list could not be read."""
     with http or httpx.Client(base_url=BASE_URL, timeout=30) as client:
         try:
-            differences = compare(fetch_rows(client))
+            lines = compare(fetch_rows(client))
         except (httpx.HTTPError, ValueError) as exc:
             print(f"kie.ai price list not readable: {exc}")
             return 2
-    for line in differences:
+    for line in lines:
         print(line)
-    if not differences:
+    if not lines:
         print(f"{len(expected_rows())} prices agree with kie.ai")
-    return 1 if differences else 0
+    return 1 if lines else 0
 
 
 if __name__ == "__main__":

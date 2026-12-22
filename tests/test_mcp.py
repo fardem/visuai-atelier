@@ -118,6 +118,34 @@ def test_unreadable_balance_raises(payload):
         make(server).get_balance()
 
 
+def test_models_and_schema_are_read():
+    schema = {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
+    answers = {
+        "list_models": {"models": [{"id": "z-image", "endpoint": "images"}, {"id": "suno", "endpoint": "audio"}]},
+        "get_model_schema": {"model": "z-image", "endpoint": "images", "input_schema": schema, "note": ""},
+    }
+    server = Server(lambda name, arguments: tool_result(answers[name], structured=True))
+    mcp = make(server)
+    assert mcp.list_models() == answers["list_models"]["models"]
+    assert mcp.get_model_schema("z-image") == schema
+    assert [body["params"] for body in server.bodies] == [
+        {"name": "list_models", "arguments": {}}, {"name": "get_model_schema", "arguments": {"model": "z-image"}}]
+
+
+@pytest.mark.parametrize("payload", [{}, {"models": None}, {"models": ["z-image"]}, {"models": [{"id": "z-image"}]},
+                                     {"models": [{"id": None, "endpoint": "images"}]}])
+def test_unreadable_model_list_raises(payload):
+    with pytest.raises(McpError, match="list_models: unreadable result"):
+        make(Server(lambda name, arguments: tool_result(payload, structured=True))).list_models()
+
+
+@pytest.mark.parametrize("payload", [{}, {"input_schema": None}, {"input_schema": {"type": "object"}},
+                                     {"input_schema": {"properties": ["prompt"]}}])
+def test_unreadable_schema_raises(payload):
+    with pytest.raises(McpError, match="get_model_schema z-image: unreadable result"):
+        make(Server(lambda name, arguments: tool_result(payload, structured=True))).get_model_schema("z-image")
+
+
 def test_jsonrpc_error_raises():
     server = Server(lambda name, arguments: {"error": {"code": -32602, "message": "Invalid params"}})
     with pytest.raises(McpError, match="Invalid params"):
