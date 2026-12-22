@@ -6,11 +6,12 @@ from typing import Any
 
 from PIL import Image, UnidentifiedImageError
 
+from .clips import ClipCache, ClipFacts
 from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
 from .folders import FolderOrder
-from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, list_folder, sorted_images
+from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, sorted_images
 from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
 
 RECENT_LIMIT = 60
@@ -32,17 +33,18 @@ class ImageDetails:
     folder: str
     width: int
     height: int
-    file_format: str  # from the content: PNG, JPEG (also for Pillow's MPO), WEBP
+    file_format: str  # from the content: PNG, JPEG (also for Pillow's MPO), WEBP; for a clip the codec
     size_bytes: int
     mtime: float
     meta: dict[str, Any] | None
     job_id: str | None
     result_id: str | None
     result_status: str | None
+    clip: ClipFacts | None = None  # None for an image
 
 
-def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
-    """Images below a top folder, subfolders down to SUBFOLDER_DEPTH, newest first."""
+def _scan(settings: Settings, project: Path, top: str, clips: bool = False) -> list[LibraryImage]:
+    """Images (with `clips` also video files) below a top folder, subfolders down to SUBFOLDER_DEPTH, newest first."""
     found: list[LibraryImage] = []
     in_inbox = is_inbox(settings, top)
 
@@ -52,7 +54,7 @@ def _scan(settings: Settings, project: Path, top: str) -> list[LibraryImage]:
         except NotFound:
             return
         found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime, in_inbox)
-                     for entry in view.images)
+                     for entry in view.images if clips or is_image_name(entry.name))
         if depth < SUBFOLDER_DEPTH:
             for sub in view.subfolders:
                 collect(f"{view.rel}/{sub}", depth + 1)
@@ -76,10 +78,10 @@ def _top_folders(settings: Settings, project: Path, order: FolderOrder | None, f
 
 
 def reference_library(settings: Settings, project: Path, sort: str = SORTS[0], order: FolderOrder | None = None,
-                      folders: list[str] | None = None) -> list[LibraryImage]:
-    """Images of the top folders in their order, sorted within each."""
+                      folders: list[str] | None = None, clips: bool = False) -> list[LibraryImage]:
+    """Images of the top folders in their order, sorted within each; with `clips` also video files."""
     return [image for top in _top_folders(settings, project, order, folders)
-            for image in sorted_images(_scan(settings, project, top), sort)]
+            for image in sorted_images(_scan(settings, project, top, clips), sort)]
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT,
@@ -117,25 +119,32 @@ def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:
 
 def image_details(settings: Settings, db: Database, project_name: str, rel: str,
                   in_trash: bool = False) -> ImageDetails:
-    """Size, date and, for a generated image, its description. NotFound for any other path.
+    """Size, date and, for a generated image or clip, its description. NotFound for any other path.
 
     With in_trash only images of the trash list, named and placed as before they were deleted.
     """
     project = project_dir(settings, project_name)
     parts = rel.split("/")
     below = parts[1:] if in_trash else parts  # inside the trash only the trash folder itself is hidden
-    if (not rel or not is_image_name(rel) or (in_trash and parts[0] != settings.folder_trash)
+    if (not rel or not is_media_name(rel) or (in_trash and parts[0] != settings.folder_trash)
             or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in below)):
         raise NotFound(rel)
     file = resolve_inside(project, rel)
     if not file.is_file() or file.relative_to(project.resolve()).as_posix() != rel:
         raise NotFound(rel)
-    try:
-        with Image.open(file) as image:
-            width, height = image.size
-            file_format = "JPEG" if image.format == "MPO" else image.format or ""
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-        raise NotFound(rel) from None
+    clip = None
+    if is_video_name(rel):
+        clip = ClipCache(db).facts(file)
+        if clip is None:
+            raise NotFound(rel)
+        width, height, file_format = clip.width, clip.height, clip.codec_label
+    else:
+        try:
+            with Image.open(file) as image:
+                width, height = image.size
+                file_format = "JPEG" if image.format == "MPO" else image.format or ""
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+            raise NotFound(rel) from None
     if in_trash:
         original, record = trash_record(settings, db, project_name, project, rel)
     else:
@@ -156,4 +165,5 @@ def image_details(settings: Settings, db: Database, project_name: str, rel: str,
         job_id=job_id if isinstance(job_id, str) else None,
         result_id=record.result_id,
         result_status=record.result_status,
+        clip=clip,
     )

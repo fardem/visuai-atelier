@@ -1,4 +1,4 @@
-"""Model adapters: one per service and model family, each turns a GenerationSpec into payloads."""
+"""Model adapters: one per service and model family, each turns a GenerationSpec (video: a VideoSpec) into payloads."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -94,6 +94,21 @@ def get_adapter(family: str, service: str = "reapi") -> ModelAdapter:
     return adapters[family]()
 
 
+def kind_of(adapter: Any) -> str:
+    """image or video"""
+    return getattr(adapter, "kind", "image")
+
+
+def offers_resolution(job: dict[str, Any], resolution: str) -> bool:
+    """Whether the model of a stored video job can also deliver `resolution`."""
+    try:
+        adapter = get_adapter(job["family"], job["service"])
+        return kind_of(adapter) == "video" and \
+            resolution in adapter.capabilities(job["variant"], job["channel"]).resolutions
+    except ValueError:  # no longer offered
+        return False
+
+
 def services_with(family: str, variant: str) -> list[str]:
     """The services that offer a model."""
     return [service for service, adapters in ADAPTERS_BY_SERVICE.items()
@@ -105,17 +120,20 @@ from .nano_banana import NanoBanana2LiteAdapter, NanoBanana3Adapter, NanoBanana2
 from .minimax import MiniMaxH3Adapter  # noqa: E402
 from .qwen import Qwen2Adapter, Qwen3Adapter, Qwen21Adapter  # noqa: E402
 from .kling import KlingImage4Adapter  # noqa: E402
+from .flux import Flux2ProAdapter, Flux3ImageAdapter  # noqa: E402
 from .wan import WanAdapter  # noqa: E402
 from .z_image import ZImageAdapter, ZImageProAdapter  # noqa: E402
 from .seedream import (  # noqa: E402
     Seedream50FlashAdapter, Seedream50LiteAdapter, Seedream50ProAdapter, Seedream55Adapter)
+from .reapi_video import REAPI_VIDEO_ADAPTERS  # noqa: E402
 
 ADAPTERS.update({adapter.family: adapter for adapter in (
     Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
     Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter, MiniMaxH3Adapter,
     Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter, ZImageProAdapter, ZImageAdapter,
-    KlingImage4Adapter)})
+    KlingImage4Adapter, Flux3ImageAdapter, Flux2ProAdapter, *REAPI_VIDEO_ADAPTERS)})
 
 from .kie import KIE_ADAPTER_CLASSES  # noqa: E402
+from .kie_video import KIE_VIDEO_ADAPTERS  # noqa: E402
 
-KIE_ADAPTERS.update({adapter.family: adapter for adapter in KIE_ADAPTER_CLASSES})
+KIE_ADAPTERS.update({adapter.family: adapter for adapter in (*KIE_ADAPTER_CLASSES, *KIE_VIDEO_ADAPTERS)})

@@ -50,7 +50,7 @@ def test_trash_page_lists_deleted_images(web):
     assert 'action="/projects/Film/trash/1/restore"' in a
     assert 'action="/projects/Film/trash/1/discard"' in a
     assert 'data-confirm="Delete a.png for good? This cannot be undone."' in a
-    assert "Deleted images stay here for 30 days" in page
+    assert "Deleted files stay here for 30 days" in page
 
 
 def test_trash_page_empty(web):
@@ -97,7 +97,7 @@ def test_restore_of_an_image_gone_from_the_trash_is_explained(web):
     (web.project / DAY / "References" / "a.png").unlink()
     response = web.client.post("/projects/Film/trash/1/restore")
     assert response.status_code == 409
-    assert "This image is no longer in the trash." in response.text
+    assert "This file is no longer in the trash." in response.text
 
 
 def test_trash_routes_refuse_foreign_origin(web):
@@ -182,7 +182,7 @@ def test_restore_several_answers_json(web):
     assert response.status_code == 200 and response.json() == {"restored": 2}
     again = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]}, headers={"Accept": "application/json"})
     assert again.status_code == 404
-    assert again.json() == {"error": "This image is no longer in the trash."}
+    assert again.json() == {"error": "This file is no longer in the trash."}
 
 
 def test_restore_several_forgets_the_project_card(web):

@@ -1,5 +1,6 @@
 {# Needs result_id, keep (inbox.SaveForm), folders_list (id of a datalist; ui.js shows it as the folder list) and discard_form (id of a discard form, or ""). #}
 <form class="keep-form" method="post" action="/results/{{ result_id }}/save" hx-post="/results/{{ result_id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ result_id }}">
+  <input type="hidden" name="extension" value="{{ keep.extension }}">
   <div class="keep-row">
     <label class="keep-id">{{ t('inbox.asset_id') }}
       <input name="asset_id" value="{{ keep.asset_id }}" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" autocomplete="off" spellcheck="false"

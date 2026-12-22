@@ -3,7 +3,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import av
 import pytest
+from av.video.reformatter import Colorspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -93,6 +95,33 @@ def anon(settings: Settings, clock: FakeClock):
     app.state.users.create_user(TEST_USER, TEST_PASSWORD)
     with TestClient(app) as test_client:
         yield test_client
+
+
+def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, fps: int = 24, codec: str = "libx264",
+              audio_seconds: float = 0) -> Path:
+    """An MP4 whose frame n has the grey value 20 + 10 n, except frame 0, which is (200, 40, 40)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w", format="mp4") as out:
+        stream = out.add_stream(codec, rate=fps, options={"crf": "8", "preset": "ultrafast"})
+        stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
+        stream.codec_context.colorspace = 1
+        sound = out.add_stream("aac", rate=44100) if audio_seconds else None
+        for number in range(frames):
+            grey = min(20 + 10 * number, 250)
+            image = Image.new("RGB", size, (grey, grey, grey) if number else (200, 40, 40))
+            frame = av.VideoFrame.from_image(image).reformat(format="yuv420p", dst_colorspace=Colorspace.ITU709)
+            frame.pts = number
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode(None))
+        if sound:
+            for number in range(int(audio_seconds * 44100 / 1024)):
+                silence = av.AudioFrame(format="fltp", layout="stereo", samples=1024)
+                for plane in silence.planes:
+                    plane.update(bytes(plane.buffer_size))
+                silence.sample_rate, silence.pts = 44100, number * 1024
+                out.mux(sound.encode(silence))
+            out.mux(sound.encode(None))
+    return path
 
 
 @pytest.fixture

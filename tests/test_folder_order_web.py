@@ -55,7 +55,8 @@ def test_order_applies_to_the_keep_form(client, film, settings):
     from visuai_atelier.inbox import save_form
 
     assert save_form(settings, client.app.state.db, film).folders == SORTED
-    assert save_form(settings, client.app.state.db, film).target == "Images"
+    assert save_form(settings, client.app.state.db, film).target == "Referenzen"
+    assert save_form(settings, client.app.state.db, film, "mp4").target == "Shots"
 
 
 def test_ticks_filter_and_the_order_sorts(client, film):

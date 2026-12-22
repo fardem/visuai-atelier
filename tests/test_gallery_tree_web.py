@@ -49,9 +49,9 @@ def test_counts_can_follow_a_delete_in_the_lightbox(web):
     assert re.search(r'<a href="/projects/Film/gallery\?path=References/Characters" data-rel="References/Characters"'
                      r'[^>]*>Characters<small>1</small></a>', page)
     assert '<span class="tree-count trash-count">0</span>' in page and '<small class="trash-count">0</small>' in page
-    assert '<p class="muted gallery-empty" hidden>No images in this folder.</p>' in page
+    assert '<p class="muted gallery-empty" hidden>No images or clips in this folder.</p>' in page
     empty = web.client.get("/projects/Film/gallery?path=Images").text
-    assert '<p class="muted gallery-empty">No images in this folder.</p>' in empty
+    assert '<p class="muted gallery-empty">No images or clips in this folder.</p>' in empty
 
 
 def test_subfolder_view_names_sections_relative_to_it(web):

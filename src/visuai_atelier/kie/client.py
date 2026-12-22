@@ -15,8 +15,8 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from ..services import (GET_ATTEMPTS, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader, ServiceError,
-                        SubmitOutcomeUnknown, TaskState)
+from ..services import (GET_ATTEMPTS, MAX_DOWNLOAD_BYTES, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader,
+                        ServiceError, SubmitOutcomeUnknown, TaskState)
 
 # kie.ai refuses more than 20 new tasks per 10 seconds and account.
 SUBMIT_LIMIT = 20
@@ -105,6 +105,8 @@ class KieClient:
             raise SubmitOutcomeUnknown("kie.ai accepted the request but sent no task id")
         return task_id
 
+    submit_video = submit_image  # one address for all kinds
+
     def get_task(self, task_id: str) -> TaskState:
         """Read a task's state; retries 429 and gateway errors up to three attempts."""
         error: ServiceError | None = None
@@ -125,8 +127,8 @@ class KieClient:
                 break
         raise error
 
-    def download(self, url: str, dest: Path) -> Path:
-        return self._downloader.download(url, dest)
+    def download(self, url: str, dest: Path, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Path:
+        return self._downloader.download(url, dest, max_bytes)
 
 
 def _result_urls(data: dict[str, Any]) -> list[str]:
@@ -135,8 +137,11 @@ def _result_urls(data: dict[str, Any]) -> list[str]:
         sources.append(json.loads(data.get("resultJson") or "{}"))
     except (TypeError, ValueError):
         pass
-    for source in sources:
-        urls = source.get("resultUrls") if isinstance(source, dict) else None
+    # Veo in 1080p and 4K: resultUrls holds the 720p clip, data.result_urls the one that was ordered.
+    ordered = [source["data"] for source in sources if isinstance(source, dict) and isinstance(source.get("data"), dict)]
+    lists = [source.get("result_urls") for source in ordered]
+    lists += [source.get("resultUrls") for source in sources if isinstance(source, dict)]
+    for urls in lists:
         if isinstance(urls, list) and urls:
             return [url for url in urls if isinstance(url, str)]
     return []
@@ -150,7 +155,7 @@ def _task_state(data: dict[str, Any]) -> TaskState:
         urls = _result_urls(data)
         if urls:
             return TaskState("completed", urls, credits)
-        return TaskState("failed", [], credits, ServiceError(200, message="kie.ai reported success without an image"))
+        return TaskState("failed", [], credits, ServiceError(200, message="kie.ai reported success without a file"))
     if state == "fail":
         code = data.get("failCode")
         code = int(code) if isinstance(code, int) or (isinstance(code, str) and code.isdecimal()) else None

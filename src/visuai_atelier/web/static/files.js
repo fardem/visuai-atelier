@@ -176,8 +176,16 @@
     });
     bar.querySelector("[data-as-reference]").addEventListener("click", function () {
       var query = ticked().map(function (box) {
-        return "ref=" + encodeURIComponent(box.closest(".tile").getAttribute("data-path"));
+        return box.closest(".tile").getAttribute("data-path");
+      }).filter(function (path) {
+        return !/\.(mp4|mov)$/i.test(path); // a clip is no reference
+      }).map(function (path) {
+        return "ref=" + encodeURIComponent(path);
       });
+      if (!query.length) {
+        toast(bar.getAttribute("data-no-image"));
+        return;
+      }
       window.location.assign(bar.getAttribute("data-generate") + "?" + query.join("&"));
     });
     document.addEventListener("lightbox:deleted", showSelection);

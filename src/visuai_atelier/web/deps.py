@@ -1,5 +1,6 @@
 """Shared helpers for web routes: current language, page rendering and JSON answers to scripts."""
 
+from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -11,8 +12,14 @@ from fastapi import Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
+from jinja2 import pass_context
+from jinja2.runtime import Context
+from markupsafe import Markup
+
 from .. import __version__
+from ..clips import clock_text
 from ..fileops import rename_limit
+from ..gallery import is_video_name
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
 from ..paging import page_numbers
@@ -42,6 +49,19 @@ def file_size(size: int, lang: str) -> str:
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
 
 
+def seconds(value: float, lang: str) -> str:
+    """Seconds with one decimal; for the length of a clip and a place in it."""
+    text = f"{value:.1f}"
+    return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
+def option_text(t: Callable[..., str], name: str, value: object) -> str:
+    """A model setting's value as the service names it; only the kind of input has a translation."""
+    return t(f"generate.inputs_{value}") if name == "inputs" else str(value)
+
+
+TEMPLATES.env.filters["seconds"] = seconds
+TEMPLATES.env.globals["option_text"] = option_text
 TEMPLATES.env.filters["usd"] = usd
 TEMPLATES.env.filters["grouped"] = grouped
 TEMPLATES.env.filters["service_label"] = service_label
@@ -58,6 +78,20 @@ TEMPLATES.env.globals["page_numbers"] = page_numbers
 TEMPLATES.env.globals["rename_limit"] = rename_limit
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
+
+
+@pass_context
+def clip_mark(context: Context, project: str, rel: str) -> str:
+    """Play sign and length on the tile of a clip; nothing on an image."""
+    if not is_video_name(rel):
+        return ""
+    state = context["request"].app.state
+    facts = state.jobs.clips.facts(project_dir(state.settings, project) / rel)
+    length = f" {clock_text(facts.duration)}" if facts else ""
+    return Markup('<span class="clip-mark mono" aria-hidden="true">▶{}</span>').format(length)
+
+
+TEMPLATES.env.globals["clip_mark"] = clip_mark
 
 
 def current_language(request: Request) -> str:

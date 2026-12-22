@@ -9,13 +9,15 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
+from ..clips import ClipError
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
-from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, list_tree, page_sections, thumbnail
+from ..gallery import SORTS, filter_sections, folder_tree, is_image_name, is_media_name, list_tree, page_sections, thumbnail
 from ..i18n import SUPPORTED_LANGUAGES
-from ..inbox import count_inbox, save_form
-from ..library import image_details
+from ..inbox import count_inbox, file_extension, save_form
+from ..library import ImageDetails, image_details
+from ..models import offers_resolution
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import (
     InvalidName,
@@ -24,6 +26,7 @@ from ..projects import (
     create_subfolder,
     ensure_structure,
     folder_template,
+    references_folder,
     references_name,
     list_projects,
     list_unusable_folders,
@@ -47,9 +50,9 @@ def project_or_404(request: Request, name: str) -> Path:
         raise not_found() from None
 
 
-def image_or_404(request: Request, name: str, path: str) -> Path:
+def media_or_404(request: Request, name: str, path: str) -> Path:
     project = project_or_404(request, name)
-    if not is_image_name(path):
+    if not is_media_name(path):
         raise not_found()
     try:
         file = resolve_inside(project, path)
@@ -58,6 +61,12 @@ def image_or_404(request: Request, name: str, path: str) -> Path:
     if not file.is_file():
         raise not_found()
     return file
+
+
+def image_or_404(request: Request, name: str, path: str) -> Path:
+    if not is_image_name(path):
+        raise not_found()
+    return media_or_404(request, name, path)
 
 
 def safe_back_url(request: Request) -> str:
@@ -273,24 +282,35 @@ def gallery_page(request: Request, name: str, path: str = "", sort: str = "", de
 
 @router.get("/files/{name}/{path:path}")
 def project_file(request: Request, name: str, path: str, download: bool = False) -> FileResponse:
-    """The image itself; with ?download=1 as an attachment under its own name (also in the installed app)."""
-    file = image_or_404(request, name, path)
+    """The image or clip itself; with ?download=1 as an attachment under its own name (also in the installed app)."""
+    file = media_or_404(request, name, path)
     return FileResponse(file, filename=file.name if download else None)
 
 
 @router.get("/thumbs/{name}/{path:path}")
 def project_thumbnail(request: Request, name: str, path: str) -> FileResponse:
-    file = image_or_404(request, name, path)
+    file = media_or_404(request, name, path)
     try:
         thumb = thumbnail(request.app.state.settings.data_dir, file, slots=request.app.state.thumb_slots)
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+    except (UnidentifiedImageError, ClipError, OSError, Image.DecompressionBombError):
         raise not_found() from None
     return FileResponse(thumb, media_type="image/webp")
 
 
+def clip_frames(state, project: Path, info: ImageDetails) -> dict[str, Any]:
+    """What the lightbox offers for a clip: frames from a large one, else the same job in 1080p."""
+    job = state.jobs.get_job(info.job_id) if info.job_id else None
+    return {
+        "usable": info.clip.frames_usable,
+        "start_folder": references_folder(state.db, state.settings, project),
+        "keep_folder": state.settings.folder_images,
+        "larger": not info.clip.frames_usable and job is not None and offers_resolution(job, "1080p"),
+    }
+
+
 @router.get("/projects/{name}/details", response_class=HTMLResponse)
 def details(request: Request, name: str, path: str = "", origin: str = Query("", alias="from")) -> HTMLResponse:
-    """Fragment with the facts about one image, for the lightbox. `from` names the page it was opened on (gallery,
+    """Fragment with the facts about one image or clip, for the lightbox. `from` names the page it was opened on (gallery,
     inbox, job, trash; none is the gallery) and decides the actions; images in the trash need from=trash."""
     project = project_or_404(request, name)
     state = request.app.state
@@ -299,7 +319,7 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
         info = image_details(state.settings, state.db, name, path, in_trash=in_trash)
     except NotFound:
         raise not_found() from None
-    keep = save_form(state.settings, state.db, project) if origin == "inbox" and info.result_status == "inbox" else None
+    keep = save_form(state.settings, state.db, project, file_extension(path)) if origin == "inbox" and info.result_status == "inbox" else None
     can_rename = not in_trash
     if can_rename:
         try:
@@ -307,6 +327,7 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
         except (NotFound, UserError):  # the inbox and hidden folders
             can_rename = False
     return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
-                  rename_max=rename_limit(info.name), use_reference=not in_trash,
+                  rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
+                  frames=clip_frames(state, project, info) if info.clip and not in_trash else None,
                   repeat=not in_trash and info.job_id is not None,
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

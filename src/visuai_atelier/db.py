@@ -184,6 +184,20 @@ MIGRATIONS: list[str] = [
     ALTER TABLE job_tasks_new RENAME TO job_tasks;
     CREATE INDEX job_tasks_job ON job_tasks (job_id);
     """,
+    # 8: video jobs (kind image or video, duration in seconds) and what clips.ClipCache read from video files
+    """
+    ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'image';
+    ALTER TABLE jobs ADD COLUMN duration INTEGER;
+    CREATE TABLE clips (
+        key TEXT PRIMARY KEY,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        duration REAL NOT NULL,
+        fps REAL NOT NULL,
+        codec TEXT NOT NULL,
+        has_audio INTEGER NOT NULL
+    );
+    """,
 ]
 
 

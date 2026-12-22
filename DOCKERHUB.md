@@ -1,6 +1,6 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
+Self-hosted web studio for AI image and video generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
 
 ![Generate page](https://raw.githubusercontent.com/fardem/visuai-atelier/main/docs/screenshots/generate.webp)
 
@@ -88,7 +88,7 @@ The downloaded file:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.14.0
+    image: fardem/visuai-atelier:0.15.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env

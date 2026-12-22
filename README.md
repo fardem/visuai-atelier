@@ -1,6 +1,6 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
+Self-hosted web studio for AI image and video generation via [reAPI](https://reapi.ai) and [kie.ai](https://kie.ai). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
 
 The concept (German) is in [docs/concept.md](docs/concept.md).
 
@@ -27,6 +27,7 @@ The top bar holds the project chip, the pages, the balance of each service, the 
 
 The screenshot at the top shows this page.
 
+- Image | Video switches between the two kinds of job. Each keeps its own draft. The points below hold for both; what differs for clips is under [Video](#video).
 - Model row: provider · model · channel, the service, the settings of the model, and `i` for its limits. See [Models](#models).
 - Service: reAPI or kie.ai, with the price at each. The preselection comes from [Settings](#settings); a change applies to the model group until the page is reloaded.
 - The prompt grows up to 12 lines. ✕ in the prompt is Clear prompt and references.
@@ -43,11 +44,24 @@ The screenshot at the top shows this page.
 
 Prompt, references, chip values and the Library folder are kept per project in this browser, the width of the card for all projects.
 
-Each result leaves three files in the project:
+Each image leaves three files in the project:
 
 - `Inbox/<job>_<n>.png`: PNG at the exact target size, e.g. 1920×1080.
 - `_original/<job>_<n>.<ext>`: the file as the service delivered it, e.g. 1920×1088.
 - `_meta/<job>_<n>.json`: service, model, prompt, settings, references, task ID and cost.
+
+### Video
+
+![Generate page for video](docs/screenshots/generate-video.webp)
+
+- The first chosen image is the start frame, the second the end frame. Drag to swap them. Without a frame the clip is made from the prompt alone.
+- Models that take reference images have the chip Frames / References. A job takes one of the two.
+- Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
+- With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 keeps the chip.
+- Generate asks first and shows model, resolution, length and price. One job makes one clip.
+- Resolutions marked H.265 open a note: Firefox and some other browsers do not play such clips; Chrome is an alternative. The preview image is always shown.
+- A clip leaves two files: `Inbox/<job>_<n>.mp4` as the service delivered it, and `_meta/<job>_<n>.json`. There is no copy in `_original/`.
+- A running clip is polled for up to 2 hours. After that the job is failed; Check again fetches it.
 
 ### Library and Large view
 
@@ -66,6 +80,13 @@ The Library has two tabs. References lists the images of the folders ticked unde
 The Large view opens from every image tile: ⤢ (Show large) on a Library image, a click on a tile in the gallery, the inbox, the trash and on a job page. ← and → step through the images, Esc closes it.
 
 ![Large view](docs/screenshots/lightbox.webp)
+
+A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
+
+- `<` and `>` (keys `,` and `.`) step one frame.
+- Save this frame and Save last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
+- Frames can be saved from clips of 1080p and more. Below that, Generate again in 1080p opens Generate with the settings of the clip.
+- If the browser cannot play a clip, a message says so. Save last frame and Download work all the same.
 
 The actions depend on the page:
 
@@ -88,13 +109,13 @@ The actions depend on the page:
 
 ![Inbox page](docs/screenshots/inbox.webp)
 
-- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to `Images`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
+- Keep opens a form. ID is the asset ID from the screenplay (`F1`, `F1-K1`, `R2-A`; letters, digits, `-` and `_`). Folder defaults to the references folder, for clips to `Shots`; a click into the field lists all folders, and a new path is created. File name is suggested as `<ID>_v<n>.png` with the next free number. The last ID used is filled in.
 - Save moves the image into the folder and renames its JSON in `_meta/` to match. A name that exists in the folder is refused; nothing is overwritten.
 - Discard (trash icon, or tick several images and Discard) moves images into the project's trash and offers Undo. `_original/` and the JSON stay.
 
 ### Gallery and files
 
-The gallery manages the image files of a project, also from outside the home network where the NAS share is not reachable.
+The gallery manages the images and clips of a project, also from outside the home network where the NAS share is not reachable.
 
 ![Gallery page](docs/screenshots/gallery.webp)
 
@@ -102,7 +123,7 @@ The gallery manages the image files of a project, also from outside the home net
 - The gallery shows every image below the open folder, in one foldable section per folder. `Inbox` and hidden folders are left out.
 - Filter by name; Sort: Newest first (default), Oldest first, Name A–Z, Name Z–A (`F2` before `F10`); View: Large or Small; Per page: 25, 50 or 100, counted across the sections. Sort, View and Per page are kept.
 - Each tile has a checkbox, Rename, Download and Delete. With a mouse they appear on hover.
-- Upload (button, or drop files anywhere on the page) puts images into the open folder, with the rules of the [Library upload](#library-and-large-view).
+- Upload (button, or drop files anywhere on the page) puts images into the open folder (clips come in over SMB), with the rules of the [Library upload](#library-and-large-view).
 - New folder creates one folder in the open folder. Folder names follow the rules for project names.
 - Ticked images (Select all works per section, on the shown page) open the selection bar: Move to, Use as reference, Delete.
 - Move to: choose a project and a folder, then Move. A name that exists in the target folder in any letter case is skipped and listed. Dragging tiles onto a folder in the tree moves them too; a drop on the same folder or on Inbox is refused.
@@ -147,7 +168,7 @@ Costs shows what the services charged for the project's jobs in US dollars: Toda
 The page has three groups: Connection and account, Folders, Public links and server.
 
 - reAPI and kie.ai: one key is enough. Active off hides the service on Generate; running jobs are still fetched. New key empty keeps the current key. Test connection shows the balance. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
-- Service per model group: the service preselected on Generate, for each of the eight model groups. Default stands for the Default service. If the preselected service does not have the model, has no key or is off, the other one is preselected.
+- Service per model group: the service preselected on Generate, for each of the 14 model groups. Default stands for the Default service. If the preselected service does not have the model, has no key or is off, the other one is preselected.
 - Account: Sign out everywhere ends all sessions. Change password ends the sessions on other devices.
 - Two-factor sign-in: Set up shows a QR code and the key for an authenticator app. Switch on needs a code from the app and the current password; it shows 10 recovery codes once and ends the sessions on other devices. New recovery codes and Switch off need the current password.
 - Folder template: the folders of new projects, one path per line, for example `Referenzen/Characters` or `Assets/Props`, not in `Inbox/`. Default: `Referenzen`, `Shots`, `Assets`, `Images`. Folder for references names the folder for uploaded references. A project that has only the folder from `FOLDER_REFERENCES` keeps using it.
@@ -211,9 +232,9 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     Referenzen/              reference images and sheets
     Shots/                   finished video files
     Assets/                  objects, locations, costumes
-    Images/                  named, saved results and other images
-    _original/               results as the service delivered them
-    _meta/                   one JSON file per generated image
+    Images/                  other images
+    _original/               images as the service delivered them
+    _meta/                   one JSON file per generated image or clip
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
   atelier.db                 SQLite: users, sessions, jobs, settings, trash, access log
@@ -257,7 +278,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.14.0
+    image: fardem/visuai-atelier:0.15.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -358,7 +379,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.14.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.15.0"}` with the running version.
 
 ### First user and forgotten password
 
@@ -450,7 +471,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.14.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.0`.
 2. Download the image and restart:
 
    ```bash
@@ -481,7 +502,7 @@ At the first start the database is migrated from version 3 to 7. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.14.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.0`, then:
 
    ```bash
    docker compose up -d
@@ -502,7 +523,7 @@ At the first start the database is migrated from version 3 to 7. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.14.0"`.
+   The answer contains `"version":"0.15.0"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -526,13 +547,13 @@ sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.14.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.14.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -556,7 +577,7 @@ It prints the credit balance and the price of one GPT Image 2.6 Sunburst image a
 
 ## Models
 
-The model chip opens three columns: Provider, Model and Channel. Choosing a provider selects its first model; the channel column appears only for a model with more than one channel. Default: OpenAI · GPT Image 2.6 Sunburst · standard, 16:9 Full HD, 1 image. Without a draft, Generate opens with the settings of the last job sent; the service always comes from the settings.
+The model chip opens three columns: Provider, Model and Channel. Choosing a provider selects its first model; the channel column appears only for a model with more than one channel. Default: OpenAI · GPT Image 2.6 Sunburst · standard, 16:9 Full HD, 1 image. Default for video: Kuaishou · Kling 4.5 Preview, 480p, 5 s. Without a draft, Generate opens with the settings of the last job sent; the service always comes from the settings.
 
 ### Models on reAPI
 
@@ -581,6 +602,8 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 | Alibaba | Z-Image Pro | standard | Prompt enhancement (off) | none | 32,000 | 10 |
 | Alibaba | Z-Image | standard | none | none | 1,000 | 10 |
 | Kuaishou | Kling Image 4 | standard | none | 10 | 21,000 | 9 |
+| Black Forest Labs | FLUX 3 Image | standard | none | 10 | 20,000 | 10 |
+| Black Forest Labs | FLUX.2 Pro | standard | none | 8 | 20,000 | 10 |
 
 - Channels: on GPT Image and Nano Banana, standard is a flat price per image; adobe is priced by quality level, official is billed by tokens. MiniMax is billed by tokens although its channel is named standard. Official at a high quality can cost much more; check the price before sending.
 - Qwen Image 3.0, 3.0 Pro and Kling Image 4 charge 3 credits per reference.
@@ -608,7 +631,7 @@ The model chip opens three columns: Provider, Model and Channel. Choosing a prov
 
 ### Models on kie.ai
 
-kie.ai has 21 of the 23 models; MiniMax H3 Highspeed and Z-Image Pro are on reAPI only. There are no channels. Settings, limits and prices differ from reAPI:
+kie.ai has 23 image models. MiniMax H3 Highspeed, Z-Image Pro and FLUX 3 Image are on reAPI only, FLUX 3 Klein on kie.ai only. There are no channels. Settings, limits and prices differ from reAPI:
 
 | Model | Settings (default) | References | Prompt characters | Images per job |
 |---|---|---|---|---|
@@ -626,11 +649,35 @@ kie.ai has 21 of the 23 models; MiniMax H3 Highspeed and Z-Image Pro are on reAP
 | Wan 2.7 Image, Image Pro | Thinking mode (on) | 9 | 5,000 | 4 |
 | Z-Image | none | none | 1,000 | 10 |
 | Kling Image 4 | none | 10 | 20,000 | 9 |
+| FLUX.2 Pro | none | 8 | 20,000 | 10 |
+| FLUX 3 Klein | Prompt enhancement (on) | 10 | 20,000 | 4 |
 
 - GPT Image 2.6 is billed by Quality and level: one Sunburst image in Full HD at max costs about $0.15, on reAPI's standard channel $0.01. With Quality auto the price is unknown.
 - All models except MiniMax H3 take an aspect ratio and, where the model has one, a level. The Atelier asks for the smallest level that covers the target size. MiniMax H3 takes the exact pixel size.
 - Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.0 Pro and Flash, the Qwen models and both Wan 2.7 models, above about 1 megapixel on Nano Banana 2 Lite and above 1280×720 on Z-Image.
 - MiniMax H3 allows Prompt enhancement off with references too.
+
+### Video models
+
+| Model | Service | Resolutions | Length | Frames | References | Sound |
+|---|---|---|---|---|---|---|
+| Kling 4.5 Preview | both | 480p, 1080p | 3–45 s | start, end | none | always on |
+| PixVerse V7 | both | 480p, 720p, 1080p, 2K | 3–45 s | start | 30 | on/off |
+| PixVerse V6 | both | 360p, 540p, 720p, 1080p | 1–15 s | start, end | none | on/off |
+| HappyWan | both | 480p, 720p, 1080p | 2–45 s | start, end | 50 | on/off |
+| HappyWan Prime | both | 480p, 720p, 1080p, 4K | 2–45 s | start, end | 50 | on/off |
+| Seedance 2.6 | both | 720p, 1080p, 4K | 4–30 s | start, end | 30 | on/off |
+| Seedance 2.5 | both | 480p, 720p, 1080p, 4K | 4–30 s | start, end | 30 | on/off |
+| Veo 3.1 Lite | kie.ai | 720p, 1080p, 4K | 4, 6, 8 s | start, end | 3 (8 s) | always on |
+| Veo 3.1 Lite | reAPI | 720p, 1080p, 4K | 8 s | none | none | always on |
+| Veo 3.1 Fast | reAPI | 720p, 1080p, 4K | 8 s | start, end | 3 | always on |
+| Veo 3.1 Quality | reAPI | 720p, 1080p, 4K | 8 s | start, end | none | always on |
+| FLUX 3 Video | reAPI | 720p, 1080p | 5–20 s | start, end | none | on/off |
+
+- PixVerse V6 on reAPI makes a clip with start and end frame only in 5 or 8 s.
+- Seedance 2.5 on reAPI has three channels: pr (up to 1080p), eco (720p and 1080p) and face (all four).
+- Delivered as H.265: Seedance 2.6 in 1080p and 4K, Seedance 2.5 and HappyWan Prime in 4K.
+- FLUX 3 Video delivers 1280×704 at 720p and 16:9.
 
 ## Versioning
 
@@ -653,15 +700,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.14.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.15.0`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.14.0
+  git tag v0.15.0
   ```
 
   ```bash
-  git push origin v0.14.0
+  git push origin v0.15.0
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.

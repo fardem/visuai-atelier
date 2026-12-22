@@ -17,29 +17,29 @@
       <button type="button" class="btn" data-copy="job-prompt" data-copied="{{ t('job.copied') }}" data-copy-selected="{{ t('job.copy_selected') }}">{{ t('job.copy') }}</button>
     </div>
     <p id="job-prompt" class="prompt">{{ job.prompt }}</p>
-    {% set w, h = job.aspect.split(':') %}
     <div class="job-chips">
-      <span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>
-      <span class="chip"><span class="chip-value">{{ job.tier }}</span><span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span></span>
-      <span class="chip"><span class="chip-label">{{ t('generate.count') }}</span><span class="chip-value">{{ job.count }}</span></span>
+      {% if job.aspect %}{% set w, h = job.aspect.split(':') %}<span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>{% endif %}
+      <span class="chip"><span class="chip-value">{{ job.tier }}</span>{% if job.kind == 'image' %}<span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span>{% endif %}</span>
+      {% if job.kind == 'video' %}<span class="chip"><span class="chip-label">{{ t('generate.length') }}</span><span class="chip-value">{{ job.duration }} s</span></span>
+      {% else %}<span class="chip"><span class="chip-label">{{ t('generate.count') }}</span><span class="chip-value">{{ job.count }}</span></span>{% endif %}
       <span class="chip"><span class="chip-label">{{ t('generate.service') }}</span><span class="chip-value">{{ job.service | service_label }}</span></span>
       {% if job.service == 'reapi' %}<span class="chip"><span class="chip-label">{{ t('generate.channel') }}</span><span class="chip-value">{{ job.channel }}</span></span>{% endif %}
       {% for name, value in job.options.items() %}{% set label_key = 'generate.' ~ name %}
-      <span class="chip"><span class="chip-label">{{ t(label_key) }}</span><span class="chip-value">{{ value }}</span></span>
+      <span class="chip"><span class="chip-label">{{ t(label_key) }}</span><span class="chip-value">{{ option_text(t, name, value) }}</span></span>
       {% endfor %}
     </div>
     {% if references %}
-    <h3>{{ t('generate.references') }}</h3>
+    <h3>{{ t('generate.inputs_frames') if job.options.inputs == 'frames' else t('generate.references') }}</h3>
     <div class="job-refs">
       {% for path, present in references %}
       {% if present %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
       <figure class="tile">
         <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ path }}" data-lightbox="refs-{{ job.id }}" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ path | urlencode }}&amp;from=job"><img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="{{ path }}"></a>
-        <span class="badge">{{ loop.index }}</span>
+        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% else %}{{ loop.index }}{% endif %}</span>
       </figure>
       {% else %}
       <figure class="tile is-missing" title="{{ path }}">
-        <span class="badge">{{ loop.index }}</span>
+        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% else %}{{ loop.index }}{% endif %}</span>
         <span>{{ t('generate.missing') }}</span>
       </figure>
       {% endif %}

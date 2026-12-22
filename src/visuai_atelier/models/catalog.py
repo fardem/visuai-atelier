@@ -1,12 +1,13 @@
-"""Which models the generate page offers: provider → models → channels.
+"""Which models the generate page offers for images and for video: provider → models → channels.
 
 A catalog model names an adapter family and variant; channels and capabilities come from the service's adapter.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from ..errors import UserError
-from . import Capabilities, get_adapter
+from . import get_adapter
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,12 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("wan", "Wan Image", ("wan2",)),
     ("z-image", "Z-Image", ("z-image",)),
     ("kling", "Kling Image", ("kling-image-",)),
+    ("flux", "FLUX", ("flux-",)),
+    ("kling-video", "Kling Video", ("kling-4",)),
+    ("pixverse", "PixVerse", ("pixverse-",)),
+    ("happywan", "HappyWan", ("happywan",)),
+    ("seedance", "Seedance", ("seedance-",)),
+    ("veo", "Veo", ("veo-",)),
 )
 
 
@@ -80,9 +87,41 @@ PROVIDERS: tuple[Provider, ...] = (
         _model("Z-Image", "z-image"),
     )),
     Provider("kuaishou", "Kuaishou", (_model("Kling Image 4", "kling-image-4-0"),)),
+    Provider("bfl", "Black Forest Labs", (
+        _model("FLUX 3 Image", "flux-3-image"),
+        _model("FLUX 3 Klein", "flux-3-klein"),
+        _model("FLUX.2 Pro", "flux-2-pro"),
+    )),
+)
+
+VIDEO_PROVIDERS: tuple[Provider, ...] = (
+    Provider("kuaishou", "Kuaishou", (_model("Kling 4.5 Preview", "kling-4.5-preview"),)),
+    Provider("pixverse", "PixVerse", (
+        _model("PixVerse V7", "pixverse-v7"),
+        _model("PixVerse V6", "pixverse-v6"),
+    )),
+    Provider("alibaba", "Alibaba", (
+        _model("HappyWan Prime", "happywan", "prime"),
+        _model("HappyWan", "happywan"),
+    )),
+    Provider("bytedance", "ByteDance", (
+        _model("Seedance 2.6", "seedance-2.6"),
+        _model("Seedance 2.5", "seedance-2.5"),
+    )),
+    Provider("google", "Google", (
+        _model("Veo 3.1 Lite", "veo-3.1", "lite"),
+        _model("Veo 3.1 Fast", "veo-3.1", "fast"),
+        _model("Veo 3.1 Quality", "veo-3.1", "quality"),
+    )),
+    Provider("bfl", "Black Forest Labs", (_model("FLUX 3 Video", "flux-3-video"),)),
 )
 
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"
+DEFAULT_VIDEO_MODEL = "kling-4.5-preview"
+
+
+def providers_of(kind: str) -> tuple[Provider, ...]:
+    return VIDEO_PROVIDERS if kind == "video" else PROVIDERS
 
 
 @dataclass(frozen=True)
@@ -91,52 +130,52 @@ class Choice:
     model: CatalogModel
     channel: str
     channels: tuple[str, ...]
-    capabilities: Capabilities
+    capabilities: Any  # Capabilities, for video VideoCapabilities
 
 
-def _find(key: str) -> tuple[Provider, CatalogModel] | None:
-    for provider in PROVIDERS:
+def _find(key: str, kind: str = "image") -> tuple[Provider, CatalogModel] | None:
+    for provider in providers_of(kind):
         for model in provider.models:
             if model.key == key:
                 return provider, model
     return None
 
 
-def model_by_key(key: str) -> CatalogModel:
+def model_by_key(key: str, kind: str = "image") -> CatalogModel:
     """The model a form names; never another one (used when sending)."""
-    found = _find(key)
+    found = _find(key, kind)
     if found is None:
         raise UserError(f"unknown model: {key}", "error.model")
     return found[1]
 
 
-def model_key_for(family: str, variant: str) -> tuple[str, str] | None:
+def model_key_for(family: str, variant: str, kind: str = "image") -> tuple[str, str] | None:
     """(provider key, model key) of a stored family and variant; None for a model the catalog does not have."""
-    for provider in PROVIDERS:
+    for provider in providers_of(kind):
         for model in provider.models:
             if model.family == family and model.variant == variant:
                 return provider.key, model.key
     return None
 
 
-def resolve_model(provider: str, model: str) -> tuple[Provider, CatalogModel]:
+def resolve_model(provider: str, model: str, kind: str = "image") -> tuple[Provider, CatalogModel]:
     """A valid provider and model close to the given ones, for showing the form.
 
     Unknown provider → the model's provider, else the default; a model the provider does not offer →
     its first model.
     """
-    providers = {p.key: p for p in PROVIDERS}
-    found = _find(model)
+    providers = {p.key: p for p in providers_of(kind)}
+    found = _find(model, kind)
     if provider not in providers:
-        return found or _find(DEFAULT_MODEL)
+        return found or _find(DEFAULT_VIDEO_MODEL if kind == "video" else DEFAULT_MODEL, kind)
     if found is not None and found[0].key == provider:
         return found
     return providers[provider], providers[provider].models[0]
 
 
-def resolve_choice(provider: str, model: str, channel: str, service: str = "reapi") -> Choice:
+def resolve_choice(provider: str, model: str, channel: str, service: str = "reapi", kind: str = "image") -> Choice:
     """resolve_model plus the channel; one that the model does not have on the service → its first channel."""
-    chosen_provider, chosen_model = resolve_model(provider, model)
+    chosen_provider, chosen_model = resolve_model(provider, model, kind)
     adapter = get_adapter(chosen_model.family, service)
     channels = adapter.channels
     chosen_channel = channel if channel in channels else channels[0]

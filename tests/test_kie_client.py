@@ -106,10 +106,10 @@ def test_success_with_urls_and_credits(result):
 
 
 @pytest.mark.parametrize("result", ["", "{}", "not json", '{"resultUrls": []}', "[]"])
-def test_success_without_an_image_is_failed(result):
+def test_success_without_a_file_is_failed(result):
     client, _ = client_for(envelope({"state": "success", "resultJson": result, "creditsConsumed": 1}))
     state = client.get_task("t")
-    assert state.status == "failed" and "without an image" in state.error.message
+    assert state.status == "failed" and "without a file" in state.error.message
 
 
 @pytest.mark.parametrize("fail_code,code", [("422", 422), (500, 500), ("", None), (None, None)])
@@ -163,3 +163,9 @@ def test_balance_error(answer):
 
 def test_key_is_not_in_the_representation():
     assert "secret" not in repr(client_for(envelope())[0]) + repr(account_for(envelope()))
+
+
+def test_veo_result_in_the_ordered_resolution_comes_first():
+    result = {"resultUrls": ["https://f.test/720.mp4"], "data": {"result_urls": ["https://f.test/1080.mp4"]}}
+    client, _ = client_for(envelope({"state": "success", "resultJson": json.dumps(result), "creditsConsumed": 35}))
+    assert client.get_task("t").result_urls == ["https://f.test/1080.mp4"]

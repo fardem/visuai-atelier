@@ -20,15 +20,16 @@ from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partl
 from ..folders import chosen_folders, folder_order
 from ..library import filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
-from ..models import catalog
-from ..models.catalog import DEFAULT_MODEL, Choice, model_by_key, model_key_for, resolve_choice, resolve_model
+from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, resolve_choice, resolve_model
 from ..models.sizes import aspects, find_size, pick_tier, tiers
+from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
 from ..service_choice import is_active, pick_service
 from ..services import SERVICES, AccountError, service_label
 from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, wants_json
 from .gallery_actions import file_system_error
+from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
 from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
@@ -43,10 +44,12 @@ DEFAULTS = {
     "count": "1",
 }
 # `service_for`: the model group for which the user picked `service` by hand; empty while it is preselected
-FIELDS = (*DEFAULTS, "service", "service_for", "prompt", "client_token", "estimated_cost")
+FIELDS = ("kind", *DEFAULTS, "service", "service_for", "prompt", "client_token", "estimated_cost")
 OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
+MODES = ("image", "video")  # first = default
+LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
 
 
@@ -87,12 +90,21 @@ async def read_generation_form(request: Request) -> tuple[dict[str, str], list[s
     return values, [str(ref) for ref in data.getlist("references")]
 
 
+def is_video(values: dict[str, str]) -> bool:
+    return values.get("kind") == "video"
+
+
+def defaults_of(kind: str) -> dict[str, str]:
+    return {"kind": kind, **(VIDEO_DEFAULTS if kind == "video" else DEFAULTS)}
+
+
 def shown_choice(values: dict[str, str], service: str) -> Choice:
     """The valid choice closest to the form values; puts it and valid setting values back into values.
 
     Used to show the form and to price a draft with stale values; never when sending.
     """
-    choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""), service)
+    choice = resolve_choice(values.get("provider", ""), values.get("model", ""), values.get("channel", ""), service,
+                            "video" if is_video(values) else "image")
     values.update(provider=choice.provider.key, model=choice.model.key, channel=choice.channel)
     for setting in choice.capabilities.settings:
         if values.get(setting.name) not in setting.values:
@@ -102,6 +114,8 @@ def shown_choice(values: dict[str, str], service: str) -> Choice:
 
 def job_request(project: str, values: dict[str, str], references: list[str]) -> JobRequest:
     """The job exactly as the form names it; an unknown model, service or channel is refused, not replaced."""
+    if is_video(values):
+        return video_job_request(project, values, references)
     try:
         count = int(values["count"] or 1)
     except ValueError as exc:
@@ -134,31 +148,35 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
     )
 
 
-def model_fields_context(app, values: dict[str, str]) -> dict[str, Any]:
-    """What _model_row.html and _image_row.html need; corrects values to a valid service, choice, size and count."""
-    _, model = resolve_model(values.get("provider", ""), values.get("model", ""))
+def model_fields_context(app, values: dict[str, str], images: int = 0) -> dict[str, Any]:
+    """What _model_row.html and _image_row.html or _video_row.html need; corrects values to a valid service, choice, size and count."""
+    kind = "video" if is_video(values) else "image"
+    _, model = resolve_model(values.get("provider", ""), values.get("model", ""), kind)
     usable = usable_services(app)
     by_hand = values.get("service_for") == model.group and values.get("service", "") or ""
     service = pick_service(app.state.db, model, usable, by_hand)
     values.update(service=service, service_for=model.group if service == by_hand else "")
     choice = shown_choice(values, service)
+    context = {
+        "kind": kind,
+        "choice": choice,
+        "providers": providers_of(kind),
+        "values": values,
+        "max_references": choice.capabilities.max_references,
+        "service": service,
+        "offered_services": services_with(model.family, model.variant),
+        "usable_services": usable,
+        "can_generate": service in usable,
+    }
+    if kind == "video":
+        return context | video_context(values, choice, images)
     try:
         values["tier"] = pick_tier(values["aspect"], values["tier"])
     except UserError:
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
     count = decimal(values["count"], 3) or 1
     values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
-    return {
-        "choice": choice,
-        "providers": catalog.PROVIDERS,
-        "values": values,
-        "aspects": aspects(),
-        "tiers": tiers(values["aspect"]),
-        "service": service,
-        "offered_services": services_with(model.family, model.variant),
-        "usable_services": usable,
-        "can_generate": service in usable,
-    }
+    return context | {"aspects": aspects(), "tiers": tiers(values["aspect"])}
 
 
 LIBRARY_VIEWS = ("refs", "recent")  # first = default
@@ -202,14 +220,18 @@ def generate_page(
     error_params: dict[str, object] | None = None,
     from_job: str | None = None,
     missing_from_job: list[str] | None = None,
+    mode: str = "",
 ) -> HTMLResponse:
     project = project_or_404(request, name)
     if values is None:
-        last = request.app.state.db.get_setting("ui.last_generation") or {}
-        # Keys the form does not know (e.g. "variant") are ignored; without "model" DEFAULT_MODEL opens.
-        values = DEFAULTS | {str(key): str(value) for key, value in last.items()}
+        kind = mode if mode in MODES else request.app.state.db.get_setting("ui.generate_mode")
+        kind = kind if kind in MODES else MODES[0]
+        last = request.app.state.db.get_setting(LAST_VALUES[kind]) or {}
+        # Keys the form does not know (e.g. "variant") are ignored; without "model" the default opens.
+        values = defaults_of(kind) | {str(key): str(value) for key, value in last.items()}
         values["prompt"] = ""
-    fields = model_fields_context(request.app, dict(values))
+    fields = model_fields_context(request.app, dict(values), len(references or []))
+    request.app.state.db.keep_setting("ui.generate_mode", fields["kind"])
     return render(
         request,
         "generate.html",
@@ -219,7 +241,6 @@ def generate_page(
         selected_references=references or [],
         **library_context(request, name, project, "refs", "", "", 1),
         references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
-        max_references=fields["choice"].capabilities.max_references,
         **fields,
         error=error,
         error_key=error_key,
@@ -231,19 +252,27 @@ def generate_page(
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
-    provider, model = model_key_for(job["family"], job["variant"]) or ("", "")
-    values = DEFAULTS | {"provider": provider, "model": model, "service": job["service"],
-                         "service_for": model_by_key(model).group if model else "", "channel": job["channel"], "aspect": job["aspect"],
-                         "tier": job["tier"], "count": str(job["count"])}
+    provider, model = model_key_for(job["family"], job["variant"], job["kind"]) or ("", "")
+    values = defaults_of(job["kind"]) | {"provider": provider, "model": model, "service": job["service"],
+                         "service_for": model_by_key(model, job["kind"]).group if model else "",
+                         "channel": job["channel"], "tier": job["tier"]}
+    if job["aspect"]:
+        values["aspect"] = job["aspect"]
+    if job["kind"] == "video":
+        values["duration"] = str(job["duration"])
+    else:
+        values["count"] = str(job["count"])
     values.update({str(key): str(value) for key, value in job["options"].items()})
     values["prompt"] = job["prompt"]
     return values
 
 
 @router.get("/projects/{name}/generate", response_class=HTMLResponse)
-def generate_form(request: Request, name: str, from_job: str | None = Query(None, alias="from")) -> HTMLResponse:
+def generate_form(request: Request, name: str, from_job: str | None = Query(None, alias="from"),
+                  mode: str = "", tier: str = "") -> HTMLResponse:
+    """`mode` is image or video; with `from` the values come from that job, `tier` replaces its size or resolution."""
     if from_job is None:
-        return generate_page(request, name)
+        return generate_page(request, name, mode=mode)
     project = project_or_404(request, name)
     job = request.app.state.jobs.get_job(from_job)
     if job is None or job["project"] != name:
@@ -255,7 +284,10 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
             present.append(path)
         except UserError:
             missing.append(path)
-    return generate_page(request, name, values=values_from_job(job), references=present, from_job=from_job,
+    values = values_from_job(job)
+    if tier:
+        values["tier"] = tier
+    return generate_page(request, name, values=values, references=present, from_job=from_job,
                          missing_from_job=missing)
 
 
@@ -294,30 +326,41 @@ def last_job(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
 def model_fields(request: Request, name: str) -> HTMLResponse:
-    """Both chip rows for another provider, model, channel or aspect ratio; the image row replaces its own by id."""
+    """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id."""
     project_or_404(request, name)
-    values = DEFAULTS | dict(request.query_params)
+    query = dict(request.query_params)
+    values = defaults_of("video" if is_video(query) else "image") | query
     values.pop("prompt", None)
     row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values))
-    image_row = TEMPLATES.get_template("_image_row.html").render(row.context | {"oob": True})
-    return HTMLResponse(row.body.decode() + image_row)
+    template = "_video_row.html" if is_video(values) else "_image_row.html"
+    output_row = TEMPLATES.get_template(template).render(row.context | {"oob": True})
+    return HTMLResponse(row.body.decode() + output_row)
 
 
 def estimate_payloads(app, name: str, values: dict[str, str], references: list[str],
-                      service: str) -> tuple[list[dict[str, Any]], tuple[int, int, int]]:
-    """The tasks that the form would send to `service`, and image count, width and height."""
+                      service: str) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
+    """The tasks that the form would send to `service`, and image count, width and height (None for a clip)."""
     values = dict(values)
     values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
-    try:
-        # A draft can carry a size tier that the chosen aspect ratio does not offer.
-        values["tier"] = pick_tier(values["aspect"], values["tier"])
-    except UserError:
-        pass
-    shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
+    choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
     values["service"] = service
+    if is_video(values):
+        fit_video_values(values, choice.capabilities, len(references))
+    else:
+        try:
+            # A draft can carry a size tier that the chosen aspect ratio does not offer.
+            values["tier"] = pick_tier(values["aspect"], values["tier"])
+        except UserError:
+            pass
     req = job_request(name, values, references)
     base = app.state.settings.public_base_url
     urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
+    if req.kind == "video":
+        options = {key: value for key, value in req.options.items() if key != "inputs"}
+        clip = VideoSpec(family=req.family, variant=req.variant, channel=req.channel, prompt=req.prompt,
+                         inputs=req.options.get("inputs", FRAMES), image_urls=urls, resolution=req.tier,
+                         duration=req.duration or 0, aspect=req.aspect, options=options)
+        return get_adapter(req.family, service).build_payloads(clip), None
     spec = GenerationSpec(family=req.family, variant=req.variant, channel=req.channel, prompt=req.prompt,
                           reference_urls=urls, target=find_size(req.aspect, req.tier), options=req.options,
                           count=req.count)
@@ -349,7 +392,7 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
     app = request.app
     values, references = await read_generation_form(request)
-    _, model = resolve_model(values["provider"], values["model"])
+    _, model = resolve_model(values["provider"], values["model"], "video" if is_video(values) else "image")
     offered = services_with(model.family, model.variant)
     chosen = values["service"] if values["service"] in offered else offered[0]
 
@@ -389,7 +432,9 @@ async def submit_generation(request: Request, name: str) -> Response:
         return generate_page(request, name, 409, values=values, references=references, error_key="error.service")
     request.app.state.overview.forget(name)  # the project card shows the newest job as the last activity
     start_job(request.app, job_id)  # a second start of the same job is a no-op
-    request.app.state.db.set_setting("ui.last_generation", {key: values[key] for key in DEFAULTS} | req.options)
+    remembered = VIDEO_DEFAULTS if req.kind == "video" else DEFAULTS
+    request.app.state.db.set_setting(LAST_VALUES[req.kind],
+                                     {key: values.get(key, "") for key in remembered} | req.options)
     target = f"/jobs/{job_id}"
     if request.headers.get("hx-request"):
         event = {"job-started": {"id": job_id, "url": target, "token": uuid.uuid4().hex}}
@@ -517,7 +562,7 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
         rows = [
             dict(row)
             for row in conn.execute(
-                f"""SELECT id, status, service, model_id, count, prompt, cost, estimated_cost, created_at
+                f"""SELECT id, status, service, model_id, kind, count, duration, prompt, cost, estimated_cost, created_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

@@ -15,10 +15,12 @@ from typing import Any, Protocol
 
 from PIL import Image, ImageOps
 
+from . import clips
 from .paging import Page
 from .projects import RESERVED_PREFIXES, NotFound, resolve_inside
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_EXTS = {".mp4", ".mov"}
 THUMB_MAX_EDGE = 384
 THUMBS_DIRNAME = "thumbs"
 USED_MARK_SECONDS = 24 * 3600
@@ -44,8 +46,17 @@ def is_image_name(name: str) -> bool:
     return Path(name).suffix.lower() in IMAGE_EXTS
 
 
+def is_video_name(name: str) -> bool:
+    return Path(name).suffix.lower() in VIDEO_EXTS
+
+
+def is_media_name(name: str) -> bool:
+    """What the gallery shows and manages; a reference has to be an image."""
+    return is_image_name(name) or is_video_name(name)
+
+
 def list_folder(project_dir: Path, rel: str) -> FolderView:
-    """Images (newest first) and visible subfolders of a folder inside a project."""
+    """Images and clips (newest first) and visible subfolders of a folder inside a project."""
     root = project_dir.resolve()
     folder = resolve_inside(root, rel) if rel else root
     if not folder.is_dir():
@@ -57,7 +68,7 @@ def list_folder(project_dir: Path, rel: str) -> FolderView:
             continue
         if entry.is_dir():
             subfolders.append(entry.name)
-        elif entry.is_file() and is_image_name(entry.name):
+        elif entry.is_file() and is_media_name(entry.name):
             stat = entry.stat()
             images.append(
                 ImageEntry(
@@ -132,7 +143,7 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
             if entry.is_dir():
                 if entry_rel.casefold() not in skipped:
                     pending.append(entry_rel)
-            elif entry.is_file() and is_image_name(entry.name):
+            elif entry.is_file() and is_media_name(entry.name):
                 stat = entry.stat()
                 images.append(ImageEntry(name=entry.name, rel_path=entry_rel, size_bytes=stat.st_size,
                                          mtime=stat.st_mtime))
@@ -205,7 +216,7 @@ def folder_tree(project_dir: Path, skip: frozenset[str],
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     subfolders.append(entry)
-                elif entry.is_file(follow_symlinks=False) and is_image_name(entry.name):
+                elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name):
                     image_count += 1
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:
@@ -237,7 +248,7 @@ def thumbnail(
     max_edge: int = THUMB_MAX_EDGE,
     slots: threading.BoundedSemaphore | None = None,
 ) -> Path:
-    """WebP thumbnail, cached by path, modification time and size of the source.
+    """WebP thumbnail of an image or a clip's first frame, cached by path, modification time and size of the source.
 
     slots limits how many thumbnails are rendered at once (memory on small machines).
     """
@@ -252,11 +263,14 @@ def thumbnail(
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
         try:
-            with Image.open(file) as source:
-                img = ImageOps.exif_transpose(source)
-                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
-                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-                img.save(partial, format="WEBP", quality=80)
+            if is_video_name(file.name):
+                img = clips.poster(file)
+            else:
+                with Image.open(file) as source:
+                    img = ImageOps.exif_transpose(source)
+                    img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+            img.save(partial, format="WEBP", quality=80)
             partial.replace(target)
         finally:
             partial.unlink(missing_ok=True)

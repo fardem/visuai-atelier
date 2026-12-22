@@ -1,5 +1,5 @@
 // Generate page: job card, library, uploads from the file explorer and a draft per project; handlers
-// sit on the document because htmx replaces #model-row, #image-row and #generate-main.
+// sit on the document because htmx replaces #model-row, #output-row and #generate-main.
 (function () {
   "use strict";
 
@@ -7,7 +7,7 @@
   var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
   var CARD_MIN_PX = 600; // as the default width in app.css; narrower, the model chip cuts the model name
   var LIBRARY_MIN_PX = 420; // two columns of library tiles
-  var DRAFT_PREFIX = "atelier.draft.";
+  var DRAFT_PREFIX = { image: "atelier.draft.", video: "atelier.videoDraft." };
   var SAVE_MS = 300; // the draft is written at most this often
   var PROMPT_LINES = 12; // the prompt grows up to this many lines, then scrolls
   var HOLD_MS = 250; // a finger holds a reference this long before it can be dragged
@@ -117,7 +117,13 @@
 
   /* ---- Limits, numbers and the Generate button ---- */
 
-  // The chosen model's reference limit onto the row and the library note.
+  // "Start" and "End" for a clip's frames, else the image's number.
+  function placeName(index) {
+    var frames = modelRow().getAttribute("data-frames") === "true";
+    return !frames ? String(index + 1) : index ? texts.end : texts.start;
+  }
+
+  // The chosen model's reference limit and texts onto the row and the library note.
   function applyLimits() {
     var fields = modelRow();
     var current = row();
@@ -129,6 +135,14 @@
     if (full) {
       full.textContent = fields.getAttribute("data-limit-text");
     }
+    var strip = current.closest(".ref-strip");
+    strip.querySelector(".if-empty").textContent = fields.getAttribute("data-refs-empty");
+    strip.querySelector(".if-filled").textContent = fields.getAttribute("data-refs-hint");
+    var frames = fields.getAttribute("data-frames") === "true";
+    strip.classList.toggle("is-frames", frames);
+    var add = strip.querySelector(".ref-add");
+    add.querySelector("span").textContent = !frames ? texts.chooseFiles : tiles().length ? texts.endFrame : texts.startFrame;
+    add.hidden = frames && tiles().length >= maximum();
   }
 
   // Only a button this script disabled is enabled again: without an API key it stays disabled.
@@ -203,7 +217,7 @@
     var full = list.length >= max;
     var numbers = {};
     list.forEach(function (tile, index) {
-      tile.querySelector(".ref-number").textContent = String(index + 1);
+      tile.querySelector(".ref-number").textContent = placeName(index);
       numbers[tile.getAttribute("data-path")] = index + 1;
     });
     picks().forEach(function (box) {
@@ -231,6 +245,7 @@
     }
     showClear();
     checkLimits();
+    document.dispatchEvent(new CustomEvent("references:changed")); // generate_video.js, before the price is asked for
     if (setChanged && form()) {
       form().dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -820,7 +835,7 @@
   /* ---- Draft per project ---- */
 
   function draftKey() {
-    return DRAFT_PREFIX + form().getAttribute("data-project");
+    return DRAFT_PREFIX[form().getAttribute("data-kind")] + form().getAttribute("data-project");
   }
 
   function readDraft() {
@@ -845,7 +860,7 @@
 
   function chipFields() {
     var fields = {};
-    ["model-row", "image-row"].forEach(function (id) {
+    ["model-row", "output-row"].forEach(function (id) {
       var part = document.getElementById(id);
       Array.prototype.forEach.call(part ? part.querySelectorAll("input[name]") : [], function (input) {
         if (NOT_IN_DRAFT.indexOf(input.name) < 0 && (input.type !== "radio" || input.checked)) {
@@ -922,7 +937,7 @@
       });
   }
 
-  // ?ref= (any number) joins the row after the draft; ?ref= and ?from= then leave the address,
+  // ?ref= (any number) joins the row after the draft; these and ?from=, ?start=, ?tier= then leave the address,
   // so that a reload shows the draft.
   function applyAddress() {
     var params = new URLSearchParams(window.location.search);
@@ -937,9 +952,10 @@
         toast(notSelectedText(skipped));
       }
     }
-    if (refs.length || params.has("from")) {
-      params.delete("ref");
-      params.delete("from");
+    if (refs.length || params.has("from") || params.has("start")) {
+      ["ref", "from", "start", "tier"].forEach(function (name) {
+        params.delete(name);
+      });
       var rest = params.toString();
       window.history.replaceState(window.history.state, "",
         window.location.pathname + (rest ? "?" + rest : "") + window.location.hash);
@@ -948,7 +964,14 @@
 
   function restore() {
     var old = readDraft();
-    if (form().hasAttribute("data-from-job")) {
+    var start = new URLSearchParams(window.location.search).get("start");
+    if (start) {
+      // the frame saved in the lightbox becomes the start frame; prompt and settings stay
+      var next = old || currentDraft();
+      next.references = [start];
+      next.fields = Object.assign({}, next.fields, { inputs: "frames" });
+      applyDraft(next).then(applyAddress);
+    } else if (form().hasAttribute("data-from-job")) {
       ready = true;
       saveNow();
       toast(texts.fromJob, old ? { action: { label: texts.undo, onClick: function () {
@@ -1073,10 +1096,10 @@
 
   function chipState() {
     var open = document.querySelector(
-      '#model-row .chip-button[aria-expanded="true"], #image-row .chip-button[aria-expanded="true"]');
+      '#model-row .chip-button[aria-expanded="true"], #output-row .chip-button[aria-expanded="true"]');
     var active = document.activeElement;
     var chip = open ? open.closest("[data-chip]")
-      : active && active.closest ? active.closest("#model-row [data-chip], #image-row [data-chip]") : null;
+      : active && active.closest ? active.closest("#model-row [data-chip], #output-row [data-chip]") : null;
     if (!chip) {
       return null;
     }

@@ -10,6 +10,7 @@
     return; // the triggers stay links to the image
   }
   var image = dialog.querySelector(".lightbox-image");
+  var video = dialog.querySelector(".lightbox-video");
   var counter = dialog.querySelector(".lightbox-count");
   var download = dialog.querySelector(".lightbox-download");
   var remove = dialog.querySelector(".lightbox-delete");
@@ -29,6 +30,7 @@
   var detailsUrl = "";
   var pressedBackground = false;
   var deleting = false;
+  var unplayable = false; // the browser cannot show the clip
 
   /* ---- Group ---- */
 
@@ -88,13 +90,50 @@
     return Promise.resolve();
   }
 
+  function isClip() {
+    return /\.(mp4|mov)$/i.test(src);
+  }
+
+  function showImage(url) {
+    image.hidden = false;
+    image.classList.add("is-loading"); // else the old image shows until the new one has loaded
+    image.src = url;
+    image.alt = fileName(src);
+  }
+
+  // The size comes from the ratio: with a poster the element would take the size of the poster.
+  function setRatio(ratio) {
+    video.style.setProperty("--ratio", String(ratio));
+  }
+
+  function dropVideo() {
+    video.hidden = true;
+    video.pause();
+    video.removeAttribute("src");
+    video.load(); // ends the download
+  }
+
+  function showMedia(member) {
+    unplayable = false;
+    if (!isClip()) {
+      dropVideo();
+      showImage(src);
+      return;
+    }
+    var thumb = member.querySelector("img");
+    image.hidden = true;
+    image.removeAttribute("src");
+    video.hidden = false;
+    video.poster = thumb ? thumb.src : "";
+    setRatio(thumb && thumb.naturalWidth ? thumb.naturalWidth / thumb.naturalHeight : 16 / 9);
+    video.src = src;
+  }
+
   function show(member, at, total) {
     current = member;
     src = member.getAttribute("data-src");
     index = at;
-    image.classList.add("is-loading"); // else the old image shows until the new one has loaded
-    image.src = src;
-    image.alt = fileName(src);
+    showMedia(member);
     download.href = src + "?download=1";
     setHidden(remove, !member.hasAttribute("data-delete"));
     showPlace(at, total);
@@ -123,6 +162,133 @@
     }
     dialog.showModal();
   }
+
+  /* ---- Clips: frame steps and saving a frame (.clip-tools in the details) ---- */
+
+  function clipTools() {
+    return details.querySelector(".clip-tools");
+  }
+
+  function secondsText(value) {
+    var text = value.toFixed(2);
+    return document.documentElement.lang === "en" ? text : text.replace(".", ",");
+  }
+
+  function showTime() {
+    var place = details.querySelector(".clip-time");
+    if (place) {
+      place.textContent = unplayable ? "" : secondsText(video.currentTime) + " s";
+    }
+  }
+
+  // Without the codec some browsers report an error, others play only the sound.
+  function markUnplayable() {
+    if (video.hidden || !video.hasAttribute("src")) {
+      return;
+    }
+    var poster = video.poster;
+    unplayable = true;
+    dropVideo();
+    if (poster) {
+      showImage(poster);
+    }
+    showClipState();
+  }
+
+  function showClipState() {
+    var tools = clipTools();
+    if (!tools) {
+      return;
+    }
+    tools.querySelector(".clip-unplayable").hidden = !unplayable;
+    Array.prototype.forEach.call(tools.querySelectorAll('[data-frame-step], [data-frame-save="current"]'), function (button) {
+      button.disabled = unplayable;
+    });
+    showTime();
+  }
+
+  // To the middle of a frame: at its first moment rounding may still show the one before.
+  function stepFrame(offset) {
+    var tools = clipTools();
+    var fps = tools ? parseFloat(tools.getAttribute("data-fps")) : 0;
+    if (!fps || unplayable || !video.duration) {
+      return;
+    }
+    video.pause();
+    var last = Math.max(Math.round(video.duration * fps) - 1, 0);
+    var frame = Math.min(Math.max(Math.floor(video.currentTime * fps + 0.01) + offset, 0), last);
+    video.currentTime = (frame + 0.5) / fps;
+  }
+
+  function askFrame(which) {
+    var ask = details.querySelector(".frame-dialog");
+    var text = ask.querySelector(".frame-which");
+    video.pause();
+    ask.setAttribute("data-seconds", which === "last" ? "" : String(video.currentTime));
+    text.textContent = which === "last" ? text.getAttribute("data-last")
+      : text.getAttribute("data-current").replace("{time}", secondsText(video.currentTime));
+    ask.querySelector(".error").hidden = true;
+    ask.showModal();
+  }
+
+  function saveFrame(button) {
+    var ask = button.closest("dialog");
+    var tools = clipTools();
+    var use = button.getAttribute("data-frame-use");
+    var buttons = ask.querySelectorAll("[data-frame-use]");
+    var lock = function (locked) {
+      Array.prototype.forEach.call(buttons, function (item) {
+        item.disabled = locked;
+      });
+    };
+    var body = new FormData();
+    body.append("path", tools.getAttribute("data-path"));
+    body.append("seconds", ask.getAttribute("data-seconds"));
+    body.append("use", use);
+    lock(true);
+    post(tools.getAttribute("data-frames"), body, dialog.getAttribute("data-frame-failed")).then(function (answer) {
+      if (answer.error) {
+        lock(false);
+        ask.querySelector(".error").textContent = answer.error;
+        ask.querySelector(".error").hidden = false;
+      } else if (use === "start") {
+        window.location.assign(tools.getAttribute("data-generate") + encodeURIComponent(answer.path));
+      } else {
+        lock(false);
+        ask.close();
+        toast(button.getAttribute("data-saved").replace("{path}", answer.path));
+      }
+    });
+  }
+
+  video.addEventListener("error", markUnplayable);
+  video.addEventListener("loadedmetadata", function () {
+    if (video.videoWidth) {
+      setRatio(video.videoWidth / video.videoHeight);
+    } else {
+      markUnplayable();
+    }
+  });
+  video.addEventListener("timeupdate", showTime);
+  video.addEventListener("seeked", showTime);
+
+  details.addEventListener("click", function (event) {
+    var button = event.target.closest("button");
+    if (!button) {
+      return;
+    }
+    if (button.hasAttribute("data-frame-step")) {
+      stepFrame(Number(button.getAttribute("data-frame-step")));
+    } else if (button.hasAttribute("data-frame-save")) {
+      askFrame(button.getAttribute("data-frame-save"));
+    } else if (button.hasAttribute("data-frame-use")) {
+      saveFrame(button);
+    } else if (button.hasAttribute("data-frame-cancel")) {
+      button.closest("dialog").close();
+    }
+  });
+
+  details.addEventListener("htmx:afterSettle", showClipState);
 
   /* ---- Delete and undo ---- */
 
@@ -260,8 +426,7 @@
       member.setAttribute("data-details", url.pathname + url.search);
       if (dialog.open && src === shown) {
         src = fresh;
-        image.src = fresh;
-        image.alt = answer.name;
+        showMedia(member);
         download.href = fresh + "?download=1";
         // the new details replace the focused name field
         loadDetails(member.getAttribute("data-details")).then(function () {
@@ -329,10 +494,14 @@
   // Capture phase: while the lightbox is open, these keys reach nothing on the page behind it.
   // In a text field of the details (Keep in the inbox) ← and → move the caret.
   document.addEventListener("keydown", function (event) {
-    if (!dialog.open) {
+    if (!dialog.open || details.querySelector("dialog[open]")) {
       return;
     }
-    if (event.key === "Escape" && event.target.closest(".rename-inline")) {
+    if ((event.key === "," || event.key === ".") && isClip() && !event.target.closest("input, textarea, select")) {
+      event.preventDefault();
+      event.stopPropagation();
+      stepFrame(event.key === "," ? -1 : 1);
+    } else if (event.key === "Escape" && event.target.closest(".rename-inline")) {
       event.preventDefault(); // Esc leaves the name field, not the lightbox
       event.stopPropagation();
       showRename(false);
@@ -394,6 +563,7 @@
     src = "";
     detailsUrl = "";
     image.removeAttribute("src");
+    dropVideo();
     details.textContent = "";
     if (back) {
       back.focus();

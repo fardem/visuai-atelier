@@ -25,7 +25,7 @@ class ProjectSummary:
 
 def project_summary(settings: Settings, db: Database, name: str) -> ProjectSummary:
     """NotFound if the project folder is gone."""
-    images = sorted(reference_library(settings, project_dir(settings, name)), key=lambda image: image.mtime,
+    images = sorted(reference_library(settings, project_dir(settings, name), clips=True), key=lambda image: image.mtime,
                     reverse=True)
     with db.connect() as conn:
         last_job = conn.execute("SELECT MAX(created_at) FROM jobs WHERE project = ?", (name,)).fetchone()[0]

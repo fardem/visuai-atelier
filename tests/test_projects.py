@@ -386,7 +386,7 @@ def test_project_cards(client, settings):
     found = cards(client.get("/projects").text)
     assert list(found) == ["Empty", "Film"]
     assert 'class="badge"' in found["Film"] and 'class="badge"' not in found["Empty"]
-    assert "2 images · 0 in inbox" in found["Film"]
+    assert "2 files · 0 in inbox" in found["Film"]
     assert len(re.findall(r'<img src="/thumbs/Film/', found["Film"])) == 2
     assert 'class="project-mosaic is-2"' in found["Film"]
     assert 'class="project-mosaic is-0"' in found["Empty"] and "logo.svg" in found["Empty"]
@@ -395,7 +395,7 @@ def test_project_cards(client, settings):
 
 def test_project_card_shows_one_image_in_the_singular(client, settings):
     add_image(create_project(settings, "Film") / "Images" / "a.png")
-    assert "1 image · 0 in inbox" in cards(client.get("/projects").text)["Film"]
+    assert "1 file · 0 in inbox" in cards(client.get("/projects").text)["Film"]
 
 
 def test_card_selects_and_opens_generate(client, settings):

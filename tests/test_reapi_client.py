@@ -234,3 +234,13 @@ def test_download_not_found_is_not_retried(tmp_path):
     with pytest.raises(ServiceError):
         make_client(recorder).download("https://cdn.reapi.test/media/0.png", tmp_path / "out.png")
     assert len(recorder.requests) == 1
+
+
+def test_submit_video_and_read_its_result():
+    done = httpx.Response(200, json={"id": "v1", "status": "completed", "usage": {"credits": 19},
+                                     "output": {"video_urls": ["https://cdn.reapi.test/v.mp4"]}})
+    recorder = Recorder(accepted("v1"), done)
+    client = make_client(recorder)
+    assert client.submit_video({"model": "pixverse-v6"}) == "v1"
+    assert recorder.requests[0].url.path == "/v1/videos/generations"
+    assert client.get_task("v1") == TaskState("completed", ["https://cdn.reapi.test/v.mp4"], 19)
