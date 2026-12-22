@@ -145,10 +145,10 @@ def test_a_built_in_model_missing_at_the_first_run_is_reported(check, reapi):
 
 def test_new_models_for_images_and_videos_are_reported(check, reapi):
     check.run("reapi")
-    reapi.others += [{"id": "muse-video-2", "endpoint": "videos"}, {"id": "suno-2", "endpoint": "audio"}]
+    reapi.others += [{"id": "muse-video-3", "endpoint": "videos"}, {"id": "suno-2", "endpoint": "audio"}]
     check.run("reapi")
     view = check.view("reapi")
-    assert view["new"] == ["muse-video-2"] and view["gone"] == [] and view["fields"] == {}
+    assert view["new"] == ["muse-video-3"] and view["gone"] == [] and view["fields"] == {}
 
 
 def changes(edit) -> list[str]:
@@ -272,7 +272,7 @@ def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
-    assert "only 0 of 86 known prices" in view["error"] and not view["unread"]
+    assert "only 0 of 95 known prices" in view["error"] and not view["unread"]
 
 
 # ---- When it runs ----

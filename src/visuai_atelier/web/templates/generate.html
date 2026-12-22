@@ -58,6 +58,8 @@
     </div>
     <template id="ref-tile-template">{% with path='', number='', role='', cleared=False %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
+    {% if kind == 'video' %}<p id="reference-needed" class="job-hint" role="status" hidden></p>
+    <p id="reference-meaning" class="job-hint" role="status" hidden></p>{% endif %}
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
     {% if kind == 'video' %}<p id="length-note" class="job-note" role="status" hidden></p>
     <input type="hidden" name="length_by_hand" value="{{ values.length_by_hand }}">{% endif %}
@@ -87,6 +89,10 @@
   'notSelectedNoReferences': t('generate.not_selected_no_references', count='{count}'),
   'uploadFailed': t('generate.upload_error'),
   'chooseFiles': t('generate.choose_files'),
+  'nowReference': t('generate.now_reference'),
+  'nowReferences': t('generate.now_references'),
+  'nowStart': t('generate.now_start'),
+  'nowFrames': t('generate.now_frames'),
   'startFrame': t('generate.start_frame'),
   'endFrame': t('generate.end_frame'),
   'start': t('generate.start'),

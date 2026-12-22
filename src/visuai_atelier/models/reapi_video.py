@@ -1,12 +1,15 @@
-"""The video models on reAPI. Fields and limits follow the docs and request schemas read on 21.12.2026."""
+"""The video models on reAPI. Fields and limits follow the docs and request schemas read on 21.12.2026.
+
+Those of Muse Video 2, Vidu Q4 and Grok Imagine Video were measured with jobs on 22.12.2026.
+"""
 
 from dataclasses import replace
 from typing import Any
 
 from . import MENTION
-from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, PIXVERSE_6, PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS,
-                    REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31, Lengths, VideoAdapter,
-                    VideoCapabilities, VideoSpec, WIDE_RATIOS, named_references)
+from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6, PIXVERSE_7,
+                    PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
+                    VIDU_Q4, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, WIDE_RATIOS, named_references)
 
 
 class _ReapiVideo(VideoAdapter):
@@ -154,5 +157,47 @@ class Flux3VideoAdapter(_ReapiVideo):
         return fields
 
 
+class MuseVideo2Adapter(_ReapiVideo):
+    family = "muse-video-2"
+    models = {"": "muse-video-2"}
+    caps = MUSE_2
+    max_reference_bytes = MUSE_REFERENCE_BYTES
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution,
+                                  "aspect_ratio": "auto" if spec.frames else spec.aspect}
+        if spec.references:
+            return fields | {"generation_type": "reference", "image_urls": list(spec.references)}
+        if spec.frames:
+            fields["generation_type"] = "first_last" if len(spec.frames) == 2 else "frame"
+        return fields | dict(zip(("first_frame_image", "last_frame_image"), spec.frames, strict=False))
+
+
+class ViduQ4Adapter(_ReapiVideo):
+    family = "vidu-q4"
+    models = {"": "viduq4-preview"}
+    caps = VIDU_Q4
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(), "audio": audio}
+        if spec.frames:
+            return fields | {"first_frame_image": spec.frames[0]}
+        # Without the role a single reference becomes the start frame.
+        return fields | {"aspect_ratio": spec.aspect,
+                         "image_with_roles": [{"url": url, "role": "reference_image"} for url in spec.references]}
+
+
+class GrokImagineVideo15Adapter(_ReapiVideo):
+    family = "grok-imagine-video-1.5"
+    models = {"": "grok-imagine-video-1.5-official"}
+    # reAPI ignores `aspect_ratio` and `audio`: the clip has the shape of the start frame and always sound.
+    caps = VideoCapabilities(resolutions=("480p", "720p"), lengths=Lengths(6, 15), max_prompt_chars=10_000, aspects=(),
+                             max_frames=1, min_images=1, settings=())
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        return {"duration": spec.duration, "resolution": spec.resolution, "image_urls": list(spec.frames)}
+
+
 REAPI_VIDEO_ADAPTERS = (Kling45Adapter, PixVerse7Adapter, PixVerse6Adapter, HappyWanAdapter, Seedance26Adapter,
-                        Seedance25Adapter, Veo31Adapter, Flux3VideoAdapter)
+                        Seedance25Adapter, Veo31Adapter, Flux3VideoAdapter, MuseVideo2Adapter, ViduQ4Adapter,
+                        GrokImagineVideo15Adapter)

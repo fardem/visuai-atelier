@@ -34,11 +34,15 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("z-image", "Z-Image", ("z-image",)),
     ("kling", "Kling Image", ("kling-image-",)),
     ("flux", "FLUX", ("flux-",)),
+    ("muse-image", "Muse Image", ("muse-image-",)),
     ("kling-video", "Kling Video", ("kling-4",)),
     ("pixverse", "PixVerse", ("pixverse-",)),
     ("happywan", "HappyWan", ("happywan",)),
     ("seedance", "Seedance", ("seedance-",)),
     ("veo", "Veo", ("veo-",)),
+    ("muse-video", "Muse Video", ("muse-video-",)),
+    ("vidu", "Vidu", ("vidu-",)),
+    ("grok", "Grok Video", ("grok-",)),
 )
 
 
@@ -92,6 +96,7 @@ PROVIDERS: tuple[Provider, ...] = (
         _model("FLUX 3 Klein", "flux-3-klein"),
         _model("FLUX.2 Pro", "flux-2-pro"),
     )),
+    Provider("meta", "Meta", (_model("Muse Image 2", "muse-image-2"),)),
 )
 
 VIDEO_PROVIDERS: tuple[Provider, ...] = (
@@ -114,6 +119,9 @@ VIDEO_PROVIDERS: tuple[Provider, ...] = (
         _model("Veo 3.1 Quality", "veo-3.1", "quality"),
     )),
     Provider("bfl", "Black Forest Labs", (_model("FLUX 3 Video", "flux-3-video"),)),
+    Provider("meta", "Meta", (_model("Muse Video 2", "muse-video-2"),)),
+    Provider("vidu", "Vidu", (_model("Vidu Q4", "vidu-q4"),)),
+    Provider("xai", "xAI", (_model("Grok Imagine Video 1.5", "grok-imagine-video-1.5"),)),
 )
 
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"

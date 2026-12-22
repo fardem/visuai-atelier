@@ -14,6 +14,7 @@ from .db import Database
 from .errors import UserError
 from .models import get_adapter, services_with
 from .models.catalog import CatalogModel, model_by_key
+from .models.video import FRAMES
 from .projects import list_projects
 from .prompt_text import MAX_TEXT_CHARS, clean_text
 from .services import SERVICES, has_channels
@@ -89,11 +90,13 @@ def _checked_text(text: str) -> str:
 def _values_of(model: CatalogModel, kind: str, values: Mapping[str, Any]) -> dict[str, str]:
     """What a preset keeps of the form: the output values and the settings that the model has at one of its services."""
     adapters = [get_adapter(model.family, service) for service in services_with(model.family, model.variant)]
-    settings = [setting.name for adapter in adapters for channel in adapter.channels
-                for setting in adapter.capabilities(model.variant, channel).settings]
+    offered = [adapter.capabilities(model.variant, channel) for adapter in adapters for channel in adapter.channels]
+    settings = [setting.name for caps in offered for setting in caps.settings]
     kept = {name: values[name] for name in ("channel", *OUTPUT_VALUES[kind], *settings) if name in values}
     if any(not isinstance(value, str) or len(value) > MAX_VALUE_CHARS for value in kept.values()):
         raise not_from_the_page()
+    if kind == "video" and not any(caps.aspect_possible(kept.get("inputs", FRAMES)) for caps in offered):
+        kept.pop("aspect", None)
     channel = kept.pop("channel", "")
     return {"model": model.key, "channel": "" if channel in [adapter.channels[0] for adapter in adapters] else channel,
             **{name: value for name, value in kept.items() if value}}

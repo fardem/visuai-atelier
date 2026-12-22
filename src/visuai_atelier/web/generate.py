@@ -434,12 +434,16 @@ def last_job(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/model-fields", response_class=HTMLResponse)
 def model_fields(request: Request, name: str) -> HTMLResponse:
-    """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id."""
+    """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id.
+
+    `images` is the number of chosen images.
+    """
     project_or_404(request, name)
     query = dict(request.query_params)
     values = defaults_of("video" if is_video(query) else "image") | query
     values.pop("prompt", None)
-    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values))
+    images = decimal(values.pop("images", ""), 3) or 0
+    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values, images))
     template = "_video_row.html" if is_video(values) else "_image_row.html"
     output_row = TEMPLATES.get_template(template).render(row.context | {"oob": True})
     return HTMLResponse(row.body.decode() + output_row)
@@ -452,7 +456,9 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
     values["service"] = service
     if is_video(values):
-        fit_video_values(values, choice.capabilities, len(references))
+        caps = choice.capabilities
+        references = references or [""] * caps.min_images  # the price is shown before the image is chosen
+        fit_video_values(values, caps, len(references))
     else:
         try:
             # A draft can carry a size tier that the chosen aspect ratio does not offer.

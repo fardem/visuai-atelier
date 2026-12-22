@@ -21,6 +21,7 @@ from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 from .conftest import make_clip, make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
 from .test_jobs import CDN
+from .test_services_web import both  # noqa: F401
 
 
 class VideoClient:
@@ -72,6 +73,13 @@ def form(**overrides) -> dict:
             "duration": "3", "prompt": "Waves roll in", "estimated_cost": "162000"} | overrides
 
 
+GROK = form(provider="xai", model="grok-imagine-video-1.5", service="kie", service_for="grok")
+
+
+def rules_of(page: str) -> dict:
+    return json.loads(re.search(r'data-rules="([^"]*)"', page)[1].replace("&#34;", '"'))
+
+
 def run(web, **overrides) -> dict:
     response = web.client.post("/projects/Film/generate", data=form(**overrides), follow_redirects=False)
     assert response.status_code == 303, response.text
@@ -102,8 +110,8 @@ def test_model_fields_correct_stale_values(web):
     assert 'id="output-row" hx-swap-oob="true"' in page
     assert checked(page, "tier") == "360p" and 'value="15" min="1" max="15"' in page
     assert '<input type="hidden" name="inputs" value="frames">' in page
-    rules = json.loads(re.search(r'data-rules="([^"]*)"', page)[1].replace("&#34;", '"'))
-    assert rules == {"lengths": [[1, 15, 1], [1, 15, 1], [5, 8, 3]], "aspect": [True, False], "hevc": []}
+    assert rules_of(page) == {"lengths": [[1, 15, 1], [1, 15, 1], [5, 8, 3]], "aspect": [True, False], "hevc": [],
+                              "blocked": [[], [], []]}
 
 
 def test_input_kinds(web):
@@ -116,6 +124,70 @@ def test_input_kinds(web):
     veo = web.client.get("/projects/Film/model-fields", params=form(
         provider="google", model="veo-3.1:fast", inputs="references")).text
     assert 'data-max-references="3"' in veo and "are called Image 1, Image 2" in veo
+
+
+def test_references_are_named_as_the_model_knows_them(both):  # noqa: F811
+    page = both.client.get("/projects/Film/model-fields", params=form(
+        provider="vidu", model="vidu-q4", inputs="references")).text
+    assert "are called reference image 1, reference image 2, …" in page and 'data-max-references="15"' in page
+    page = both.client.get("/projects/Film/model-fields", params=GROK | {"inputs": "references"}).text
+    assert 'data-refs-hint="In the prompt, the image is called @image1. The ratio is that of the reference."' in page
+    assert "up to 1 reference<" in page and "@image2" not in page
+    assert "@image1. The ratio" not in re.search(r'data-prompt-placeholder="([^"]*)"', page)[1]
+
+
+def test_a_model_that_needs_an_image_says_so(both):  # noqa: F811
+    vidu = form(provider="vidu", model="vidu-q4")
+    page = both.client.get("/projects/Film/model-fields", params=vidu).text
+    assert 'data-needed-text="This model needs a start frame."' in page
+    assert 'data-refs-empty="Start frame: choose an image' in page
+    page = both.client.get("/projects/Film/model-fields", params=vidu | {"inputs": "references"}).text
+    assert 'data-needed-text="This model needs at least one reference."' in page
+    for kind in ("image", "video"):
+        assert 'data-needed-text=""' in both.client.get(f"/projects/Film/generate?mode={kind}").text
+
+
+def test_the_ratio_is_offered_only_where_it_can_apply(both):  # noqa: F811
+    vidu = form(provider="vidu", model="vidu-q4", aspect="9:16")
+    frames = both.client.get("/projects/Film/model-fields", params=vidu).text
+    assert 'id="aspect-panel"' not in frames and 'type="hidden" name="aspect" value="9:16"' in frames
+    references = both.client.get("/projects/Film/model-fields", params=vidu | {"inputs": "references"}).text
+    assert radio_values(references, "aspect") == ["16:9", "9:16", "1:1", "4:3", "3:4"]
+    assert checked(references, "aspect") == "9:16"
+    reapi = GROK | {"service": "reapi", "service_for": "grok", "aspect": "3:2", "tier": "1080p"}
+    page = both.client.get("/projects/Film/model-fields", params=reapi).text
+    assert 'id="aspect-panel"' not in page and 'type="hidden" name="aspect" value="3:2"' in page
+    assert checked(page, "tier") == "480p" and rules_of(page)["aspect"] == [False, False]
+
+
+def test_a_resolution_for_one_start_frame_only(both):  # noqa: F811
+    def level(**query) -> tuple[str, bool]:
+        page = both.client.get("/projects/Film/model-fields", params=GROK | {"tier": "1080p"} | query).text
+        assert "1080p is only possible without an image or with a single start frame" in page
+        return checked(page, "tier"), bool(re.search(r'name="tier" value="1080p"[^>]* disabled', page))
+
+    assert level() == level(images="1") == ("1080p", False)
+    assert level(images="2") == level(images="1", inputs="references") == ("720p", True)
+    page = both.client.get("/projects/Film/model-fields", params=GROK).text
+    assert rules_of(page)["blocked"] == [[], [], ["1080p"]]
+
+
+def test_the_length_fits_the_chosen_images(both):  # noqa: F811
+    page = both.client.get("/projects/Film/model-fields", params=GROK | {"duration": "1", "images": "2"}).text
+    assert 'value="3" min="3" max="15" step="1"' in page
+
+
+def test_estimate_without_the_image_that_a_model_needs(both):  # noqa: F811
+    page = both.client.post("/projects/Film/estimate", data=form(provider="vidu", model="vidu-q4", service="kie")).text
+    assert 'data-service-price="kie">≈ $0.030<' in page and 'data-service-price="reapi">≈ $0.010<' in page
+    model, sent = both.accounts.kie.estimates[-1]
+    assert model == "vidu-q4/image-to-video" and sent["input"]["image_url"].startswith("https://")
+
+
+def test_estimate_with_a_resolution_that_the_images_do_not_allow(both):  # noqa: F811
+    both.client.post("/projects/Film/estimate", data=GROK | {
+        "tier": "1080p", "references": ["References/a.png", "References/b.png"]})
+    assert both.accounts.kie.estimates[-1][1]["input"]["resolution"] == "720p"
 
 
 def test_estimate(web):
@@ -147,6 +219,25 @@ def test_job_from_form_to_inbox(web, clip_file):
     page = web.client.get(f"/jobs/{job['id']}").text
     assert "clip-mark" in page and ">Start<" in page and ">End<" in page and "3 s" in page
     assert "Video, 3 s" in web.client.get("/projects/Film/jobs").text
+
+
+def test_a_clip_with_the_shape_of_its_image(web):
+    job = run(web, provider="xai", model="grok-imagine-video-1.5", duration="6", references=["References/a.png"])
+    assert (job["status"], job["aspect"], job["tier"]) == ("completed", "", "480p")
+    (payload,) = web.reapi.submits
+    assert payload.keys() == {"model", "prompt", "duration", "resolution", "image_urls"}
+    assert web.app.state.db.get_setting("ui.last_video")["aspect"] == "16:9"  # for the next model
+    page = web.client.get(f"/jobs/{job['id']}").text
+    assert "480p" in page and "aspect-shape" not in page
+    assert 'name="aspect" value="16:9"' in web.client.get(f"/projects/Film/generate?from={job['id']}").text
+
+
+@pytest.mark.parametrize("inputs,text", [("frames", "This model needs a start frame."),
+                                         ("references", "This model needs at least one reference.")])
+def test_a_clip_without_the_image_it_needs_is_refused(web, inputs, text):
+    response = web.client.post("/projects/Film/generate", data=form(
+        provider="vidu", model="vidu-q4", tier="540p", inputs=inputs))
+    assert response.status_code == 400 and f"Not sent: {text}" in response.text and web.reapi.submits == []
 
 
 def test_same_form_twice_is_one_job(web):

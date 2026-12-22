@@ -313,6 +313,13 @@ def test_job_passes_reference_formats(settings, db, project, handover, clock, fa
     assert handover.max_pixels == [max_pixels]
 
 
+@pytest.mark.parametrize("count,each", [(1, 11 * 1024 * 1024), (2, 11 * 1024 * 1024 // 2)])
+def test_references_share_the_limit_for_all_together(settings, db, project, handover, clock, count, each):
+    refs = ["References/F1 sheet.png", "References/jacket.png"][:count]
+    run(make_service(settings, db, handover, FakeClient(), clock), request(family="muse-image-2", variant="", references=refs))
+    assert [max_bytes for _, _, max_bytes in handover.published] == [each]
+
+
 def test_references_kept_when_delete_on_complete_off(tmp_path, clock, handover):
     settings = make_settings(tmp_path, webtemp_delete_on_complete=False)
     db = Database(settings.data_dir / "atelier.db")

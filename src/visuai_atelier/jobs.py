@@ -117,7 +117,7 @@ class JobRequest:
     channel: str
     prompt: str  # the text that is sent
     references: list[str]  # project-relative paths, in order; as frames: start, end
-    aspect: str  # empty for a clip that follows its start frame
+    aspect: str  # empty for a clip that has the shape of its image
     tier: str  # for video the resolution
     options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames or references
     count: int = 1
@@ -257,7 +257,11 @@ class JobService:
             if job["references"]:
                 project = self._project(job["project"])
                 files = [self._reference_file(project, ref) for ref in job["references"]]
-                publication = self.handover.publish(files, job_id=job_id, max_bytes=adapter.max_reference_bytes,
+                together = getattr(adapter, "max_total_reference_bytes", None)
+                max_bytes = adapter.max_reference_bytes
+                if together is not None:
+                    max_bytes = min(max_bytes, together // len(files))
+                publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
                                                     formats=adapter.reference_formats,
                                                     max_pixels=adapter.max_reference_pixels)
                 self._update(job_id, handover_handle=publication.handle)

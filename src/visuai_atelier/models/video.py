@@ -11,7 +11,7 @@ MB = 1024 * 1024
 MAX_SECONDS = 45  # longest clip the Atelier offers, also for models that take more
 FRAMES, REFERENCES = "frames", "references"  # what the chosen images are: start and end frame, or references
 WIDE_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
-PIXVERSE_RATIOS = (*WIDE_RATIOS, "3:2", "2:3")
+PHOTO_RATIOS = (*WIDE_RATIOS, "3:2", "2:3")
 AUDIO = Setting("audio", ("on", "off"), "on")
 
 
@@ -25,7 +25,7 @@ class VideoSpec:
     image_urls: tuple[str, ...]  # FRAMES: start frame, then end frame
     resolution: str
     duration: int  # seconds
-    aspect: str  # ignored where the clip follows the start frame
+    aspect: str  # ignored where the clip has the shape of its image
     options: Mapping[str, Any]
 
     @property
@@ -59,9 +59,10 @@ class VideoCapabilities:
     resolutions: tuple[str, ...]
     lengths: Lengths
     max_prompt_chars: int
-    aspects: tuple[str, ...] = WIDE_RATIOS
-    max_frames: int = 2  # 0: text only, 1: start frame, 2: also an end frame
+    aspects: tuple[str, ...] = WIDE_RATIOS  # empty: the clip always has the shape of its image
+    max_frames: int = 2  # 0: none, 1: start frame, 2: also an end frame
     max_references: int = 0
+    min_images: int = 0  # 1: a prompt alone is not enough
     mention: str = MENTION
     role_separator: str = ROLE_SEPARATOR
     settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the clip always has sound
@@ -69,6 +70,8 @@ class VideoCapabilities:
     pair_lengths: Lengths | None = None  # with start and end frame
     reference_lengths: Lengths | None = None
     aspect_with_frame: bool = False  # the ratio also applies with a start frame
+    aspect_with_references: bool = True  # False: the clip has the shape of the reference
+    one_frame_resolutions: tuple[str, ...] = ()  # only without an image or with a single start frame
     max_count: int = 1
 
     @property
@@ -86,7 +89,30 @@ class VideoCapabilities:
         return self.lengths
 
     def aspect_applies(self, inputs: str, images: int) -> bool:
-        return self.aspect_with_frame or inputs != FRAMES or not images
+        if not self.aspects:
+            return False
+        if not max(images, self.min_images):
+            return True
+        return self.aspect_with_frame if inputs == FRAMES else self.aspect_with_references
+
+    def aspect_possible(self, inputs: str) -> bool:
+        """Whether the ratio applies with any number of images."""
+        return self.aspect_applies(inputs, 0) or self.aspect_applies(inputs, 1)
+
+    def resolutions_for(self, inputs: str, images: int) -> tuple[str, ...]:
+        if images <= (1 if inputs == FRAMES else 0):
+            return self.resolutions
+        return tuple(level for level in self.resolutions if level not in self.one_frame_resolutions)
+
+    def closest_resolution(self, wanted: str, inputs: str, images: int) -> str:
+        """`wanted`, else the next lower one that the images allow; the lowest for one that the model does not have."""
+        allowed = self.resolutions_for(inputs, images)
+        up_to = self.resolutions[:self.resolutions.index(wanted) + 1] if wanted in self.resolutions else ()
+        return next((level for level in reversed(up_to) if level in allowed), allowed[0])
+
+
+def image_needed_key(inputs: str) -> str:
+    return "error.start_frame_needed" if inputs == FRAMES else "error.reference_needed"
 
 
 def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
@@ -100,8 +126,13 @@ def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
     if spec.inputs not in (FRAMES, REFERENCES) or images > caps.max_images(spec.inputs):
         raise UserError(f"{images} images as {spec.inputs} are too many", "error.video_images",
                         max=caps.max_images(spec.inputs))
+    if images < caps.min_images:
+        raise UserError("this model needs an image", image_needed_key(spec.inputs))
     if spec.resolution not in caps.resolutions:
         raise UserError(f"unknown resolution: {spec.resolution}", "error.size")
+    if spec.resolution not in caps.resolutions_for(spec.inputs, images):
+        raise UserError(f"{spec.resolution} is not possible with {images} images as {spec.inputs}",
+                        "error.one_frame_resolution", resolution=spec.resolution)
     lengths = caps.lengths_for(spec.inputs, images)
     if spec.duration not in lengths:
         raise UserError(f"length not possible: {spec.duration} s", "error.length", first=lengths.first,
@@ -163,11 +194,11 @@ KLING_45 = VideoCapabilities(resolutions=("480p", "1080p"), lengths=Lengths(3, M
                              # kie.ai: 52,000 for a prompt in English only, 22,000 for any other
                              max_prompt_chars=22_000)
 PIXVERSE_7 = VideoCapabilities(resolutions=("480p", "720p", "1080p", "2K"), lengths=Lengths(3, MAX_SECONDS),
-                               max_prompt_chars=20_000, aspects=PIXVERSE_RATIOS, max_frames=1, max_references=30,
+                               max_prompt_chars=20_000, aspects=PHOTO_RATIOS, max_frames=1, max_references=30,
                                mention="@Image{n}",
                                role_separator=" is ")  # the name needs a space after it
 PIXVERSE_6 = VideoCapabilities(resolutions=("360p", "540p", "720p", "1080p"), lengths=Lengths(1, 15),
-                               max_prompt_chars=5_000, aspects=PIXVERSE_RATIOS)
+                               max_prompt_chars=5_000, aspects=PHOTO_RATIOS)
 HAPPYWAN = VideoCapabilities(resolutions=("480p", "720p", "1080p"), lengths=Lengths(2, MAX_SECONDS),
                              max_prompt_chars=20_000, max_references=50, mention="Image{n}")
 HAPPYWAN_PRIME = VideoCapabilities(resolutions=(*HAPPYWAN.resolutions, "4K"), lengths=HAPPYWAN.lengths,
@@ -178,6 +209,12 @@ SEEDANCE_26 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Len
                                 max_prompt_chars=20_000, max_references=30, mention="@Image {n}", hevc=("1080p", "4K"))
 VEO_31 = VideoCapabilities(resolutions=("720p", "1080p", "4K"), lengths=Lengths(8, 8), max_prompt_chars=4_000,
                            aspects=("16:9", "9:16"), max_references=3, settings=(), aspect_with_frame=True)
+MUSE_2 = VideoCapabilities(resolutions=("720p",), lengths=Lengths(4, 30), max_prompt_chars=32_000, aspects=PHOTO_RATIOS,
+                           max_references=20, mention="@Image{n}", settings=())
+VIDU_Q4 = VideoCapabilities(resolutions=("540p", "720p", "1080p", "2K", "4K"), lengths=Lengths(3, 16),
+                            max_prompt_chars=20_000, aspects=("16:9", "9:16", "1:1", "4:3", "3:4"), max_frames=1,
+                            max_references=15, min_images=1, mention="reference image {n}", hevc=("2K", "4K"))
+MUSE_REFERENCE_BYTES = 10 * MB  # reAPI takes 200 MiB for the 20 references together
 PIXVERSE_7_REFERENCE_PIXELS = 4096 * 1755  # each edge at most 4096 up to a ratio of 21:9
 SEEDANCE_REFERENCE_PIXELS = 6000 * 2571  # each edge at most 6000 up to a ratio of 21:9
 
