@@ -1,6 +1,7 @@
 {% set check = card.check %}
-<div class="service-check"{% if check.running %} hx-get="/settings/services/{{ card.key }}/check" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  <h4 class="form-label">{{ t('settings.check.title') }}</h4>
+<div class="service-check" id="check-{{ card.key }}"{% if oob %} hx-swap-oob="true"{% endif %}{% if not check %} hidden{% elif check.running %} hx-get="/settings/services/{{ card.key }}/check" hx-trigger="every 3s" hx-swap="none"{% endif %}>
+  {% if check %}
+  <h3 class="form-label">{{ t('settings.check.title') }}</h3>
   {% if check.running %}<p>{{ t('settings.check.running') }}</p>{% endif %}
   {% if check.error %}<p>{{ t('settings.check.failed', date=check.tried_at[:10], error=check.error) }}</p>{% endif %}
   {% if check.checked_at or not (check.error or check.running) %}
@@ -10,25 +11,6 @@
     {% else %}{{ t('settings.check.never') }}{% endif %}
   </p>
   {% endif %}
-  {% if check.unread %}
-  <div class="notice">
-    <ul>
-      {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
-      {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
-      {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
-      {% for model, fields in check.added.items() %}<li>{{ t('settings.check.added', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
-      {% for key, prices in (('settings.check.taken', check.taken), ('settings.check.price', check.prices)) %}
-      {% for name, ours, theirs in prices %}
-      {% set digits = 6 if theirs is not none and ours | usd(4) == theirs | usd(4) else 4 %}
-      <li>{{ t(key, name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
-      {% endfor %}
-      {% endfor %}
-      {% for name in check.unlisted %}<li>{{ t('settings.check.unlisted', name=name) }}</li>{% endfor %}
-    </ul>
-    <form class="undo" method="post" action="/settings/services/{{ card.key }}/check/read">
-      <input type="hidden" name="checked_at" value="{{ check.checked_at }}">
-      <button type="submit" class="btn">{{ t('settings.check.read') }}</button>
-    </form>
-  </div>
+  {% if check.not_offered %}<p>{{ t('settings.check.gone', models=check.not_offered | join(', ')) }}</p>{% endif %}
   {% endif %}
 </div>

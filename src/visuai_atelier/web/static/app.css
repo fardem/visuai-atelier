@@ -1207,7 +1207,7 @@ button.danger:not(.icon):hover {
 }
 
 /* Dialogs: the question before deleting (focus on Cancel, so Enter or Esc never delete) and small
-   forms (.form-dialog: New project). */
+   forms (.form-dialog: New project, key and addresses of a service). */
 dialog.confirm,
 dialog.form-dialog {
   width: min(26rem, calc(100vw - 2rem));
@@ -1222,6 +1222,10 @@ dialog.form-dialog {
 
 dialog.form-dialog {
   width: min(30rem, calc(100vw - 2rem));
+}
+
+dialog.service-dialog {
+  width: min(36rem, calc(100vw - 2rem));
 }
 
 :is(dialog.confirm, dialog.form-dialog)[open] {
@@ -1241,6 +1245,18 @@ dialog.form-dialog {
 
 .form-dialog h2 {
   margin: 0 0 0.5rem;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.6rem;
+}
+
+.dialog-head h2 {
+  margin: 0;
 }
 
 .form-dialog .error {
@@ -4957,26 +4973,143 @@ body:has(.selection-bar:not([hidden])) .toasts {
   margin-top: 0;
 }
 
-/* Service per model group: every group as a tag at each service, the assigned ones in the accent colour */
-.tag-cloud {
-  min-width: 0;
-  margin: 0 0 1.1rem;
-  padding: 0;
-  border: 0;
+/* Services: per service a head with name, tick, balance and key, its notices, and every model group as a tag, the
+   assigned ones in the accent colour */
+#service-choice {
+  container-type: inline-size;
 }
 
-.tag-cloud legend {
-  margin-bottom: 0.5rem;
-  padding: 0;
+.service-block {
+  margin-bottom: 1.1rem;
+  scroll-margin-top: 1rem;
+}
+
+.service-head {
+  display: grid;
+  grid-template: "name active balance key" / minmax(7.4rem, auto) auto 1fr auto;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  margin-bottom: 0.55rem;
+}
+
+.service-head h4 {
+  grid-area: name;
+  min-width: max-content;
+  margin: 0;
   font: 600 14px/1.4 var(--font-sans);
-  color: var(--text-primary);
+  white-space: nowrap;
 }
 
-.tag-cloud legend :is(.tag-count, small) {
+.tag-count {
   margin-left: 0.35rem;
   font-size: 12.5px;
   font-weight: 400;
   color: var(--text-muted);
+}
+
+.service-head label.check {
+  grid-area: active;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.service-head label.check:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.service-balance {
+  grid-area: balance;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.service-balance b {
+  margin-left: 0.15rem;
+  font: 600 12.5px/1 var(--font-mono);
+  color: var(--accent);
+}
+
+.service-key {
+  grid-area: key;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0 0.35rem;
+  font: 500 13px/1.4 var(--font-sans);
+  text-align: right;
+  white-space: normal;
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+
+.service-key:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: var(--border-hairline);
+}
+
+.service-key.is-broken {
+  color: var(--status-danger);
+}
+
+.service-key :is(b, .mono) {
+  margin-left: 0.15rem;
+  white-space: nowrap;
+}
+
+.service-key b {
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.service-key svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+}
+
+/* Name and key in the first line, tick and balance in the second */
+@container (max-width: 520px) {
+  .service-head {
+    grid-template: "name name key" "active balance balance" / auto 1fr auto;
+  }
+
+  .service-key,
+  .service-balance {
+    justify-self: end;
+  }
+
+  .service-key {
+    padding: 0;
+  }
+}
+
+.service-block .notice {
+  margin: 0 0 0.6rem;
+}
+
+.service-block .notice,
+.service-dialog :is(.notice, .error) {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.service-block .notice ul {
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-block .notice li + li {
+  margin-top: 0.3rem;
+}
+
+#choice-hint {
+  margin: 0;
+  font-size: 13px;
 }
 
 .tags {
@@ -5029,7 +5162,7 @@ body:has(.selection-bar:not([hidden])) .toasts {
   line-height: 1.3;
 }
 
-/* Result of the daily check at the end of the card of a service */
+/* Result of the daily check at the end of the dialog of a service */
 .service-check {
   margin-top: 1rem;
   padding-top: 0.9rem;
@@ -5039,23 +5172,13 @@ body:has(.selection-bar:not([hidden])) .toasts {
   border-top: 1px solid var(--border-hairline);
 }
 
-.service-check :is(h4, p) {
+.service-check > * {
   margin: 0 0 0.35rem;
 }
 
-.service-check > .notice {
-  margin: 0.6rem 0 0;
-}
-
-.service-check ul {
-  flex: 1 1 16rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.service-check li + li {
-  margin-top: 0.3rem;
+.service-check > h3 {
+  font-family: var(--font-sans);
+  letter-spacing: 0;
 }
 
 .values-columns {

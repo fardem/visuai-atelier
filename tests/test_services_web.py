@@ -1,6 +1,7 @@
-"""Two services: preselection per model group, the service chip, prices, balance and the settings cards."""
+"""Several services: preselection per model group, the service chip, prices, balance and the card Services."""
 
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -13,11 +14,12 @@ from visuai_atelier.models.catalog import GROUPS
 from visuai_atelier.service_check import FINDINGS
 from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRESELECTED, group_services,
                                            services_by_group, set_active)
-from visuai_atelier.services import SERVICES, AccountError, ServiceError, TaskState
+from visuai_atelier.services import SERVICES, AccountError, KeyConfig, Service, ServiceError, TaskState
 
 from .conftest import make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, form, generate, radio_values, wait_final
 from .test_jobs import CDN, FakeClient
+from .test_settings_web import open_dialogs, service_block, setup_dialog, tick
 
 KIE_KEY = "kie-abcdefgh5678"
 KIE_URL = "https://api.kie.ai"
@@ -139,7 +141,7 @@ def test_model_missing_at_the_assigned_service_uses_the_other(both):
 def test_model_without_a_usable_service_cannot_be_sent(both):
     set_active(both.db, "reapi", False)
     text = fields(both, provider="alibaba", model="z-image-pro")
-    assert "Z-Image Pro is offered by reAPI only." in text
+    assert re.search(r'Z-Image Pro is offered by reAPI only\.[^<]*<a href="/settings#service-reapi">', text)
     assert re.search(r'<button type="submit"[^>]*\bdisabled\b', text)
     assert "is offered by" not in fields(both, provider="alibaba", model="z-image")
 
@@ -230,17 +232,19 @@ def test_settings_show_what_is_left_at_each_service(both):
     both.db.set_settings({"reapi.api_key": "key-reapi", "kie.api_key": "key-kie"})
     page = both.client.get("/settings").text
     assert both.accounts.reapi.balance_calls == 0  # the page does not wait for the services
-    for service, amount in (("reapi", "19\u202f921 credits ($19.92)"), ("kie", "1\u202f046.22 credits ($5.23)")):
-        assert f'hx-get="/settings/services/{service}/balance"' in page
-        assert both.client.get(f"/settings/services/{service}/balance").text.strip() == amount
+    for service, credits, amount in (("reapi", "19\u202f921 credits", "$19.92"), ("kie", "1\u202f046.22 credits", "$5.23")):
+        assert f'hx-get="/settings/services/{service}/balance"' in service_block(page, service)
+        assert (both.client.get(f"/settings/services/{service}/balance").text.strip()
+                == f"<span>{credits}</span> <b>{amount}</b>")
     set_active(both.db, "kie", False)
-    assert "$5.23" in both.client.get("/settings/services/kie/balance").text  # the money is still there
+    assert "/services/kie/balance" in both.client.get("/settings").text  # the money is still there
     assert both.client.get("/settings/services/other/balance").status_code == 404
 
 
 def test_settings_say_when_the_balance_is_not_available(both):
     both.accounts.kie.error = AccountError("down")
-    assert "Test connection shows the reason" in both.client.get("/settings/services/kie/balance").text
+    text = both.client.get("/settings/services/kie/balance").text
+    assert "Balance not readable" in text and "Test connection shows the reason" in text
 
 
 def test_settings_show_no_balance_without_a_key(client):
@@ -261,9 +265,10 @@ def test_kie_key_is_saved_tested_and_removed(tmp_path, clock):
         tested = web.post("/settings/services/kie/test", data={"api_key": KIE_KEY, "base_url": KIE_URL}).text
         assert "Connected: balance $5.23" in tested
         assert web.app.state.jobs.clients["kie"] is None
-        saved = web.post("/settings/services/kie", data={"api_key": KIE_KEY, "base_url": KIE_URL, "active": "1"}).text
+        saved = web.post("/settings/services/kie", data={"api_key": KIE_KEY, "base_url": KIE_URL}).text
         assert "••••5678" in saved and KIE_KEY not in saved and "Connected: balance $5.23" in saved
         assert web.app.state.jobs.clients["kie"] is not None and web.app.state.jobs.clients["reapi"] is None
+        web.post("/settings/services/kie/active", data={"active": "0"})
         off = web.post("/settings/services/kie", data={"base_url": KIE_URL}).text
         assert "••••5678" in off and web.app.state.db.get_setting("kie.active") is False
         web.post("/settings/services/kie", data={"remove_key": "1"})
@@ -306,8 +311,20 @@ def test_choice_card_shows_every_group_at_each_service(both):
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
     assert {key for key, service in services.items() if service == "kie"} == {"seedream", "wan", "vidu", "grok"}
-    assert re.search(r'data-count-of="reapi">14<', card) and re.search(r'data-count-of="kie">4<', card)
-    assert "Default" not in card and "no key or off" not in card
+    assert f'data-count-of="reapi">{len(GROUPS) - 4} groups<' in card and 'data-count-of="kie">4 groups<' in card
+
+
+def test_a_single_group_is_named_in_the_singular(both):
+    choose(both, vidu="reapi")
+    count = re.search(r'data-one="([^"]+)" data-many="([^"]+)" data-count-of="kie">([^<]+)<', choice_card(both))
+    assert count.groups() == ("1 group", "{n} groups", "1 group")
+
+
+def test_tags_belong_to_their_own_form(both):
+    card = choice_card(both)
+    form = card[card.index('<form id="choice-form"'):card.index("</form>")]
+    assert "<input" not in form and "<dialog" not in card
+    assert card.count('form="choice-form"') == card.count('type="radio"')
 
 
 def test_choice_changes_only_what_it_names(both):
@@ -347,11 +364,11 @@ def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeyp
     assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi"]
 
 
-def test_choice_card_names_a_service_that_takes_no_jobs(both):
+def test_the_tick_says_which_service_takes_jobs(both):
+    both.db.set_settings({"reapi.api_key": "key-reapi", "kie.api_key": "key-kie"})
     set_active(both.db, "kie", False)
-    card = choice_card(both)
-    reapi, kie = card.split('data-count-of="kie"')
-    assert "no key or off" in kie and "no key or off" not in reapi
+    page = both.client.get("/settings").text
+    assert tick(page, "reapi") == "checked" and tick(page, "kie") == ""
 
 
 def test_choice_card_names_models_that_a_service_does_not_have(both):
@@ -363,3 +380,70 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
         "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
         "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
     }
+
+
+# --- a third service --------------------------------------------------------------------
+
+
+THIRD_KEY = "third-abcdefgh7777"
+
+
+@pytest.fixture
+def third(tmp_path, clock, monkeypatch):
+    """Signed in, with a service "third" beside the real ones: one credit is one dollar, and it has only Seedream."""
+    def load(db):
+        return KeyConfig(db.get_setting("third.api_key", ""))
+
+    def save(db, api_key, also=None):
+        db.set_settings(({} if api_key is None else {"third.api_key": api_key}) | (also or {}))
+        return load(db)
+
+    def build(config):
+        return (client(), FakeMcp(balance=12.5)) if config.has_key else (None, None)
+
+    seedream = {family: adapter for family, adapter in KIE_ADAPTERS.items() if family.startswith("doubao-seedream-")}
+    monkeypatch.setitem(SERVICES, "third", Service("third", "Third", 1_000_000))
+    monkeypatch.setitem(CONNECTORS, "third", replace(CONNECTORS["kie"], addresses={}, config=KeyConfig, load=load,
+                                                     save=save, build=build))
+    monkeypatch.setitem(ADAPTERS_BY_SERVICE, "third", seedream)
+    monkeypatch.setitem(FINDINGS, "third", lambda db, account, stopped: ([["gone", "seedream-0"]], {}))
+    with signed_in(create_app(make_settings(tmp_path), clock)) as web:
+        yield web
+
+
+def test_a_third_service_has_its_block_dialog_and_tick(third):
+    page = third.get("/settings").text
+    assert "No key" in service_block(page, "third") and tick(page, "third") == "disabled"
+    assert re.findall(r'name="group-([\w-]+)" value="third"', page) == ["seedream"]
+    assert "Set up Third" in setup_dialog(page, "third") and 'type="url"' not in setup_dialog(page, "third")
+    saved = third.post("/settings/services/third", data={"api_key": THIRD_KEY}).text
+    assert open_dialogs(saved) == ["third"] and tick(saved, "third") == "checked"
+    assert "Connected: balance $12.50" in setup_dialog(saved, "third") and THIRD_KEY not in saved
+    assert third.get("/settings/services/third/balance").text.strip() == "<b>$12.50</b>"  # a credit is a dollar
+    assert third.post("/settings/services/third/active", data={"active": "0"}).status_code == 200
+    page = third.get("/settings").text
+    assert tick(page, "third") == "" and tick(page, "kie") == tick(page, "reapi") == "disabled"
+
+
+def test_a_group_goes_to_the_third_service(third):
+    answer = third.post("/settings/services/choice", data={"group-seedream": "third", "group-veo": "third"})
+    assert answer.status_code == 204
+    services = group_services(third.app.state.db)
+    assert services["seedream"] == "third" and services["veo"] == "reapi"
+    page = third.get("/settings").text
+    assert 'data-count-of="third">1 group<' in page and 'name="group-seedream" value="third" checked' in page
+
+
+def test_a_model_of_two_services_without_a_key_links_to_the_card(third):
+    create_project(third.app.state.settings, "Film")
+    third.post("/settings/services/third", data={"api_key": THIRD_KEY})
+    text = third.get("/projects/Film/model-fields", params={"provider": "alibaba", "model": "z-image"}).text
+    assert re.search(r'is offered by reAPI, kie\.ai only\.[^<]*<a href="/settings#service-choice">', text)
+
+
+def test_the_findings_of_the_third_service_stand_in_its_block(third):
+    third.post("/settings/services/third", data={"api_key": THIRD_KEY})
+    third.app.state.service_check.run("third")
+    page = third.get("/settings").text
+    assert "No longer offered: seedream-0" in service_block(page, "third")
+    assert "seedream-0" not in service_block(page, "kie") + service_block(page, "reapi")

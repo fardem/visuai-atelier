@@ -1,5 +1,4 @@
-"""Settings page: services and the service per model group, account, two-factor sign-in, folder template, hand-over test, server
-values, access log."""
+"""Settings page: services, account, two-factor sign-in, folder template, hand-over test, server values, access log."""
 
 from typing import Any
 
@@ -10,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import __version__, totp
 from ..config import Settings
+from ..db import Database
 from ..errors import UserError
 from ..folders import LIBRARY_FOLDERS_SETTING, ORDER_SETTING, clean_folder_names, folder_rows
 from ..library import recent_library
@@ -19,8 +19,9 @@ from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models import services_with
 from ..models.catalog import GROUPS, all_models
 from ..reapi.settings import env_leftovers
-from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group
-from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
+from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group, set_active
+from ..services import (MICROS_PER_USD, SERVICES, AccountError, KeyConfig, validate_key, validate_service_url,
+                        without_key)
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
 from .generate import run_in_worker, service_balance, usable_services
@@ -42,6 +43,8 @@ TWO_FACTOR_ERRORS = frozenset({
     "two_factor.error.code",
     "two_factor.error.no_setup",
 })
+# What save_service puts into ?<service>=.
+SERVICE_NOTICES = {"saved": "settings.service.saved", "key_removed": "settings.service.key_removed"}
 ACCESS_LOG_ROWS = 50
 ACCESS_LOG_SHORT = 10  # rows shown until "Show all"
 TEST_IMAGE_LIMIT = 500
@@ -71,50 +74,52 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
     ]
 
 
-def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """What _service_card.html needs per service; `shown` holds what a request adds to the card of a service."""
+def service_groups(db: Database, service: str) -> list[dict[str, Any]]:
+    """The model groups of a service: assigned to it or not, and the models that the service does not have."""
+    chosen, offered = group_services(db), services_by_group()
+    return [{
+        "key": key,
+        "label": label,
+        "chosen": chosen[key] == service,
+        "missing": [model.label for model in all_models()
+                    if model.group == key and service not in services_with(model.family, model.variant)],
+    } for key, label, _ in GROUPS if service in offered[key]]
+
+
+def service_state(app: FastAPI, service: str) -> dict[str, Any]:
+    """What _service_notices.html and _service_check.html show; it changes without a reload."""
     state = app.state
-    usable = usable_services(app)
+    return {
+        "key": service,
+        "label": SERVICES[service].label,
+        "env_leftovers": env_leftovers(state.settings) if service == "reapi" else [],
+        "check": state.service_check.view(service) if service in usable_services(app) else None,
+    }
+
+
+def service_cards(request: Request, shown: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the card Services and _service_dialog.html need per service; `shown` holds what a request adds, and opens
+    the dialog of its service."""
+    state = request.app.state
     cards = []
     for key, connector in CONNECTORS.items():
         config = connector.load(state.db)
-        cards.append({
-            "key": key,
-            "label": SERVICES[key].label,
+        form = {field: getattr(config, field) for field in connector.addresses}
+        errors = _field_errors(config.api_key, form)
+        cards.append(service_state(request.app, key) | {
             "config": config,
-            "active": is_active(state.db, key),
-            "form": {field: getattr(config, field) for field in connector.addresses},
-            "defaults": connector.addresses,
-            "url_errors": {},
-            "env_leftovers": env_leftovers(state.settings) if key == "reapi" else [],
+            "active": config.has_key and is_active(state.db, key),
+            "broken": config.has_key and bool(errors),
+            "groups": service_groups(state.db, key),
+            "notice": SERVICE_NOTICES.get(request.query_params.get(key)),
             "active_jobs": state.jobs.active_count(key),
-            "error": None,
-            "saved": False,
+            "form": form,
+            "defaults": connector.addresses,
+            "open": key in shown,
+            "errors": errors,
             "test": None,
-            "check": state.service_check.view(key) if key in usable else None,
         } | shown.get(key, {}))
     return cards
-
-
-def service_choice(app: FastAPI) -> list[dict[str, Any]]:
-    """Per service its model groups for the card Service per model group: assigned to it or not, and the models that
-    the service does not have."""
-    chosen = group_services(app.state.db)
-    usable = usable_services(app)
-    offered = services_by_group()
-    return [{
-        "key": service.key,
-        "label": service.label,
-        "usable": service.key in usable,
-        "count": sum(name == service.key for name in chosen.values()),
-        "groups": [{
-            "key": key,
-            "label": label,
-            "chosen": chosen[key] == service.key,
-            "missing": [model.label for model in all_models()
-                        if model.group == key and service.key not in services_with(model.family, model.variant)],
-        } for key, label, _ in GROUPS if service.key in offered[key]],
-    } for service in SERVICES.values()]
 
 
 def settings_page_response(
@@ -149,8 +154,7 @@ def settings_page_response(
         request,
         "settings.html",
         status_code=status_code,
-        service_cards=service_cards(request.app, services or {}),
-        service_choice=service_choice(request.app),
+        service_cards=service_cards(request, services or {}),
         account_saved=request.query_params.get("account") == "saved",
         account_error=account_error if account_error in ACCOUNT_ERRORS else None,
         min_password_length=MIN_PASSWORD_LENGTH,
@@ -180,27 +184,31 @@ def settings_page(request: Request) -> HTMLResponse:
     return settings_page_response(request)
 
 
-def _url_errors(form: dict[str, str]) -> dict[str, str]:
+def _field_errors(api_key: str, addresses: dict[str, str]) -> dict[str, str]:
+    """Field → text key of what is wrong with it."""
     errors = {}
-    for field, value in form.items():
+    for field, value in {"api_key": api_key, **addresses}.items():
         try:
-            validate_service_url(value)
+            validate_key(value) if field == "api_key" else validate_service_url(value)
         except UserError as exc:
             errors[field] = exc.key
     return errors
 
 
-def _save_and_apply(app: FastAPI, service: str, api_key: str | None, addresses: dict[str, str],
-                    active: bool) -> tuple[KeyConfig | None, bool]:
+def _save_and_apply(app: FastAPI, service: str, api_key: str | None,
+                    addresses: dict[str, str]) -> tuple[KeyConfig | None, bool]:
     """The saved config and apply_config's result; (None, False) and nothing saved if jobs of the service run while
-    the key is to be removed.
+    the key is to be removed. The first key switches the service on.
     """
     state = app.state
+    connector = CONNECTORS[service]
     # Held from the check to the swap, so no job is created in between (web/generate.py create_job_with_key).
     with state.service_lock:
         if api_key == "" and state.jobs.active_count(service) > 0:
             return None, False
-        config = CONNECTORS[service].save(state.db, api_key, **addresses, also={active_setting(service): active})
+        first_key = bool(api_key) and not connector.load(state.db).has_key
+        config = connector.save(state.db, api_key, **addresses,
+                                also={active_setting(service): True} if first_key else None)
         return config, apply_config(app, service, config)
 
 
@@ -240,14 +248,13 @@ async def save_service_choice(request: Request) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/settings/services/{service}", response_class=HTMLResponse)
+@router.post("/settings/services/{service}", response_model=None)
 async def save_service(
     request: Request,
     service: str,
     api_key: str = Form(""),
-    active: str = Form(""),
     remove_key: str = Form(""),
-) -> HTMLResponse:
+) -> HTMLResponse | RedirectResponse:
     """Empty `api_key` keeps the stored key; the remove form sends only `remove_key=1`."""
     app = request.app
     connector = CONNECTORS[_service_or_404(service)]
@@ -255,33 +262,46 @@ async def save_service(
     sent = await request.form()
     form = {field: str(sent.get(field, getattr(stored, field))) for field in connector.addresses}
     removing = remove_key == "1"
-    active_now = is_active(app.state.db, service) if removing else active == "1"
-    url_errors = _url_errors(form)
-    if url_errors:
-        shown = {"form": form, "url_errors": url_errors, "active": active_now}
-        return settings_page_response(request, 400, services={service: shown})
-    try:
-        new_key = "" if removing else validate_key(api_key) or None
-        if new_key is None:
-            validate_key(stored.api_key)
-    except UserError as exc:
-        shown = {"form": form, "active": active_now, "error": exc.key}
-        return settings_page_response(request, 400, services={service: shown})
-    config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form, active_now)
+    new_key = "" if removing else api_key.strip() or None
+    errors = _field_errors(stored.api_key if new_key is None else new_key, form)
+    if errors:
+        return settings_page_response(request, 400, services={service: {"form": form, "errors": errors}})
+    config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)
     if config is None:
-        return settings_page_response(request, 409, services={service: {"error": "settings.service.error.jobs_running"}})
+        errors = {"remove_key": "settings.service.error.jobs_running"}
+        return settings_page_response(request, 409, services={service: {"errors": errors}})
     if first_client:
         run_in_worker(app, app.state.jobs.resume_pending, service)
-    result = None
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
-    return settings_page_response(request, services={service: {"saved": True, "test": result}})
+        return settings_page_response(request, services={service: {"test": result | {"saved": True}}})
+    notice = "key_removed" if removing else "saved"
+    return RedirectResponse(f"/settings?{service}={notice}#service-{service}", status_code=303)
+
+
+def _state_response(request: Request, service: str, **extra: Any) -> HTMLResponse:
+    """The parts of the page that depend on the check of the service and on whether it is switched on."""
+    return render(request, "_service_state.html", card=service_state(request.app, service),
+                  check_unread=request.app.state.service_check.unread(), **extra)
+
+
+@router.post("/settings/services/{service}/active", response_class=HTMLResponse)
+def switch_service(request: Request, service: str, active: str = Form("")) -> Response:
+    """Without `active=1` the service is switched off: a tick that is not set sends no field."""
+    state = request.app.state
+    connector = CONNECTORS[_service_or_404(service)]
+    with state.service_lock:  # no key is saved or removed in between
+        if active == "1" and not connector.load(state.db).has_key:
+            return Response(status_code=409)
+        set_active(state.db, service, active == "1")
+    state.service_check.start_due()
+    return _state_response(request, service, balance=True)
 
 
 @router.get("/settings/services/{service}/balance", response_class=HTMLResponse)
 def balance_left(request: Request, service: str) -> HTMLResponse:
-    _service_or_404(service)
-    return render(request, "_service_balance.html", balance=service_balance(request.app, service))
+    in_dollars = SERVICES[_service_or_404(service)].micros_per_credit == MICROS_PER_USD
+    return render(request, "_service_balance.html", balance=service_balance(request.app, service), in_dollars=in_dollars)
 
 
 @router.post("/settings/services/{service}/test", response_class=HTMLResponse)
@@ -307,9 +327,8 @@ async def check_connection(request: Request, service: str, api_key: str = Form("
 
 @router.get("/settings/services/{service}/check", response_class=HTMLResponse)
 def check_state(request: Request, service: str) -> HTMLResponse:
-    """Asked by the card while the check runs."""
-    check = request.app.state.service_check.view(_service_or_404(service))
-    return render(request, "_service_check.html", card={"key": service, "label": SERVICES[service].label, "check": check})
+    """Asked by the dialog of the service while the check runs."""
+    return _state_response(request, _service_or_404(service))
 
 
 @router.post("/settings/services/{service}/check/read")
