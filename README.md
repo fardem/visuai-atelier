@@ -181,6 +181,7 @@ The message names the state, the project, the number and kind of the results and
 Limits:
 
 - A tab of the Atelier has to be open.
+- A page knows the jobs that ran when it was opened and those sent from this browser since. A job sent from another device is reported after the next change of page.
 - Messages of the browser need https or `localhost`. Chrome on Android and Safari on the iPhone do not offer them to a page.
 - In the background browsers slow a tab down: the message comes up to a minute late, and from a tab put to sleep only once it is opened again.
 
