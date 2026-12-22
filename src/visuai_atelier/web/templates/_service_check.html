@@ -16,9 +16,12 @@
       {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
       {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
       {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
-      {% for name, ours, theirs in check.prices %}
+      {% for model, fields in check.added.items() %}<li>{{ t('settings.check.added', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
+      {% for key, prices in (('settings.check.taken', check.taken), ('settings.check.price', check.prices)) %}
+      {% for name, ours, theirs in prices %}
       {% set digits = 6 if theirs is not none and ours | usd(4) == theirs | usd(4) else 4 %}
-      <li>{{ t('settings.check.price', name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
+      <li>{{ t(key, name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
+      {% endfor %}
       {% endfor %}
       {% for name in check.unlisted %}<li>{{ t('settings.check.unlisted', name=name) }}</li>{% endfor %}
     </ul>

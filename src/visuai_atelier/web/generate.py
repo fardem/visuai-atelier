@@ -247,6 +247,8 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "offered_services": offered,
         "usable_services": usable,
         "can_generate": service in usable,
+        "model_warning": app.state.service_check.warning(
+            service, get_adapter(model.family, service).model_id(model.variant, choice.channel)),
         "first_channel": choice.channels[0],
     }
     if kind == "video":

@@ -8,12 +8,15 @@ import threading
 import time
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from visuai_atelier import __version__, main, service_check
 from visuai_atelier.db import Database
+from visuai_atelier.kie.account import KieAccount
 from visuai_atelier.kie.price_check import Difference, expected_rows
+from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.mcp import McpError, McpToolError
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, save_reapi_config
 from visuai_atelier.service_check import FINDINGS, ServiceCheck, built_in_ids, field_states
@@ -100,8 +103,12 @@ def check(db, clock, reapi, kie, usable):
     return ServiceCheck(db, clock, {"reapi": reapi, "kie": kie}, lambda: usable)
 
 
-def price(theirs=9.5, name="nano-banana-2-lite, 1k"):
-    return Difference(name, 8.0, theirs, True)
+def price(theirs=9.5, name="nano-banana-2-lite, 1k", used=8.0, key=""):
+    return Difference(name, 8.0, theirs, True, used, key)
+
+
+def unlisted(name="qwen2", credits=4.0):
+    return Difference(name, credits, None, False, credits)
 
 
 def everything_stored(db) -> str:
@@ -185,12 +192,55 @@ def test_changed_fields_are_reported_per_model(check, reapi):
     assert check.view("reapi")["fields"] == {MODEL: ["output", "quality"]}
 
 
+def test_a_new_optional_field_is_no_reason_for_a_warning(check, reapi):
+    check.run("reapi")
+    reapi.schemas[MODEL]["properties"]["seed"] = {"type": "integer"}
+    check.run("reapi")
+    view = check.view("reapi")
+    assert view["added"] == {MODEL: ["seed"]} and view["fields"] == {} and view["unread"]
+    assert check.warning("reapi", MODEL) == ""
+    reapi.schemas[MODEL]["required"].append("seed")
+    check.run("reapi")
+    view = check.view("reapi")
+    assert view["fields"] == {MODEL: ["seed"]} and view["added"] == {}
+    assert check.warning("reapi", MODEL) == "changed"
+
+
+def test_a_model_that_is_gone_is_warned_of_until_it_is_back(check, reapi):
+    assert check.warning("reapi", MODEL) == ""  # before the first run
+    check.run("reapi")
+    schema = reapi.schemas.pop(MODEL)
+    check.run("reapi")
+    read(check, "reapi")
+    assert check.warning("reapi", MODEL) == "gone" and check.warning("reapi", f"{MODEL}-adobe") == ""
+    assert check.warning("kie", MODEL) == ""
+    reapi.schemas[MODEL] = schema
+    check.run("reapi")
+    assert check.warning("reapi", MODEL) == ""
+
+
 def test_prices_are_reported_in_the_unit_of_the_database(check, kie):
-    kie.found = [price(), price(None, "z-image"), Difference("qwen2", 4.0, None, False)]
+    kie.found = [price(), price(None, "z-image"), unlisted(), price(9.0, "qwen3", used=9.0, key="qwen3 1K")]
     check.run("kie")
     view = check.view("kie")
     assert view["prices"] == [("nano-banana-2-lite, 1k", 40_000, 47_500), ("z-image", 40_000, None)]
+    assert view["taken"] == [("qwen3", 40_000, 45_000)]
     assert view["unlisted"] == ["qwen2"]
+
+
+def test_prices_to_take_over_are_stored_and_replace_the_earlier_ones(check, kie, db):
+    kie.found = [price(9.0, used=9.0, key="nano-banana-2-lite"), price(90.0, "z-image", used=8.5, key="z-image"),
+                 price(90.0, "qwen2", key="qwen2")]
+    check.run("kie")
+    assert db.get_setting("kie.prices") == {"nano-banana-2-lite": 9.0, "z-image": 8.5}
+    assert check.view("kie")["prices"][0] == ("z-image", 42_500, 450_000)  # against the price in use
+    kie.price_differences = lambda: 1 / 0
+    check.run("kie")
+    assert len(db.get_setting("kie.prices")) == 2
+    del kie.price_differences
+    kie.found = []
+    check.run("kie")
+    assert db.get_setting("kie.prices") == {}
 
 
 @pytest.mark.parametrize("service", ["reapi", "kie"])
@@ -199,7 +249,7 @@ def test_less_than_half_of_the_known_entries_is_an_error(check, reapi, kie, serv
     check.run(service)
     before = check.view(service)
     reapi.schemas = {MODEL: SCHEMA}
-    kie.found = [Difference(name, credits, None, False) for name, credits in expected_rows()[1:]]
+    kie.found = [unlisted(row.pattern, row.credits) for row in expected_rows()[1:]]
     check.run(service)
     view = check.view(service)
     assert re.search(r"only 1 of \d+ known", view["error"])
@@ -219,7 +269,7 @@ def test_a_model_without_a_readable_schema_does_not_end_the_run(check, reapi):
 
 
 def test_a_list_without_any_price_is_an_error(check, kie):
-    kie.found = [Difference(name, credits, None, True) for name, credits in expected_rows() for _ in range(2)]
+    kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
     assert "only 0 of 86 known prices" in view["error"] and not view["unread"]
@@ -442,22 +492,75 @@ def test_every_kind_of_finding_has_a_line(web, reapi, kie):
     check.run("reapi")
     reapi.others.append({"id": "<b>muse-9</b>", "endpoint": "images"})
     reapi.schemas[MODEL]["properties"]["quality"]["enum"].append("max")
+    reapi.schemas[MODEL]["properties"]["seed"] = {"type": "integer"}
     del reapi.schemas["veo3.1-fast"]
     check.run("reapi")
-    kie.found = [price(), price(None, "z-image"), Difference("qwen2", 4.0, None, False)]
+    kie.found = [price(), price(None, "z-image"), unlisted(), price(9.0, "qwen3", used=9.0, key="qwen3 1K")]
     check.run("kie")
     text = card(web, "reapi")
-    assert "New models: &lt;b&gt;muse-9&lt;/b&gt;" in text and "No longer offered: veo3.1-fast" in text
-    assert f"Changed fields of {MODEL}: quality" in text
+    assert "New models, not in this version: &lt;b&gt;muse-9&lt;/b&gt;" in text
+    assert "No longer offered: veo3.1-fast" in text
+    assert f"Changed fields of {MODEL}: quality" in text and f"New optional fields of {MODEL}: seed" in text
     text = card(web)
-    assert "nano-banana-2-lite, 1k: $0.0400 in the app, $0.0475 at kie.ai" in text
-    assert "z-image: $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
+    assert "Price taken over: qwen3, $0.0450 instead of $0.0400" in text
+    assert "Price not taken over: nano-banana-2-lite, 1k, $0.0400 in the app, $0.0475 at kie.ai" in text
+    assert "z-image, $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
 
 
 def test_prices_that_differ_by_a_hundredth_of_a_credit_look_different(web, kie):
-    kie.found = [Difference("seedream 5 Flash, text to image, 1K", 3.24, 3.23, True)]
+    kie.found = [Difference("seedream 5 Flash, text to image, 1K", 3.24, 3.23, True, 3.23, "seedream/5-flash")]
     web.app.state.service_check.run("kie")
-    assert "1K: $0.016200 in the app, $0.016150 at kie.ai" in card(web)
+    assert "1K, $0.016150 instead of $0.016200" in card(web)
+
+
+def test_generate_warns_of_a_model_that_changed_or_is_gone(web, settings, reapi):
+    create_project(settings, "Film")
+    check = web.app.state.service_check
+
+    def note(**choice) -> str:
+        params = {"provider": "openai", "model": "gpt-image-2.6:sunburst", "service": "reapi",
+                  "service_for": "gpt-image"} | choice
+        text = web.get("/projects/Film/model-fields", params=params).text
+        return " ".join(re.sub("<[^>]+>", "", part) for part in re.findall(r'<p class="job-note".*?</p>', text))
+
+    check.run("reapi")
+    assert note() == ""
+    reapi.schemas[MODEL]["properties"]["quality"]["enum"].append("max")
+    check.run("reapi")
+    changed = "reAPI has changed the fields for GPT Image 2.6 Sunburst. The job may fail until the app has an update for it."
+    assert note() == f"{changed} Settings"
+    assert note(channel="adobe") == note(service="kie") == ""
+    assert changed in web.get("/projects/Film/generate").text
+    read(check, "reapi")
+    assert note() == ""
+    del reapi.schemas[MODEL]
+    check.run("reapi")
+    read(check, "reapi")
+    assert note() == "reAPI no longer offers GPT Image 2.6 Sunburst. The job will probably fail. Settings"
+
+
+def test_a_price_taken_over_counts_for_the_next_estimate(settings, clock):
+    create_project(settings, "Film")
+    rows = [{"modelDescription": row.pattern.replace("*", "x"),
+             "creditPrice": 5 if row.key == "nano-banana-2-lite" else row.credits} for row in expected_rows()]
+    listing = httpx.MockTransport(lambda request: httpx.Response(
+        200, json={"code": 200, "data": {"records": rows, "total": len(rows)}}))
+
+    def build(config):
+        return FakeClient(), KieAccount(config.base_url, config.secret(), listing, prices=config.prices)
+
+    def estimate() -> str:
+        return client.post("/projects/Film/estimate", data={
+            "provider": "google", "model": "nano-banana-2-lite", "service": "kie", "channel": "standard",
+            "aspect": "16:9", "tier": "Full HD", "count": "2", "prompt": "a boat"}).text
+
+    app = main.create_app(settings, clock, factories={"kie": build})
+    with signed_in(app) as client:
+        client.post("/settings/services/kie", data={"api_key": "kie-secret", "base_url": "https://api.kie.ai", "active": "1"})
+        assert "≈ $0.040" in estimate()
+        app.state.service_check.run("kie")
+        assert "≈ $0.050" in estimate()
+        assert "Price taken over: nano-banana-2-lite, 1k, $0.0250 instead of $0.0200" in card(client)
 
 
 def test_mark_as_read_removes_the_notice_and_the_mark(web, kie):

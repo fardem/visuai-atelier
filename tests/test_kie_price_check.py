@@ -12,7 +12,7 @@ from visuai_atelier.kie.price_check import Difference, compare, differences, exp
 def listed(**changed: float) -> list[dict]:
     """A price list that agrees with the tables; `changed` sets the price of rows by the start of their name."""
     rows = []
-    for pattern, credits in expected_rows():
+    for pattern, credits, _ in expected_rows():
         name = pattern.replace("*", "x")
         rows.append({"modelDescription": name, "creditPrice": str(credits)})
     for start, credits in changed.items():
@@ -60,12 +60,13 @@ def test_an_unreadable_price_is_a_difference():
 def test_a_difference_holds_both_prices_and_whether_the_row_is_listed():
     rows = [row for row in listed(**{"kling 4.5 preview": 1}) if not row["modelDescription"].startswith("nano-banana-2-lite")]
     found = differences(rows)
-    assert Difference("nano-banana-2-lite, 1k", prices.FLAT["nano-banana-2-lite"], None, False) in found
+    credits = prices.FLAT["nano-banana-2-lite"]
+    assert Difference("nano-banana-2-lite, 1k", credits, None, False, credits, "nano-banana-2-lite") in found
     assert {(d.theirs, d.listed) for d in found if d.name.startswith("kling 4.5 preview")} == {(1.0, True)}
 
 
 def test_every_table_is_covered():
-    values = {credits for _, credits in expected_rows()}
+    values = {row.credits for row in expected_rows()}
     wanted = set(prices.FLAT.values())
     for _, tiers, per_reference in prices.TIERED.values():
         wanted |= set(tiers.values()) | ({per_reference} if per_reference else set())
@@ -74,6 +75,50 @@ def test_every_table_is_covered():
     wanted |= {value for pair in prices.PIXVERSE_6_SECOND.values() for value in pair}
     wanted |= set(prices.VEO_LITE_CLIP.values())
     assert wanted <= values
+
+
+# ---- Prices taken over from the list ----
+
+ROW, KEY = "Qwen Image 2, x-to-image", "qwen2"  # 5.6 credits in prices.py
+
+
+def offered(*credits, changed=None) -> list[tuple[float | None, float]]:
+    """(price in the list, price used from now on) of the differences when the rows of KEY cost `credits`."""
+    rows = [row for row in listed() if row["modelDescription"] != ROW]
+    rows += [{"modelDescription": ROW, "creditPrice": str(price)} for price in credits]
+    found = differences(rows, changed)
+    assert {difference.key for difference in found} <= {KEY}
+    return [(difference.theirs, difference.used) for difference in found]
+
+
+def test_every_price_but_the_tokens_of_gpt_image_can_be_taken_over():
+    without_key = [row.pattern for row in expected_rows() if not row.key]
+    assert len(without_key) == 6 and all(name.startswith("gpt-image-2-6") for name in without_key)
+    assert {row.key: row.credits for row in expected_rows() if row.key} == prices.LISTED
+
+
+@pytest.mark.parametrize("credits", [6.2, 1.9, 16.7])
+def test_a_changed_price_is_used(credits):
+    assert offered(credits) == [(credits, credits)]
+    assert offered(credits, credits) == [(credits, credits)] * 2
+
+
+@pytest.mark.parametrize("credits", [[56], [1.6], [0], [-5.6], [""], ["NaN"], [], [6.2, 5.8], [6.2, ""]])
+def test_a_doubtful_price_is_only_reported(credits):
+    found = offered(*credits)
+    assert found and {used for _, used in found} == {5.6}
+    assert {used for _, used in offered(*credits, changed={KEY: 5.0})} == {5.0}  # taken over before
+
+
+def test_the_price_in_use_counts_for_the_next_step():
+    assert offered(18, changed={KEY: 6.2}) == [(18, 18)]
+    assert offered(18, changed={KEY: 5.6}) == [(18, 5.6)]
+
+
+def test_a_changed_token_price_is_only_reported():
+    [first, second] = differences(listed(**{"gpt-image-2-6-sunburst": 5000, "gpt-image-2-6-flare": 5400}))[:2]
+    assert (first.theirs, first.used, first.key, first.taken_over) == (5000, 5400, "", False)
+    assert second.used == second.ours
 
 
 def answering(pages: list[list[dict]], status: int = 200) -> httpx.Client:

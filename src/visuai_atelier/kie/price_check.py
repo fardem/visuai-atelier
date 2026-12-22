@@ -5,6 +5,7 @@
 
 import math
 import sys
+from collections.abc import Mapping
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
 
@@ -15,6 +16,7 @@ from . import prices
 BASE_URL = "https://api.kie.ai"
 PAGE_SIZE = 100
 MAX_PAGES = 100
+MAX_FACTOR = 3  # a price that rises or falls by more is likely an error or counted in another unit
 # Credits per million tokens that the GPT Image 2.6 table was calculated with
 GPT26_TOKENS = {"Image Output": 5400, "Image Input": 1440, "Text Input": 900}
 # Key in prices.TIERED → pattern of its rows in the list, and of the row for a reference image
@@ -51,35 +53,55 @@ VIDEO_ROWS = {
 }
 
 
+class Row(NamedTuple):
+    pattern: str  # of `modelDescription` in the list
+    credits: float  # as in prices.py
+    key: str = ""  # in prices.LISTED; "" for a price that other values were calculated from
+
+
 class Difference(NamedTuple):
     name: str
-    ours: float
+    ours: float  # as in prices.py
     theirs: float | None  # None: listed without a price, or not listed
     listed: bool
+    used: float  # what the estimates count with from now on
+    key: str = ""  # as in Row
+
+    @property
+    def taken_over(self) -> bool:
+        return self.used == self.theirs
 
 
-def expected_rows() -> list[tuple[str, float]]:
-    """Pattern of `modelDescription` in the list and the credits that prices.py has for it."""
-    rows: list[tuple[str, float]] = []
+def _patterns() -> dict[str, str]:
+    """Key in prices.LISTED → pattern of its rows."""
+    found = dict(FLAT_ROWS)
     for model, (_, tiers, per_reference) in prices.TIERED.items():
         pattern, reference = TIERED_ROWS[model]
-        rows += [(pattern.format(tier), credits) for tier, credits in tiers.items()]
+        found |= {f"{model} {tier}": pattern.format(tier) for tier in tiers}
         if per_reference:
-            rows.append((reference, per_reference))
-    rows += [(FLAT_ROWS[model], credits) for model, credits in prices.FLAT.items()]
+            found[f"{model} reference"] = reference
     for model, (_, seconds) in prices.VIDEO_SECONDS.items():
-        rows += [(VIDEO_ROWS[model].format(size), credits) for size, credits in seconds.items()]
-    for size, (silent, with_sound) in prices.PIXVERSE_6_SECOND.items():
-        rows += [(f"pixverse-v6, *, {size}(no audio)", silent), (f"pixverse-v6, *, {size}(with audio)", with_sound)]
-    rows += [(f"Google veo 3.1, *-to-video, Lite-{size}", credits) for size, credits in prices.VEO_LITE_CLIP.items()]
-    rows += [(f"gpt-image-2-6-{variant}, text-to-image / image-to-image, {kind}", credits)
-             for variant in ("sunburst", "flare") for kind, credits in GPT26_TOKENS.items()]
-    rows += [("MiniMax H3 Image, *, 1K / 2K *", prices.MINIMAX_SMALL), ("MiniMax H3 Image, *, 4K *", prices.MINIMAX_LARGE),
-             ("MiniMax H3 Image, *, reference image *", prices.MINIMAX_REFERENCE),
-             ("seedream 5 Pro, *-to-image, 1K", prices.SEEDREAM_5_PRO["basic"]),
-             ("seedream 5 Pro, *-to-image, 2K", prices.SEEDREAM_5_PRO["high"]),
-             ("seedream 5 Pro, input image, *", prices.SEEDREAM_5_PRO_REFERENCE)]
-    return rows
+        found |= {f"{model} {size}": VIDEO_ROWS[model].format(size) for size in seconds}
+    for size in prices.PIXVERSE_6_SECOND:
+        found |= {f"pixverse-v6 {size} silent": f"pixverse-v6, *, {size}(no audio)",
+                  f"pixverse-v6 {size} sound": f"pixverse-v6, *, {size}(with audio)"}
+    found |= {f"veo-3-1 {size}": f"Google veo 3.1, *-to-video, Lite-{size}" for size in prices.VEO_LITE_CLIP}
+    return found | {
+        "minimax-h3 small": "MiniMax H3 Image, *, 1K / 2K *",
+        "minimax-h3 large": "MiniMax H3 Image, *, 4K *",
+        "minimax-h3 reference": "MiniMax H3 Image, *, reference image *",
+        "seedream/5-pro basic": "seedream 5 Pro, *-to-image, 1K",
+        "seedream/5-pro high": "seedream 5 Pro, *-to-image, 2K",
+        "seedream/5-pro reference": "seedream 5 Pro, input image, *",
+    }
+
+
+def expected_rows() -> list[Row]:
+    """The rows of the list that prices.py was read from."""
+    patterns = _patterns()
+    return [Row(patterns[key], credits, key) for key, credits in prices.LISTED.items()] + [
+        Row(f"gpt-image-2-6-{variant}, text-to-image / image-to-image, {kind}", credits)
+        for variant in ("sunburst", "flare") for kind, credits in GPT26_TOKENS.items()]
 
 
 def _credits(row: dict[str, Any]) -> float | None:
@@ -90,22 +112,34 @@ def _credits(row: dict[str, Any]) -> float | None:
     return credits if math.isfinite(credits) else None  # float() also reads "NaN" and "Infinity"
 
 
-def differences(rows: list[dict[str, Any]]) -> list[Difference]:
-    """The prices that differ and the prices that the list no longer has, in credits."""
+def _next_price(offered: set[float | None], used: float) -> float:
+    """The one price that all rows name, unless it is too far from the price `used` so far."""
+    price = offered.pop() if len(offered) == 1 else None
+    return price if price is not None and used / MAX_FACTOR <= price <= used * MAX_FACTOR else used
+
+
+def differences(rows: list[dict[str, Any]], changed: Mapping[str, float] | None = None) -> list[Difference]:
+    """The prices that differ from prices.py and the prices that the list no longer has, in credits.
+
+    `changed` holds the prices taken over before, by key.
+    """
     named = [(str(row.get("modelDescription", "")).strip(), _credits(row)) for row in rows]
     result = []
-    for pattern, expected in expected_rows():
+    for pattern, ours, key in expected_rows():
         found = [(name, credits) for name, credits in named if fnmatchcase(name.casefold(), pattern.casefold())]
+        used = (changed or {}).get(key, ours)
+        if key:
+            used = _next_price({credits for _, credits in found}, used)
         if not found:
-            result.append(Difference(pattern, expected, None, False))
-        result += [Difference(name, expected, credits, True) for name, credits in found if credits != expected]
+            result.append(Difference(pattern, ours, None, False, used, key))
+        result += [Difference(name, ours, credits, True, used, key) for name, credits in found if credits != ours]
     return result
 
 
 def compare(rows: list[dict[str, Any]]) -> list[str]:
     """One line per difference."""
     return [f"{name}: Atelier {ours:g}, kie.ai {'without a price' if theirs is None else f'{theirs:g}'}" if listed
-            else f"{name}: no longer in the list" for name, ours, theirs, listed in differences(rows)]
+            else f"{name}: no longer in the list" for name, ours, theirs, listed, *_ in differences(rows)]
 
 
 def fetch_rows(http: httpx.Client) -> list[dict[str, Any]]:

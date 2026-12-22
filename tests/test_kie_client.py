@@ -176,6 +176,15 @@ def test_price_differences_are_read_without_the_key():
     assert "authorization" not in requests[0].headers
 
 
+def test_estimates_use_the_prices_taken_over_from_the_list():
+    changed = {}
+    account = KieAccount(BASE, KEY, prices=lambda: changed)
+    task = {"input": {"aspect_ratio": "16:9"}}
+    assert account.estimate_cost("nano-banana-2-lite", task) == 4
+    changed["nano-banana-2-lite"] = 5.5  # by a check while the app runs
+    assert account.estimate_cost("nano-banana-2-lite", task) == 5.5
+
+
 @pytest.mark.parametrize("answer", [httpx.Response(503), httpx.Response(200, text="<html>"), envelope({}),
                                     httpx.ConnectError("refused")])
 def test_unreadable_price_list_is_an_account_error(answer):

@@ -41,7 +41,7 @@ def build_reapi(config: reapi_settings.ReapiConfig) -> tuple[ReapiClient | None,
 def build_kie(config: kie_settings.KieConfig) -> tuple[KieClient | None, KieAccount | None]:
     if not config.has_key:
         return None, None
-    return KieClient(config.base_url, config.secret()), KieAccount(config.base_url, config.secret())
+    return KieClient(config.base_url, config.secret()), KieAccount(config.base_url, config.secret(), prices=config.prices)
 
 
 CONNECTORS: dict[str, Connector] = {

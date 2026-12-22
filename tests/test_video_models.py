@@ -8,6 +8,8 @@ from visuai_atelier.models import get_adapter, offers_resolution, services_with
 from visuai_atelier.models.catalog import VIDEO_PROVIDERS
 from visuai_atelier.models.video import FRAMES, MAX_SECONDS, REFERENCES, Lengths, VideoSpec
 
+from .test_kie_models import follows_a_change
+
 A, B, C = (f"https://atelier.example.com/webtemp/x/ref-{number}.png" for number in range(3))
 MODELS = [(model, service) for provider in VIDEO_PROVIDERS for model in provider.models
           for service in services_with(model.family, model.variant)]
@@ -39,6 +41,7 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
                     if service == "kie":
                         assert set(built) == {"model", "input"}
                         assert credits_for(built["model"], built["input"]) > 0
+                        assert follows_a_change(built)
 
 
 @pytest.mark.parametrize("family,variant,images,inputs,model,fields", [

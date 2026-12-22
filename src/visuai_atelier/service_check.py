@@ -1,4 +1,7 @@
-"""Daily comparison of what the services offer with the models and prices of this version. It only reports."""
+"""Daily comparison of what the services offer with the models and prices of this version.
+
+It takes over changed prices of kie.ai and reports everything else.
+"""
 
 import hashlib
 import json
@@ -14,6 +17,7 @@ from .clock import Clock
 from .connections import CONNECTORS
 from .db import Database
 from .kie.price_check import expected_rows
+from .kie.settings import KEY_PRICES
 from .models import get_adapter, services_with
 from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
 from .reapi.mcp import McpToolError
@@ -21,15 +25,17 @@ from .services import SERVICES, AccountError, without_key
 
 RETRY_AFTER = timedelta(hours=1)  # after a failed try
 RESULTS_SETTING = "service_check"  # service → last result; every page reads it, so the baselines are kept apart
-BASELINE_SETTING = "service_check.baseline.{}"
+BASELINE_SETTING = "service_check.baseline.reapi"
 SCHEMA_NOISE = frozenset({"title", "default", "examples", "format"})
 # Some schemas state a limit only in the description, e.g. "720p, 1080p, or 4k".
 NUMBER = re.compile(r"\d+(?:[.:,]\d+)*(?:[kp]\b)?")
 logger = logging.getLogger("visuai_atelier")
 
-# ["new", id], ["gone", id], ["schema", id, field, hash or ""], ["price", row, ours, theirs or None] in credits, or
-# ["unlisted", row]
+# ["new", id], ["gone", id], ["schema", id, field, hash or ""], ["added", id, optional field, hash],
+# ["taken", row, credits in kie/prices.py, credits taken over], ["price", row, credits in use, credits listed or None]
+# or ["unlisted", row]
 Finding = list[Any]
+Answer = tuple[list[Finding], dict[str, Any]]  # with the settings to store
 
 
 def built_in_ids() -> set[str]:
@@ -73,8 +79,9 @@ def _require_half(found: int, known: int, what: str) -> None:
         raise AccountError(f"only {found} of {known} known {what} in the answer")
 
 
-def reapi_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[], bool]) -> list[Finding]:
-    """`baseline` holds the first answers and gets what it does not have yet."""
+def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
+    """Compared with the first answers, which are stored."""
+    baseline = db.get_setting(BASELINE_SETTING, {})
     built_in = built_in_ids()
     listed = {model["id"] for model in account.list_models() if model["endpoint"] in ("images", "videos")}
     _require_half(len(built_in & listed), len(built_in), "models")
@@ -85,27 +92,31 @@ def reapi_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[],
     unreadable = 0
     for name in sorted(built_in & listed):
         if stopped():
-            return findings
+            break
         try:
-            now = field_states(account.get_model_schema(name))
+            schema = account.get_model_schema(name)
+            now = field_states(schema)
         except McpToolError:  # one model without a schema does not hide the news about the others
             logger.warning("service check of reapi: no readable schema for %s", name)
             unreadable += 1
             continue
         before = schemas.setdefault(name, now)
-        findings += [["schema", name, field, now.get(field, "")] for field in sorted(before.keys() | now.keys())
-                     if before.get(field) != now.get(field)]
+        optional = now.keys() - before.keys() - set(schema.get("required") or ())
+        findings += [["added" if field in optional else "schema", name, field, now.get(field, "")]
+                     for field in sorted(before.keys() | now.keys()) if before.get(field) != now.get(field)]
     _require_half(len(built_in & listed) - unreadable, len(built_in), "schemas")
-    return findings
+    return findings, {BASELINE_SETTING: baseline}
 
 
-def kie_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[], bool]) -> list[Finding]:
-    """Compared with kie/prices.py, so without a baseline."""
+def kie_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
+    """Compared with kie/prices.py. The prices to take over replace the stored ones."""
     differences, known = account.price_differences(), len(expected_rows())
     missing = sum(difference.theirs is None for difference in differences)  # a pattern can match several rows
     _require_half(max(known - missing, 0), known, "prices")
-    return [["price", name, ours, theirs] if listed else ["unlisted", name]
-            for name, ours, theirs, listed in differences]
+    findings = [["unlisted", found.name] if not found.listed
+                else ["taken", found.name, found.ours, found.theirs] if found.taken_over
+                else ["price", found.name, found.used, found.theirs] for found in differences]
+    return findings, {KEY_PRICES: {found.key: found.used for found in differences if found.used != found.ours}}
 
 
 FINDINGS = {"reapi": reapi_findings, "kie": kie_findings}
@@ -171,11 +182,9 @@ class ServiceCheck:
     def run(self, service: str) -> None:
         """Ask the service and store the result; a failed try leaves the last result as it is."""
         api_key = CONNECTORS[service].load(self.db).api_key
-        baseline_setting = BASELINE_SETTING.format(service)
-        baseline = self.db.get_setting(baseline_setting, {})
-        findings, error, unexpected = [], None, None
+        findings, values, error, unexpected = [], {}, None, None
         try:
-            findings = FINDINGS[service](self.accounts[service], baseline, self._stopping.is_set)
+            findings, values = FINDINGS[service](self.db, self.accounts[service], self._stopping.is_set)
         except AccountError as exc:
             error = without_key(str(exc), api_key)
         except Exception as exc:
@@ -186,12 +195,10 @@ class ServiceCheck:
         with self._lock:
             results = self._results()
             last = results.get(service, {"findings": [], "read": [], "checked_at": None})
-            values: dict[str, Any] = {}
             result = last | {"version": __version__, "tried_at": now, "error": error}
             if error is None:
                 result |= {"checked_at": now, "findings": findings,
                            "read": [finding for finding in last["read"] if finding in findings]}
-                values[baseline_setting] = baseline
             self.db.set_settings(values | {RESULTS_SETTING: results | {service: result}})
         if error is not None:
             logger.warning("service check of %s failed: %s", service, error, exc_info=unexpected)
@@ -204,10 +211,17 @@ class ServiceCheck:
         found: dict[str, list[Finding]] = {}
         for kind, *finding in _unread(result):
             found.setdefault(kind, []).append(finding)
-        fields: dict[str, list[str]] = {}
-        for model, field, _ in found.get("schema", []):
-            fields.setdefault(model, []).append(field)
         micros = SERVICES[service].micros
+
+        def fields(kind: str) -> dict[str, list[str]]:
+            by_model: dict[str, list[str]] = {}
+            for model, field, _ in found.get(kind, []):
+                by_model.setdefault(model, []).append(field)
+            return by_model
+
+        def prices(kind: str) -> list[tuple[str, int, int | None]]:
+            return [(row, micros(ours), micros(theirs)) for row, ours, theirs in found.get(kind, [])]
+
         return {
             "tried_at": result["tried_at"],
             "error": result["error"],
@@ -216,10 +230,19 @@ class ServiceCheck:
             "unread": bool(found),
             "new": [finding[0] for finding in found.get("new", [])],
             "gone": [finding[0] for finding in found.get("gone", [])],
-            "fields": fields,
-            "prices": [(row, micros(ours), micros(theirs)) for row, ours, theirs in found.get("price", [])],
+            "fields": fields("schema"),
+            "added": fields("added"),
+            "taken": prices("taken"),
+            "prices": prices("price"),
             "unlisted": [finding[0] for finding in found.get("unlisted", [])],
         }
+
+    def warning(self, service: str, model: str) -> str:
+        """Why jobs of the model id may fail: "gone", "changed" (until marked as read) or ""."""
+        result = self._results().get(service, {})
+        if ["gone", model] in result.get("findings", []):
+            return "gone"
+        return "changed" if any(finding[:2] == ["schema", model] for finding in _unread(result)) else ""
 
     def mark_read(self, service: str, checked_at: str) -> None:
         """Hide the findings of the result of `checked_at`; nothing if a newer one is stored."""

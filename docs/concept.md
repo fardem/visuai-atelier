@@ -512,9 +512,10 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ### Tägliche Prüfung der Dienste
 
-- Einmal am Tag (UTC) und nach jeder neuen Version, je Dienst mit Schlüssel und „Aktiv“. Den Lauf startet der erste Seitenaufruf nach dem Anmelden; er läuft im Hintergrund. Ohne Seitenaufruf fragt die App nichts ab. Nach einem Fehler folgt der nächste Versuch frühestens eine Stunde später. Kein Auftrag, keine Kosten. Die Prüfung meldet nur.
+- Einmal am Tag (UTC) und nach jeder neuen Version, je Dienst mit Schlüssel und „Aktiv“. Den Lauf startet der erste Seitenaufruf nach dem Anmelden; er läuft im Hintergrund. Ohne Seitenaufruf fragt die App nichts ab. Nach einem Fehler folgt der nächste Versuch frühestens eine Stunde später. Kein Auftrag, keine Kosten.
 - reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
-- kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste.
+- reAPI: Für ein entfallenes Modell und für geänderte Felder warnt „Generate“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
+- kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste. Ein geänderter Preis wird in der Datenbank gespeichert (`kie.prices`) und gilt ab der nächsten Schätzung. Nur gemeldet werden die Token-Preise von GPT Image 2.6, ein Preis über dem Dreifachen oder unter einem Drittel des bisher verwendeten und eine Zeile ohne eindeutigen Preis.
 - Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
 - Fehlt mehr als die Hälfte der bekannten Modelle, Schemas oder Preise, gilt die Antwort als Fehler. Ein einzelnes nicht lesbares Schema wird übergangen.
 - Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai.

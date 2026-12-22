@@ -1,5 +1,6 @@
 """Balance and price estimate for kie.ai. It has no price endpoint: estimates come from kie/prices.py."""
 
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx
@@ -13,8 +14,10 @@ from .prices import credits_for
 
 class KieAccount:
     def __init__(self, base_url: str, api_key: SecretStr, transport: httpx.BaseTransport | None = None,
-                 timeout: float = 20.0) -> None:
+                 timeout: float = 20.0, prices: Callable[[], Mapping[str, float]] = dict) -> None:
+        """`prices` gives the prices that were taken over from the list, by key in prices.LISTED."""
         self._http = open_http(base_url, api_key, transport, timeout)
+        self._prices = prices
         self._transport, self._timeout = transport, timeout
 
     def __repr__(self) -> str:
@@ -25,7 +28,7 @@ class KieAccount:
 
     def estimate_cost(self, model: str, input: dict[str, Any]) -> float | None:
         """Credits the task would cost, or None without a known price."""
-        return credits_for(model, input["input"])
+        return credits_for(model, input["input"], self._prices())
 
     def get_balance(self) -> float:
         try:
@@ -43,7 +46,7 @@ class KieAccount:
         """Where kie.ai's price list differs from kie/prices.py. The list is public, so it is read without the key."""
         try:
             with httpx.Client(base_url=self._http.base_url, transport=self._transport, timeout=self._timeout) as http:
-                return differences(fetch_rows(http))
+                return differences(fetch_rows(http), self._prices())
         except (httpx.HTTPError, ValueError) as exc:
             reason = str(exc).partition("\n")[0]  # httpx adds a line with a link to the HTTP status
             raise AccountError(f"price list not readable: {reason}") from exc
