@@ -141,7 +141,8 @@ def test_package_versions_are_pinned_wherever_the_app_is_installed(name):
 
 
 def test_constraints_meet_the_requirements():
-    pins = dict(line.split("==") for line in (ROOT / "constraints.txt").read_text("utf-8").split())
+    lines = [line.split("==") for line in (ROOT / "constraints.txt").read_text("utf-8").split()]
+    pins = {canonicalize_name(name): version for name, version in lines}
     project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
     for text in project["dependencies"] + project["optional-dependencies"]["dev"]:
         requirement = Requirement(text)

@@ -130,6 +130,22 @@ def test_migrate_replaces_an_older_copy_of_the_same_version(tmp_path):
     assert Database(tmp_path / "atelier.db.v7").get_setting("ui.test") == "before"
 
 
+def test_migrate_replaces_a_copy_that_was_cut_off(tmp_path):
+    partial = tmp_path / "atelier.db.v7.partial"
+    partial.write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    old_database(tmp_path / "atelier.db", 7).migrate()
+    assert Database(tmp_path / "atelier.db.v7").get_setting("ui.test") == "before"
+    assert not partial.exists()
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o640])
+def test_the_copy_has_the_permissions_of_the_database(tmp_path, mode):
+    db = old_database(tmp_path / "atelier.db", 7)
+    db.path.chmod(mode)
+    db.migrate()
+    assert (tmp_path / "atelier.db.v7").stat().st_mode & 0o777 == mode
+
+
 def test_no_copy_without_a_migration(tmp_path):
     db = Database(tmp_path / "atelier.db")
     db.migrate()

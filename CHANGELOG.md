@@ -25,7 +25,8 @@ Settings assign the model groups to the services as tags, and every job shows it
 ### Fixed
 
 - The kie.ai prices of Kling 4.5 in 480p and 1080p were too low.
-- Keep: if a step fails, the image, its JSON and the database go back to their state before. A file that appears under the same name meanwhile is not overwritten.
+- Keep: if a step fails, the image, its JSON and the database go back to their state before. A file that appears under the same name meanwhile is not overwritten. A damaged JSON no longer blocks Keep.
+- Move to, Rename, Delete and Restore: if the share reports an error for a rename it did, the file is no longer lost.
 - Generate asked for the price of every image of a job, although equal images cost the same.
 
 ### Removed

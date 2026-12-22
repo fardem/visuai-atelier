@@ -6,6 +6,7 @@ SQLite file locking over SMB/NFS is unreliable.
 
 import json
 import logging
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -233,11 +234,14 @@ class Database:
         target = self.backup_path(version)
         partial = target.with_name(f"{target.name}.partial")
         try:
+            partial.unlink(missing_ok=True)  # cut off by a power loss
+            partial.touch(mode=0o600)  # the copy holds the keys of the services too
             copy = sqlite3.connect(partial)
             try:
                 conn.backup(copy)  # includes what is still in the WAL file, unlike a copy of the file
             finally:
                 copy.close()
+            shutil.copymode(self.path, partial)
             partial.replace(target)
         except BaseException:
             partial.unlink(missing_ok=True)

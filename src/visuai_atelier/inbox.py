@@ -10,7 +10,7 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
-from .fileops import is_inbox, put_back, trash_inbox_result, undo_steps, update_result
+from .fileops import is_inbox, move_to_reserved, put_back, trash_inbox_result, undo_steps, update_result
 from .folders import folder_order
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
@@ -160,6 +160,17 @@ def _checked_filename(filename: str, extension: str) -> str:
         raise ValueError(f"invalid file name: {exc}") from exc
 
 
+def _description(meta: Path) -> dict[str, Any] | None:
+    """Content of a meta file, empty if there is none. None if it is not a JSON object: it then stays as it is."""
+    if not meta.is_file():
+        return {}
+    try:
+        data = json.loads(meta.read_text("utf-8"))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
     """Move the inbox file to target_rel/filename and rename its meta file along. Never overwrites.
 
@@ -182,20 +193,17 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     with open(dest, "xb"):
         pass  # reserved: fails if someone took the name since the check
     source = project / result["inbox_path"]
-    try:
-        source.replace(dest)
-    except BaseException:
-        dest.unlink(missing_ok=True)
-        raise
+    move_to_reserved(source, dest)
     undo: list[Callable[[], object]] = [lambda: put_back(dest, source)]
     try:
         saved_rel = dest.relative_to(project.resolve()).as_posix()
-        old_meta = project / result["meta_path"]
-        meta = json.loads(old_meta.read_text("utf-8")) if old_meta.is_file() else {}
-        meta["saved_path"] = saved_rel
-        new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
-        write_meta(new_meta, meta)
-        undo.append(lambda: new_meta.unlink(missing_ok=True))
+        old_meta = new_meta = project / result["meta_path"]
+        meta = _description(old_meta)
+        if meta is not None:
+            meta["saved_path"] = saved_rel
+            new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
+            write_meta(new_meta, meta)
+            undo.append(lambda: new_meta.unlink(missing_ok=True))
         update_result(db, result_id, status="saved", saved_path=saved_rel, inbox_path=None,
                       meta_path=new_meta.relative_to(project).as_posix())
         undo.append(lambda: update_result(db, result_id, status="inbox", saved_path=None,

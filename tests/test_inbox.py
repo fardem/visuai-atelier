@@ -267,6 +267,38 @@ def test_save_of_a_missing_image_leaves_no_empty_file(settings, db, project):
     assert list((project / "Images").iterdir()) == []
 
 
+@pytest.mark.parametrize("error", [OSError(5, "share gone"), FileNotFoundError("Inbox/a1b2c3d4_1.png")])
+def test_save_when_the_share_reports_an_error_for_a_rename_it_did(settings, db, project, monkeypatch, error):
+    result_id = add_result(db, project)
+    image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()
+    replace = Path.replace
+
+    def renamed_but_failed(path, target):
+        moved = replace(path, target)
+        if path.parent.name == "Inbox":
+            raise error
+        return moved
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", renamed_but_failed)
+        save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert (project / "Images" / "F1_v1.png").read_bytes() == image
+    row = get_result(db, result_id)
+    assert (row["status"], row["saved_path"], row["inbox_path"]) == ("saved", "Images/F1_v1.png", None)
+
+
+@pytest.mark.parametrize("broken", [b'{"prompt": ', b"\xff\xfe", b"[]"])
+def test_save_leaves_an_unreadable_meta_file_as_it_is(settings, db, project, broken):
+    result_id = add_result(db, project)
+    meta = project / "_meta" / "a1b2c3d4_1.json"
+    meta.write_bytes(broken)
+    save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert [path.name for path in (project / "Images").iterdir()] == ["F1_v1.png"]
+    assert [path.name for path in (project / "_meta").iterdir()] == [meta.name] and meta.read_bytes() == broken
+    row = get_result(db, result_id)
+    assert (row["status"], row["meta_path"]) == ("saved", "_meta/a1b2c3d4_1.json")
+
+
 def test_meta_name_collision_keeps_both(settings, db, project):
     first = add_result(db, project, 1)
     second = add_result(db, project, 2)

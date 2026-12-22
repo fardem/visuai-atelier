@@ -22,7 +22,7 @@ from ..fileops import rename_limit
 from ..gallery import is_video_name
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
-from ..jobs import ACTIVE, job_seconds
+from ..jobs import ACTIVE, job_seconds, partly_failed
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
 from ..services import MICROS_PER_USD, service_label
@@ -83,12 +83,23 @@ def job_time_text(context: Context, job: dict[str, Any]) -> str:
     return context["t"](f"job.time.{phase}", time=time) if time else ""
 
 
+@pass_context
+def job_message(context: Context, job: dict[str, Any]) -> str:
+    """The error message of a job row in one line; "" without one."""
+    part = partly_failed(job["error_message"])
+    if part is None:
+        return job["error_message"] or ""
+    text = context["t"]("job.partly_failed", failed=part[0], total=part[1])
+    return f"{text}: {part[2]}" if part[2] else text
+
+
 def service_and_channel(service: str, channel: str) -> str:
     """`kie.ai`, or `reAPI (adobe)`: only reAPI has channels, and they decide the price."""
     label = service_label(service)
     return f"{label} ({channel})" if service == "reapi" else label
 
 
+TEMPLATES.env.globals["job_message"] = job_message
 TEMPLATES.env.globals["job_time"] = job_time
 TEMPLATES.env.globals["job_time_text"] = job_time_text
 TEMPLATES.env.globals["service_and_channel"] = service_and_channel

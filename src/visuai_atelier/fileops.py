@@ -35,6 +35,26 @@ def free_name(folder: Path, stem: str, extension: str) -> Path:
     return folder / candidate
 
 
+def move_to_reserved(source: Path, target: Path) -> None:
+    """Move source onto the empty file that reserves target's name; the empty file goes if the move fails.
+
+    A share can report an error for a rename it did. A target with content is therefore never removed.
+    """
+    try:
+        source.replace(target)
+    except OSError:
+        try:
+            with open(target, "rb") as file:  # stat may answer from the cache of the share, reading does not
+                filled = bool(file.read(1))
+            if not filled:
+                target.unlink()
+        except OSError:
+            logger.exception("could not check or remove %s", target)
+            filled = False
+        if not filled or source.exists():
+            raise
+
+
 def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str) -> Path:
     """Move temp to the next free name; the name is reserved atomically, so nothing is overwritten."""
     for _ in range(NAME_ATTEMPTS):
@@ -44,11 +64,7 @@ def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str)
                 pass  # reserved: fails if someone took the name since the check
         except FileExistsError:
             continue
-        try:
-            temp.replace(target)
-        except BaseException:
-            target.unlink(missing_ok=True)  # drop the empty placeholder, keep temp for the caller
-            raise
+        move_to_reserved(temp, target)
         return target
     raise OSError(f"no free name for {stem}.{extension}")
 
@@ -286,9 +302,8 @@ def _rename_case_safe(source: Path, target: Path) -> None:
         step.replace(source)
         raise
     try:
-        step.replace(target)
+        move_to_reserved(step, target)
     except BaseException:
-        target.unlink(missing_ok=True)
         step.replace(source)
         raise
 
@@ -305,11 +320,7 @@ def put_back(current: Path, original: Path) -> None:
             return
         with open(original, "xb"):
             pass  # a file at the old name fails here; the image then stays where it is
-        try:
-            current.replace(original)
-        except BaseException:
-            original.unlink(missing_ok=True)
-            raise
+        move_to_reserved(current, original)
     except Exception:
         logger.exception("could not move %s back to %s", current, original)
 
@@ -447,14 +458,10 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
             report.skipped.append(name)
             continue
         try:
-            (source / name).replace(dest)
+            move_to_reserved(source / name, dest)
         except FileNotFoundError:
-            dest.unlink(missing_ok=True)
             report.missing.append(name)
             continue
-        except BaseException:
-            dest.unlink(missing_ok=True)  # drop the empty placeholder
-            raise
         taken.add(name.casefold())
         try:
             if target_root == project:
@@ -513,13 +520,9 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         except FileExistsError:
             raise UserError("a file with this name exists", "error.name_exists", name=new_name) from None
         try:
-            source.replace(dest)
+            move_to_reserved(source, dest)
         except FileNotFoundError:
-            dest.unlink(missing_ok=True)
             raise NotFound(name) from None
-        except BaseException:
-            dest.unlink(missing_ok=True)  # drop the empty placeholder
-            raise
     try:
         _follow_within(settings, db, project, companion, old_rel, new_rel)
     except BaseException:

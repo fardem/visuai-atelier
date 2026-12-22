@@ -58,6 +58,16 @@ def test_job_page_and_list_show_the_time_of_a_finished_job(web, status, text):
     assert ('title="blocked by the &lt;filter&gt;"' in row) == (status != "completed")
 
 
+@pytest.mark.parametrize("message,title", [
+    ("1 of 4 images failed: blocked", "1 von 4 Bildern fehlgeschlagen: blocked"),
+    ("1 of 4 images failed", "1 von 4 Bildern fehlgeschlagen"), ("blocked", "blocked")])
+def test_job_list_translates_the_message_of_a_partly_failed_job(web, message, title):
+    job_id = make_job(web)
+    end_job(web, job_id, "completed", message)
+    web.client.post("/language", data={"lang": "de"})
+    assert f'title="{title}"' in job_row(web.client.get("/projects/Film/jobs").text, job_id)
+
+
 def test_a_running_job_shows_the_time_so_far(web):
     job_id = make_job(web)
     web.clock.advance(seconds=42)

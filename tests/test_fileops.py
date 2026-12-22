@@ -18,6 +18,7 @@ from visuai_atelier.fileops import (
     is_inbox,
     managed_folder,
     move_images,
+    move_to_reserved,
     place_without_overwrite,
     rename_image,
     restore_trashed,
@@ -68,6 +69,25 @@ def row(db, result_id):
 
 def read_json(path):
     return json.loads(path.read_text("utf-8"))
+
+
+@pytest.fixture
+def failing_rename(monkeypatch):
+    """After the call, moving a file named so reports an error although the share did it, once."""
+    replace = Path.replace
+
+    def arm(name, error):
+        errors = [error]
+
+        def renamed_but_failed(path, target):
+            moved = replace(path, target)
+            if path.name == name and errors:
+                raise errors.pop()
+            return moved
+
+        monkeypatch.setattr(Path, "replace", renamed_but_failed)
+
+    return arm
 
 
 def listing(folder):
@@ -899,3 +919,55 @@ def test_rename_to_the_same_long_name_is_no_change(settings, db, project):
     long = "u" * 61 + ".webp"  # uploads keep 60 characters of a stem; "-2" can follow
     image(project / "Images" / long)
     assert rename_image(settings, db, "Film", "Images", long, long) == long
+
+
+RENAME_ERRORS = pytest.mark.parametrize("error", [OSError(5, "share gone"), FileNotFoundError("F1.png")])
+
+
+@RENAME_ERRORS
+def test_an_error_for_a_rename_the_share_did_loses_no_file(settings, db, project, failing_rename, error):
+    content = image(project / "Images" / "F1.png").read_bytes()
+    (project / "Shots").mkdir(exist_ok=True)
+    failing_rename("F1.png", error)
+    assert move_images(settings, db, "Film", "Images", ["F1.png"], "Film", "Shots").moved == ["F1.png"]
+    assert (project / "Shots" / "F1.png").read_bytes() == content and listing(project / "Images") == []
+
+
+@RENAME_ERRORS
+def test_rename_and_delete_survive_an_error_for_a_rename_the_share_did(settings, db, project, failing_rename, error):
+    content = image(project / "Images" / "F1.png").read_bytes()
+    failing_rename("F1.png", error)
+    assert rename_image(settings, db, "Film", "Images", "F1.png", "F2") == "F2.png"
+    assert (project / "Images" / "F2.png").read_bytes() == content
+    failing_rename("F2.png", error)
+    assert delete_images(settings, db, "Film", "Images", ["F2.png"], datetime(2026, 12, 22, tzinfo=UTC)).deleted == ["F2.png"]
+    assert [path.read_bytes() for path in (project / "_trash").rglob("F2.png")] == [content]
+
+
+def test_a_refused_move_keeps_what_someone_wrote_into_the_reserved_file(tmp_path, monkeypatch):
+    source, target = tmp_path / "a.png", tmp_path / "b.png"
+    source.write_bytes(b"mine")
+    target.touch()
+
+    def refuse(path, to):
+        to.write_bytes(b"someone else")
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError):
+        move_to_reserved(source, target)
+    assert (source.read_bytes(), target.read_bytes()) == (b"mine", b"someone else")
+
+
+def test_a_refused_move_removes_the_reserved_file(tmp_path, monkeypatch):
+    source, target = tmp_path / "a.png", tmp_path / "b.png"
+    source.write_bytes(b"mine")
+    target.touch()
+
+    def refuse(path, to):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError):
+        move_to_reserved(source, target)
+    assert source.read_bytes() == b"mine" and not target.exists()

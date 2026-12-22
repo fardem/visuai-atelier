@@ -66,7 +66,6 @@ def expected_rows() -> list[tuple[str, float]]:
     rows += [(f"Google veo 3.1, *-to-video, Lite-{size}", credits) for size, credits in prices.VEO_LITE_CLIP.items()]
     rows += [(f"gpt-image-2-6-{variant}, text-to-image / image-to-image, {kind}", credits)
              for variant in ("sunburst", "flare") for kind, credits in GPT26_TOKENS.items()]
-    # Two models whose prices stand in prices.credits_for itself
     rows += [("MiniMax H3 Image, *, 1K / 2K *", prices.MINIMAX_SMALL), ("MiniMax H3 Image, *, 4K *", prices.MINIMAX_LARGE),
              ("MiniMax H3 Image, *, reference image *", prices.MINIMAX_REFERENCE),
              ("seedream 5 Pro, *-to-image, 1K", prices.SEEDREAM_5_PRO["basic"]),

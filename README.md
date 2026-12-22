@@ -239,7 +239,7 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
   atelier.db                 SQLite: users, sessions, jobs, settings, trash, access log
-  atelier.db.v8              copy from before a database change, see Updating
+  atelier.db.v<number>       copy from before a database change, see Updating
   thumbs/                    thumbnail cache
 ```
 
@@ -482,7 +482,9 @@ Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `do
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version.
 
-If a version changes the database, the app first copies it to `atelier.db.v<number>` in `DATA_DIR`; the number is the old database version. Going back to an older version needs this copy. Jobs since the update are then missing from the database; their images stay on the share.
+If a version changes the database, the app first copies it to `atelier.db.v<number>` in `DATA_DIR`; the number is the old database version. [CHANGELOG.md](CHANGELOG.md) names the versions that change the database.
+
+Going back to an older version: if the database has not changed since then, step 2 is enough. Otherwise the older version needs the copy. Jobs since the update are then missing from the database; their images stay on the share.
 
 1. Stop the app and put the copy back (`HOST_DATA_DIR` is `./data` here, the old database version 8; as root, leave out `sudo`):
 
@@ -491,7 +493,7 @@ If a version changes the database, the app first copies it to `atelier.db.v<numb
    ```
 
    ```bash
-   sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo cp -a data/atelier.db.v8 data/atelier.db
+   sudo cp -a data/atelier.db.v8 data/atelier.db.old && sudo rm -f data/atelier.db data/atelier.db-wal data/atelier.db-shm && sudo mv data/atelier.db.old data/atelier.db
    ```
 
 2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
@@ -556,7 +558,7 @@ git checkout <commit>
 ```
 
 ```bash
-sudo rm -rf data && sudo cp -a data-0.8.0 data
+test -d data-0.8.0 && sudo rm -rf data && sudo cp -a data-0.8.0 data
 ```
 
 ```bash
