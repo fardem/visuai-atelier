@@ -15,7 +15,10 @@
       {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
       {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
       {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
-      {% for name, ours, theirs in check.prices %}<li>{{ t('settings.check.price', name=name, ours=ours | usd(4), theirs=theirs | usd(4) if theirs is not none else '–', service=card.label) }}</li>{% endfor %}
+      {% for name, ours, theirs in check.prices %}
+      {% set digits = 6 if theirs is not none and ours | usd(4) == theirs | usd(4) else 4 %}
+      <li>{{ t('settings.check.price', name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
+      {% endfor %}
       {% for name in check.unlisted %}<li>{{ t('settings.check.unlisted', name=name) }}</li>{% endfor %}
     </ul>
     <form class="undo" method="post" action="/settings/services/{{ card.key }}/check/read">

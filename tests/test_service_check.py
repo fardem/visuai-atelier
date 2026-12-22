@@ -200,6 +200,13 @@ def test_less_than_half_of_the_known_entries_is_an_error(check, reapi, kie, serv
     assert view | {"error": None} == before
 
 
+def test_a_list_without_any_price_is_an_error(check, kie):
+    kie.found = [Difference(name, credits, None, True) for name, credits in expected_rows() for _ in range(2)]
+    check.run("kie")
+    view = check.view("kie")
+    assert "only 0 of 86 known prices" in view["error"] and not view["unread"]
+
+
 # ---- When it runs ----
 
 def test_a_check_is_due_once_a_day(check, db, clock):
@@ -320,6 +327,17 @@ def test_a_service_that_is_off_sets_no_mark(check, kie, usable):
     assert not check.unread()
 
 
+def test_many_read_findings_do_not_slow_a_page_down(check, reapi):
+    check.run("reapi")
+    for number, schema in enumerate(reapi.schemas.values()):
+        schema["properties"] = {f"field_{number}_{n}": {} for n in range(80)}
+    check.run("reapi")
+    read(check, "reapi")
+    start = time.perf_counter()
+    assert not check.unread()
+    assert time.perf_counter() - start < 0.1  # seconds; 4400 findings
+
+
 def test_a_page_reads_one_setting_while_nothing_is_unread(check, kie, db, usable, monkeypatch):
     check.run("kie")
     asked = []
@@ -412,6 +430,12 @@ def test_every_kind_of_finding_has_a_line(web, reapi, kie):
     text = card(web)
     assert "nano-banana-2-lite, 1k: $0.0400 in the app, $0.0475 at kie.ai" in text
     assert "z-image: $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
+
+
+def test_prices_that_differ_by_a_hundredth_of_a_credit_look_different(web, kie):
+    kie.found = [Difference("seedream 5 Flash, text to image, 1K", 3.24, 3.23, True)]
+    web.app.state.service_check.run("kie")
+    assert "1K: $0.016200 in the app, $0.016150 at kie.ai" in card(web)
 
 
 def test_mark_as_read_removes_the_notice_and_the_mark(web, kie):

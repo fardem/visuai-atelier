@@ -94,7 +94,8 @@ def reapi_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[],
 def kie_findings(account: Any, baseline: dict[str, Any], stopped: Callable[[], bool]) -> list[Finding]:
     """Compared with kie/prices.py, so without a baseline."""
     differences, known = account.price_differences(), len(expected_rows())
-    _require_half(known - sum(not difference.listed for difference in differences), known, "prices")
+    missing = sum(difference.theirs is None for difference in differences)  # a pattern can match several rows
+    _require_half(max(known - missing, 0), known, "prices")
     return [["price", name, ours, theirs] if listed else ["unlisted", name]
             for name, ours, theirs, listed in differences]
 
@@ -103,7 +104,8 @@ FINDINGS = {"reapi": reapi_findings, "kie": kie_findings}
 
 
 def _unread(result: Mapping[str, Any]) -> list[Finding]:
-    return [finding for finding in result.get("findings", []) if finding not in result["read"]]
+    read = set(map(tuple, result.get("read", [])))
+    return [finding for finding in result.get("findings", []) if tuple(finding) not in read]
 
 
 class ServiceCheck:
