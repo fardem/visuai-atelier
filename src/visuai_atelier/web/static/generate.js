@@ -1058,10 +1058,23 @@
     window.cardRoles.fillFromDraft(draft);
   }
 
+  // Adds what the draft leaves out: the service of `old`, the chips it was written with, else one chosen by hand on
+  // this page. A preset in the draft that has another service goes first.
+  function withService(fields, old) {
+    var now = old || chipFields();
+    if ((old ? !old.service_from : now.service_from !== "hand") || (fields.fixed_service || "") !== now.fixed_service) {
+      return fields;
+    }
+    return NOT_IN_DRAFT.reduce(function (all, name) {
+      all[name] = now[name];
+      return all;
+    }, Object.assign({}, fields));
+  }
+
   // Prompt, references, roles, texts and library folder at once; the chip values come from the server, which
   // corrects a model that is gone or values outside its limits. stored: the server has this draft; nothing is sent
-  // unless the user changes something.
-  function applyDraft(draft, stored) {
+  // unless the user changes something. old: see withService.
+  function applyDraft(draft, stored, old) {
     ready = false;
     locked = true; // until the values of the draft are there
     lockRows();
@@ -1083,7 +1096,7 @@
     if (stored) {
       window.cardDrafts.settled();
     }
-    drafting = loadRows(withPreset(fields)).then(function (loaded) {
+    drafting = loadRows(withPreset(withService(fields, old))).then(function (loaded) {
       ready = true;
       locked = false;
       lockRows();

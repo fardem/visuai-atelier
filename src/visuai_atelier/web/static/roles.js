@@ -91,8 +91,12 @@
   function fillFromDraft(old) {
     var texts = old.roles && typeof old.roles === "object" ? old.roles : {};
     tiles().forEach(function (tile) {
-      if (typeof texts[path(tile)] === "string") {
-        field(tile).value = texts[path(tile)];
+      var key = path(tile);
+      if (typeof texts[key] === "string") {
+        field(tile).value = texts[key];
+        if (!(key in typed) && !(key in remembered)) {
+          remembered[key] = texts[key]; // sent from another device since this page was opened
+        }
       }
     });
   }

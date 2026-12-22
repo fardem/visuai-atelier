@@ -20,6 +20,7 @@
   var known = null; // the card as the server has it, as text; null while that is open
   var kept = null; // the card at change pages[page]
   var sending = null; // the card as it is on its way
+  var saves = 0; // number of the last save; only its answer counts
   var other = null; // a version from elsewhere that waits for the user's choice
   var asking = false;
   var timer = null; // of a change
@@ -177,7 +178,7 @@
   }
 
   // One save at a time; only a page that is being left does not wait for the answer.
-  function send(leaving) {
+  function send(leaving, back) {
     clearTimeout(timer);
     clearTimeout(retry);
     timer = null;
@@ -187,13 +188,15 @@
     }
     sending = now;
     known = null;
+    saves += 1;
+    var number = saves;
     request({ method: "POST", keepalive: !!leaving, body: keep(card.draft()) }).then(function (result) {
-      if (sending !== now) {
-        return; // the answer to the later save counts
+      if (number !== saves) {
+        return;
       }
       sending = null;
       if (result.status === 409) {
-        take(result.answer);
+        take(result.answer, back);
       } else if (result.status === 200) {
         base = result.answer.version;
         known = now;
@@ -240,10 +243,11 @@
     base = stored.version;
     onlyOwnChanges();
     dropMessage();
+    var fields = card.fields(); // with the service, which the draft leaves out
     card.show(stored.draft, true);
     if (mine) {
       var undo = function () {
-        card.show(mine, false);
+        card.show(mine, false, fields);
       };
       dropMessage = window.atelierToast(texts.draftTaken, { ms: ACTION_MS, action: { label: texts.undo, onClick: undo } });
     }
@@ -283,7 +287,7 @@
       return;
     }
     if (!other && text() !== known) {
-      send();
+      send(false, back);
       return;
     }
     asking = true;

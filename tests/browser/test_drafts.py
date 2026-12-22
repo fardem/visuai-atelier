@@ -12,6 +12,8 @@ from visuai_atelier.web.deps import STATIC_DIR
 
 from ..conftest import TEST_PASSWORD, TEST_USER
 from .conftest import WAIT_MS
+from .test_layout import add_preset
+from .test_presets import GPT, apply, choose, menu, pick_service, tag
 
 pytestmark = pytest.mark.browser
 
@@ -420,6 +422,28 @@ def test_an_answer_that_is_lost_is_no_change_from_elsewhere(page, problems):
     problems.clear()
 
 
+def test_a_page_restored_by_back_shows_the_newest_text(page, studio, monkeypatch, problems):
+    """The answer to the save made while leaving arrives after the return."""
+    save = studio.app.state.drafts.save
+    open_page(page)
+    monkeypatch.setattr(studio.app.state.drafts, "save", lambda *args: (save(*args), time.sleep(2))[0])
+    prompt(page).fill("One.")
+    page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+    expect_stored(page, "One.")
+    monkeypatch.setattr(studio.app.state.drafts, "save", save)
+    second = page.context.new_page()
+    open_page(second)
+    prompt(second).fill("Two.")
+    expect_stored(second, "Two.")
+    second.close()
+    page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    expect(prompt(page)).to_have_value("Two.")
+    page.wait_for_timeout(2000)
+    expect(note(page)).to_be_hidden()
+    assert stored(page)["draft"]["prompt"] == "Two."
+    problems.clear()  # the 409
+
+
 def test_a_page_restored_by_back_does_not_wait_for_its_last_answer(page):
     """Playwright switches the cache for whole pages off, so the event comes from here."""
     open_page(page)
@@ -583,6 +607,116 @@ def test_the_note_fits(both):
         if width > 640:
             button = page.get_by_role("button", name="Generate").bounding_box()
             assert button["y"] + button["height"] <= height, width
+
+
+# --- preset, service and roles on two devices ----------------------------------------------------
+
+
+def chosen_presets(*pages: Page) -> list[dict | None]:
+    return [page.evaluate("atelierCard.chosen && [atelierCard.chosen.id, atelierCard.chosen.version]") for page in pages]
+
+
+def test_a_preset_made_on_the_pc_stays_chosen_on_the_phone(page, phone):
+    open_page(page)
+    prompt(page).fill("One.")
+    expect_stored(page, "One.")
+    open_page(phone)
+    preset = add_preset(page, "Still")
+    page.reload()
+    ready(page)
+    apply(page, "Still")
+    prompt(page).fill("Night.")
+    version = expect_stored(page, "Night.")["version"]
+    come_back(phone)
+    expect(prompt(phone)).to_have_value("Night.")
+    expect(tag(phone, "Still")).to_have_class(re.compile("is-on"))
+    phone.wait_for_timeout(SAVED_MS)
+    assert chosen_presets(page, phone) == [[preset["id"], 1]] * 2
+    expect(phone.locator(".toast", has_text="Newer version loaded.")).to_be_visible()
+    assert stored(page)["version"] == version
+
+
+def test_a_preset_updated_on_the_pc_is_known_on_the_phone(page, phone):
+    preset = add_preset(page, "Still", values=GPT)
+    open_page(page)
+    apply(page, "Still")
+    prompt(page).fill("One.")
+    expect_stored(page, "One.")
+    open_page(phone)
+    choose(page, "quality", "low")
+    menu(page, "Still", "Update preset")
+    expect(page.locator(".toast", has_text="updated")).to_be_visible()
+    prompt(page).fill("Night.")
+    version = expect_stored(page, "Night.")["version"]
+    for device in (phone, page, phone):
+        come_back(device)
+        device.wait_for_timeout(SAVED_MS)
+        expect(prompt(device)).to_have_value("Night.")
+        expect(device.locator(".toast", has_text="has been changed")).to_have_count(0)
+    assert chosen_presets(page, phone) == [[preset["id"], 2]] * 2
+    assert stored(page)["version"] == version
+
+
+def test_a_service_chosen_by_hand_stays_when_a_newer_version_is_loaded(page, phone):
+    open_page(page)
+    pick_service(page, "kie.ai")
+    prompt(page).fill("One.")
+    expect_stored(page, "One.")
+    open_page(phone)
+    prompt(phone).fill("Night.")
+    expect_stored(phone, "Night.")
+    service = page.locator('[data-chip="service"] .chip-value')
+    come_back(page)
+    expect(prompt(page)).to_have_value("Night.")
+    page.wait_for_function("!atelierCard.loading")
+    expect(service).to_have_text("kie.ai")
+    undo(page, "Newer version loaded.")
+    expect(prompt(page)).to_have_value("One.")
+    page.wait_for_function("!atelierCard.loading")
+    expect(service).to_have_text("kie.ai")
+
+
+def test_the_service_of_a_preset_goes_before_the_one_chosen_by_hand(page, phone):
+    add_preset(page, "Fixed", values=GPT, service="reapi")
+    open_page(page)
+    pick_service(page, "kie.ai")
+    prompt(page).fill("One.")
+    expect_stored(page, "One.")
+    open_page(phone)
+    apply(phone, "Fixed")
+    prompt(phone).fill("Night.")
+    expect_stored(phone, "Night.")
+    service = page.locator('[data-chip="service"] .chip-value')
+    come_back(page)
+    expect(prompt(page)).to_have_value("Night.")
+    page.wait_for_function("!atelierCard.loading")
+    expect(service).to_have_text("reAPI")
+    expect(tag(page, "Fixed")).not_to_have_class(re.compile("is-changed"))
+    undo(page, "Newer version loaded.")
+    expect(prompt(page)).to_have_value("One.")
+    page.wait_for_function("!atelierCard.loading")
+    expect(service).to_have_text("kie.ai")
+
+
+def test_a_role_from_the_pc_comes_back_with_its_image_on_the_phone(page, phone):
+    open_page(phone)
+    open_page(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    page.locator(".ref-tile .role").fill("red boat")
+    prompt(page).fill("Night.")
+    expect_stored(page, "Night.")
+    page.get_by_role("button", name="Generate").click()
+    expect(page.locator(".toast", has_text="Job started")).to_be_visible()
+    page.wait_for_function("atelierCard.draft().typedRoles.length === 0")
+    page.wait_for_timeout(SAVED_MS)
+    come_back(phone)
+    role = phone.locator(".ref-tile .role")
+    expect(role).to_have_value("red boat")
+    image = phone.locator(".tile.pick[data-path='References/a.png']")
+    image.click()
+    expect(role).to_have_count(0)
+    image.click()
+    expect(role).to_have_value("red boat")
 
 
 # --- two tabs, Clear, an earlier job, an earlier version -----------------------------------------
