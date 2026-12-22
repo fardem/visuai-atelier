@@ -79,8 +79,8 @@
         values[key] = valueOf(form, key);
       }
     });
-    if (service === "kie") {
-      values.channel = ""; // kie.ai has one channel per model
+    if (service && form.withChannels.indexOf(service) < 0) {
+      values.channel = "";
     }
     return {
       values: values,

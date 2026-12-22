@@ -40,7 +40,7 @@
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
      data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
-     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}"
+     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}" data-with-channels="{{ services.values() | selectattr('has_channels') | map(attribute='key') | join(' ') }}"
      data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}{% else %}{{ t('generate.video_placeholder') }}{% if values.inputs == 'references' and max_references %} {{ refs_hint }}{% endif %}{% endif %}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">

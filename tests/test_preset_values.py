@@ -22,6 +22,7 @@ IMAGE_FORM = {
     "firstChannel": "standard", "defaults": {"quality": "max", "complexity": "high"}, "hidden": [],
     "texts": {"before": "Film still.", "after": "No text.", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "gpt-image", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
+    "withChannels": ["reapi"],
 }
 VIDEO = {
     "id": 2, "version": 1, "name": "Start frame", "project": "", "service": "", "before": "", "after": "",
@@ -35,6 +36,7 @@ VIDEO_FORM = {
     "firstChannel": "standard", "defaults": {"audio": "on"}, "hidden": [],
     "texts": {"before": "", "after": "", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "kling-video", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
+    "withChannels": ["reapi"],
 }
 
 

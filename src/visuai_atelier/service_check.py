@@ -19,7 +19,7 @@ from .db import Database
 from .kie.price_check import expected_rows
 from .kie.settings import KEY_PRICES
 from .models import get_adapter, services_with
-from .models.catalog import PROVIDERS, VIDEO_PROVIDERS
+from .models.catalog import all_models
 from .reapi.mcp import McpToolError
 from .services import SERVICES, AccountError, without_key
 
@@ -40,8 +40,7 @@ Answer = tuple[list[Finding], dict[str, Any]]  # with the settings to store
 
 def built_in_ids() -> set[str]:
     """The id at reAPI of every model and channel that this version can send."""
-    models = [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models
-              if "reapi" in services_with(model.family, model.variant)]
+    models = [model for model in all_models() if "reapi" in services_with(model.family, model.variant)]
     return {adapter.model_id(model.variant, channel)
             for model in models for adapter in [get_adapter(model.family)] for channel in adapter.channels}
 

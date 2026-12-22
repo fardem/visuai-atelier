@@ -16,7 +16,7 @@ from .models import get_adapter, services_with
 from .models.catalog import CatalogModel, model_by_key
 from .projects import list_projects
 from .prompt_text import MAX_TEXT_CHARS, clean_text
-from .services import SERVICES
+from .services import SERVICES, has_channels
 
 KINDS = ("image", "video")
 MAX_NAME_CHARS = 60
@@ -263,7 +263,7 @@ class Presets(_Store):
             values = stored.values  # no longer in the catalog: name, texts and project can still change
         else:
             raise EntryError("model", "error.model")
-        if service == "kie":  # has no other channel than the first
+        if service and not has_channels(service):
             values = values | {"channel": ""}
         return {"kind": kind, "service": service, "values_json": json.dumps(values, ensure_ascii=False),
                 "prompt_before": _checked_text(fields["before"]), "prompt_after": _checked_text(fields["after"])}

@@ -62,7 +62,7 @@
     <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
     {# a description without a service is from reAPI, whose credit is 1000 micro-USD #}
     <dt>{{ t('generate.service') }}</dt><dd>{{ (meta.service or 'reapi') | service_label }}</dd>
-    {% if meta.service != 'kie' %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
+    {% if has_channels(meta.service or 'reapi') %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
     {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ option_text(t, key, value) }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
     {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} s{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
     {% if processing_time %}<dt>{{ t('details.processing_time') }}</dt><dd>{{ processing_time }}</dd>{% endif %}

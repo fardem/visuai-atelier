@@ -5,11 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from visuai_atelier.connections import CONNECTORS
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
+from visuai_atelier.models import ADAPTERS_BY_SERVICE, KIE_ADAPTERS
 from visuai_atelier.models.catalog import GROUPS
-from visuai_atelier.service_choice import DEFAULT_SETTING, GROUPS_SETTING, group_services, set_active
-from visuai_atelier.services import AccountError, ServiceError, TaskState
+from visuai_atelier.service_check import FINDINGS
+from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRESELECTED, group_services,
+                                           services_by_group, set_active)
+from visuai_atelier.services import SERVICES, AccountError, ServiceError, TaskState
 
 from .conftest import make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, form, generate, radio_values, wait_final
@@ -65,6 +69,11 @@ def fields(both, **query):
 
 def nano(**query):
     return {"provider": "google", "model": "nano-banana-3"} | query
+
+
+def test_every_registry_has_the_same_services_in_the_same_order():
+    # the order decides which service is taken when neither the assigned nor the chosen one takes the job
+    assert [list(registry) for registry in (CONNECTORS, ADAPTERS_BY_SERVICE, FINDINGS)] == [list(SERVICES)] * 3
 
 
 def test_first_start_uses_reapi_everywhere(both):
@@ -313,6 +322,27 @@ def test_settings_from_before_the_cards_change_keep_their_effect(both):
     choose(both, veo="reapi")
     services = group_services(both.db)
     assert [key for key, service in services.items() if service == "reapi"] == ["gpt-image", "veo"]
+
+
+def test_a_new_group_starts_at_its_preselected_service(both, monkeypatch):
+    both.db.set_setting(DEFAULT_SETTING, "reapi")
+    both.db.set_setting(GROUPS_SETTING, {"seedream": "reapi"})
+    for group in ("seedream", "veo"):
+        monkeypatch.setitem(PRESELECTED, group, "kie")
+    services = group_services(both.db)
+    assert (services["seedream"], services["veo"], services["wan"]) == ("reapi", "kie", "reapi")
+    choose(both, veo="reapi")
+    assert group_services(both.db)["veo"] == "reapi"
+
+
+def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeypatch):
+    for family in [family for family in KIE_ADAPTERS if family.startswith("doubao-seedream-")]:
+        monkeypatch.delitem(KIE_ADAPTERS, family)
+    monkeypatch.setitem(PRESELECTED, "seedream", "kie")
+    assert services_by_group()["seedream"] == ["reapi"] and services_by_group()["veo"] == ["reapi", "kie"]
+    choose(both, "kie")
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream"}
+    assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi"]
 
 
 def test_choice_card_names_a_service_that_takes_no_jobs(both):

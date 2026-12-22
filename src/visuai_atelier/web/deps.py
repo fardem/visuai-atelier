@@ -26,7 +26,7 @@ from ..jobs import ACTIVE, job_seconds, partly_failed
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
-from ..services import MICROS_PER_USD, service_label
+from ..services import MICROS_PER_USD, SERVICES, has_channels, service_label
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 TEMPLATES.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # entries.js shows the settings in their order
@@ -101,9 +101,9 @@ def job_message(context: Context, job: dict[str, Any]) -> str:
 
 
 def service_and_channel(service: str, channel: str) -> str:
-    """`kie.ai`, or `reAPI (adobe)`: only reAPI has channels, and they decide the price."""
+    """`kie.ai`, or `reAPI (adobe)`: the channel decides the price where a service has some."""
     label = service_label(service)
-    return f"{label} ({channel})" if service == "reapi" else label
+    return f"{label} ({channel})" if has_channels(service) else label
 
 
 TEMPLATES.env.globals["job_message"] = job_message
@@ -112,6 +112,8 @@ TEMPLATES.env.globals["job_time_text"] = job_time_text
 TEMPLATES.env.globals["service_and_channel"] = service_and_channel
 TEMPLATES.env.filters["seconds"] = seconds
 TEMPLATES.env.globals["option_text"] = option_text
+TEMPLATES.env.globals["has_channels"] = has_channels
+TEMPLATES.env.globals["services"] = SERVICES
 TEMPLATES.env.filters["usd"] = usd
 TEMPLATES.env.filters["grouped"] = grouped
 TEMPLATES.env.filters["credit_count"] = credit_count

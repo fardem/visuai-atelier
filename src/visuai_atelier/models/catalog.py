@@ -124,6 +124,10 @@ def providers_of(kind: str) -> tuple[Provider, ...]:
     return VIDEO_PROVIDERS if kind == "video" else PROVIDERS
 
 
+def all_models() -> list[CatalogModel]:
+    return [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models]
+
+
 @dataclass(frozen=True)
 class Choice:
     provider: Provider

@@ -1248,6 +1248,7 @@
       lengthFromText: window.clipLength ? window.clipLength.fromText() : null,
       group: fields.getAttribute("data-group"),
       usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
+      withChannels: fields.getAttribute("data-with-channels").split(" ").filter(Boolean),
       offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
         return radio.value;
       }),

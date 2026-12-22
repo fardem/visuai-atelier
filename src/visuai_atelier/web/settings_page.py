@@ -17,9 +17,9 @@ from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName
                         parse_folder_template, references_name, standard_folders, validate_name)
 from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models import services_with
-from ..models.catalog import GROUPS, PROVIDERS, VIDEO_PROVIDERS
+from ..models.catalog import GROUPS, all_models
 from ..reapi.settings import env_leftovers
-from ..service_choice import active_setting, group_services, is_active, save_choice
+from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render
@@ -97,11 +97,11 @@ def service_cards(app: FastAPI, shown: dict[str, dict[str, Any]]) -> list[dict[s
 
 
 def service_choice(app: FastAPI) -> list[dict[str, Any]]:
-    """Per service all model groups for the card Service per model group: assigned to it or not, and the models that
+    """Per service its model groups for the card Service per model group: assigned to it or not, and the models that
     the service does not have."""
     chosen = group_services(app.state.db)
     usable = usable_services(app)
-    models = [model for provider in (*PROVIDERS, *VIDEO_PROVIDERS) for model in provider.models]
+    offered = services_by_group()
     return [{
         "key": service.key,
         "label": service.label,
@@ -111,9 +111,9 @@ def service_choice(app: FastAPI) -> list[dict[str, Any]]:
             "key": key,
             "label": label,
             "chosen": chosen[key] == service.key,
-            "missing": [model.label for model in models
+            "missing": [model.label for model in all_models()
                         if model.group == key and service.key not in services_with(model.family, model.variant)],
-        } for key, label, _ in GROUPS],
+        } for key, label, _ in GROUPS if service.key in offered[key]],
     } for service in SERVICES.values()]
 
 

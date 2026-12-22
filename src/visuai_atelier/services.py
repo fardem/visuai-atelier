@@ -28,6 +28,7 @@ class Service:
     key: str
     label: str
     micros_per_credit: int  # micro-USD per credit
+    has_channels: bool = False  # offers some models at several prices
 
     def micros(self, credits: float | None) -> int | None:
         """The amount in micro-USD that the database stores."""
@@ -35,13 +36,17 @@ class Service:
 
 
 SERVICES: dict[str, Service] = {service.key: service for service in (
-    Service("reapi", "reAPI", 1_000),
+    Service("reapi", "reAPI", 1_000, has_channels=True),
     Service("kie", "kie.ai", 5_000),
 )}
 
 
 def service_label(key: str) -> str:
     return SERVICES[key].label if key in SERVICES else key
+
+
+def has_channels(key: str) -> bool:
+    return key in SERVICES and SERVICES[key].has_channels
 
 
 class ServiceError(Exception):
