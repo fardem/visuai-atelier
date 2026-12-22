@@ -510,6 +510,15 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
 - reAPI-Credits verfallen nicht (laut reAPI-Doku).
 
+### Tägliche Prüfung der Dienste
+
+- Einmal am Tag und nach jeder neuen Version, je Dienst mit Schlüssel und „Aktiv“. Kein Auftrag, keine Kosten. Die Prüfung meldet nur.
+- reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
+- kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste.
+- Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
+- Fehlt mehr als die Hälfte der bekannten Modelle oder Preise, gilt die Antwort als Fehler.
+- Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai.
+
 ## 12. reAPI – technische Eckdaten
 
 - Authentifizierung: `Authorization: Bearer <REAPI_API_KEY>`.
@@ -519,10 +528,10 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Limits: 50 Anfragen pro Sekunde (Abfragen eingerechnet), 100 gleichzeitige Aufträge. Bei HTTP 429 `Retry-After` beachten, sonst exponentiell warten.
 - Fehlercodes: `20003` ungültiger Parameterwert, `20004` Modell nicht unterstützt, `30001` Guthaben reicht nicht, `40001` Auftrag nicht gefunden, `50001`/`50002` Limit erreicht (HTTP 429).
 - `Idempotency-Key` verhindert keine doppelten Aufträge. Jeder angenommene POST wird berechnet.
-- MCP-Endpunkt für Preis und Guthaben: `https://api.reapi.ai/api/mcp`.
+- MCP-Endpunkt für Preis, Guthaben, Modelle und Schemas: `https://api.reapi.ai/api/mcp`.
   - Streamable HTTP, zustandslos, genau eine JSON-RPC-Nachricht pro HTTP-Anfrage (keine Batches).
   - Gleicher Schlüssel wie die REST-API: `Authorization: Bearer <REAPI_API_KEY>`.
-  - Die App ruft nur `estimate_cost` und `get_balance` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
+  - Die App ruft nur `estimate_cost`, `get_balance`, `list_models` und `get_model_schema` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
   - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Antwortformat (JSON oder SSE) und ob vorher ein `initialize` nötig ist, beim Bau mit einem Testaufruf prüfen.
   - Ist der MCP-Endpunkt nicht erreichbar, zeigt die App „Preis unbekannt“ statt eines geratenen Werts.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
