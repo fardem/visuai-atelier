@@ -4,7 +4,9 @@ import asyncio
 import json
 import uuid
 from collections import Counter
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,7 +19,7 @@ from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
-from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed
+from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
@@ -26,9 +28,12 @@ from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
+from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
+from ..reference_roles import remember_roles
 from ..service_choice import is_active, pick_service
 from ..services import SERVICES, AccountError, service_label
 from .deps import TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
+from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
 from .pages import not_found, project_or_404
@@ -44,8 +49,22 @@ DEFAULTS = {
     "tier": "Full HD",
     "count": "1",
 }
-# `service_for`: the model group for which the user picked `service` by hand; empty while it is preselected
-FIELDS = ("kind", *DEFAULTS, "service", "service_for", "prompt", "client_token", "estimated_cost")
+# Fields of the card that no model or setting decides; never part of the last used values
+CARD_FIELDS = {
+    "prompt": "",
+    "prompt_before": "",
+    "prompt_after": "",
+    "omit_before": "",  # "1": the text stands in the form and is not sent
+    "omit_after": "",
+    "send_roles": "1",  # "0": the roles stand in the form and are not sent
+    "length_by_hand": "",  # "1": the times in the text do not decide the length of the clip
+    "service_for": "",  # the model group for which `service` was chosen; empty while it is preselected
+    "service_from": "",  # who chose it: "hand", or "job" for the values of an earlier job
+    "fixed_service": "",  # "<model group>:<service>" of the chosen preset
+}
+FIELDS = ("kind", *DEFAULTS, "service", "client_token", "estimated_cost")
+TEXTS = ("prompt", "prompt_before", "prompt_after")
+PER_REFERENCE = ("references", "roles", "roles_cleared")
 OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
@@ -71,24 +90,41 @@ def usable_services(app) -> list[str]:
     return [key for key in SERVICES if state.jobs.clients.get(key) is not None and is_active(state.db, key)]
 
 
-def create_job_with_key(app, req: JobRequest, client_token: str) -> str | None:
-    """The job id; None, and no job stored, when the job's service takes no jobs."""
+def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, bool] | None:
+    """The job id and whether the job is new; None, and no job stored, when the job's service takes no jobs."""
     # The lock that web/settings_page.py _save_and_apply holds: removing the key either sees this job as
     # running or happens before it, never in between.
     with app.state.service_lock:
         if req.service not in usable_services(app):
             return None
-        return app.state.jobs.create_job(req, client_token)
+        known = app.state.jobs.job_id_for_token(client_token)
+        return app.state.jobs.create_job(req, client_token), known is None
 
 
-async def read_generation_form(request: Request) -> tuple[dict[str, str], list[str]]:
-    """All single form fields (the model's settings vary), the prompt unstripped, and the references in order."""
+@dataclass
+class GenerationForm:
+    values: dict[str, str]  # the single fields
+    references: list[str] = field(default_factory=list)  # in order
+    roles: list[str] = field(default_factory=list)  # one per reference, or none at all
+    cleared: list[bool] = field(default_factory=list)  # per reference: the user emptied its role
+
+
+async def read_generation_form(request: Request) -> GenerationForm:
+    """All fields of the card (the model's settings vary), the texts unstripped."""
     data = await request.form()
-    values = dict.fromkeys(FIELDS, "")
-    values.update({name: str(value).strip() for name, value in data.items() if name != "references"})
-    # A form sends line breaks as CR LF; the browser counts them as one character, and so does the limit.
-    values["prompt"] = str(data.get("prompt", "")).replace("\r\n", "\n")
-    return values, [str(ref) for ref in data.getlist("references")]
+
+    def text(value: object) -> str:
+        # A form sends line breaks as CR LF; the browser counts them as one character, and so does the limit.
+        return str(value).replace("\r\n", "\n")
+
+    values = dict.fromkeys(FIELDS, "") | CARD_FIELDS
+    for name, value in data.items():
+        if name not in PER_REFERENCE:
+            values[name] = text(value) if name in TEXTS else str(value).strip()
+    values["send_roles"] = "0" if values["send_roles"] == "0" else "1"
+    return GenerationForm(values, [str(ref) for ref in data.getlist("references")],
+                          [text(role) for role in data.getlist("roles")],
+                          [value == "1" for value in data.getlist("roles_cleared")])
 
 
 def is_video(values: dict[str, str]) -> bool:
@@ -113,10 +149,40 @@ def shown_choice(values: dict[str, str], service: str) -> Choice:
     return choice
 
 
-def job_request(project: str, values: dict[str, str], references: list[str]) -> JobRequest:
+def with_text(req: JobRequest, form: GenerationForm) -> JobRequest:
+    """`req` with the parts of its text as typed, and as prompt the text composed of them."""
+    typed, images = form.values["prompt"], len(form.references)
+    if not typed.strip():
+        raise UserError("prompt must not be empty", "error.prompt_empty")
+    if len(form.roles) not in (0, images) or len(form.cleared) not in (0, images):
+        raise UserError("the roles do not fit the references", "error.form_incomplete")
+    roles = [clean_role(role) for role in form.roles] or [""] * images
+    before, after = ("" if form.values[f"omit_{part}"] == "1" else clean_text(form.values[f"prompt_{part}"])
+                     for part in ("before", "after"))
+    if any(len(role) > MAX_ROLE_CHARS for role in roles):
+        raise UserError(f"a role must not exceed {MAX_ROLE_CHARS} characters", "error.role_too_long",
+                        max=MAX_ROLE_CHARS)
+    if max(len(before), len(after)) > MAX_TEXT_CHARS:
+        raise UserError(f"a text must not exceed {MAX_TEXT_CHARS} characters", "error.text_too_long",
+                        max=MAX_TEXT_CHARS)
+    req = replace(req, typed_prompt=typed, prompt_before=before, prompt_after=after, roles=roles,
+                  send_roles=form.values["send_roles"] == "1")
+    caps = get_adapter(req.family, req.service).capabilities(req.variant, req.channel)
+    prompt = compose_prompt(typed, sent_roles(vars(req)), before, after, caps.mention, caps.role_separator)
+    added = len(prompt) - len(typed)
+    if added and len(prompt) > caps.max_prompt_chars:
+        raise UserError(f"the text must not exceed {caps.max_prompt_chars} characters", "error.sent_too_long",
+                        length=len(prompt), added=added, max=caps.max_prompt_chars)
+    return replace(req, prompt=prompt)
+
+
+def job_request(project: str, form: GenerationForm) -> JobRequest:
     """The job exactly as the form names it; an unknown model, service or channel is refused, not replaced."""
-    if is_video(values):
-        return video_job_request(project, values, references)
+    build = video_job_request if is_video(form.values) else image_job_request
+    return with_text(build(project, form.values, form.references), form)
+
+
+def image_job_request(project: str, values: dict[str, str], references: list[str]) -> JobRequest:
     try:
         count = int(values["count"] or 1)
     except ValueError as exc:
@@ -149,14 +215,24 @@ def job_request(project: str, values: dict[str, str], references: list[str]) -> 
     )
 
 
-def model_fields_context(app, values: dict[str, str], images: int = 0) -> dict[str, Any]:
-    """What _model_row.html and _image_row.html or _video_row.html need; corrects values to a valid service, choice, size and count."""
+def model_fields_context(app, values: dict[str, str], images: int = 0, service: str = "") -> dict[str, Any]:
+    """What _model_row.html and _image_row.html or _video_row.html need; corrects `values` in place.
+
+    They get a valid service, choice, size and count, and all CARD_FIELDS. `service`, if given, is shown as long as
+    it takes jobs, whatever `values` and the settings name.
+    """
+    values.update(CARD_FIELDS | values)
     kind = "video" if is_video(values) else "image"
     _, model = resolve_model(values.get("provider", ""), values.get("model", ""), kind)
     usable = usable_services(app)
-    by_hand = values.get("service_for") == model.group and values.get("service", "") or ""
-    service = pick_service(app.state.db, model, usable, by_hand)
-    values.update(service=service, service_for=model.group if service == by_hand else "")
+    chosen = values.get("service", "") if values["service_for"] == model.group else ""
+    group, _, fixed = values["fixed_service"].partition(":")
+    offered = services_with(model.family, model.variant)
+    if service not in usable or service not in offered:
+        service = pick_service(app.state.db, model, usable, chosen or (fixed if group == model.group else ""))
+    kept = service == chosen
+    values.update(service=service, service_for=model.group if kept else "",
+                  service_from=(values["service_from"] or "hand") if kept else "")
     choice = shown_choice(values, service)
     context = {
         "kind": kind,
@@ -165,9 +241,10 @@ def model_fields_context(app, values: dict[str, str], images: int = 0) -> dict[s
         "values": values,
         "max_references": choice.capabilities.max_references,
         "service": service,
-        "offered_services": services_with(model.family, model.variant),
+        "offered_services": offered,
         "usable_services": usable,
         "can_generate": service in usable,
+        "first_channel": choice.channels[0],
     }
     if kind == "video":
         return context | video_context(values, choice, images)
@@ -214,24 +291,25 @@ def generate_page(
     request: Request,
     name: str,
     status_code: int = 200,
-    values: dict[str, str] | None = None,
-    references: list[str] | None = None,
+    form: GenerationForm | None = None,
+    service: str = "",
     error: str | None = None,
     error_key: str | None = None,
     error_params: dict[str, object] | None = None,
     from_job: str | None = None,
     missing_from_job: list[str] | None = None,
+    missing_roles: bool = False,
     mode: str = "",
 ) -> HTMLResponse:
     project = project_or_404(request, name)
-    if values is None:
+    if form is None:
         kind = mode if mode in MODES else request.app.state.db.get_setting("ui.generate_mode")
         kind = kind if kind in MODES else MODES[0]
         last = request.app.state.db.get_setting(LAST_VALUES[kind]) or {}
         # Keys the form does not know (e.g. "variant") are ignored; without "model" the default opens.
-        values = defaults_of(kind) | {str(key): str(value) for key, value in last.items()}
-        values["prompt"] = ""
-    fields = model_fields_context(request.app, dict(values), len(references or []))
+        form = GenerationForm(defaults_of(kind) | {str(key): str(value) for key, value in last.items()})
+    images = len(form.references)
+    fields = model_fields_context(request.app, dict(form.values), images, service)
     request.app.state.db.keep_setting("ui.generate_mode", fields["kind"])
     return render(
         request,
@@ -239,7 +317,10 @@ def generate_page(
         status_code=status_code,
         project=name,
         client_token=uuid.uuid4().hex,
-        selected_references=references or [],
+        selected_references=form.references,
+        # Another number of roles is refused; shown by position, they would stand at the wrong images.
+        selected_roles=form.roles if len(form.roles) == images else [""] * images,
+        selected_cleared=form.cleared if len(form.cleared) == images else [False] * images,
         **library_context(request, name, project, "refs", "", "", 1),
         references_folder=references_folder(request.app.state.db, request.app.state.settings, project),
         **fields,
@@ -248,6 +329,8 @@ def generate_page(
         error_params=error_params or {},
         from_job=from_job,
         missing_from_job=missing_from_job or [],
+        missing_roles=missing_roles,
+        entry_data=page_entries(request, name, fields["kind"]),
     )
 
 
@@ -256,6 +339,7 @@ def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     provider, model = model_key_for(job["family"], job["variant"], job["kind"]) or ("", "")
     values = defaults_of(job["kind"]) | {"provider": provider, "model": model, "service": job["service"],
                          "service_for": model_by_key(model, job["kind"]).group if model else "",
+                         "service_from": "job",
                          "channel": job["channel"], "tier": job["tier"]}
     if job["aspect"]:
         values["aspect"] = job["aspect"]
@@ -264,7 +348,8 @@ def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     else:
         values["count"] = str(job["count"])
     values.update({str(key): str(value) for key, value in job["options"].items()})
-    values["prompt"] = job["prompt"]
+    values.update(prompt=job["typed_prompt"], prompt_before=job["prompt_before"], prompt_after=job["prompt_after"],
+                  send_roles="1" if job["send_roles"] else "0")
     return values
 
 
@@ -278,18 +363,18 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
     job = request.app.state.jobs.get_job(from_job)
     if job is None or job["project"] != name:
         raise not_found()
-    present, missing = [], []
-    for path in job["references"]:
+    form, missing = GenerationForm(values_from_job(job)), {}
+    for path, role in zip(job["references"], job["roles"], strict=True):
         try:
             JobService._reference_file(project, path)
-            present.append(path)
+            form.references.append(path)
+            form.roles.append(role)
         except UserError:
-            missing.append(path)
-    values = values_from_job(job)
+            missing[path] = role
     if tier:
-        values["tier"] = tier
-    return generate_page(request, name, values=values, references=present, from_job=from_job,
-                         missing_from_job=missing)
+        form.values["tier"] = tier
+    return generate_page(request, name, form=form, from_job=from_job, missing_from_job=list(missing),
+                         missing_roles=any(missing.values()))
 
 
 @router.get("/projects/{name}/library", response_class=HTMLResponse)
@@ -342,8 +427,7 @@ def model_fields(request: Request, name: str) -> HTMLResponse:
 def estimate_payloads(app, name: str, values: dict[str, str], references: list[str],
                       service: str) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
     """The tasks that the form would send to `service`, and image count, width and height (None for a clip)."""
-    values = dict(values)
-    values["prompt"] = values["prompt"].strip() or "-"  # the price does not depend on the text
+    values = values | CARD_FIELDS | {"prompt": "-"}  # the price does not depend on the text
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
     values["service"] = service
     if is_video(values):
@@ -354,7 +438,7 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
             values["tier"] = pick_tier(values["aspect"], values["tier"])
         except UserError:
             pass
-    req = job_request(name, values, references)
+    req = job_request(name, GenerationForm(values, references))
     base = app.state.settings.public_base_url
     urls = tuple(f"{base}/webtemp/estimate/ref-{i:02d}.png" for i in range(1, len(references) + 1))
     if req.kind == "video":
@@ -396,7 +480,8 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     """The price at the chosen service, and per service for the service chip."""
     project_or_404(request, name)
     app = request.app
-    values, references = await read_generation_form(request)
+    form = await read_generation_form(request)
+    values, references = form.values, form.references
     _, model = resolve_model(values["provider"], values["model"], "video" if is_video(values) else "image")
     offered = services_with(model.family, model.variant)
     chosen = values["service"] if values["service"] in offered else offered[0]
@@ -420,23 +505,28 @@ async def submit_generation(request: Request, name: str) -> Response:
     project_or_404(request, name)
     if not usable_services(request.app):
         raise HTTPException(status_code=503, detail="no service with a key is switched on")
-    values, references = await read_generation_form(request)
+    form = await read_generation_form(request)
+    values = form.values
+    refuse = partial(generate_page, request, name, form=form, service=values["service"])
     try:
         if not values["client_token"] or not values["service"]:
             raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
-        req = job_request(name, values, references)
-        job_id = await run_in_threadpool(create_job_with_key, request.app, req, values["client_token"])
+        req = job_request(name, form)
+        created = await run_in_threadpool(create_job_with_key, request.app, req, values["client_token"])
     except FormAlreadySent:
-        return generate_page(request, name, 409, values=values, references=references, error_key="generate.already_sent")
+        return refuse(409, error_key="generate.already_sent")
     except UserError as exc:
-        return generate_page(request, name, 400, values=values, references=references, error_key=exc.key,
-                             error_params=exc.params)
+        return refuse(400, error_key=exc.key, error_params=exc.params)
     except ValueError as exc:
-        return generate_page(request, name, 400, values=values, references=references, error=str(exc))
-    if job_id is None:
-        return generate_page(request, name, 409, values=values, references=references, error_key="error.service")
+        return refuse(400, error=str(exc))
+    if created is None:
+        return refuse(409, error_key="error.service")
+    job_id, is_new = created
     request.app.state.overview.forget(name)  # the project card shows the newest job as the last activity
     start_job(request.app, job_id)  # a second start of the same job is a no-op
+    if is_new and takes_roles(vars(req)):  # an old form sent again must not bring back an older role
+        cleared = [path for path, emptied in zip(req.references, form.cleared) if emptied]
+        remember_roles(request.app.state.db, name, dict(zip(req.references, req.roles)), cleared)
     remembered = VIDEO_DEFAULTS if req.kind == "video" else DEFAULTS
     request.app.state.db.set_setting(LAST_VALUES[req.kind],
                                      {key: values.get(key, "") for key in remembered} | req.options)
@@ -535,7 +625,7 @@ def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, b
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = _job_or_404(request, job_id)
-    return render(request, "job_status.html", references=reference_states(request, job),
+    return render(request, "job_status.html", references=reference_states(request, job), roles=sent_roles(job),
                   **_status_context(request, job))
 
 
@@ -568,8 +658,9 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
         rows = [
             dict(row)
             for row in conn.execute(
-                f"""SELECT id, status, service, channel, model_id, kind, count, duration, prompt, cost, estimated_cost,
-                           error_message, created_at, finished_at
+                f"""SELECT id, status, service, channel, model_id, kind, count, duration,
+                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, error_message, created_at,
+                           finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

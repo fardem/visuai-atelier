@@ -20,6 +20,7 @@ from .gallery import is_media_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, read_existing,
                        resolve_inside, validate_name)
+from .reference_roles import move_role, set_role
 
 NAME_ATTEMPTS = 100
 logger = logging.getLogger("visuai_atelier.files")
@@ -333,9 +334,9 @@ def _meta_target(meta: Path, old_rel: str, new_rel: str) -> Path:
     return free_meta_path(meta.parent, new_stem, meta.stem)
 
 
-def _follow_within(settings: Settings, db: Database, project: Path, companion: _Companion,
+def _follow_within(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
                    old_rel: str, new_rel: str) -> None:
-    """Same project: saved_path follows; the meta file is named after the new image name.
+    """Same project: saved_path and role follow; the meta file is named after the new image name.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -362,6 +363,7 @@ def _follow_within(settings: Settings, db: Database, project: Path, companion: _
             update_result(db, companion.result_id, saved_path=new_rel, meta_path=meta_rel)
             undo.append(lambda: update_result(db, companion.result_id, saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
+        undo.append(move_role(db, project_name, old_rel, project_name, new_rel))
         if meta is not None and target is not None and not _same_name(target, meta):
             meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
@@ -390,7 +392,7 @@ def _return_home(db: Database, meta_data: dict[str, Any], project_name: str, sav
 
 def _follow_across(settings: Settings, db: Database, companion: _Companion, source_name: str, old_rel: str,
                    target_name: str, target_project: Path, new_rel: str) -> None:
-    """Other project: the meta file is copied there; history and costs stay in the source project.
+    """Other project: the meta file is copied there, the role goes along; history and costs stay in the source project.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -417,6 +419,7 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
         if companion.result_id is not None:
             update_result(db, companion.result_id, status="moved", saved_path=None)
             undo.append(lambda: update_result(db, companion.result_id, status="saved", saved_path=old_rel))
+        undo.append(move_role(db, source_name, old_rel, target_name, new_rel))
         if copied is not None:
             _return_home(db, copied[0], target_name, new_rel, copied[1], undo)
     except BaseException:
@@ -462,7 +465,7 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
         taken.add(name.casefold())
         try:
             if target_root == project:
-                _follow_within(settings, db, project, companion, old_rel, new_rel)
+                _follow_within(settings, db, project_name, project, companion, old_rel, new_rel)
             else:
                 _follow_across(settings, db, companion, project_name, old_rel, target_project, target_root, new_rel)
         except BaseException:
@@ -521,7 +524,7 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         except FileNotFoundError:
             raise NotFound(name) from None
     try:
-        _follow_within(settings, db, project, companion, old_rel, new_rel)
+        _follow_within(settings, db, project_name, project, companion, old_rel, new_rel)
     except BaseException:
         put_back(dest, source)
         raise
@@ -533,11 +536,14 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
 
 def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
+    """The role is copied: the original path keeps it for a new file of that name."""
     with db.connect() as conn:
         cursor = conn.execute(
-            """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (project_name, original_path, trash_path, meta_original, meta_trash, result_id, now.isoformat()),
+            """INSERT INTO trash (project, original_path, trash_path, meta_original, meta_trash, result_id, deleted_at,
+                                  role)
+               VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT role FROM reference_roles WHERE project = ? AND path = ?))""",
+            (project_name, original_path, trash_path, meta_original, meta_trash, result_id, now.isoformat(),
+             project_name, original_path),
         )
         return cursor.lastrowid
 
@@ -663,6 +669,14 @@ def _drop_trash_row(db: Database, trash_id: int) -> None:
         conn.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
 
 
+def _leave_trash(db: Database, found: Any, new_rel: str) -> None:
+    """The image of the trash row is at new_rel: the role it was deleted with goes there, the row goes."""
+    with db.connect() as conn:
+        if found["role"] is not None:
+            set_role(conn, found["project"], new_rel, found["role"])
+        conn.execute("DELETE FROM trash WHERE id = ?", (found["id"],))
+
+
 def list_trash(settings: Settings, db: Database, project_name: str, now: datetime) -> list[TrashItem]:
     """Deleted images of a project, newest first. Rows whose file is gone (removed over the share) are dropped."""
     project = project_dir(settings, project_name).resolve()
@@ -724,7 +738,7 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
     try:
         update_result(db, result_id, status="inbox", inbox_path=new_rel, saved_path=None)
         undo.append(lambda: update_result(db, result_id, status="discarded", inbox_path=None))
-        _drop_trash_row(db, found["id"])
+        _leave_trash(db, found, new_rel)
     except BaseException:
         undo_steps(undo)
         raise
@@ -735,8 +749,8 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     """Put a deleted image back where it was (the folder is made again if missing); returns its path.
 
     Never overwrites: a taken name gets -2, -3 ... Its meta file goes back to the meta folder with
-    saved_path set, and its result counts as saved again if its status is "deleted". A discarded inbox result
-    goes back into the inbox (_restore_into_inbox).
+    saved_path set, and its result counts as saved again if its status is "deleted". The role it was deleted with
+    goes to the new path. A discarded inbox result goes back into the inbox (_restore_into_inbox).
     On any failure every step done so far is undone before the error goes on.
     """
     project = project_dir(settings, project_name).resolve()
@@ -784,7 +798,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
                                meta_path=meta_rel or result["meta_path"])
                 undo.append(lambda: update_result(db, result_id, status="deleted", saved_path=None,
                                                    meta_path=result["meta_path"]))
-        _drop_trash_row(db, trash_id)
+        _leave_trash(db, found, new_rel)
     except BaseException:
         undo_steps(undo)
         raise

@@ -25,6 +25,7 @@ from ..inbox import count_inbox
 from ..jobs import ACTIVE, job_seconds, partly_failed
 from ..paging import page_numbers
 from ..projects import NotFound, list_projects, project_dir
+from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
 from ..services import MICROS_PER_USD, service_label
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -119,6 +120,8 @@ def static_url(path: str) -> str:
 TEMPLATES.env.globals["static"] = static_url
 TEMPLATES.env.globals["page_numbers"] = page_numbers
 TEMPLATES.env.globals["rename_limit"] = rename_limit
+TEMPLATES.env.globals["max_role_chars"] = MAX_ROLE_CHARS
+TEMPLATES.env.globals["max_text_chars"] = MAX_TEXT_CHARS
 STATIC_DIR = Path(__file__).parent / "static"
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch", "tr": "Türkçe"}
 

@@ -2,6 +2,7 @@
 {% block title %}{{ t('job.title') }} – {{ job.project }}{% endblock %}
 {% block content %}
 {% set project_url = '/projects/' ~ (job.project | urlencode) %}
+{% set has_additions = job.prompt != job.typed_prompt %}
 <div class="page-head">
   <h1>{{ t('job.title') }} <span class="muted">· {{ job.project }}</span></h1>
   <p class="job-actions">
@@ -14,9 +15,17 @@
   <section class="card job-spec">
     <div class="job-spec-head">
       <h2>{{ t('generate.prompt') }}</h2>
-      <button type="button" class="btn" data-copy="job-prompt" data-copied="{{ t('job.copied') }}" data-copy-selected="{{ t('job.copy_selected') }}">{{ t('job.copy') }}</button>
+      <div class="job-copy">
+        <button type="button" class="btn" data-copy="job-prompt" data-copied="{{ t('job.copied') }}" data-copy-selected="{{ t('job.copy_selected') }}">{{ t('job.copy') }}</button>
+        {% if has_additions %}<button type="button" class="btn" data-copy="job-sent" data-copied="{{ t('job.copied_sent') }}" data-copy-selected="{{ t('job.copy_selected') }}">{{ t('job.copy_sent') }}</button>{% endif %}
+      </div>
     </div>
-    <p id="job-prompt" class="prompt">{{ job.prompt }}</p>
+    <p id="job-prompt" class="prompt">{{ job.typed_prompt }}</p>
+    {% if has_additions %}<p id="job-sent" class="prompt" hidden>{{ job.prompt }}</p>{% endif %}
+    {% if job.prompt_before %}<h3>{{ t('generate.prompt_before') }}</h3>
+    <p class="prompt">{{ job.prompt_before }}</p>{% endif %}
+    {% if job.prompt_after %}<h3>{{ t('generate.prompt_after') }}</h3>
+    <p class="prompt">{{ job.prompt_after }}</p>{% endif %}
     <div class="job-chips">
       {% if job.aspect %}{% set w, h = job.aspect.split(':') %}<span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>{% endif %}
       <span class="chip"><span class="chip-value">{{ job.tier }}</span>{% if job.kind == 'image' %}<span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span>{% endif %}</span>
@@ -30,7 +39,8 @@
     </div>
     {% if references %}
     <h3>{{ t('generate.inputs_frames') if job.options.inputs == 'frames' else t('generate.references') }}</h3>
-    <div class="job-refs">
+    {% set has_roles = roles | select | first is defined %}
+    <div class="job-refs{% if has_roles %} has-roles{% endif %}">
       {% for path, present in references %}
       {% if present %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
       <figure class="tile">
@@ -43,6 +53,7 @@
         <span>{{ t('generate.missing') }}</span>
       </figure>
       {% endif %}
+      {% if has_roles %}<p class="job-ref-role">{{ roles[loop.index0] }}</p>{% endif %}
       {% endfor %}
     </div>
     {% endif %}

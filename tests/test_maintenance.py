@@ -147,6 +147,20 @@ def test_purge_trash_removes_listed_images_after_trash_days(settings, clock):
 
 
 
+def test_housekeeping_removes_deleted_presets_and_snippets(settings, clock):
+    from visuai_atelier.presets import Snippets
+
+    db = make_db(settings)
+    snippets = Snippets(settings, db, clock)
+    for name in ("Old", "Recent"):
+        clock.advance(hours=23)
+        snippets.delete(snippets.create("", {"name": name, "text": "Film still."}).id)
+    clock.advance(hours=2)
+    assert housekeeping(settings, db, clock)["entries"] == 1
+    with db.connect() as conn:
+        assert [row["name"] for row in conn.execute("SELECT name FROM snippets")] == ["Recent"]
+
+
 def test_housekeeping_purges_expired_sessions(settings, clock):
     from visuai_atelier.users import UserStore
 

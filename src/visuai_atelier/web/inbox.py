@@ -34,7 +34,7 @@ class JobGroup:
     model_id: str
     service: str  # as deps.service_and_channel
     format: str
-    prompt: str
+    prompt: str  # as typed, without roles and the texts around it
     age: tuple[str, int]  # translation key and number, see deps.age_parts
     results: list[dict[str, Any]]
 
@@ -50,8 +50,9 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
         rows = [
             dict(row) | {"extension": file_extension(row["inbox_path"])}
             for row in conn.execute(
-                """SELECT results.*, jobs.prompt, jobs.model_id, jobs.service, jobs.channel, jobs.aspect,
-                          jobs.tier, jobs.duration, jobs.created_at AS job_created_at
+                """SELECT results.*, COALESCE(jobs.typed_prompt, jobs.prompt) AS prompt, jobs.model_id,
+                          jobs.service, jobs.channel, jobs.aspect, jobs.tier, jobs.duration,
+                          jobs.created_at AS job_created_at
                    FROM results JOIN jobs ON jobs.id = results.job_id
                    WHERE jobs.project = ? AND results.status = 'inbox'
                    ORDER BY jobs.created_at DESC, jobs.id, results.idx""",

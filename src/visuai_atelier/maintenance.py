@@ -1,4 +1,5 @@
-"""Housekeeping: trim the access log, token rows, thumbnails and login sessions, and empty the trash."""
+"""Housekeeping: trim the access log, token rows, thumbnails, deleted presets and snippets and login sessions, and empty
+the trash."""
 
 import logging
 import re
@@ -10,6 +11,7 @@ from .config import Settings
 from .db import Database
 from .fileops import purge_trash_rows
 from .gallery import prune_thumbnails
+from .presets import purge_deleted
 from .projects import list_projects
 from .users import UserStore
 
@@ -71,6 +73,7 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
         "trash": purge_trash(settings, db, now),
+        "entries": purge_deleted(db, now),
         "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }
     if any(result.values()):

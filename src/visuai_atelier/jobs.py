@@ -66,6 +66,29 @@ def partly_failed(message: str | None) -> tuple[int, int, str | None] | None:
     return (int(match[1]), int(match[2]), match[3]) if match else None
 
 
+def takes_roles(job: Mapping[str, Any]) -> bool:
+    """Whether the references are sent with their roles: not as start and end frame, nor with the switch off.
+
+    `job` comes from get_job or is vars() of a JobRequest.
+    """
+    frames = job["kind"] == "video" and job["options"].get("inputs", FRAMES) == FRAMES
+    return job["send_roles"] and not frames
+
+
+def sent_roles(job: Mapping[str, Any]) -> list[str]:
+    """The role sent with each reference, in order; empty where none was."""
+    return list(job["roles"]) if takes_roles(job) else [""] * len(job["references"])
+
+
+def _prompt_parts(job: Mapping[str, Any]) -> dict[str, Any]:
+    """The typed prompt and what was added to it, for the meta file; nothing when the prompt was sent as typed."""
+    roles = sent_roles(job)
+    added = {"prompt_before": job["prompt_before"], "prompt_after": job["prompt_after"],
+             "reference_roles": roles if any(roles) else None}
+    used = {name: value for name, value in added.items() if value}
+    return {"typed_prompt": job["typed_prompt"], **used} if used else {}
+
+
 def _usd(micros: int | None) -> float | None:
     return None if micros is None else micros / MICROS_PER_USD
 
@@ -92,7 +115,7 @@ class JobRequest:
     family: str
     variant: str
     channel: str
-    prompt: str
+    prompt: str  # the text that is sent
     references: list[str]  # project-relative paths, in order; as frames: start, end
     aspect: str  # empty for a clip that follows its start frame
     tier: str  # for video the resolution
@@ -102,6 +125,11 @@ class JobRequest:
     service: str = "reapi"
     kind: str = "image"
     duration: int | None = None  # seconds of a clip
+    typed_prompt: str | None = None  # None: the prompt has no parts, and none are stored
+    prompt_before: str = ""
+    prompt_after: str = ""
+    roles: list[str] = field(default_factory=list)  # one per reference, also empty ones
+    send_roles: bool = True
 
 
 class JobService:
@@ -149,7 +177,7 @@ class JobService:
 
         The same token with other values raises FormAlreadySent: the browser restored an old form.
         """
-        existing = self._job_id_for_token(client_token)
+        existing = self.job_id_for_token(client_token)
         if existing:
             return self._same_job_or_raise(existing, req)
         adapter = get_adapter(req.family, req.service)
@@ -160,22 +188,26 @@ class JobService:
         placeholders = tuple(PLACEHOLDER_URL.format(i) for i in range(1, len(req.references) + 1))
         payloads = adapter.build_payloads(self._spec(req.kind, req.family, req.variant, req.channel, req.prompt,
                                                      placeholders, target, req.duration, req.options, req.count))
+        parts = (None, None, None, None) if req.typed_prompt is None else (
+            req.typed_prompt, req.prompt_before, req.prompt_after,
+            json.dumps({"send": req.send_roles, "roles": req.roles}, ensure_ascii=False))
         with self.db.connect() as conn:
             conn.execute(
                 """INSERT INTO jobs (id, client_token, project, kind, duration, service, family, variant, model_id, channel, prompt,
+                       typed_prompt, prompt_before, prompt_after, roles_json,
                        references_json, options_json, aspect, tier, target_width, target_height, count,
                        status, estimated_cost, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
                    ON CONFLICT (client_token) DO NOTHING""",
                 (
                     uuid.uuid4().hex, client_token, req.project, req.kind, req.duration, req.service, req.family,
-                    req.variant, payloads[0]["model"], req.channel, req.prompt,
+                    req.variant, payloads[0]["model"], req.channel, req.prompt, *parts,
                     json.dumps(req.references, ensure_ascii=False), json.dumps(req.options),
                     req.aspect, req.tier, target.width, target.height, req.count,
                     req.estimated_cost, self.clock().isoformat(),
                 ),
             )
-        return self._same_job_or_raise(self._job_id_for_token(client_token), req)
+        return self._same_job_or_raise(self.job_id_for_token(client_token), req)
 
     def _same_job_or_raise(self, job_id: str, req: JobRequest) -> str:
         job = self.get_job(job_id)
@@ -197,6 +229,11 @@ class JobService:
         job = dict(row)
         job["references"] = json.loads(job["references_json"])
         job["options"] = json.loads(job["options_json"])
+        if job["typed_prompt"] is None:  # the prompt was sent as typed
+            job.update(typed_prompt=job["prompt"], prompt_before="", prompt_after="")
+        roles = json.loads(job["roles_json"]) if job["roles_json"] else {"send": True, "roles": []}
+        job["roles"] = roles["roles"] or [""] * len(job["references"])
+        job["send_roles"] = roles["send"]
         job["tasks"] = [dict(task) for task in tasks]
         job["results"] = [dict(result) for result in results]
         return job
@@ -479,6 +516,7 @@ class JobService:
                     "variant": job["variant"],
                     "channel": job["channel"],
                     "prompt": job["prompt"],
+                    **_prompt_parts(job),
                     "options": job["options"],
                     "references": job["references"],
                     "aspect": job["aspect"],
@@ -569,7 +607,7 @@ class JobService:
             raise UserError(f"reference is not an image file: {rel}", "error.reference_missing", path=rel)
         return path
 
-    def _job_id_for_token(self, client_token: str) -> str | None:
+    def job_id_for_token(self, client_token: str) -> str | None:
         with self.db.connect() as conn:
             row = conn.execute("SELECT id FROM jobs WHERE client_token = ?", (client_token,)).fetchone()
         return row["id"] if row else None

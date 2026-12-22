@@ -71,7 +71,13 @@
     {% if meta.references %}
     <dt>{{ t('details.references') }}</dt>
     <dd class="details-refs">
-      {% for ref in meta.references %}<img loading="lazy" alt="" title="{{ ref }}" src="/thumbs/{{ project | urlencode }}/{{ ref | urlencode }}">{% endfor %}
+      {% set roles = meta.reference_roles or [] %}
+      {% for ref in meta.references %}{% set role = roles[loop.index0] %}
+      <figure title="{{ ref }}{% if role %}&#10;{{ role }}{% endif %}">
+        <img loading="lazy" alt="" src="/thumbs/{{ project | urlencode }}/{{ ref | urlencode }}">
+        {% if role %}<figcaption>{{ role }}</figcaption>{% endif %}
+      </figure>
+      {% endfor %}
     </dd>
     {% endif %}
     {% endif %}
