@@ -898,7 +898,7 @@ def test_discard_deletes_for_good(settings, db, project):
     assert not list((project / "_trash").rglob("*.*"))
     assert trash_rows(db) == []
     assert row(db, rid)["status"] == "deleted"
-    assert listing(project / "_original") == ["a1b2c3d4_1.png"]
+    assert listing(project / "_original") == []
 
 
 

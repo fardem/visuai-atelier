@@ -148,6 +148,14 @@ class KeyConfig:
         return SecretStr(self.api_key)
 
 
+def validate_key(key: str) -> str:
+    """The trimmed key, or raise if it cannot be sent: a header takes only printable ASCII."""
+    key = key.strip()
+    if not key.isascii() or not key.isprintable():
+        raise UserError("the key has characters that no key has", "settings.service.error.key")
+    return key
+
+
 URL_ERROR_KEY = "settings.service.error.url"
 _NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
@@ -163,7 +171,8 @@ def validate_service_url(url: str) -> str:
     try:
         parts = urlsplit(cleaned)
         _ = parts.port  # raises ValueError for a broken port
-    except ValueError:
+        httpx.URL(cleaned)  # refuses what a client cannot be built with, e.g. an invisible character
+    except (ValueError, httpx.InvalidURL):
         raise _url_error(url) from None
     host = (parts.hostname or "").rstrip(".").lower()
     if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None:

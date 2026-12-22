@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .clock import Clock, utcnow
 from .config import Settings, load_settings
-from .connections import CONNECTORS, Factory, close_quietly
+from .connections import CONNECTORS, Factory, close_quietly, connect_stored
 from .db import Database
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
@@ -76,7 +76,7 @@ def create_app(
     factories = {key: connector.build for key, connector in CONNECTORS.items()} | dict(factories or {})
     given = dict(connections or {})
     injected = [obj for pair in given.values() for obj in pair]  # the caller closes these
-    connected = {key: given[key] if key in given else factories[key](connector.load(db))
+    connected = {key: given[key] if key in given else connect_stored(key, factories[key], connector.load(db))
                  for key, connector in CONNECTORS.items()}
     clients = {key: client for key, (client, _) in connected.items()}
     overview = OverviewCache(clock=clock)

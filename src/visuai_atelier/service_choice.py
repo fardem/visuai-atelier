@@ -11,12 +11,16 @@ DEFAULT_SETTING = "service.default"  # from older databases, no longer written: 
 GROUPS_SETTING = "service.groups"
 
 
+def active_setting(service: str) -> str:
+    return f"{service}.active"
+
+
 def is_active(db: Database, service: str) -> bool:
-    return db.get_setting(f"{service}.active", True) is not False
+    return db.get_setting(active_setting(service), True) is not False
 
 
 def set_active(db: Database, service: str, active: bool) -> None:
-    db.set_setting(f"{service}.active", active)
+    db.set_setting(active_setting(service), active)
 
 
 def _fallback(db: Database) -> str:

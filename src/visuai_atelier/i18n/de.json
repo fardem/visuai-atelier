@@ -257,6 +257,7 @@
   "settings.service.env_leftovers": "In .env stehen noch {names}. Die App liest sie nicht mehr; bitte dort löschen.",
   "settings.service.job_running": "1 Auftrag läuft noch. Er wird mit dem neuen Schlüssel weiter abgefragt; ein Schlüssel eines anderen {service}-Kontos findet ihn nicht mehr.",
   "settings.service.jobs_running": "{n} Aufträge laufen noch. Sie werden mit dem neuen Schlüssel weiter abgefragt; ein Schlüssel eines anderen {service}-Kontos findet sie nicht mehr.",
+  "settings.service.error.key": "Der Schlüssel enthält Zeichen, die in einem Schlüssel nicht vorkommen. Beim Dienst neu kopieren.",
   "settings.service.error.jobs_running": "Der Schlüssel kann nicht entfernt werden, solange Aufträge laufen. Warten, bis sie fertig sind.",
   "settings.choice.title": "Dienst je Modellgruppe",
   "settings.choice.hint": "Ein Klick ordnet eine Modellgruppe einem Dienst zu. Dieser Dienst ist dann auf Generieren vorausgewählt. Hat er das Modell nicht, fehlt der Schlüssel oder ist er abgeschaltet, wird der andere vorausgewählt.",

@@ -6,9 +6,8 @@ SQLite file locking over SMB/NFS is unreliable.
 
 import json
 import logging
-import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -278,18 +277,34 @@ class Database:
                 conn.backup(copy)  # includes what is still in the WAL file, unlike a copy of the file
             finally:
                 copy.close()
-            shutil.copymode(self.path, partial)
             partial.replace(target)
         except BaseException:
             partial.unlink(missing_ok=True)
             raise
         logger.info("database version %s copied to %s", version, target)
 
+    def _restrict_to_owner(self) -> None:
+        """Mode 600 for the database and its copies: they hold the keys of the services in plain text.
+
+        SQLite gives a new -wal and -shm the mode of the database.
+        """
+        if not self.path.exists():
+            self.path.touch(mode=0o600)
+        for path in self.path.parent.glob(f"{self.path.name}*"):
+            try:
+                if path.is_file() and path.stat().st_mode & 0o077:
+                    path.chmod(0o600)
+            except FileNotFoundError:
+                continue  # -wal and -shm go with the last connection
+            except OSError as exc:
+                logger.warning("%s stays readable by others: %s", path, exc)
+
     def migrate(self) -> int:
         """Apply pending migrations and return the resulting schema version.
 
         A database with data is copied to backup_path() first; without the copy nothing is migrated.
         """
+        self._restrict_to_owner()
         with self.connect() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if 0 < version < len(MIGRATIONS):
@@ -309,9 +324,13 @@ class Database:
             self.set_setting(key, value)
 
     def set_setting(self, key: str, value: Any) -> None:
+        self.set_settings({key: value})
+
+    def set_settings(self, values: Mapping[str, Any]) -> None:
+        """Store all of them, or none if one fails."""
         with self.connect() as conn:
-            conn.execute(
+            conn.executemany(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                (key, json.dumps(value)),
+                [(key, json.dumps(value)) for key, value in values.items()],
             )

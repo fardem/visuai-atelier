@@ -257,6 +257,7 @@
   "settings.service.env_leftovers": ".env dosyasında hâlâ tanımlı: {names}. Uygulama bunları artık okumuyor; lütfen oradan silin.",
   "settings.service.job_running": "1 iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam eder; başka bir {service} hesabının anahtarı onu bulamaz.",
   "settings.service.jobs_running": "{n} iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam ederler; başka bir {service} hesabının anahtarı onları bulamaz.",
+  "settings.service.error.key": "Anahtar, bir anahtarda bulunamayacak karakterler içeriyor. Hizmetten yeniden kopyalayın.",
   "settings.service.error.jobs_running": "İşler çalışırken anahtar kaldırılamaz. Bitmelerini bekleyin.",
   "settings.choice.title": "Model grubuna göre servis",
   "settings.choice.hint": "Bir tıklama, model grubunu bir servise atar. Bu servis Oluştur sayfasında ön seçilidir. Serviste model yoksa, anahtar eksikse veya servis kapalıysa diğeri seçilir.",

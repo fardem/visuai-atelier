@@ -172,12 +172,12 @@ def test_migrate_replaces_a_copy_that_was_cut_off(tmp_path):
     assert not partial.exists()
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o640])
-def test_the_copy_has_the_permissions_of_the_database(tmp_path, mode):
+def test_the_database_and_its_copy_are_for_the_owner_only(tmp_path):
     db = old_database(tmp_path / "atelier.db", 7)
-    db.path.chmod(mode)
+    db.path.chmod(0o640)
     db.migrate()
-    assert (tmp_path / "atelier.db.v7").stat().st_mode & 0o777 == mode
+    assert {path.name: path.stat().st_mode & 0o777 for path in tmp_path.iterdir()} == {
+        "atelier.db": 0o600, "atelier.db.v7": 0o600}
 
 
 def test_no_copy_without_a_migration(tmp_path):
