@@ -1,20 +1,20 @@
 // Generate page: job card, library, uploads from the file explorer and a draft per project; handlers sit on the document
 // because htmx replaces #model-row, #output-row and #generate-main. roles.js holds the roles of the references,
-// prompt_card.js the texts around the prompt, the counter and the height, entries.js presets and snippets.
+// prompt_card.js the texts around the prompt, the counter and the height, entries.js presets and snippets, drafts.js
+// the copy of the draft on the server.
 (function () {
   "use strict";
 
   var WIDTH_KEY = "atelier.cardShare"; // percent of the row the job card takes; none: the width of app.css
   var CARD_MIN_PX = 600; // as the default width in app.css; narrower, the model chip cuts the model name
   var LIBRARY_MIN_PX = 420; // two columns of library tiles
-  var DRAFT_PREFIX = { image: "atelier.draft.", video: "atelier.videoDraft." };
-  var SAVE_MS = 300; // the draft is written at most this often
+  var SAVE_MS = 300; // drafts.js hears of a change at most this often
   var HOLD_MS = 250; // a finger holds a reference this long before it can be dragged
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
   var DRAG_EDGE = 28; // pixels: a reference dragged this close to the end of a scrolling row scrolls it
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
-  var LIBRARY_DELAY_MS = 300; // the library filter asks the server this long after the last keystroke
+  var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -25,6 +25,7 @@
   var innerDrag = false;
   var librarySeq = 0;
   var libraryTimer = null;
+  var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
   var chosen = null; // the chosen preset: {id, version, values}
@@ -59,6 +60,12 @@
   function tiles() {
     var current = row();
     return current ? Array.prototype.slice.call(current.querySelectorAll(".ref-tile")) : [];
+  }
+
+  function tilePaths() {
+    return tiles().map(function (tile) {
+      return tile.getAttribute("data-path");
+    });
   }
 
   function picks() {
@@ -255,6 +262,11 @@
     var counter = document.getElementById("reference-count");
     if (counter) {
       counter.textContent = list.length + "/" + max;
+    }
+    var chosenCount = document.getElementById("selected-count");
+    if (chosenCount) {
+      chosenCount.textContent = String(list.length);
+      followReferences();
     }
     var strip = current.closest(".ref-strip");
     strip.classList.toggle("is-empty", list.length === 0);
@@ -736,12 +748,30 @@
     }
   }
 
+  function loadLibrarySoon() {
+    librarySeq += 1; // a slow answer must not replace newer text
+    clearTimeout(libraryTimer);
+    libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
+  }
+
+  // The tab Selected is loaded again for a new reference or order; a deselected image stays until then.
+  function followReferences() {
+    var next = 0;
+    if (checkedValue("library-view") === "selected" && !tilePaths().every(function (path) {
+      next = askedPaths.indexOf(path, next) + 1;
+      return next > 0;
+    })) {
+      loadLibrarySoon();
+    }
+  }
+
   // The server answers with the whole library for one page; a later request makes an earlier answer void.
   function loadLibrary(page) {
     var shelf = library();
     if (!shelf) {
       return Promise.resolve();
     }
+    clearTimeout(libraryTimer);
     librarySeq += 1;
     var seq = librarySeq;
     var search = document.getElementById("library-search");
@@ -752,6 +782,10 @@
       sort: checkedValue("library-sort"),
       size: checkedValue("library-size"),
       page: String(page || 1),
+    });
+    askedPaths = query.get("view") === "selected" ? tilePaths() : [];
+    askedPaths.forEach(function (path) {
+      query.append("ref", path);
     });
     var region = document.getElementById("toasts");
     return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
@@ -774,8 +808,11 @@
         }
       })
       .catch(function (text) {
-        if (seq === librarySeq && text) {
-          toast(String(text), { error: true });
+        if (seq === librarySeq) {
+          askedPaths = []; // the next change of the references tries again
+          if (text) {
+            toast(String(text), { error: true });
+          }
         }
       });
   }
@@ -809,12 +846,9 @@
     }
   });
 
-  // Each keystroke makes a running request void, so a slow answer cannot replace newer text.
   document.addEventListener("input", function (event) {
     if (event.target.id === "library-search") {
-      librarySeq += 1;
-      clearTimeout(libraryTimer);
-      libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
+      loadLibrarySoon();
     }
   });
 
@@ -939,27 +973,6 @@
 
   /* ---- Draft per project ---- */
 
-  function draftKey() {
-    return DRAFT_PREFIX[form().getAttribute("data-kind")] + form().getAttribute("data-project");
-  }
-
-  function readDraft() {
-    try {
-      var draft = JSON.parse(window.localStorage.getItem(draftKey()));
-      return draft && typeof draft === "object" ? draft : null;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function writeDraft(draft) {
-    try {
-      window.localStorage.setItem(draftKey(), JSON.stringify(draft));
-    } catch (error) {
-      // private mode or full storage: the draft is simply not kept
-    }
-  }
-
   // The service comes from the settings or from the chosen preset (fixed_service) each time, so the draft leaves it out.
   var NOT_IN_DRAFT = ["service", "service_for", "service_from"];
   var BY_SERVICE = ["channel", "inputs"]; // hidden fields where the service has only one
@@ -999,9 +1012,7 @@
     });
     return Object.assign({
       prompt: promptField().value,
-      references: tiles().map(function (tile) {
-        return tile.getAttribute("data-path");
-      }),
+      references: tilePaths(),
       fields: pendingFields || fields,
       folder: checkedValue("library-folder"),
       lengthByHand: lengthByHand(),
@@ -1015,7 +1026,7 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     if ((ready || pendingFields) && form()) {
-      writeDraft(currentDraft());
+      window.cardDrafts.changed();
     }
   }
 
@@ -1033,8 +1044,9 @@
   }
 
   // Prompt, references, roles, texts and library folder at once; the chip values come from the server, which
-  // corrects a model that is gone or values outside its limits.
-  function applyDraft(draft) {
+  // corrects a model that is gone or values outside its limits. stored: the server has this draft; nothing is sent
+  // unless the user changes something.
+  function applyDraft(draft, stored) {
     ready = false;
     locked = true; // until the values of the draft are there
     lockRows();
@@ -1052,13 +1064,21 @@
     refresh(false);
     var fields = draft.fields && typeof draft.fields === "object" ? draft.fields : {};
     pendingFields = fields;
+    var shown = currentDraft();
+    if (stored) {
+      window.cardDrafts.settled();
+    }
     drafting = loadRows(withPreset(fields)).then(function (loaded) {
       ready = true;
       locked = false;
       lockRows();
       verifyTiles();
       refresh(!loaded); // rows from the server load their price themselves
-      saveNow();
+      if (stored && window.cardDrafts.same(shown, currentDraft())) {
+        window.cardDrafts.settled();
+      } else {
+        saveNow();
+      }
       notify("draft", false);
     });
     return drafting;
@@ -1277,6 +1297,14 @@
       }
     },
     save: saveNow,
+    // For drafts.js
+    draft: currentDraft,
+    show: applyDraft,
+    // The draft must not be replaced now.
+    busy: function () {
+      return !ready || locked || drag !== null || rowsRequest !== null || !!document.querySelector("dialog[open]") ||
+        form().classList.contains("htmx-request");
+    },
   };
 
   /* ---- Opening the page ---- */
@@ -1307,7 +1335,8 @@
   }
 
   function restore() {
-    var old = readDraft();
+    var found = window.cardDrafts.start();
+    var old = found && found.draft;
     var start = new URLSearchParams(window.location.search).get("start");
     if (start) {
       // the frame saved in the lightbox becomes the start frame; prompt and settings stay
@@ -1324,10 +1353,11 @@
       } } } : {});
       applyAddress();
     } else if (old) {
-      applyDraft(old).then(applyAddress);
+      applyDraft(old, found.stored).then(applyAddress);
     } else {
       ready = true;
       refresh(false);
+      window.cardDrafts.settled();
       applyAddress();
     }
   }
@@ -1359,12 +1389,6 @@
       verifyTiles();
       refresh(true);
     } } });
-  });
-
-  window.addEventListener("pagehide", function () {
-    if (saveTimer) {
-      saveNow();
-    }
   });
 
   /* ---- Sending ---- */

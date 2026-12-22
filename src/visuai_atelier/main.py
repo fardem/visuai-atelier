@@ -17,6 +17,7 @@ from .clock import Clock, utcnow
 from .config import Settings, load_settings
 from .connections import CONNECTORS, Factory, close_quietly, connect_stored
 from .db import Database
+from .drafts import Drafts
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
@@ -26,7 +27,7 @@ from .presets import Presets, Snippets
 from .reapi.settings import import_reapi_from_env
 from .service_check import ServiceCheck
 from .users import UserStore
-from .web import (auth, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
+from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
                   webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
@@ -134,6 +135,7 @@ def create_app(
     app.state.users = users
     app.state.presets = Presets(settings, db, clock)
     app.state.snippets = Snippets(settings, db, clock)
+    app.state.drafts = Drafts(db)
     app.state.login_throttle = LoginThrottle(clock)
     app.state.pending_logins = PendingLogins(clock)
     # wrong second-factor codes per user: only someone with the password gets that far
@@ -175,5 +177,6 @@ def create_app(
     app.include_router(trash.router)
     app.include_router(generate.router)
     app.include_router(presets.router)
+    app.include_router(drafts.router)
     app.include_router(inbox.router)
     return app

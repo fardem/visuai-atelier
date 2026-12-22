@@ -1,6 +1,5 @@
 """The app on a local port with fake services, opened in Chromium by Playwright."""
 
-import json
 import os
 import shutil
 import threading
@@ -25,8 +24,9 @@ from ..test_jobs import CDN, FakeClient
 WAIT_MS = 5000
 # htmx logs these two when hx-sync ends a price request for a newer one.
 ABORTED = ("htmx:afterRequest", "htmx:sendAbort")
-# Written while the page is left, because the page keeps its own draft then.
-KEEP_DRAFT = """([key, draft]) => addEventListener("pagehide", () => localStorage.setItem(key, draft))"""
+# localStorage without the drafts that the server has not confirmed; what a page has stored on its size stays.
+FORGET_DRAFTS = """Object.keys(localStorage).filter(key => /draft\\./i.test(key))
+  .forEach(key => localStorage.removeItem(key))"""
 
 if find_spec("playwright") is None:
     collect_ignore_glob = ["test_*.py"]
@@ -142,9 +142,14 @@ def page(studio, visitor):
 def open_with_draft(page, draft: dict) -> None:
     """The page Generate with this draft and the price that belongs to it."""
     kind = draft["fields"]["kind"]
+    path = f"/projects/Film/drafts/{kind}"
+    page.goto("/projects")
+    page.evaluate(FORGET_DRAFTS)
+    for _ in range(3):  # the last save of a page left before can arrive in between
+        version = (page.request.get(path).json() or {"version": 0})["version"]
+        save = {"page": "test", "pages": {"test": version + 1}, "base": version, "draft": draft}
+        if page.request.post(path, data=save).ok:
+            break
     page.goto(f"/projects/Film/generate?mode={kind}")
-    key = "atelier.videoDraft.Film" if kind == "video" else "atelier.draft.Film"
-    page.evaluate(KEEP_DRAFT, [key, json.dumps(draft)])
-    page.reload()
     page.wait_for_function("window.atelierCard && !atelierCard.loading")
     page.locator("#price > span:not(.muted)").wait_for()

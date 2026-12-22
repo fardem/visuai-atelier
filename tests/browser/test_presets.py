@@ -393,6 +393,11 @@ def pick_service(page: Page, name: str) -> None:
     page.keyboard.press("Escape")
 
 
+# The chip and the tag change before the rows from the server are there.
+OFFICIAL_AGAIN = """() => { const fields = atelierCard.fields();
+  return fields.channel === "official" && fields.thinking_level === "minimal"; }"""
+
+
 def test_channel_and_settings_come_back_with_the_service(page):
     add_preset(page, "Official", values={"model": "nano-banana-3", "channel": "official", "aspect": "16:9",
                                          "tier": "Full HD", "count": "1", "thinking_level": "minimal"})
@@ -403,15 +408,13 @@ def test_channel_and_settings_come_back_with_the_service(page):
     pick_service(page, "kie.ai")
     assert "channel" not in page.evaluate("atelierCard.fields()")
     pick_service(page, "reAPI")
-    after = page.evaluate("atelierCard.fields()")
-    assert (after["channel"], after["thinking_level"]) == ("official", "minimal")
+    page.wait_for_function(OFFICIAL_AGAIN)
     expect(tag(page, "Official")).not_to_have_class(re.compile("is-changed"))
     pick_service(page, "kie.ai")
     page.reload()
     expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("reAPI")
     expect(tag(page, "Official")).to_have_class(re.compile("is-on"))
-    after = page.evaluate("atelierCard.fields()")
-    assert (after["channel"], after["thinking_level"]) == ("official", "minimal")
+    page.wait_for_function(OFFICIAL_AGAIN)
 
 
 def test_a_preset_waits_for_the_draft(page):

@@ -13,28 +13,29 @@
 <aside class="library card" aria-label="{{ t('library.title') }}" data-url="/projects/{{ project | urlencode }}/library" data-page="{{ library_page.number }}">
   <div class="library-head">
     <div class="seg">
-      <label><input type="radio" name="library-view" value="refs"{% if library_view == 'refs' %} checked{% endif %}>{{ t('library.references') }} <span class="mono">{{ library_counts.refs }}</span></label>
-      <label><input type="radio" name="library-view" value="recent"{% if library_view == 'recent' %} checked{% endif %}>{{ t('library.recent') }} <span class="mono">{{ library_counts.recent }}</span></label>
+      <label><input type="radio" name="library-view" value="refs" autocomplete="off"{% if library_view == 'refs' %} checked{% endif %}>{{ t('library.references') }} <span class="mono">{{ library_counts.refs }}</span></label>
+      <label><input type="radio" name="library-view" value="recent" autocomplete="off"{% if library_view == 'recent' %} checked{% endif %}>{{ t('library.recent') }} <span class="mono">{{ library_counts.recent }}</span></label>
+      <label><input type="radio" name="library-view" value="selected" autocomplete="off"{% if library_view == 'selected' %} checked{% endif %}>{{ t('library.selected') }} <span class="mono" id="selected-count">{{ library_counts.selected }}</span></label>
     </div>
     <label class="library-search">{{ icon_search() }}<input type="search" id="library-search" name="q" value="{{ library_query }}" placeholder="{{ t('library.search') }}" aria-label="{{ t('library.search') }}" autocomplete="off"></label>
-    <div class="chip folder-chip" data-chip="library-folder">
+    <div class="chip folder-chip" data-chip="library-folder"{% if library_view == 'selected' %} hidden{% endif %}>
       <button type="button" class="chip-button" aria-expanded="false" aria-controls="folder-panel">
         <span class="chip-label">{{ t('library.folder') }}</span>
         <span class="chip-value">{{ library_folder or t('library.all') }}</span>
       </button>
       <div class="chip-panel is-end" id="folder-panel" hidden>
-        <label><input type="radio" name="library-folder" value="" data-label="{{ t('library.all') }}"{% if not library_folder %} checked{% endif %}>{{ t('library.all') }}</label>
-        {% for folder, count in library_folders %}<label><input type="radio" name="library-folder" value="{{ folder }}" data-label="{{ folder }}"{% if folder == library_folder %} checked{% endif %}>{{ folder }}<small>{{ count }}</small></label>
+        <label><input type="radio" name="library-folder" value="" autocomplete="off" data-label="{{ t('library.all') }}"{% if not library_folder %} checked{% endif %}>{{ t('library.all') }}</label>
+        {% for folder, count in library_folders %}<label><input type="radio" name="library-folder" value="{{ folder }}" autocomplete="off" data-label="{{ folder }}"{% if folder == library_folder %} checked{% endif %}>{{ folder }}<small>{{ count }}</small></label>
         {% endfor %}
       </div>
     </div>
-    <div class="chip sort-chip" data-chip="library-sort"{% if library_view == 'recent' %} hidden{% endif %}>
+    <div class="chip sort-chip" data-chip="library-sort"{% if library_view != 'refs' %} hidden{% endif %}>
       <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-sort-panel">
         <span class="chip-label">{{ t('gallery.sort') }}</span>
         <span class="chip-value">{{ t(sort_key) }}</span>
       </button>
       <div class="chip-panel is-end" id="library-sort-panel" hidden>
-        {% for s in sorts %}{% set key = 'gallery.sort_' ~ s %}<label><input type="radio" name="library-sort" value="{{ s }}" data-label="{{ t(key) }}"{% if s == library_sort %} checked{% endif %}>{{ t(key) }}</label>
+        {% for s in sorts %}{% set key = 'gallery.sort_' ~ s %}<label><input type="radio" name="library-sort" value="{{ s }}" autocomplete="off" data-label="{{ t(key) }}"{% if s == library_sort %} checked{% endif %}>{{ t(key) }}</label>
         {% endfor %}
       </div>
     </div>
@@ -44,12 +45,13 @@
     </form>
   </div>
   <p class="library-full" hidden>{% if max_references is defined %}{% if max_references == 1 %}{{ t('generate.reference_limit_one') }}{% elif max_references %}{{ t('generate.reference_limit', max=max_references) }}{% else %}{{ t('generate.no_references') }}{% endif %}{% endif %}</p>
-  {% if not library_counts[library_view] %}<p class="library-empty">{{ t('library.empty') }}</p>
+  {% if not library_counts[library_view] %}<p class="library-empty">{{ t('library.none_selected' if library_view == 'selected' else 'library.empty') }}</p>
   {% elif not library_images %}<p class="library-none">{{ t('library.no_match') }}</p>
   {% else %}
   <div class="library-grid">
     {% for image in library_images %}{{ library_tile(image, library_view) }}{% endfor %}
   </div>
+  {% if library_view != 'selected' %}
   {% set size_chip %}
   <div class="chip size-chip" data-chip="library-size">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="library-size-panel">
@@ -57,12 +59,13 @@
       <span class="chip-value">{{ library_page.size }}</span>
     </button>
     <div class="chip-panel is-up" id="library-size-panel" hidden>
-      {% for n in page_sizes %}<label><input type="radio" name="library-size" value="{{ n }}" data-label="{{ n }}"{% if n == library_page.size %} checked{% endif %}>{{ n }}</label>
+      {% for n in page_sizes %}<label><input type="radio" name="library-size" value="{{ n }}" autocomplete="off" data-label="{{ n }}"{% if n == library_page.size %} checked{% endif %}>{{ n }}</label>
       {% endfor %}
     </div>
   </div>
   {% endset %}
   {{ pager(library_page, beside=size_chip) }}
+  {% endif %}
   {% endif %}
   <p class="drop-note">{{ t('generate.drop', folder=references_folder) }}</p>
 </aside>

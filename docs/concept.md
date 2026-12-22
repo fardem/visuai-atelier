@@ -29,6 +29,7 @@ Entscheidungen (22.12.2026):
 - Jeder Auftrag zeigt überall seinen Dienst und seine Bearbeitungszeit: vom Absenden, bis das Ergebnis auf dem Server liegt oder der Auftrag scheitert.
 - Presets und Bausteine stehen als Tags über der Bibliothek. Ein Preset ändert nie Prompt, Referenzen oder Rollen.
 - Der getippte Prompt wird nie umgeschrieben. Rollen und Texte des Presets kommen beim Senden dazu.
+- Der Entwurf auf „Generieren“ liegt je Benutzer, Projekt und Art auf dem Server, damit ein am PC begonnener Prompt am Handy weitergeht. Ist er an zwei Stellen geändert, wählt der Nutzer den Stand.
 
 ## 1. Ziel
 
@@ -88,6 +89,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
 - Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
 - Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
+- Der Reiter „Gewählt“ der Bibliothek zeigt die Referenzen der Karte in ihrer Reihenfolge, aus jedem Ordner und aus dem Eingang. `generate.js` schickt ihre Pfade mit; dafür wird kein Ordner zusätzlich gelesen.
 - Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen.
 
 ## 5. Ablauf in der Oberfläche
