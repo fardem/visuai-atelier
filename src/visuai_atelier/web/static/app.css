@@ -3414,10 +3414,33 @@ body.ref-dragging * {
   z-index: 4; /* over #generate-main */
 }
 
+/* set by tag_rows.js while both groups fit side by side */
+.shelf.is-one-row {
+  display: flex;
+  flex-wrap: wrap; /* for the one frame until tag_rows.js follows the line beside the card */
+}
+
+.shelf.is-measured {
+  width: max-content;
+}
+
 .shelf-name {
   font: 600 12.5px/30px var(--font-sans);
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.shelf-divider {
+  display: none;
+}
+
+.is-one-row > .shelf-divider {
+  display: block;
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
 }
 
 .shelf:not([hidden]) ~ .library {
@@ -3492,6 +3515,11 @@ body.ref-dragging * {
   flex: 1 1 0;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.is-one-row .tags {
+  flex: none;
+  flex-wrap: nowrap;
 }
 
 .pop {
@@ -3643,8 +3671,10 @@ button.tag.is-icon > span {
   font-size: 12.5px;
 }
 
-.is-cloud .tags button.tag.has-menu {
-  padding: 0 1.1rem 0 0.3rem;
+/* the text moves instead of the paddings, whose sum would round to another width */
+.is-cloud .tags button.tag.has-menu > span:first-child {
+  position: relative;
+  left: -0.4rem;
 }
 
 .is-cloud .tags button.tag.has-menu::after {
