@@ -100,7 +100,7 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
    - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
 4. Prompt schreiben, Bausteine per Klick einfügen. Die App setzt die Rollen davor, je Bild eine Zeile „Image 1: …“ in der Schreibweise des Modells. Ein Klick auf den Zähler zeigt den ganzen gesendeten Text. Rollen werden am Bild bearbeitet und sind abschaltbar.
 5. Der Preis wird angezeigt, dann „Generieren“.
-6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau.
+6. Der Status läuft mit. Das Ergebnis erscheint im Eingang mit Vorschau. Das Ende meldet die App; ist sie nicht im Vordergrund, der Browser.
 7. Pro Ergebnis gibt es drei Möglichkeiten:
    - **Speichern:** benennen (Vorschlag nach Namensschema), Zielordner wählen, speichern.
    - **Verwerfen.**

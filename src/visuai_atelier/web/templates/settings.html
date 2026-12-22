@@ -97,6 +97,15 @@
   {% endif %}
 </section>
 
+<section class="card wide" id="notify">
+  <h3>{{ t('settings.notify.title') }}</h3>
+  <p class="muted">{{ t('settings.notify.hint') }}</p>
+  <div class="field-row">
+    <span class="key-value" role="status"{% for state in ('off', 'on', 'blocked', 'insecure', 'unsupported') %}{% set key = 'settings.notify.' ~ state %} data-{{ state }}="{{ t(key) }}"{% endfor %}></span>
+    <button type="button" class="btn" data-off="{{ t('settings.notify.enable') }}" data-on="{{ t('settings.notify.disable') }}" data-test-title="{{ t('settings.notify.test_title') }}" data-test-text="{{ t('settings.notify.test_text') }}" hidden></button>
+  </div>
+</section>
+
 <h2 class="settings-group">{{ t('settings.group.folders') }}</h2>
 <section class="card" id="folder-template">
   <h3>{{ t('settings.template.title') }}</h3>
