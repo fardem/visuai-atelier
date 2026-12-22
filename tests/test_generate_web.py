@@ -1569,7 +1569,7 @@ def test_the_page_opens_with_the_references_and_counts_the_selected(web):
     job_id = generate(web, references=["References/sheet.png"])
     page = web.client.get("/projects/Film/generate", params={"from": job_id}).text
     assert checked(page, "library-view") == "refs"
-    assert re.search(r'value="selected">Selected\s*<span class="mono" id="selected-count">1</span>', page)
+    assert re.search(r'value="selected"[^>]*>Selected\s*<span class="mono" id="selected-count">1</span>', page)
 
 
 def test_library_ignores_nonsense_parameters(web):

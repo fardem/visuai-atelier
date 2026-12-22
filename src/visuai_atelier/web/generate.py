@@ -318,6 +318,7 @@ def generate_page(
     images = len(form.references)
     fields = model_fields_context(request.app, dict(form.values), images, service)
     request.app.state.db.keep_setting("ui.generate_mode", fields["kind"])
+    draft = request.app.state.drafts.get(request.state.user.id, name, fields["kind"])
     response = render(
         request,
         "generate.html",
@@ -339,6 +340,7 @@ def generate_page(
         missing_roles=missing_roles,
         end_frame=end_frame,
         entry_data=page_entries(request, name, fields["kind"]),
+        draft_data={"user": request.state.user.id, "stored": draft and draft.as_json()},
     )
     response.headers["Cache-Control"] = "no-store"  # Back would show the presets and roles of the first visit
     return response

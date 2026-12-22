@@ -238,6 +238,19 @@ MIGRATIONS: list[str] = [
     ALTER TABLE jobs ADD COLUMN prompt_after TEXT;
     ALTER TABLE jobs ADD COLUMN roles_json TEXT;
     """,
+    # 10: drafts of the Generate page, see drafts.Draft
+    """
+    CREATE TABLE drafts (
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        project TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        draft_json TEXT NOT NULL,
+        page TEXT NOT NULL,
+        pages_json TEXT NOT NULL,
+        PRIMARY KEY (user_id, project, kind)
+    );
+    """,
 ]
 
 

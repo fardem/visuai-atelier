@@ -35,7 +35,8 @@ def tile(page: Page, path: str):
 def expect_tiles(page: Page, *paths: str) -> None:
     expect(page.locator(".library .tile")).to_have_count(len(paths))
     page.wait_for_function("""paths => JSON.stringify(paths) ===
-      JSON.stringify([...document.querySelectorAll(".library .tile")].map(tile => tile.dataset.path))""", arg=list(paths))
+      JSON.stringify([...document.querySelectorAll(".library .tile")].map(tile => tile.dataset.path))""",
+                           arg=list(paths))
 
 
 def expect_counts(page: Page, *numbers: int) -> None:

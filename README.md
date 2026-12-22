@@ -45,7 +45,7 @@ The screenshot at the top shows this page.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
-Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are kept per project in this browser, the width of the card for all projects.
+Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are saved on the server within 3 seconds, per user, project and kind of job, so another device goes on with them; without a connection they stay in the browser until the server has them. If a prompt was changed in two places, a line above the card offers both versions. The width of the card is kept in the browser.
 
 Each image leaves three files in the project:
 
@@ -257,7 +257,7 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
     _meta/                   one JSON file per generated image or clip
     _trash/                  deleted images, one folder per day
 <DATA_DIR>/                  local disk
-  atelier.db                 SQLite: users, sessions, jobs, presets, settings, trash, access log
+  atelier.db                 SQLite: users, sessions, jobs, presets, drafts, settings, trash, access log
   atelier.db.v<number>       copy from before a database change, see Updating
   thumbs/                    thumbnail cache
 ```

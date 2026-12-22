@@ -143,7 +143,6 @@ def test_a_sent_role_is_remembered_until_it_is_emptied_and_sent(page, studio):
     role(page, "a").fill("red boat")
     page.locator("#prompt").fill("Night.")
     send(page)
-    page.evaluate("localStorage.clear(); window.onpagehide = null")
     tile(page, "a").hover()
     tile(page, "a").locator(".ref-remove").click()
     pick(page, "a")
@@ -163,8 +162,9 @@ def test_a_sent_role_is_remembered_until_it_is_emptied_and_sent(page, studio):
     tile(page, "a").locator(".ref-remove").click()
     pick(page, "a")
     expect(role(page, "a")).to_have_value("")
-    page.evaluate("addEventListener('pagehide', () => localStorage.clear())")
+    page.locator("[data-action=clear-draft]").click()  # the draft holds the roles typed for images out of the row
     page.reload()
+    expect(page.locator(".ref-tile")).to_have_count(0)
     pick(page, "a")
     expect(role(page, "a")).to_have_value("")
 
@@ -352,6 +352,7 @@ def test_what_is_typed_while_a_job_is_refused_stays(page, studio, problems):
     page.wait_for_timeout(600)  # the draft is written
     page.reload()
     expect(page.locator("#prompt")).to_have_value("Night. One more line.")
+    page.wait_for_load_state("networkidle")
     problems.clear()  # the browser logs the 400 and the missing image
 
 
@@ -363,8 +364,8 @@ def test_text_typed_while_the_draft_loads_is_saved(page):
     page.reload()
     page.locator("#prompt").press_sequentially(" One more line.")
     page.wait_for_timeout(600)
-    draft = page.evaluate("JSON.parse(localStorage.getItem('atelier.draft.Film'))")
-    assert draft["prompt"].endswith("One more line.")
+    page.reload()
+    expect(page.locator("#prompt")).to_have_value("Night. One more line.")
 
 
 def test_a_refusal_frees_generate_while_a_chip_loads(page, studio, problems):

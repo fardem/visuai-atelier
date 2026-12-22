@@ -1979,6 +1979,26 @@ label.check {
   font-size: 13px;
 }
 
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 13.5px;
+}
+
+.draft-note > span {
+  margin-right: 0.4rem;
+}
+
+.draft-note .btn {
+  min-height: 30px;
+  padding: 0 0.75rem;
+  font-size: 13px;
+}
+
 .generate-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
