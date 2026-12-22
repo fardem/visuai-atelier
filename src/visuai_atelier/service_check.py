@@ -176,16 +176,18 @@ class ServiceCheck:
         for service in self.due():
             if self._stopping.is_set():
                 return
-            if self.accounts.get(service) is not None:  # the key may have been removed since
-                self.run(service)
+            self.run(service)
             self._waiting.discard(service)
 
     def run(self, service: str) -> None:
         """Ask the service and store the result; a failed try leaves the last result as it is."""
+        account = self.accounts.get(service)
+        if account is None:
+            return  # its key was removed while another service was asked
         api_key = CONNECTORS[service].load(self.db).api_key
         findings, values, error, unexpected = [], {}, None, None
         try:
-            findings, values = FINDINGS[service](self.db, self.accounts[service], self._stopping.is_set)
+            findings, values = FINDINGS[service](self.db, account, self._stopping.is_set)
         except AccountError as exc:
             error = without_key(str(exc), api_key)
         except Exception as exc:
