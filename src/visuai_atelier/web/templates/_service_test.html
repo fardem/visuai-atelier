@@ -1,8 +1,9 @@
 {%- if test -%}
+{%- set saved = t('settings.service.saved') ~ '. ' if test.saved else '' -%}
 {%- if test.state == 'ok' -%}
-<p class="notice is-ok">{{ t('settings.service.test_ok', usd=test.balance | usd(2)) }}</p>
+<p class="notice is-ok">{{ saved }}{{ t('settings.service.test_ok', usd=test.balance | usd(2)) }}</p>
 {%- elif test.state == 'failed' -%}
-<p class="error">{{ t('settings.service.test_failed', error=test.error) }}</p>
+<p class="error">{{ saved }}{{ t('settings.service.test_failed', error=test.error) }}</p>
 {%- elif test.state == 'bad_url' -%}
 {%- set label_key = 'settings.service.' ~ test.field -%}
 <p class="error">{{ t(label_key) }}: {{ t(test.key) }}</p>

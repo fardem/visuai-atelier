@@ -1,0 +1,7 @@
+{% set oob = true %}
+{% set on_settings = true %}
+{% include "_service_notices.html" %}
+{% include "_service_check.html" %}
+{% include "_settings_link.html" %}
+{% include "_check_dot.html" %}
+{% if balance %}{% include "_balance_loading.html" %}{% endif %}

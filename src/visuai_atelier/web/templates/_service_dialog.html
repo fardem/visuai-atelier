@@ -1,0 +1,45 @@
+{% from "_icons.html" import icon_close %}
+{% set id = 'setup-' ~ card.key %}
+{% set focus = card.errors | first | default('api_key') %}
+{% macro invalid(field) %}{% if field in card.errors %} aria-invalid="true" aria-describedby="{{ card.key }}-{{ field }}-error"{% endif %}{% if field == focus %} autofocus{% endif %}{% endmacro %}
+{% macro error(field) %}{% if field in card.errors %}<p class="error form-wide field-error" id="{{ card.key }}-{{ field }}-error" role="alert">{{ t(card.errors[field]) }}</p>{% endif %}{% endmacro %}
+<dialog id="{{ id }}" class="form-dialog service-dialog" aria-labelledby="{{ id }}-title"{% if card.open %} open{% endif %}>
+  <div class="dialog-head">
+    <h2 id="{{ id }}-title">{{ t('settings.service.setup_title', service=card.label) }}</h2>
+    <button type="button" class="icon-btn" data-close title="{{ t('dialog.close') }}" aria-label="{{ t('dialog.close') }}">{{ icon_close() }}</button>
+  </div>
+  <form id="remove-key-{{ card.key }}" method="post" action="/settings/services/{{ card.key }}" data-confirm="{{ t('settings.service.remove_confirm', service=card.label) }}" data-confirm-yes="{{ t('settings.service.remove') }}">
+    <input type="hidden" name="remove_key" value="1">
+  </form>
+  <form method="post" action="/settings/services/{{ card.key }}">
+    <div class="form-grid">
+      {% if card.config.has_key %}
+      <span class="form-label">{{ t('settings.service.key') }}</span>
+      <div class="field-row">
+        <span class="key-value mono">{{ card.config.masked_key }}</span>
+        <button type="submit" form="remove-key-{{ card.key }}" class="btn btn-danger"{% if focus == 'remove_key' %} aria-describedby="{{ card.key }}-remove_key-error" autofocus{% endif %}>{{ t('settings.service.remove') }}</button>
+      </div>
+      {{ error('remove_key') }}
+      {% endif %}
+      {% if card.active_jobs == 1 %}<p class="notice form-span">{{ t('settings.service.job_running', service=card.label) }}</p>
+      {% elif card.active_jobs %}<p class="notice form-span">{{ t('settings.service.jobs_running', n=card.active_jobs, service=card.label) }}</p>{% endif %}
+      <label class="form-label" for="{{ card.key }}-api_key">{{ t('settings.service.new_key') if card.config.has_key else t('settings.service.key') }}</label>
+      <input type="password" name="api_key" autocomplete="new-password" id="{{ card.key }}-api_key" spellcheck="false" autocapitalize="none"{% if card.config.has_key %} placeholder="{{ t('settings.service.new_key_hint') }}"{% endif %}{{ invalid('api_key') }}>
+      {{ error('api_key') }}
+      {% for field, value in card.form.items() %}{% set field_id = card.key ~ '-' ~ field %}{% set label_key = 'settings.service.' ~ field %}
+      <label class="form-label" for="{{ field_id }}">{{ t(label_key) }}</label>
+      <div class="field-row">
+        <input type="url" name="{{ field }}" id="{{ field_id }}" value="{{ value }}" required spellcheck="false" autocapitalize="none"{{ invalid(field) }}>
+        <button type="button" class="btn" data-default-for="{{ field_id }}" data-default="{{ card.defaults[field] }}">{{ t('settings.service.default') }}</button>
+      </div>
+      {{ error(field) }}
+      {% endfor %}
+      <div class="form-actions form-wide">
+        <button type="submit" class="btn btn-primary">{{ t('settings.service.save') }}</button>
+        <button type="button" class="btn" hx-post="/settings/services/{{ card.key }}/test" hx-include="closest form" hx-target="#test-{{ card.key }}" hx-disabled-elt="this">{{ t('settings.service.test') }}</button>
+      </div>
+      <div id="test-{{ card.key }}" class="form-wide" aria-live="polite">{% with test = card.test %}{% include "_service_test.html" %}{% endwith %}</div>
+    </div>
+  </form>
+  {% include "_service_check.html" %}
+</dialog>

@@ -1,0 +1,3 @@
+{% from "_icons.html" import icon_settings %}
+{% set title = t('nav.settings') ~ (' – ' ~ t('settings.check.unread') if check_unread else '') %}
+<a class="icon-btn" id="settings-link" href="/settings" title="{{ title }}" aria-label="{{ title }}"{% if on_settings %} aria-current="page"{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>{{ icon_settings() }}{% with oob = false %}{% include "_check_dot.html" %}{% endwith %}</a>

@@ -1,4 +1,4 @@
-"""Settings page: reAPI key and addresses, connection test, account messages, server card."""
+"""Settings page: key, addresses and switch of a service, connection test, account messages, server card."""
 
 import re
 import sqlite3
@@ -84,6 +84,27 @@ def stored(client) -> ReapiConfig:
     return load_reapi_config(client.app.state.db)
 
 
+def service_block(page: str, service: str) -> str:
+    """What the card Services shows of a service."""
+    block = page[page.index(f'id="service-{service}"'):page.index('id="choice-hint"')]
+    return block.split('<div class="service-block"')[0]
+
+
+def setup_dialog(page: str, service: str) -> str:
+    dialog = page[page.index(f'<dialog id="setup-{service}"'):]
+    return dialog[:dialog.index("</dialog>")]
+
+
+def open_dialogs(page: str) -> list[str]:
+    return re.findall(r'<dialog id="setup-(\w+)"[^>]* open>', page)
+
+
+def tick(page: str, service: str) -> str:
+    """The attributes of the tick "Active" that decide how it looks."""
+    box = re.search(r'<input type="checkbox" name="active"[^>]*>', service_block(page, service)).group(0)
+    return " ".join(re.findall(r" (checked|disabled)\b", box))
+
+
 def running_jobs(client, count: int) -> None:
     create_project(client.app.state.settings, "Film")
     jobs = client.app.state.jobs
@@ -108,16 +129,19 @@ def test_new_key_applies_without_restart(tmp_path, clock, factory):
         new_client, new_mcp = factory.built[-1]
         assert client.app.state.jobs.clients["reapi"] is new_client and client.app.state.accounts["reapi"] is new_mcp
         assert stored(client).api_key == "sk-new-key-5678"
-        assert "Saved" in response.text
-        assert "Connected: balance $4.32" in response.text
-        assert "••••5678" in response.text and "sk-new-key" not in response.text
+        dialog = setup_dialog(response.text, "reapi")
+        assert open_dialogs(response.text) == ["reapi"]
+        assert "Saved" in dialog and "Connected: balance $4.32" in dialog and "••••5678" in dialog
+        assert "sk-new-key" not in response.text
 
 
 def test_failed_check_after_saving_keeps_the_new_key(web, factory):
     factory.error = McpError("MCP HTTP 401")
     response = web.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM})
     assert response.status_code == 200
-    assert "Saved" in response.text and "No connection: MCP HTTP 401" in response.text
+    dialog = setup_dialog(response.text, "reapi")
+    assert open_dialogs(response.text) == ["reapi"]
+    assert "Saved" in dialog and "No connection: MCP HTTP 401" in dialog and "sk-new-key" not in response.text
     assert stored(web).api_key == "sk-new-key-5678"
     assert web.app.state.jobs.clients["reapi"] is factory.built[-1][0]
 
@@ -128,42 +152,79 @@ def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
         client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
         assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
-        assert client.app.state.db.get_setting("reapi.active") is False  # not ticked in the form
+
+
+@pytest.mark.parametrize("before", [None, True, False])
+def test_the_first_key_switches_the_service_on(tmp_path, clock, factory, before):
+    with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
+        if before is not None:
+            client.app.state.db.set_setting("reapi.active", before)
+        response = client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM})
+        assert client.app.state.db.get_setting("reapi.active") is True and tick(response.text, "reapi") == "checked"
+
+
+@pytest.mark.parametrize("data", [{"api_key": "sk-new-key-5678", **FORM}, FORM, {"remove_key": "1"}],
+                         ids=["new key", "same values", "key removed"])
+@pytest.mark.parametrize("active", [None, True, False])
+def test_saving_leaves_the_switch(web, data, active):
+    db = web.app.state.db
+    if active is not None:
+        db.set_setting("reapi.active", active)
+    assert web.post("/settings/services/reapi", data=data | {"active": "1"}).status_code == 200
+    assert db.get_setting("reapi.active") is active
 
 
 def test_empty_key_field_keeps_the_key(web, factory):
-    response = web.post("/settings/services/reapi", data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
-    assert response.status_code == 200
+    response = web.post("/settings/services/reapi", follow_redirects=False,
+                        data={"api_key": "", **FORM, "mcp_url": "https://proxy.example.com/mcp"})
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?reapi=saved#service-reapi")
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, "https://proxy.example.com/mcp")
     assert factory.configs[-1] == stored(web)
     assert factory.built[-1][1].balance_calls == 0  # no new key, no automatic test
-    assert "Connected" not in response.text
+    page = web.get(response.headers["location"]).text
+    assert "Saved" in service_block(page, "reapi") and "Saved" not in service_block(page, "kie")
+    assert open_dialogs(page) == []
+
+
+def test_a_form_without_changes_counts_as_saved(web):
+    page = web.post("/settings/services/reapi", data={"api_key": "", **FORM}).text
+    assert "Saved" in service_block(page, "reapi") and open_dialogs(page) == []
+    assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+
+
+def test_unknown_values_in_the_address_show_nothing(web):
+    plain = web.get("/settings").text
+    assert web.get("/settings?reapi=<b>&kie=settings.service.error.key&other=saved").text == plain
 
 
 def test_remove_key_refused_while_a_job_runs(web):
     running_jobs(web, 1)
     before = web.app.state.jobs.clients["reapi"]
     response = web.post("/settings/services/reapi", data={"remove_key": "1"})
-    assert response.status_code == 409
-    assert "The key cannot be removed while jobs are running." in response.text
+    assert response.status_code == 409 and open_dialogs(response.text) == ["reapi"]
+    assert "The key cannot be removed while jobs are running." in setup_dialog(response.text, "reapi")
     assert stored(web).api_key == STORED_KEY
     assert web.app.state.jobs.clients["reapi"] is before
 
 
 def test_remove_key(web):
     create_project(web.app.state.settings, "Film")
-    response = web.post("/settings/services/reapi", data={"remove_key": "1"})
-    assert response.status_code == 200
+    response = web.post("/settings/services/reapi", data={"remove_key": "1"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?reapi=key_removed#service-reapi")
     assert stored(web) == ReapiConfig("", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     assert web.app.state.jobs.clients["reapi"] is None and web.app.state.accounts["reapi"] is None
-    assert "No key" in response.text
+    page = web.get(response.headers["location"]).text
+    block = service_block(page, "reapi")
+    assert "Key removed" in block and "No key" in block and tick(page, "reapi") == "disabled"
+    assert open_dialogs(page) == []
     assert "Generating is not configured" in web.get("/projects/Film/generate").text
 
 
 def test_remove_form_asks_first(web):
     page = web.get("/settings").text
-    assert 'name="remove_key" value="1"' in page
-    assert 'data-confirm="Remove the reAPI key?' in page
+    assert 'name="remove_key" value="1"' in setup_dialog(page, "reapi")
+    assert 'data-confirm="Remove the reAPI key?' in setup_dialog(page, "reapi")
+    assert "Remove key</button>" not in setup_dialog(page, "kie")  # no key stored
 
 
 def test_bad_address_is_not_saved(web, factory):
@@ -173,14 +234,20 @@ def test_bad_address_is_not_saved(web, factory):
     assert response.status_code == 400
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     assert len(factory.configs) == built
-    assert "The address must start with https://" in response.text
-    assert 'value="http://api.reapi.ai/v1"' in response.text
+    dialog = setup_dialog(response.text, "reapi")
+    assert open_dialogs(response.text) == ["reapi"]
+    assert "The address must start with https://" in dialog
+    assert re.search(r'name="base_url" [^>]*value="http://api.reapi.ai/v1"[^>]* aria-invalid="true"[^>]* autofocus', dialog)
     assert "sk-other" not in response.text
 
 
-@pytest.mark.parametrize("setting", ["reapi.api_key", "reapi.base_url", "reapi.mcp_url", "reapi.active"])
-def test_a_failure_while_saving_changes_nothing(web, setting):
+@pytest.mark.parametrize("setting, before", [
+    ("reapi.api_key", STORED_KEY), ("reapi.base_url", STORED_KEY), ("reapi.mcp_url", STORED_KEY),
+    ("reapi.api_key", ""), ("reapi.active", ""),  # only the first key writes the switch
+])
+def test_a_failure_while_saving_changes_nothing(web, setting, before):
     db, running = web.app.state.db, web.app.state.jobs.clients["reapi"]
+    db.set_setting("reapi.api_key", before)
     with db.connect() as conn:
         for event in ("INSERT", "UPDATE"):
             conn.execute(f"CREATE TRIGGER fail_{event} BEFORE {event} ON settings WHEN NEW.key = '{setting}' "
@@ -189,13 +256,13 @@ def test_a_failure_while_saving_changes_nothing(web, setting):
             "mcp_url": "https://proxy.example.com/mcp"}
     with pytest.raises(sqlite3.IntegrityError, match="disk full"):
         web.post("/settings/services/reapi", data=data)
-    assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    assert stored(web) == ReapiConfig(before, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     assert db.get_setting("reapi.active") is None
     assert web.app.state.jobs.clients["reapi"] is running
 
 
 KEY_REFUSED = "The key contains characters that a key cannot have."
-KIE_FORM = {"base_url": "https://api.kie.ai", "active": "1"}
+KIE_FORM = {"base_url": "https://api.kie.ai"}
 
 
 @pytest.mark.parametrize("key", ["••••1234", "sk-abc\u200bdef12345", "sk-abc\ndef12345"])
@@ -203,8 +270,11 @@ def test_a_key_that_cannot_be_sent_is_refused(web, factory, key):
     built = len(factory.configs)
     data = {"api_key": key, **FORM, "mcp_url": "https://proxy.example.com/mcp"}
     response = web.post("/settings/services/reapi", data=data)
-    assert response.status_code == 400
-    assert KEY_REFUSED in response.text and 'value="https://proxy.example.com/mcp"' in response.text
+    assert response.status_code == 400 and open_dialogs(response.text) == ["reapi"]
+    dialog = setup_dialog(response.text, "reapi")
+    assert KEY_REFUSED in dialog and 'value="https://proxy.example.com/mcp"' in dialog
+    assert re.search(r'name="api_key" [^>]* aria-invalid="true"[^>]* autofocus', dialog)
+    assert "def12345" not in response.text
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
     test = web.post("/settings/services/reapi/test", data=data)
     assert test.status_code == 200 and KEY_REFUSED in test.text
@@ -213,7 +283,7 @@ def test_a_key_that_cannot_be_sent_is_refused(web, factory, key):
 
 @pytest.mark.parametrize("url", ["https://api.kie.ai\u200b", "https://api.kie.ai/v1\u200b", "https://“api.kie.ai”"])
 def test_an_address_with_a_character_that_cannot_be_seen_or_opened_is_refused(client, url):
-    data = {"api_key": "good-key-1234", "active": "1", "base_url": url}
+    data = {"api_key": "good-key-1234", "base_url": url}
     response = client.post("/settings/services/kie", data=data)
     assert response.status_code == 400 and "The address must start with https://" in response.text
     assert client.app.state.db.get_setting("kie.api_key") is None
@@ -233,9 +303,13 @@ def test_an_unusable_stored_value_switches_off_only_its_service(settings, clock,
     assert "kie is off: its key or address cannot be used" in caplog.text and "abc" not in caplog.text
     with signed_in(app) as client:
         assert app.state.jobs.clients["kie"] is None and app.state.jobs.clients["reapi"] is not None
-        assert client.get("/settings").status_code == 200
+        page = client.get("/settings").text
+        block = service_block(page, "kie")
+        assert "Key or address not valid" in block and "Change" in block and "/balance" not in block
+        assert "not valid" not in service_block(page, "reapi")
         response = client.post("/settings/services/kie", data={"api_key": "good-key-1234", **KIE_FORM})
         assert response.status_code == 200 and "Saved" in response.text
+        assert "not valid" not in service_block(response.text, "kie")
         assert app.state.jobs.clients["kie"] is not None
 
 
@@ -245,7 +319,7 @@ def test_an_unusable_stored_mcp_address_switches_reapi_off(settings, clock):
     db.set_setting("reapi.mcp_url", "https://api\u200b.reapi.ai/api/mcp")
     with signed_in(create_app(settings, clock)) as client:
         assert client.app.state.jobs.clients["reapi"] is None
-        assert client.get("/settings").status_code == 200
+        assert "Key or address not valid" in service_block(client.get("/settings").text, "reapi")
 
 
 def test_an_unusable_stored_key_is_named_until_it_is_replaced_or_removed(settings, clock):
@@ -312,14 +386,77 @@ def test_env_leftover_notice(tmp_path, clock, factory):
     settings = make_settings(tmp_path, reapi_api_key="sk-env-12345678")
     with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         page = client.get("/settings").text
-    assert "Still set in .env: REAPI_API_KEY." in page
+    assert "Still set in .env: REAPI_API_KEY." in service_block(page, "reapi")
+    assert ".env" not in service_block(page, "kie") + setup_dialog(page, "reapi")
     assert "sk-env" not in page
 
 
 def test_running_jobs_notice(web):
     assert "still running" not in web.get("/settings").text
     running_jobs(web, 2)
-    assert "2 jobs are still running." in web.get("/settings").text
+    page = web.get("/settings").text
+    dialog = setup_dialog(page, "reapi")
+    assert dialog.index("2 jobs are still running.") < dialog.index("New key</label>")
+    assert "still running" not in service_block(page, "reapi") + setup_dialog(page, "kie")
+
+
+# ---- The tick "Active" ----
+
+def switch(client, active: str, service="reapi"):
+    return client.post(f"/settings/services/{service}/active", data={"active": active} if active else {})
+
+
+def test_the_switch_changes_only_its_service(web):
+    db = web.app.state.db
+    db.set_setting("kie.api_key", "kie-abcdefgh5678")
+
+    def settings_rows() -> dict:
+        with db.connect() as conn:
+            return dict(conn.execute("SELECT key, value FROM settings").fetchall())
+
+    before, running = settings_rows(), web.app.state.jobs.clients["reapi"]
+    for sent, value in (("", False), ("1", True), ("0", False)):  # an unticked box sends no field
+        assert switch(web, sent).status_code == 200
+        assert db.get_setting("reapi.active") is value
+        assert {key: old for key, old in settings_rows().items() if key != "reapi.active"} == before
+    page = web.get("/settings").text
+    assert tick(page, "reapi") == "" and tick(page, "kie") == "checked"
+    assert web.app.state.jobs.clients["reapi"] is running
+
+
+def test_a_service_without_a_key_cannot_be_switched_on(client):
+    assert tick(client.get("/settings").text, "kie") == "disabled"  # though no stored value counts as active
+    assert switch(client, "1", "kie").status_code == 409
+    assert client.app.state.db.get_setting("kie.active") is None
+    assert switch(client, "1", "other").status_code == 404
+
+
+def test_the_answer_to_the_switch_holds_what_changes_around_it(web):
+    answer = switch(web, "").text
+    parts = re.findall(r'<(\w+)[^>]* hx-swap-oob="([^"]+)"', answer)
+    assert parts == [("div", "true"), ("div", "true"), ("a", "true"), ("span", "outerHTML:.tabbar .dot"),
+                     ("span", "outerHTML:.topbar .balance")]
+    assert 'id="notices-reapi"' in answer and 'hx-get="/balance"' in answer
+    link = r'<a class="icon-btn" id="settings-link"[^>]* aria-current="page"'
+    assert re.search(link, answer) and re.search(link, web.get("/settings").text)
+    assert not re.search(link, web.get("/projects").text)
+    assert "Daily check</h3>" not in answer and "Not checked yet" in switch(web, "1").text
+
+
+def test_no_answer_holds_the_key(web, factory):
+    factory.error = McpError(f"MCP HTTP 401: {STORED_KEY}")
+    typed = "sk-typed-key-9999"
+    answers = [web.get("/settings"), switch(web, ""), switch(web, "1"),
+               web.get("/settings/services/reapi/balance"), web.get("/settings/services/reapi/check"),
+               web.post("/settings/services/reapi/test", data=FORM),
+               web.post("/settings/services/reapi", data={"api_key": typed, "base_url": "http://x", "mcp_url": "y"}),
+               web.post("/settings/services/reapi", data={"api_key": typed + "\u200b", **FORM}),
+               web.post("/settings/services/reapi", data=FORM)]
+    factory.error = McpError(f"MCP HTTP 401: {typed}")
+    answers += [web.post("/settings/services/reapi/test", data={"api_key": typed, **FORM}),
+                web.post("/settings/services/reapi", data={"api_key": typed, **FORM})]
+    for answer in answers:
+        assert STORED_KEY[:-4] not in answer.text and typed[:-4] not in answer.text, answer.url
 
 
 def test_server_card_has_no_reapi_rows(client):
@@ -331,7 +468,7 @@ def test_server_card_has_no_reapi_rows(client):
 
 def test_cards_in_order(client):
     page = client.get("/settings").text
-    titles = ["reAPI", "Account", "Folder template", "Server", "Test public link", "Recent public access"]
+    titles = ["Services", "Account", "Folder template", "Server", "Test public link", "Recent public access"]
     positions = [page.index(f"<h3>{title}</h3>") for title in titles]
     assert positions == sorted(positions)
 
