@@ -20,7 +20,8 @@
   var sending = null; // the card as it is on its way
   var other = null; // a version from elsewhere that waits for the user's choice
   var asking = false;
-  var timer = null;
+  var timer = null; // of a change
+  var retry = null; // of a request that failed
   var active = Date.now();
   var dropMessage = function () {}; // takes the message of show() away
   var card = null; // window.atelierCard
@@ -160,6 +161,7 @@
   // One save at a time; only a page that is being left does not wait for the answer.
   function send(leaving) {
     clearTimeout(timer);
+    clearTimeout(retry);
     timer = null;
     var now = text();
     if (other || now === known || now === sending || (sending !== null && !leaving)) {
@@ -180,7 +182,7 @@
         onlyOwnChanges();
         changed();
       } else if (result.status !== 413) { // too long: tried again with the next change
-        timer = timer || setTimeout(send, RETRY_MS);
+        retry = setTimeout(send, RETRY_MS);
       }
     });
   }
@@ -207,6 +209,7 @@
     } else if (typed) {
       ask(stored);
     } else {
+      card.holdGenerate();
       show(stored, unsent || hasText(mine, stored.draft) ? mine : null);
     }
   }
@@ -338,5 +341,5 @@
     return { draft: mine.draft, stored: false };
   }
 
-  window.cardDrafts = { start: start, changed: changed, settled: settled, same: same };
+  window.cardDrafts = { start: start, changed: changed, settled: settled };
 })();

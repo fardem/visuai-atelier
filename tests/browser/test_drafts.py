@@ -181,6 +181,48 @@ def test_the_offer_to_undo_goes_with_the_next_change(page, phone):
     expect(toasts).to_have_count(0)
 
 
+def test_generate_waits_after_the_text_was_replaced(page, phone, studio):
+    """A click at that moment means the text that stood there before."""
+    page.clock.install()
+    open_page(page)
+    prompt(page).fill("Night.")
+    page.clock.run_for(1000)
+    expect_stored(page, "Night.")
+    page.wait_for_timeout(300)
+    open_page(phone)
+    prompt(phone).fill("Night at the lake.")
+    expect_stored(phone, "Night at the lake.")
+    come_back(page)
+    expect(prompt(page)).to_have_value("Night at the lake.")
+    page.wait_for_function("!atelierCard.loading")
+    page.clock.run_for(800)
+    button = page.get_by_role("button", name="Generate")
+    expect(button).to_be_disabled()
+    prompt(page).press("Control+Enter")
+    page.clock.run_for(300)
+    expect(button).to_be_enabled()
+    assert studio.reapi.submits == []
+
+
+def test_a_change_while_the_rows_of_the_new_draft_load_is_saved(page, phone):
+    open_page(page)
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    page.locator(".ref-tile .role").fill("red boat")
+    prompt(page).fill("Night.")
+    expect_stored(page, "Night.")
+    page.wait_for_timeout(300)
+    open_page(phone)
+    prompt(phone).fill("Night at the lake.")
+    expect_stored(phone, "Night at the lake.")
+    page.route("**/model-fields*", lambda route: (time.sleep(0.5), route.continue_()))
+    come_back(page)
+    expect(prompt(page)).to_have_value("Night at the lake.")
+    page.evaluate("document.getElementById('roles-on').click()")
+    assert page.evaluate("atelierCard.loading")
+    page.wait_for_timeout(500 + SAVED_MS + 300)
+    assert stored(page)["draft"]["sendRoles"] is False and unconfirmed(page) == []
+
+
 def test_after_a_pause_the_next_movement_looks_at_the_server(page, phone):
     page.clock.install()
     open_page(page)
@@ -335,6 +377,17 @@ def test_a_failed_save_is_repeated_without_a_new_change(page, problems):
     page.clock.run_for(31_000)
     expect_stored(page, "Night.")
     assert seen == ["POST", "POST"]
+    problems.clear()  # the browser logs the 503
+
+
+def test_a_change_after_a_failed_save_does_not_wait_for_its_repetition(page, problems):
+    open_page(page)
+    page.route(DRAFTS, lambda route: route.fulfill(status=503))
+    prompt(page).fill("Night.")
+    page.wait_for_timeout(SAVED_MS)
+    page.unroute_all()
+    prompt(page).fill("Night at the lake.")
+    expect_stored(page, "Night at the lake.")
     problems.clear()  # the browser logs the 503
 
 

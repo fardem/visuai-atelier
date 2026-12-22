@@ -15,6 +15,7 @@
   var DRAG_EDGE = 28; // pixels: a reference dragged this close to the end of a scrolling row scrolls it
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
   var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
+  var UNREAD_MS = 1000; // a click on Generate this soon after the draft was replaced meant the one before
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -28,6 +29,7 @@
   var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
+  var unread = null; // runs for UNREAD_MS, Generate waits
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
@@ -218,7 +220,16 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || missing || tooLong || locked || rowsRequest !== null);
+    blockSubmit(extra > 0 || missing || tooLong || locked || unread !== null || rowsRequest !== null);
+  }
+
+  function holdGenerate() {
+    clearTimeout(unread);
+    unread = setTimeout(function () {
+      unread = null;
+      checkLimits();
+    }, UNREAD_MS);
+    checkLimits();
   }
 
   function showClear() {
@@ -1022,6 +1033,11 @@
     }, window.cardRoles.draft());
   }
 
+  // Without the values that the server or generate_video.js corrects when the rows are put in.
+  function byUser(draft) {
+    return JSON.stringify(Object.assign({}, draft, { fields: null, lengthByHand: null, lengthFollows: null }));
+  }
+
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
@@ -1064,7 +1080,7 @@
     refresh(false);
     var fields = draft.fields && typeof draft.fields === "object" ? draft.fields : {};
     pendingFields = fields;
-    var shown = currentDraft();
+    var shown = byUser(currentDraft());
     if (stored) {
       window.cardDrafts.settled();
     }
@@ -1074,7 +1090,7 @@
       lockRows();
       verifyTiles();
       refresh(!loaded); // rows from the server load their price themselves
-      if (stored && window.cardDrafts.same(shown, currentDraft())) {
+      if (stored && byUser(currentDraft()) === shown) {
         window.cardDrafts.settled();
       } else {
         saveNow();
@@ -1300,6 +1316,7 @@
     // For drafts.js
     draft: currentDraft,
     show: applyDraft,
+    holdGenerate: holdGenerate,
     // The draft must not be replaced now.
     busy: function () {
       return !ready || locked || drag !== null || rowsRequest !== null || !!document.querySelector("dialog[open]") ||
