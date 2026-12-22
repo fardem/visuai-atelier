@@ -1,4 +1,4 @@
-"""kie.ai credits per task, read from its price list on 21.12.2026.
+"""kie.ai credits per task, read from its price list on 22.12.2026. price_check.py compares them with the list.
 
 GPT Image 2.6 is billed by tokens; its values are kie.ai's estimates per size and quality.
 """
@@ -27,6 +27,9 @@ GPT_TIERS = {"1K": 6.0, "2K": 10.0, "4K": 16.0}
 NANO_BANANA_TIERS = {"1K": 4.0, "2K": 6.0, "4K": 9.0}
 SEEDREAM_55_TIERS = {"1K": 3.6, "1.5K": 3.6, "2K": 6.3, "3K": 14.2}
 MINIMAX_SMALL_PIXELS = 4_500_000  # up to here the lower price
+MINIMAX_SMALL, MINIMAX_LARGE, MINIMAX_REFERENCE = 1.8, 5.5, 0.5
+SEEDREAM_5_PRO = {"basic": 7.0, "high": 14.0}
+SEEDREAM_5_PRO_REFERENCE = 0.5  # from the second reference on
 
 # Model without the text-to-image or image-to-image ending → (input field, credits per value, credits per reference)
 TIERED: dict[str, tuple[str, dict[str, float], float]] = {
@@ -54,7 +57,7 @@ FLAT = {
 }
 # Video model → (input field, credits per second and value), without a reference video
 VIDEO_SECONDS: dict[str, tuple[str, dict[str, float]]] = {
-    "kling-4.5-preview": ("resolution", {"480p": 8.8, "1080p": 35.4}),
+    "kling-4.5-preview": ("resolution", {"480p": 11.8, "1080p": 44.2}),
     "pixverse-v7": ("quality", {"480p": 7.2, "720p": 14.2, "1080p": 28.4, "2k": 53.4}),
     "happywan/video": ("resolution", {"480P": 10.0, "720P": 20.0, "1080P": 40.0}),
     "happywan/video-prime": ("resolution", {"480P": 13.6, "720P": 28.0, "1080P": 56.0, "4K": 102.0}),
@@ -91,9 +94,9 @@ def credits_for(model: str, input: dict[str, Any]) -> float | None:
         credits = _gpt26(input, references)
     elif base == "minimax-h3":
         small = input["width"] * input["height"] <= MINIMAX_SMALL_PIXELS
-        credits = (1.8 if small else 5.5) + 0.5 * references
+        credits = (MINIMAX_SMALL if small else MINIMAX_LARGE) + MINIMAX_REFERENCE * references
     elif base == "seedream/5-pro":
-        credits = {"basic": 7.0, "high": 14.0}[input["quality"]] + 0.5 * max(references - 1, 0)
+        credits = SEEDREAM_5_PRO[input["quality"]] + SEEDREAM_5_PRO_REFERENCE * max(references - 1, 0)
     elif base in VIDEO_SECONDS:
         field, seconds = VIDEO_SECONDS[base]
         credits = seconds[input[field]] * input["duration"]

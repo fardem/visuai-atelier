@@ -575,6 +575,14 @@ docker compose exec atelier python -m visuai_atelier.reapi.mcp
 
 It prints the credit balance and the price of one GPT Image 2.6 Sunburst image at 1920×1088. Neither costs anything.
 
+Whether the kie.ai prices in the app still match its public price list:
+
+```bash
+docker compose exec atelier python -m visuai_atelier.kie.price_check
+```
+
+It lists every price that differs. A difference is corrected in `kie/prices.py`.
+
 ## Models
 
 The model chip opens three columns: Provider, Model and Channel. Choosing a provider selects its first model; the channel column appears only for a model with more than one channel. Default: OpenAI · GPT Image 2.6 Sunburst · standard, 16:9 Full HD, 1 image. Default for video: Kuaishou · Kling 4.5 Preview, 480p, 5 s. Without a draft, Generate opens with the settings of the last job sent; the service always comes from the settings.
