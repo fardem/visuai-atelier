@@ -38,7 +38,7 @@ The screenshot at the top shows this page.
 - Drag a reference to reorder; on a touch screen, hold it first. A click on its number makes it image 1. ✕ removes it.
 - Aspect ratios: 16:9, 9:16, 4:3, 3:4, 1:1, 21:9. Sizes: XGA (1024×768) to 4K UHD (3840×2160).
 - The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai from a price list in the app (`kie/prices.py`). "Price unknown" means there is no estimate for the job.
-- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click.
+- Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The message after sending and the line Last job name the service.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
@@ -81,7 +81,7 @@ The Large view opens from every image tile: ⤢ (Show large) on a Library image,
 
 ![Large view](docs/screenshots/lightbox.webp)
 
-A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
+The details show the service, the processing time and the cost of a generated image or clip. A clip plays in the Large view. In the gallery and the inbox it carries a mark with its length. The details of a clip hold these tools:
 
 - `<` and `>` (keys `,` and `.`) step one frame.
 - Save this frame and Save last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
@@ -140,8 +140,9 @@ The app does not delete or rename folders; use SMB for that.
 
 ![Jobs page](docs/screenshots/jobs.webp)
 
-- Jobs lists the latest 200 jobs of the project, running ones first, each with a status chip. While a job runs, the list reloads every 3 seconds.
-- A job page shows the status (updated every 2 seconds), the prompt with Copy, the settings, the references and the results with Download. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
+- Jobs lists the latest 200 jobs of the project, running ones first, each with a status chip, the service and the processing time. The chip of a failed job shows the message on hover. While a job runs, the list reloads every 3 seconds.
+- A job page shows the status (updated every 2 seconds), the service, the processing time, the prompt with Copy, the settings, the references and the results with Download. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
+- Processing time runs from sending until the results are stored on the server, or until the job ends with an error. After Check again it runs until that fetch.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
 - Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to the other one: check the task list at the service first.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
@@ -279,7 +280,7 @@ The downloaded `docker-compose.yml`:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.15.0
+    image: fardem/visuai-atelier:0.15.1
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env
@@ -380,7 +381,7 @@ services:
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer is `{"status":"ok","version":"0.15.0"}` with the running version.
+   The answer is `{"status":"ok","version":"0.15.1"}` with the running version.
 
 ### First user and forgotten password
 
@@ -472,7 +473,7 @@ In Edge or Chrome, open the Atelier and choose "Install app". It then has its ow
 
 Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `docker-compose.yml` need changes, and lists update steps where one is needed.
 
-1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.0`.
+1. In `docker-compose.yml`, set the new version in the line `image: fardem/visuai-atelier:0.15.1`.
 2. Download the image and restart:
 
    ```bash
@@ -517,7 +518,7 @@ At the first start the database is migrated from version 3 to 8. Migrations only
    cp .env .env-0.8.0
    ```
 
-2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.0`, then:
+2. Update and start. In `docker-compose.yml`, replace the two lines `build: .` and `image: visuai-atelier` with `image: fardem/visuai-atelier:0.15.1`, then:
 
    ```bash
    docker compose up -d
@@ -538,7 +539,7 @@ At the first start the database is migrated from version 3 to 8. Migrations only
    curl -fsS http://127.0.0.1:3060/healthz
    ```
 
-   The answer contains `"version":"0.15.0"`.
+   The answer contains `"version":"0.15.1"`.
 
 6. Close the installed app (Edge, Chrome) once and open it again.
 
@@ -562,13 +563,13 @@ sudo rm -rf data && sudo cp -a data-0.8.0 data
 cp .env-0.8.0 .env
 ```
 
-0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.0` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
+0.8.0 has no image on Docker Hub. In `docker-compose.yml`, replace the line `image: fardem/visuai-atelier:0.15.1` with the two lines `build: .` and `image: visuai-atelier`, then build and start:
 
 ```bash
 docker compose up -d --build
 ```
 
-`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.0 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
+`data` must be deleted, not copied over: a leftover `atelier.db-wal` or `atelier.db-shm` from 0.15.1 would be applied to the 0.8.0 database and damage it. Jobs since the upgrade are then missing from the database; their images stay on the share.
 
 ## First test
 
@@ -723,15 +724,15 @@ Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access
 
 After the release commit is on `main`, create the tag in one of two ways:
 
-- GitHub: Releases → Draft a new release → tag `v0.15.0`, target `main` → Publish release. The workflow then writes the text.
+- GitHub: Releases → Draft a new release → tag `v0.15.1`, target `main` → Publish release. The workflow then writes the text.
 - Command line:
 
   ```bash
-  git tag v0.15.0
+  git tag v0.15.1
   ```
 
   ```bash
-  git push origin v0.15.0
+  git push origin v0.15.1
   ```
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.

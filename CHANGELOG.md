@@ -4,6 +4,42 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.15.1] - 2026-12-22
+
+Settings assign the model groups to the services as tags, and every job shows its service and its processing time. The database and `.env` stay as they are.
+
+### Added
+
+- Processing time of a job, from sending until the results are stored on the server or the job ends with an error: on the job page, in the job list and in the Large view. Existing jobs have it too.
+- The service of a job in the message after sending, in the line Last job, in the inbox and with the channel in the job list. The line Last job also names the model.
+- Job list: the status chip of a failed job shows the message on hover.
+- Before a database migration the app copies the database to `atelier.db.v<number>` in `DATA_DIR`.
+- `python -m visuai_atelier.kie.price_check` compares the price list in the app with the prices of kie.ai.
+
+### Changed
+
+- Settings: Service per model group shows the model groups as tags below reAPI and kie.ai. A click moves a group to the other service and saves at once. The default service is gone; groups that used it keep their service.
+- Large view: a clip starts with a sharper preview image, up to 1280 px instead of 384 px.
+- The image is built with fixed package versions from `constraints.txt`.
+
+### Fixed
+
+- The kie.ai prices of Kling 4.5 in 480p and 1080p were too low.
+- Keep: if a step fails, the image, its JSON and the database go back to their state before. A file that appears under the same name meanwhile is not overwritten.
+- Generate asked for the price of every image of a job, although equal images cost the same.
+
+### Removed
+
+- The unused routes `POST /projects/select` and `POST /projects/{name}/folders`.
+
+### Updating from 0.15.0
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.15.1`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
 ## [0.15.0] - 2026-12-21
 
 Video generation, and FLUX for images and video. The database is migrated from version 7 to 8 at the first start. **Back up `atelier.db` before the update**: going back to 0.14.0 needs that copy. `.env` stays as it is.

@@ -24,6 +24,10 @@ Entscheidungen (21.12.2026):
 - Neue Projekte bekommen `Referenzen`, `Shots`, `Assets` und `Images`. Eine Ordnerreihenfolge gilt auf allen Seiten.
 - Video kommt mit 0.15.0 dazu, dazu FLUX für Bild und Video. FLUX Kontext, Flex und Max sind nicht im Katalog.
 
+Entscheidungen (22.12.2026):
+- Die Einstellungen zeigen die Modellgruppen als Tags unter dem Dienst, zu dem sie gehören. Einen Standarddienst gibt es nicht mehr.
+- Jeder Auftrag zeigt überall seinen Dienst und seine Bearbeitungszeit: vom Absenden, bis das Ergebnis auf dem Server liegt oder der Auftrag scheitert.
+
 ## 1. Ziel
 
 - PNG in bester Qualität, exakt in der gewünschten Größe (z. B. 1920×1080).
