@@ -1,4 +1,4 @@
-# Sammelliste nach 0.19.0
+# Sammelliste für 0.20.0
 
 Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 
@@ -47,8 +47,14 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
   DaVinci und enthält deshalb auch solche Dateien.
 - Gewünscht in den „Einstellungen“: je Ordner festlegen, welche Dateien hinein dürfen: Bild, Video, Audio, Sonstige. Der Name des Ordners ist frei,
   „Assets“ ist schon vergeben, zum Beispiel „Extras“.
-- Stelle: `web/uploads.py`, `web/gallery_actions.py` (`upload`), `gallery.py` (`is_media_name`), Karte mit Ordnervorlage und Reihenfolge der Ordner.
+- Gewünscht beim Öffnen:
+  - Audio lässt sich abspielen.
+  - Text, SRT und MD erscheinen in einer einfachen Ansicht.
+  - PDF öffnet der Browser.
+- Stelle: `web/uploads.py`, `web/gallery_actions.py` (`upload`), `gallery.py` (`is_media_name`), Großansicht, Karte mit Ordnervorlage und Reihenfolge
+  der Ordner.
+- Zu beachten: Textdateien werden als Text ausgegeben, nie als HTML. AIFF spielt nur Safari ab, in den anderen Browsern bleibt das Herunterladen.
 - Offen:
   - Welche Endungen gelten als Audio, welche als Sonstige? Vorschlag: Audio WAV, MP3, FLAC, M4A, AIFF; Sonstige TXT, MD, SRT, PDF.
   - Was gilt für Ordner ohne Festlegung? Vorschlag: Bild und Video wie heute.
-  - Audio in der Großansicht abspielen, Text und SRT anzeigen? Vorschlag: Audio abspielen, Sonstige nur herunterladen.
+  - MD formatiert oder als reiner Text? Vorschlag: reiner Text.
