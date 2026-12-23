@@ -51,10 +51,12 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
   - Audio lässt sich abspielen.
   - Text, SRT und MD erscheinen in einer einfachen Ansicht.
   - PDF öffnet der Browser.
+  - Alles andere, zum Beispiel DOCX, hat keine Ansicht. Die Datei steht mit Namen im Ordner und lässt sich herunterladen.
 - Stelle: `web/uploads.py`, `web/gallery_actions.py` (`upload`), `gallery.py` (`is_media_name`), Großansicht, Karte mit Ordnervorlage und Reihenfolge
   der Ordner.
-- Zu beachten: Textdateien werden als Text ausgegeben, nie als HTML. AIFF spielt nur Safari ab, in den anderen Browsern bleibt das Herunterladen.
+- Zu beachten: Textdateien werden als Text ausgegeben, nie als HTML. Dateien ohne Ansicht liefert die App nur als Download aus.
+  AIFF spielt nur Safari ab, in den anderen Browsern bleibt das Herunterladen.
 - Offen:
-  - Welche Endungen gelten als Audio, welche als Sonstige? Vorschlag: Audio WAV, MP3, FLAC, M4A, AIFF; Sonstige TXT, MD, SRT, PDF.
+  - Welche Endungen gelten als Audio? Vorschlag: WAV, MP3, FLAC, M4A, AIFF. Sonstige ist jede andere Datei.
   - Was gilt für Ordner ohne Festlegung? Vorschlag: Bild und Video wie heute.
   - MD formatiert oder als reiner Text? Vorschlag: reiner Text.
