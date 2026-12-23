@@ -21,7 +21,7 @@ The concept (German) is in [docs/concept.md](docs/concept.md).
 
 ## Pages
 
-The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The pointer over the balance shows the credits as well as the dollars. The balance is cached for 60 seconds.
+The top bar holds the project chip, the pages, the balance of each service, the language chip (English, Deutsch, Türkçe), Settings and Sign out. The pointer over the balance shows the credits of reAPI and kie.ai as well as the dollars. The balance is cached for 60 seconds.
 
 ### Generate
 
@@ -29,7 +29,7 @@ The screenshot at the top shows this page.
 
 - Image | Video switches between the two kinds of job. Each keeps its own draft. The points below hold for both; what differs for clips is under [Video](#video).
 - Model row: provider · model · channel, the service, the settings of the model, and `i` for its limits. See [Models](#models).
-- Service: reAPI, kie.ai or BeatAPI, with the price at each. The preselection comes from the chosen preset or from [Settings](#settings); a change applies to the model group until the page is reloaded.
+- Service: reAPI, kie.ai or BeatAPI, with the price at each. A dash means no price for this job; for clips also that the service does not have the chosen resolution or length. The preselection comes from the chosen preset or from [Settings](#settings); a change applies to the model group until the page is reloaded.
 - The prompt grows up to 12 lines. ✕ in the prompt is Clear prompt and references.
 - The mark on each reference is the name under which the model knows it: `Image 1` for most models, `@Image 1`, `@Image1`, `@image1`, `@image_1`, `Image1`, `reference image 1` or `<Picture 1>` for some. Use the same name in the prompt:
 
@@ -42,7 +42,7 @@ The screenshot at the top shows this page.
 - Aspect ratios: 16:9, 9:16, 4:3, 3:4, 1:1, 21:9. Sizes: XGA (1024×768) to 4K UHD (3840×2160).
 - The price is an estimate in US dollars. For reAPI it comes from its free `estimate_cost`, for kie.ai and BeatAPI from price lists in the app (`kie/prices.py`, `beatapi/prices.py`), in which the daily check on the [Settings](#settings) page replaces changed prices. "Price unknown" means there is no estimate for the job.
 - If reAPI no longer offers the chosen model or has changed its fields, a line below the model says so. The job can still be sent. The line about changed fields goes away with Mark as read in Settings.
-- If a service refused the last job because it no longer offers the model, a line says so until a job with that model succeeds there.
+- If a service refused the last job with the model because it no longer offers it, a line says so.
 - Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click. The message after sending and the line Last job name the service.
 - Some video models need an image. Without one, a line says so and Generate stays blocked.
 - A reference that was moved or deleted shows "missing", and Generate stays blocked until it is removed.
@@ -64,7 +64,7 @@ They stand as tags above the Library, in one row while everything fits and other
 - A click sets all values of the preset. Prompt, references and roles stay. If this replaces values you set yourself, the message offers Undo.
 - The chosen preset is yellow. If a value differs, its border is dashed and the chip is yellow. A click on the chosen preset opens Edit and, if a value differs, Update preset, Save as new preset and Reset.
 - The texts before and after the prompt stand above and below it. A click opens one for this job; Leave out takes it out of the job. The preset stays as it is.
-- Service of a preset: As in Settings, or one service for good. If the fixed service has no key or is switched off, another one is used and the message names both.
+- Service of a preset: As in Settings, or one service for good. If the fixed service has no key, is switched off or does not have the model, another one is used and the message names both.
 - A snippet is put in at the caret. It is yellow while its text stands in the prompt; another click takes it out. `+` takes the marked text of the prompt.
 - Both apply to all projects or to the current one. Drag a tag or a line of the list to change the order; in the list also Alt+↑ and Alt+↓.
 - If a project is gone, its entries stay in the list, marked "without a project". Edit assigns them again.
@@ -78,7 +78,7 @@ They stand as tags above the Library, in one row while everything fits and other
 - Length: type the seconds or use the slider. The range is that of the model, at most 45 s.
 - Times in the prompt set the length: sections from 0 such as `0–2 s … 2–5 s … 5–8 s` or `0:00–0:05`, `Duration: 8 s`, `8-second shot`, also in German and Turkish. If the model does not offer that length, the next longer one is set. A length you set yourself stays until the times in the prompt change. Without times in the prompt, those in the text after it count, then those in the text before it, then the length of the preset.
 - Start and end frames have no roles.
-- With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 and Gemini Omni keep the chip; Gemini Omni crops the frames to the ratio. Grok also follows a reference.
+- With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 and Gemini Omni keep the chip; Gemini Omni crops the frames to the ratio. Grok on kie.ai also follows a reference. HappyWan on BeatAPI takes the nearest of its ratios, for example 4:3 for a start frame in 3:2.
 - Generate asks first and shows model, resolution, length and price. One job makes one clip.
 - Some resolutions come as H.265 and are marked so. If the browser does not play H.265, a line below the prompt says so. The preview image is always shown.
 - A clip leaves two files: `Inbox/<job>_<n>.mp4` as the service delivered it, and `_meta/<job>_<n>.json`. There is no copy in `_original/`.
@@ -168,7 +168,7 @@ The app does not delete or rename folders; use SMB for that.
 - A job page shows the status (updated every 2 seconds), the service, the processing time, the prompt with Copy, the texts before and after it, the settings, the references with their roles and the results with Download. Copy text sent appears if the text sent differs from the prompt. Repeat with these settings opens Generate filled from the job (`?from=<job id>`); references that are no longer in the project are left out with a note.
 - Processing time runs from sending until the results are stored on the server, or until the job ends with an error. After Check again it runs until that fetch.
 - If some images of a job fail, for example blocked by a content filter, the job keeps the others and says how many failed and why.
-- Outcome unknown means the answer from the service was lost while sending. The app never sends a job again, neither to the same service nor to another one: check the task list at the service first.
+- Outcome unknown means the answer from the service was lost while sending. The app never sends such a job again: check the task list at the service first. If the job has several images, the ones without a task are shown as failed after Check again.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches finished images. It sends nothing.
 - Results are fetched only from public `https://` addresses, also after a redirect. If a service names another address, the job fails and shows its host.
 - After a restart, jobs with a task ID are polled again. Jobs without one are marked failed or unknown and never sent again.
@@ -209,7 +209,7 @@ Limits:
 
 The page has three groups: Connection and account, Folders, Public links and server.
 
-- Services: one line per service with the number of its model groups, Active, the balance in credits and dollars, and the state of its key.
+- Services: one line per service with the number of its model groups, Active, the balance in dollars, for reAPI and kie.ai also in credits, and the state of its key.
   - Active off hides the service on Generate; running jobs are still fetched. Without a key it cannot be switched on. The first key switches it on.
   - A click on the key opens the setup. New key empty keeps the current key. Test connection asks for the balance with the values in the form. Remove key is refused while a job of the service runs. The addresses must use `https://` and must not point to a private or local address.
   - Below stand the model groups. Each belongs to one service; a click moves it there and saves at once. Its service is preselected on Generate. If that service does not have the model, has no key or is off, another one is preselected. A group that a service does not have is not listed there.
@@ -755,7 +755,7 @@ BeatAPI has 16 image models. All have the channel standard; GPT Image 2.6 and Se
 
 - Standard is a fixed price per image, except on MiniMax H3, which is billed by tokens. On official, GPT Image 2.6 is billed by tokens and Seedream 5.5 per image and reference.
 - One GPT Image 2.6 Sunburst image in Full HD costs $0.015 on standard and about $0.13 on official at max.
-- Seedream 5.5 in Full HD costs less on official than on standard with at most one reference, more with several.
+- Seedream 5.5 in Full HD, except in 21:9, costs less on official than on standard with at most one reference, more with several.
 - Seedream 5.0 Pro and Lite and Kling Image 4 charge for each reference.
 - Marked "upscaled": sizes above about 4.2 megapixels on Seedream 5.5 official, Seedream 5.0 Pro and Lite and Qwen Image 2.1, above about 2.4 megapixels on Muse Image 2 and above about 1 megapixel on Nano Banana 2 Lite.
 - BeatAPI limits the number of new tasks per minute, for example to 10. Each image is a task of its own, except on Kling Image 4. The Atelier waits up to three minutes for a free place.

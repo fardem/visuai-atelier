@@ -26,6 +26,7 @@ from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .reapi.settings import import_reapi_from_env
 from .service_check import ServiceCheck
+from .services import stop_waiting
 from .users import UserStore
 from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
                   webtemp_routes)
@@ -112,6 +113,8 @@ def create_app(
                 with suppress(asyncio.CancelledError):
                     await task
             jobs.stop()  # running jobs stop polling and are resumed at the next start
+            for replaced in app.state.retired_clients:  # a job may still be sending with it
+                stop_waiting(replaced)
             app.state.service_check.stop()
             if workers:
                 await asyncio.wait(workers, timeout=10)

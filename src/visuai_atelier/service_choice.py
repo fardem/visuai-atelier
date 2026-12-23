@@ -9,9 +9,10 @@ from .services import SERVICES
 
 DEFAULT_SETTING = "service.default"  # from older databases, no longer written: the service of groups not in GROUPS_SETTING
 GROUPS_SETTING = "service.groups"
-# Group → the cheaper service, for groups without an entry in GROUPS_SETTING; goes before DEFAULT_SETTING
+# Group → preselected service, for groups without an entry in GROUPS_SETTING; goes before DEFAULT_SETTING
 PRESELECTED = {"muse-image": "reapi", "muse-video": "reapi", "vidu": "kie", "grok": "kie", "gemini-omni": "kie",
                "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
+OLDER_GROUPS = ("kling-video", "happywan", "veo")  # DEFAULT_SETTING goes first: it assigned them before
 
 
 def active_setting(service: str) -> str:
@@ -42,10 +43,10 @@ def services_by_group() -> dict[str, list[str]]:
 
 def group_services(db: Database) -> dict[str, str]:
     """Model group → its assigned service, for every group."""
-    saved, fallback = db.get_setting(GROUPS_SETTING), _fallback(db)
+    saved, default = db.get_setting(GROUPS_SETTING), db.get_setting(DEFAULT_SETTING)
     saved = saved if isinstance(saved, dict) else {}
-    return {key: next(service for service in (saved.get(key), PRESELECTED.get(key), fallback, *offered)
-                      if service in offered)
+    return {key: next(service for service in (saved.get(key), default if key in OLDER_GROUPS else None,
+                                              PRESELECTED.get(key), default, *offered) if service in offered)
             for key, offered in services_by_group().items()}
 
 

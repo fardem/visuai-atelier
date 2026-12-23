@@ -15,7 +15,7 @@ BeatAPI is the third service, and Gemini Omni 1.2 Flash joins the video models. 
 - Channels at BeatAPI: standard with a fixed price, and official for GPT Image 2.6 and Seedream 5.5.
 - Kling Video, HappyWan and Veo start at BeatAPI, Gemini Omni at kie.ai. If that service has no key, another one is used. Existing assignments stay.
 - The daily check compares the BeatAPI prices with its public price list and takes changed ones over. They can also be compared with `python -m visuai_atelier.beatapi.price_check`.
-- Generate warns if a service refused the last job because it no longer offers the model. The next job that succeeds there ends the warning.
+- Generate warns if a service refused the last job with the model because it no longer offers it.
 
 ### Changed
 
@@ -24,7 +24,7 @@ BeatAPI is the third service, and Gemini Omni 1.2 Flash joins the video models. 
 - Costs: all cards stand in one row from 1000 px on.
 - Presets: the choice of the service names only the service, without Always.
 - Grok: the note below the resolutions says that 1080p takes one image at most, as a frame or a reference.
-- If the answer of BeatAPI to a request is lost, the app asks again for up to three minutes with the same key, so that no second task is created. At reAPI and kie.ai a job is still sent once only.
+- If the answer of BeatAPI to a request is lost, the app asks again for up to three minutes with the same key, so that no second task is created.
 
 ### Removed
 
@@ -32,6 +32,8 @@ BeatAPI is the third service, and Gemini Omni 1.2 Flash joins the video models. 
 
 ### Fixed
 
+- Service chip of a clip: a service that does not have the chosen resolution or length shows a dash instead of the price of another one.
+- If the answer to one image of a job is lost, Check again names the images without a task. Before, they were missing without a note.
 - After a restart while the images of a job were being sent, the images not sent yet are shown as failed. Before, they were missing without a note.
 
 ### Updating from 0.18.0

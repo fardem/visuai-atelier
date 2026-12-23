@@ -1,16 +1,13 @@
-"""The video models on BeatAPI, under the family and variant names that the reAPI adapters use.
-
-A payload is flat: `model` beside its fields, and a field that the model does not have is refused. Fields and limits
-follow the schemas and docs read on 22.12.2026 and the test jobs of 23.12.2026.
-"""
+"""The video models on BeatAPI; fields and limits follow the schemas and docs read on 22.12.2026 and the test jobs of
+23.12.2026."""
 
 from dataclasses import replace
 from typing import Any
 
 from . import MENTION, ROLE_SEPARATOR
 from .video import (AUDIO, GEMINI_OMNI, HAPPYWAN, KLING_45, MAX_SECONDS, MUSE_2, PIXVERSE_7,
-                    PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31, WIDE_RATIOS, Lengths, VideoAdapter,
-                    VideoCapabilities, VideoSpec)
+                    PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
+                    WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec)
 
 MB = 1_000_000
 MAX_PROMPT_CHARS = 5_000
@@ -29,7 +26,7 @@ def _images(spec: VideoSpec) -> dict[str, Any]:
 
 
 def _ratio_without_frame(spec: VideoSpec) -> dict[str, Any]:
-    """Without the field the clip has the shape of its start frame."""
+    """Without the field the clip has the shape of its start frame; HappyWan takes the nearest of its ratios."""
     return {} if spec.frames else {"aspect_ratio": spec.aspect}
 
 
@@ -70,6 +67,7 @@ class BeatHappyWanAdapter(_WithSound):
     family = "happywan"
     models = {"": "happywan", "prime": "happywan-prime"}
     caps = replace(HAPPYWAN, lengths=Lengths(4, MAX_SECONDS), mention=MENTION)
+    max_reference_pixels = 27_400_000  # each edge at most 8000 up to a ratio of 21:9
 
 
 class BeatSeedance26Adapter(_WithSound):
@@ -98,6 +96,7 @@ class BeatGeminiOmni12Adapter(_BeatVideo):
     family = "gemini-omni-1.2-flash"
     models = {"": "gemini-omni-1.2-flash"}
     caps = replace(GEMINI_OMNI, resolutions=("720p", "1080p", "4K"), max_prompt_chars=MAX_PROMPT_CHARS)
+    max_reference_bytes = 20 * MB
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         return {"duration": spec.duration, "resolution": spec.resolution, "aspect_ratio": spec.aspect, **_images(spec)}

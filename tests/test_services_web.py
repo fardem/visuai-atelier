@@ -347,15 +347,22 @@ def test_settings_from_before_the_cards_change_keep_their_effect(both):
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi | {"veo"}
 
 
+def test_a_service_chosen_for_all_groups_stays_for_the_groups_it_had(both):
+    both.db.set_setting(DEFAULT_SETTING, "kie")
+    services = group_services(both.db)
+    assert (services["kling-video"], services["happywan"], services["veo"]) == ("kie", "kie", "kie")
+    assert services["muse-image"] == "reapi"
+
+
 def test_a_new_group_starts_at_its_preselected_service(both, monkeypatch):
     both.db.set_setting(DEFAULT_SETTING, "reapi")
     both.db.set_setting(GROUPS_SETTING, {"seedream": "reapi"})
-    for group in ("seedream", "veo"):
+    for group in ("seedream", "qwen"):
         monkeypatch.setitem(PRESELECTED, group, "kie")
     services = group_services(both.db)
-    assert (services["seedream"], services["veo"], services["wan"]) == ("reapi", "kie", "reapi")
-    choose(both, veo="reapi")
-    assert group_services(both.db)["veo"] == "reapi"
+    assert (services["seedream"], services["qwen"], services["wan"]) == ("reapi", "kie", "reapi")
+    choose(both, qwen="reapi")
+    assert group_services(both.db)["qwen"] == "reapi"
 
 
 def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeypatch):
@@ -439,6 +446,33 @@ def test_the_place_of_the_balance_is_kept_while_it_loads(three):
     assert re.findall(r'<span class="balance-service">([^<]+) <b>…</b></span>', place) == ["reAPI", "kie.ai", "BeatAPI"]
 
 
+def test_veo_is_listed_with_its_quality(three):
+    three.clients.beatapi.submit_video = three.clients.beatapi.submit_image
+    values = {"kind": "video", "provider": "google", "model": "veo-3.1:fast", "service": "beatapi", "tier": "720p",
+              "duration": "8", "inputs": "frames"}
+    job = wait_final(three.app, generate(three, **values))
+    assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
+
+
+def test_no_price_where_a_clip_would_get_other_values(three):
+    def prices(**values) -> dict[str, str]:
+        page = three.client.post("/projects/Film/estimate", data=form(
+            kind="video", provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)).text
+        return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
+
+    assert "—" not in prices(tier="1080p", duration="5").values()
+    for values in ({"tier": "4K", "duration": "5"}, {"tier": "1080p", "duration": "2"}):
+        assert prices(**values)["beatapi"] == "—" != prices(**values)["kie"]
+
+
+def test_a_replaced_client_stops_waiting_with_the_app(three):
+    stopped = []
+    three.app.state.retired_clients.append(SimpleNamespace(stop=lambda: stopped.append(True)))
+    three.client.__exit__(None, None, None)
+    three.client.__enter__()
+    assert stopped == [True]
+
+
 def test_a_refused_model_is_named_before_sending(three):
     three.clients.beatapi.submit_error = ServiceError(410, "model_retired", "gone")
     form_at = {"provider": "google", "model": "nano-banana-3", "service": "beatapi"}
@@ -446,6 +480,15 @@ def test_a_refused_model_is_named_before_sending(three):
     text = "BeatAPI refused the last job with Nano Banana 3: the model is no longer available there."
     assert text in fields(three, **form_at, service_for="nano-banana")
     assert text not in fields(three, **form_at | {"service": "kie"}, service_for="nano-banana")
+
+
+def test_a_refusal_names_the_channel_where_the_model_has_several(three):
+    three.clients.beatapi.submit_error = ServiceError(410, "model_retired", "gone")
+    form_at = {"provider": "openai", "model": "gpt-image-2.6:sunburst", "service": "beatapi"}
+    assert wait_final(three.app, generate(three, **form_at, channel="standard"))["status"] == "failed"
+    text = "BeatAPI refused the last job with GPT Image 2.6 Sunburst on the channel standard"
+    assert text in fields(three, **form_at, channel="standard", service_for="gpt-image")
+    assert text not in fields(three, **form_at, channel="official", service_for="gpt-image")
 
 
 # --- a fourth service --------------------------------------------------------------------

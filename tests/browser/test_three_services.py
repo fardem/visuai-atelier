@@ -5,8 +5,8 @@ from playwright.sync_api import expect
 
 from visuai_atelier.models.catalog import GROUPS
 from visuai_atelier.projects import create_project
-from visuai_atelier.service_choice import GROUPS_SETTING
-from visuai_atelier.services import SERVICES
+from visuai_atelier.service_choice import GROUPS_SETTING, set_active
+from visuai_atelier.services import SERVICES, ServiceError
 
 from .test_layout import no_sideways_scrolling
 from .test_services import MIDDLES, Account, Service
@@ -71,6 +71,44 @@ def test_the_card_services_and_the_costs(page, three, width):
         assert no_sideways_scrolling(page), lang
         tops = page.locator(".cost-cards > *").evaluate_all(TOPS)
         assert balances.count() >= 3 and len(set(tops)) == (1 if width >= 1000 else 2), (lang, tops)
+
+
+@pytest.mark.parametrize("width", [1440, 1535])
+def test_the_header_keeps_one_line_beside_a_scrollbar_and_a_full_inbox(page, three, width):
+    page.set_viewport_size({"width": width, "height": 900})
+    for lang in LANGUAGES:
+        page.request.post("/language", form={"lang": lang})
+        go(page, f"/projects/{LONG_NAME}/generate")
+        expect(page.locator(".topbar .balance-service b")).to_have_text(["$123.46", "$617.28", "$1234.56"])
+        page.add_style_tag(content=".topbar { width: calc(100% - 15px); }")
+        page.locator(".topbar .nav a[href$='/inbox']").evaluate(
+            "link => link.insertAdjacentHTML('beforeend', ' <span class=\"badge inbox-count\">128</span>')")
+        middles = page.locator(".topbar").evaluate(MIDDLES)
+        assert max(middles) - min(middles) <= 2, (lang, middles)
+
+
+def test_without_a_service_the_header_says_what_is_missing(page, studio):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    for service in SERVICES:
+        set_active(studio.app.state.db, service, False)
+    go(page, "/settings")
+    expect(page.locator(".topbar .balance-label")).to_be_visible()
+
+
+def test_a_refusal_shows_on_the_open_page_and_a_success_ends_it(page, studio, problems):
+    page.goto("/projects/Film/generate")
+    warning = page.locator("#model-row [data-warning]")
+    expect(page.locator("#price > span").first).to_contain_text("$")
+    expect(warning).to_have_count(0)
+    page.locator("textarea[name=prompt]").fill("F1 at the harbour")
+    studio.reapi.submit_error = studio.kie.submit_error = ServiceError(200, 80007, "The model is no longer available.")
+    page.keyboard.press("Control+Enter")
+    expect(warning).to_contain_text("refused the last job")
+    expect(page.locator("textarea[name=prompt]")).to_have_value("F1 at the harbour")
+    studio.reapi.submit_error = studio.kie.submit_error = None
+    page.locator("textarea[name=prompt]").press("Control+Enter")
+    expect(page.locator("#last-job-line")).to_contain_text("Done")
+    expect(warning).to_have_count(0)
 
 
 def test_the_header_does_not_jump_while_the_balances_load(page, three):

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import UserError
-from . import get_adapter
+from . import get_adapter, services_with
 
 
 @dataclass(frozen=True)
@@ -170,6 +170,12 @@ def model_key_for(family: str, variant: str, kind: str = "image") -> tuple[str, 
             if model.family == family and model.variant == variant:
                 return provider.key, model.key
     return None
+
+
+def channels_at(model: CatalogModel, service: str) -> tuple[str, ...]:
+    """The channels of a model at a service; none if the service does not have the model."""
+    offered = service in services_with(model.family, model.variant)
+    return tuple(get_adapter(model.family, service).channels) if offered else ()
 
 
 def model_label(family: str, variant: str, kind: str = "image") -> str | None:

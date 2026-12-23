@@ -527,7 +527,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
 - reAPI: Für ein entfallenes Modell und für geänderte Felder warnt „Generate“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
 - kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste. Ein geänderter Preis wird in der Datenbank gespeichert (`kie.prices`) und gilt ab der nächsten Schätzung. Nur gemeldet werden die Token-Preise von GPT Image 2.6, ein Preis über dem Dreifachen oder unter einem Drittel des bisher verwendeten und eine Zeile ohne eindeutigen Preis.
-- BeatAPI: die Preise in `beatapi/prices.py` gegen die öffentliche Preisliste, mit denselben Regeln (`beatapi.prices`).
+- BeatAPI: die Preise in `beatapi/prices.py` gegen die öffentliche Preisliste, mit denselben Regeln (`beatapi.prices`). Token-Preise werden hier übernommen.
 - Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
 - Fehlt mehr als die Hälfte der bekannten Modelle, Schemas oder Preise, gilt die Antwort als Fehler. Ein einzelnes nicht lesbares Schema wird übergangen.
 - Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai und BeatAPI. Hat ein Dienst den letzten Auftrag abgelehnt, weil er das Modell nicht mehr anbietet, warnt „Generieren“.
@@ -647,7 +647,7 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 
 ### Modelle
 
-23 der 27 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 27 Bildmodelle; es fehlen FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -777,4 +777,4 @@ Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
 | Veo 3.1 Fast | 720p, 8 s, 2 Referenzen | 720×1280 mit Ton | 0,300 $ |
 
 - Kling 4.5 folgt ohne `aspect_ratio` der Form des Startframes. 480p geht nur mit `draft: true`.
-- Ohne Testauftrag, nur nach Doku und Schema: Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.
+- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, GPT Image 2.6 und Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.

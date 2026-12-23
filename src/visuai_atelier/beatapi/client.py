@@ -1,8 +1,5 @@
-"""BeatAPI REST client: create image and video tasks, poll them, download results.
-
-Creating a task is billed. BeatAPI gives the stored answer again for the same Idempotency-Key and the same bytes, so a
-create whose answer was lost is repeated with both; it is never sent with a new key.
-"""
+"""BeatAPI REST client; a create whose answer was lost is repeated only with the same Idempotency-Key and the same
+bytes, for which BeatAPI gives the stored answer again."""
 
 import json
 import threading

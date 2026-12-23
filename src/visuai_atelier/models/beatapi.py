@@ -1,8 +1,5 @@
-"""The image models on BeatAPI, under the family and variant names that the reAPI adapters use.
-
-A payload is flat: `model` beside its fields, and a field that the model does not have is refused. Fields and limits
-follow the schemas and docs read on 22.12.2026, image sizes the test jobs of 23.12.2026.
-"""
+"""The image models on BeatAPI; fields and limits follow the schemas and docs read on 22.12.2026, image sizes the test
+jobs of 23.12.2026."""
 
 from typing import Any
 
@@ -135,7 +132,7 @@ class BeatNanoBanana2LiteAdapter(_BeatAdapter):
 
 
 class BeatSeedream55Adapter(_ByLevel):
-    """`official` has the lower price up to Full HD but bills references; `standard` also has 3K."""
+    """`official` has the lower price up to 1.5K but bills references; `standard` also has 3K."""
 
     family = "doubao-seedream-5-5"
     models = {"standard": {"": "seedream-5.5-beta"}, "official": {"": "seedream-5.5"}}

@@ -470,7 +470,7 @@ def test_a_fixed_service_that_is_switched_off_is_replaced(page, studio):
     open_page(page)
     choose(page, "quality", "low")
     apply(page, "Kie")
-    expect(toast(page, "kie.ai takes no jobs, reAPI is used.")).to_be_visible()
+    expect(toast(page, "kie.ai is not available for this model, reAPI is used.")).to_be_visible()
     assert value(page, "service") == "reAPI"
     expect(tag(page, "Kie")).not_to_have_class(re.compile("is-changed"))
 

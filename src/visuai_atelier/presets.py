@@ -13,11 +13,11 @@ from .config import Settings
 from .db import Database
 from .errors import UserError
 from .models import get_adapter, services_with
-from .models.catalog import CatalogModel, model_by_key
+from .models.catalog import CatalogModel, channels_at, model_by_key
 from .models.video import FRAMES
 from .projects import list_projects
 from .prompt_text import MAX_TEXT_CHARS, clean_text
-from .services import SERVICES, has_channels
+from .services import SERVICES
 
 KINDS = ("image", "video")
 MAX_NAME_CHARS = 60
@@ -266,7 +266,7 @@ class Presets(_Store):
             values = stored.values  # no longer in the catalog: name, texts and project can still change
         else:
             raise EntryError("model", "error.model")
-        if service and not has_channels(service):
+        if model is not None and service and values["channel"] not in channels_at(model, service):
             values = values | {"channel": ""}
         return {"kind": kind, "service": service, "values_json": json.dumps(values, ensure_ascii=False),
                 "prompt_before": _checked_text(fields["before"]), "prompt_after": _checked_text(fields["after"])}

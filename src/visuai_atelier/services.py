@@ -51,6 +51,13 @@ def service_label(key: str) -> str:
     return SERVICES[key].label if key in SERVICES else key
 
 
+def stop_waiting(client: object) -> None:
+    """End the waits of a client that repeats requests; the others have no stop()."""
+    stop = getattr(client, "stop", None)
+    if callable(stop):
+        stop()
+
+
 def has_channels(key: str) -> bool:
     return key in SERVICES and SERVICES[key].has_channels
 

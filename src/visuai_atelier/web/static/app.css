@@ -5720,8 +5720,14 @@ body.row-dragging * {
 }
 
 @media (max-width: 1535px) {
-  .balance-label {
+  .balance:has(.balance-service) .balance-label {
     display: none;
+  }
+}
+
+@media (min-width: 1440px) and (max-width: 1535px) {
+  .project-chip .chip-button {
+    max-width: 200px;
   }
 }
 

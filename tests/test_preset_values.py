@@ -22,7 +22,7 @@ IMAGE_FORM = {
     "firstChannel": "standard", "defaults": {"quality": "max", "complexity": "high"}, "hidden": [],
     "texts": {"before": "Film still.", "after": "No text.", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "gpt-image", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
-    "withChannels": ["reapi"],
+    "channels": {"reapi": ["standard", "adobe", "official"], "kie": ["standard"], "beatapi": ["standard", "official"]},
 }
 VIDEO = {
     "id": 2, "version": 1, "name": "Start frame", "project": "", "service": "", "before": "", "after": "",
@@ -36,7 +36,7 @@ VIDEO_FORM = {
     "firstChannel": "standard", "defaults": {"audio": "on"}, "ratio": "16:9", "hidden": [],
     "texts": {"before": "", "after": "", "omitBefore": False, "omitAfter": False},
     "lengthFromText": None, "group": "kling-video", "usable": ["reapi", "kie"], "offered": ["reapi", "kie"],
-    "withChannels": ["reapi"],
+    "channels": {"reapi": ["standard", "adobe", "official"], "kie": ["standard"], "beatapi": ["standard", "official"]},
 }
 
 
@@ -128,6 +128,11 @@ CASES = {
         changed(IMAGE, service="reapi", values={"channel": "official"}),
         changed(IMAGE_FORM, fields=AT_KIE, hidden=["channel"]), [diff("service", "reapi", "kie")],
         {"service": "kie", "values": {"channel": ""}}),
+    "BeatAPI becomes the fixed service and lacks the channel": (
+        changed(IMAGE, service="reapi", values={"channel": "adobe"}),
+        changed(IMAGE_FORM, fields=AT_KIE | {"service": "beatapi"}, usable=["reapi", "beatapi"],
+                offered=["reapi", "kie", "beatapi"], hidden=["channel"]),
+        [diff("service", "reapi", "beatapi")], {"service": "beatapi", "values": {"channel": ""}}),
     "channel at the substitute for kie.ai": (
         changed(IMAGE, service="kie"), changed(IMAGE_FORM, fields={"channel": "official"}, usable=["reapi"]),
         [diff("channel", "", "official")], {}),

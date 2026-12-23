@@ -106,6 +106,11 @@ def kind_of(adapter: Any) -> str:
     return getattr(adapter, "kind", "image")
 
 
+def shown_model(payload: dict[str, Any]) -> str:
+    """The model id for lists and Costs; Veo at BeatAPI has one id for qualities with different prices."""
+    return f"{payload['model']}-{payload['quality']}" if payload["model"] == "veo-3.1" else payload["model"]
+
+
 def offers_resolution(job: dict[str, Any], resolution: str, service: str) -> bool:
     """Whether the model of a stored video job delivers `resolution` at `service` with the images of the job."""
     try:

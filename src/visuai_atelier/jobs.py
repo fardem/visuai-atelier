@@ -1,14 +1,6 @@
-"""Generation jobs: history in SQLite, one safe pass through the job's service.
+"""Generation jobs: every submit is billed, so a job is claimed atomically, sent once and never sent again.
 
-Status flow: queued → publishing → submitting → processing → downloading →
-completed | failed | unknown.
-
-Every submit is billed, so a job is submitted at most once: a client token
-makes repeated clicks land on the same job, and a job is claimed atomically
-before it runs. When the answer to a submit is lost, the job ends as
-`unknown` and is never resubmitted; only beatapi/client.py asks again, with
-the key that rules out a second task. After a restart, jobs with a task id
-are polled again; jobs without one are never sent again.
+Status flow: queued → publishing → submitting → processing → downloading → completed | failed | unknown.
 """
 
 import json
@@ -33,11 +25,12 @@ from .gallery import is_image_name
 from .handover import ImageHandover
 from .imaging import fit_exact, image_extension, save_png
 from .meta import write_meta
-from .models import GenerationSpec, get_adapter
+from .models import GenerationSpec, get_adapter, shown_model
 from .models.sizes import SizeOption, find_size
 from .models.video import FRAMES, VideoSpec
 from .projects import NotFound, ensure_structure, project_dir, resolve_inside
-from .services import MICROS_PER_USD, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState, service_label
+from .services import (MICROS_PER_USD, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState, service_label,
+                       stop_waiting)
 
 logger = logging.getLogger("visuai_atelier.jobs")
 
@@ -53,10 +46,10 @@ PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 # Stored in English for the log; the job page translates it (partly_failed).
 PARTLY_FAILED = "{failed} of {total} images failed"
 PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
-# How a service says that a model is gone: the code of BeatAPI, the wording of reAPI
+# How a service says that a model is gone: the code of BeatAPI, the wording of both
 MODEL_GONE_CODE = "model_retired"
-MODEL_GONE_RE = re.compile(r"\bno longer (available|offered|supported)\b|\bmodel\b.*\b(retired|discontinued)\b",
-                           re.I | re.S)
+MODEL_GONE_RE = re.compile(
+    r"\bmodel\b.*\b(no longer (available|offered|supported)|not catalogued|retired|discontinued)\b", re.I | re.S)
 
 
 def job_seconds(job: Mapping[str, Any], now: datetime) -> float | None:
@@ -177,9 +170,7 @@ class JobService:
         """Stop polling at the next wait; unfinished jobs are resumed at the next start."""
         self._stopping.set()
         for client in self.clients.values():
-            stop = getattr(client, "stop", None)  # ends the waits of a client that sends again
-            if callable(stop):
-                stop()
+            stop_waiting(client)
 
     # --- creating and reading jobs ------------------------------------------------
 
@@ -226,7 +217,7 @@ class JobService:
                    ON CONFLICT (client_token) DO NOTHING""",
                 (
                     uuid.uuid4().hex, client_token, req.project, req.kind, req.duration, req.service, req.family,
-                    req.variant, payloads[0]["model"], req.channel, req.prompt, *parts,
+                    req.variant, shown_model(payloads[0]), req.channel, req.prompt, *parts,
                     json.dumps(req.references, ensure_ascii=False), json.dumps(req.options),
                     req.aspect, req.tier, target.width, target.height, req.count,
                     req.estimated_cost, self.clock().isoformat(),
@@ -360,14 +351,13 @@ class JobService:
                     self._finish(job_id, "failed", message=f"no {label} key is set; nothing was sent")
                     self._release(job_id)
                 else:
-                    self._finish(job_id, "unknown", message=f"{label} key removed while sending; "
-                                                            f"check {label} before retrying")
+                    self._lose(job_id, service, payloads[sent:], f"{label} key removed while sending")
                 return False
             try:
                 task_id = client.submit_video(payload) if kind == "video" else client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
                 logger.error("job %s: submit outcome unknown: %s", job_id, exc)
-                self._finish(job_id, "unknown", message=f"no answer from {label} after sending: {exc}")
+                self._lose(job_id, service, payloads[sent:], f"no answer from {label} after sending: {exc}")
                 return False  # the task may exist: keep the references, never resubmit
             except ServiceError as exc:
                 logger.error("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
@@ -380,7 +370,7 @@ class JobService:
                 return False
             except Exception as exc:
                 logger.exception("job %s: submit outcome unknown", job_id)
-                self._finish(job_id, "unknown", message=f"error while sending: {exc}")
+                self._lose(job_id, service, payloads[sent:], f"error while sending: {exc}")
                 return False
             logger.info("job %s: submitted %s task %s", job_id, label, task_id)
             with self.db.connect() as conn:
@@ -391,6 +381,13 @@ class JobService:
                 )
         self._update(job_id, status="processing")
         return True
+
+    def _lose(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], message: str) -> None:
+        """End the job as unknown; the images without a task are kept, so that Check again names them."""
+        message = f"{message}; check {service_label(service)} before retrying"
+        if self.get_job(job_id)["tasks"]:
+            self._store_refused(job_id, service, payloads, ServiceError(0, message=message))
+        self._finish(job_id, "unknown", message=message)
 
     def _store_refused(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], error: ServiceError) -> None:
         with self.db.connect() as conn:

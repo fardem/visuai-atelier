@@ -280,7 +280,9 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
 
 @pytest.mark.parametrize("error,refused", [
     (ServiceError(410, "model_retired", "This model is retired."), True),
-    (ServiceError(200, 80007, "This model is no longer available."), True),
+    (ServiceError(200, 80007, "The model `veo3.1-fast` is no longer available. Please choose another model."), True),
+    (ServiceError(400, "bad_request", '"model" gpt-image-2.6-sunburst-beta is not catalogued'), True),
+    (ServiceError(400, "bad_request", "Reference image 1 is no longer available"), False),
     (ServiceError(200, 80007, "Invalid parameter: size"), False),
     (ServiceError(402, "insufficient_credits", "Not enough credits"), False),
 ])
@@ -296,6 +298,26 @@ def test_a_model_that_the_service_no_longer_offers(settings, db, project, handov
     client.submit_error = None
     clock.advance(seconds=1)
     assert run(service, token="tok-2")["status"] == "completed" and not service.model_refused(*model)
+
+
+@pytest.mark.parametrize("error", [SubmitOutcomeUnknown("no answer"), RuntimeError("closed")])
+def test_check_again_names_the_images_after_a_lost_answer(settings, db, project, handover, clock, error):
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    submit = client.submit_image
+
+    def second_is_lost(payload):
+        if client.submits:
+            raise error
+        return submit(payload)
+
+    client.submit_image = second_is_lost
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(family="nano-banana-3", variant="", count=4))
+    assert job["status"] == "unknown" and "check reAPI before retrying" in job["error_message"]
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], len(job["results"])) == ("completed", 1)
+    assert "3 of 4 images failed" in job["error_message"] and "check reAPI before retrying" in job["error_message"]
 
 
 def test_interrupted_before_submit_becomes_failed(settings, db, project, handover, clock):
