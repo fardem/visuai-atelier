@@ -1,15 +1,16 @@
 """The video models on reAPI. Fields and limits follow the docs and request schemas read on 21.12.2026.
 
-Those of Muse Video 2, Vidu Q4 and Grok Imagine Video follow those read on 22.12.2026 and the test jobs of that day.
+Those of Muse Video 2, Vidu Q4 and Grok Imagine Video follow those read on 22.12.2026 and the test jobs of that day,
+those of Gemini Omni the docs and test jobs of 23.12.2026.
 """
 
 from dataclasses import replace
 from typing import Any
 
 from . import MENTION
-from .video import (HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6, PIXVERSE_7,
-                    PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
-                    VIDU_Q4, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, WIDE_RATIOS, named_references)
+from .video import (GEMINI_OMNI, HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6,
+                    PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
+                    VIDU_Q4, WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, named_references)
 
 
 class _ReapiVideo(VideoAdapter):
@@ -125,9 +126,8 @@ class Seedance26Adapter(_Seedance):
 
 class Veo31Adapter(_ReapiVideo):
     family = "veo-3.1"
-    models = {"lite": "veo3.1-lite", "fast": "veo3.1-fast", "quality": "veo3.1-quality"}
-    limits = {"lite": replace(VEO_31, max_frames=0, max_references=0), "fast": VEO_31,
-              "quality": replace(VEO_31, max_references=0)}
+    models = {"lite": "veo3.1-lite", "quality": "veo3.1-quality"}  # veo3.1-fast is listed, but every job is refused
+    limits = {"lite": replace(VEO_31, max_frames=0, max_references=0), "quality": replace(VEO_31, max_references=0)}
 
     def capabilities(self, variant: str, channel: str) -> VideoCapabilities:
         self.model_id(variant, channel)
@@ -136,10 +136,7 @@ class Veo31Adapter(_ReapiVideo):
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(),
                                   "aspect_ratio": spec.aspect}
-        if spec.image_urls:
-            fields["image_urls"] = list(spec.image_urls)
-            fields["generation_type"] = "reference" if spec.inputs == REFERENCES else "frame"
-        return fields
+        return fields | {"image_urls": list(spec.frames), "generation_type": "frame"} if spec.frames else fields
 
 
 class Flux3VideoAdapter(_ReapiVideo):
@@ -155,6 +152,19 @@ class Flux3VideoAdapter(_ReapiVideo):
         if spec.frames:
             fields["image_urls"] = list(spec.frames)
         return fields
+
+
+class GeminiOmni12Adapter(_ReapiVideo):
+    family = "gemini-omni-1.2-flash"
+    models = {"": "gemini-omni-1-2"}
+    caps = GEMINI_OMNI
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(),
+                                  "aspect_ratio": spec.aspect}
+        if spec.references:  # without the type a single reference becomes the start frame
+            return fields | {"image_urls": list(spec.references), "omni_reference_task_type": "reference"}
+        return fields | dict(zip(("first_frame_image", "last_frame_image"), spec.frames, strict=False))
 
 
 class MuseVideo2Adapter(_ReapiVideo):
@@ -199,5 +209,5 @@ class GrokImagineVideo15Adapter(_ReapiVideo):
 
 
 REAPI_VIDEO_ADAPTERS = (Kling45Adapter, PixVerse7Adapter, PixVerse6Adapter, HappyWanAdapter, Seedance26Adapter,
-                        Seedance25Adapter, Veo31Adapter, Flux3VideoAdapter, MuseVideo2Adapter, ViduQ4Adapter,
-                        GrokImagineVideo15Adapter)
+                        Seedance25Adapter, Veo31Adapter, GeminiOmni12Adapter, Flux3VideoAdapter, MuseVideo2Adapter,
+                        ViduQ4Adapter, GrokImagineVideo15Adapter)

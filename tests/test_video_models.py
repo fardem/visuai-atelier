@@ -1,4 +1,4 @@
-"""Video models on both services: payload per kind of input, limits, estimate."""
+"""Video models on reAPI and kie.ai: payload per kind of input, limits, estimate. BeatAPI: test_beatapi_models.py."""
 
 import pytest
 
@@ -33,7 +33,7 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
         assert caps.lengths.last <= MAX_SECONDS and set(caps.hevc) <= {"1080p", "2K", "4K"}
         for inputs, count in [(FRAMES, n) for n in range(caps.min_images, caps.max_frames + 1)] + \
                              [(REFERENCES, n) for n in (1, caps.max_references) if caps.max_references]:
-            for resolution in caps.resolutions_for(inputs, count):
+            for resolution in caps.resolutions_for(count):
                 lengths = caps.lengths_for(inputs, count)
                 for duration in (lengths.first, lengths.last):
                     built = payload(service, model.family, model.variant, [A] * count, inputs, resolution, duration,
@@ -62,8 +62,6 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
       "image_with_roles": [{"url": A, "role": "first_frame"}, {"url": B, "role": "last_frame"}]}),
     ("seedance-2.5", "", [A], REFERENCES, "seedance-2.5-pr",
      {"generate_audio": True, "size": "9:16", "image_urls": [A]}),
-    ("veo-3.1", "fast", [A, B, C], REFERENCES, "veo3.1-fast",
-     {"aspect_ratio": "9:16", "image_urls": [A, B, C], "generation_type": "reference"}),
     ("veo-3.1", "quality", [A], FRAMES, "veo3.1-quality",
      {"aspect_ratio": "9:16", "image_urls": [A], "generation_type": "frame"}),
     ("flux-3-video", "", [A, B], FRAMES, "flux-3-video", {"audio": True, "aspect_ratio": "auto", "image_urls": [A, B]}),
@@ -178,7 +176,7 @@ def test_where_the_ratio_applies(service, family, inputs, images, applies):
     ("kie", "vidu-q4", {}, "error.start_frame_needed"),
     ("kie", "vidu-q4", {"inputs": REFERENCES}, "error.reference_needed"),
     ("reapi", "grok-imagine-video-1.5", {}, "error.start_frame_needed"),
-    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.end_frame_resolution"),
+    ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.one_image_resolution"),
     ("kie", "grok-imagine-video-1.5", {"images": [A, B], "duration": 2}, "error.length"),
     ("kie", "muse-video-2", {"images": [A]}, "error.video_images"),
 ])
@@ -197,7 +195,7 @@ def test_grok_takes_1080p_without_an_end_frame(changes):
     ("1080p", 0, "1080p"), ("1080p", 1, "1080p"), ("1080p", 2, "720p"), ("480p", 2, "480p"), ("4K", 2, "480p")])
 def test_the_next_lower_resolution_that_the_images_allow(wanted, images, level):
     caps = get_adapter("grok-imagine-video-1.5", "kie").capabilities("", "standard")
-    assert caps.closest_resolution(wanted, FRAMES, images) == level
+    assert caps.closest_resolution(wanted, images) == level
 
 
 def test_seedance_resolutions_per_channel():

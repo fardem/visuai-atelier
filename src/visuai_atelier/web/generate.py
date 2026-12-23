@@ -213,6 +213,15 @@ def image_job_request(project: str, values: dict[str, str], references: list[str
     )
 
 
+def model_warning(app, choice: Choice, service: str) -> str:
+    """Why jobs of the choice may fail: "refused", "gone", "changed" or ""."""
+    model = choice.model
+    if app.state.jobs.model_refused(service, model.family, model.variant, choice.channel):
+        return "refused"
+    return app.state.service_check.warning(
+        service, get_adapter(model.family, service).model_id(model.variant, choice.channel))
+
+
 def model_fields_context(app, values: dict[str, str], images: int = 0, service: str = "") -> dict[str, Any]:
     """What _model_row.html and _image_row.html or _video_row.html need; corrects `values` in place.
 
@@ -242,8 +251,7 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "offered_services": offered,
         "usable_services": usable,
         "can_generate": service in usable,
-        "model_warning": app.state.service_check.warning(
-            service, get_adapter(model.family, service).model_id(model.variant, choice.channel)),
+        "model_warning": model_warning(app, choice, service),
         "first_channel": choice.channels[0],
     }
     if kind == "video":
@@ -756,6 +764,7 @@ class Balance(NamedTuple):
     label: str
     amount: int | None  # micro-USD; None when unknown, as the credits
     credits: float | None
+    in_dollars: bool = False
 
 
 def service_balance(app, service: str) -> Balance:
@@ -771,7 +780,7 @@ def service_balance(app, service: str) -> Balance:
             except AccountError:
                 credits = None
             state.balance_cache[service] = (state.clock(), credits)
-    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits)
+    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits, SERVICES[service].in_dollars)
 
 
 def service_balances(app) -> list[Balance]:

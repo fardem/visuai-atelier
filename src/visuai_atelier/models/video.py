@@ -1,4 +1,4 @@
-"""What the video adapters of both services share: the request, a model's limits and the checks."""
+"""What the video adapters of all services share: the request, a model's limits and the checks."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -71,7 +71,7 @@ class VideoCapabilities:
     reference_lengths: Lengths | None = None
     aspect_with_frame: bool = False  # the ratio also applies with a start frame
     aspect_with_references: bool = True  # False: the clip has the shape of the reference
-    no_end_frame: tuple[str, ...] = ()  # resolutions that are not possible with an end frame
+    one_image_only: tuple[str, ...] = ()  # resolutions that are not possible with two or more images
     max_count: int = 1
 
     @property
@@ -99,14 +99,14 @@ class VideoCapabilities:
         """Whether the ratio applies with any number of images."""
         return self.aspect_applies(inputs, 0) or self.aspect_applies(inputs, 1)
 
-    def resolutions_for(self, inputs: str, images: int) -> tuple[str, ...]:
-        if inputs == REFERENCES or images < 2:
+    def resolutions_for(self, images: int) -> tuple[str, ...]:
+        if images < 2:
             return self.resolutions
-        return tuple(level for level in self.resolutions if level not in self.no_end_frame)
+        return tuple(level for level in self.resolutions if level not in self.one_image_only)
 
-    def closest_resolution(self, wanted: str, inputs: str, images: int) -> str:
+    def closest_resolution(self, wanted: str, images: int) -> str:
         """`wanted`, else the next lower one that the images allow; the lowest for one that the model does not have."""
-        allowed = self.resolutions_for(inputs, images)
+        allowed = self.resolutions_for(images)
         up_to = self.resolutions[:self.resolutions.index(wanted) + 1] if wanted in self.resolutions else ()
         return next((level for level in reversed(up_to) if level in allowed), allowed[0])
 
@@ -130,9 +130,9 @@ def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
         raise UserError("this model needs an image", image_needed_key(spec.inputs))
     if spec.resolution not in caps.resolutions:
         raise UserError(f"unknown resolution: {spec.resolution}", "error.size")
-    if spec.resolution not in caps.resolutions_for(spec.inputs, images):
-        raise UserError(f"{spec.resolution} is not possible with {images} images as {spec.inputs}",
-                        "error.end_frame_resolution", resolution=spec.resolution)
+    if spec.resolution not in caps.resolutions_for(images):
+        raise UserError(f"{spec.resolution} is not possible with {images} images", "error.one_image_resolution",
+                        resolution=spec.resolution)
     lengths = caps.lengths_for(spec.inputs, images)
     if spec.duration not in lengths:
         raise UserError(f"length not possible: {spec.duration} s", "error.length", first=lengths.first,
@@ -189,7 +189,7 @@ class VideoAdapter:
         return [self._payload(model, fields)]
 
 
-# Limits that hold at both services
+# Limits that hold at more than one service
 KLING_45 = VideoCapabilities(resolutions=("480p", "1080p"), lengths=Lengths(3, MAX_SECONDS), settings=(),
                              # kie.ai: 52,000 for a prompt in English only, 22,000 for any other
                              max_prompt_chars=22_000)
@@ -214,6 +214,10 @@ MUSE_2 = VideoCapabilities(resolutions=("720p",), lengths=Lengths(4, 30), max_pr
 VIDU_Q4 = VideoCapabilities(resolutions=("540p", "720p", "1080p", "2K", "4K"), lengths=Lengths(3, 16),
                             max_prompt_chars=20_000, aspects=("16:9", "9:16", "1:1", "4:3", "3:4"), max_frames=1,
                             max_references=15, min_images=1, mention="reference image {n}", hevc=("2K", "4K"))
+GEMINI_OMNI = VideoCapabilities(resolutions=("360p", "720p", "1080p", "4K"), lengths=Lengths(3, 15),
+                                max_prompt_chars=20_000, aspects=("16:9", "9:16"), max_references=6,
+                                mention="reference image {n}", settings=(), pair_lengths=Lengths(3, 10),
+                                aspect_with_frame=True)
 MUSE_REFERENCE_BYTES = 10 * MB  # reAPI takes 200 MiB for the 20 references together
 PIXVERSE_7_REFERENCE_PIXELS = 4096 * 1755  # each edge at most 4096 up to a ratio of 21:9
 SEEDANCE_REFERENCE_PIXELS = 6000 * 2571  # each edge at most 6000 up to a ratio of 21:9

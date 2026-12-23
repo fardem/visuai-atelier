@@ -10,7 +10,8 @@ from .services import SERVICES
 DEFAULT_SETTING = "service.default"  # from older databases, no longer written: the service of groups not in GROUPS_SETTING
 GROUPS_SETTING = "service.groups"
 # Group → the cheaper service, for groups without an entry in GROUPS_SETTING; goes before DEFAULT_SETTING
-PRESELECTED = {"muse-image": "reapi", "muse-video": "reapi", "vidu": "kie", "grok": "kie"}
+PRESELECTED = {"muse-image": "reapi", "muse-video": "reapi", "vidu": "kie", "grok": "kie", "gemini-omni": "kie",
+               "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
 
 
 def active_setting(service: str) -> str:

@@ -30,7 +30,7 @@ def test_models_missing_on_kie():
 def test_every_model_belongs_to_a_group():
     keys = {key for key, _, _ in GROUPS}
     models = [*CATALOG, *(model for provider in VIDEO_PROVIDERS for model in provider.models)]
-    assert {model.group for model in models} == keys and len(keys) == 18
+    assert {model.group for model in models} == keys and len(keys) == 19
 
 
 def follows_a_change(payload: dict) -> bool:

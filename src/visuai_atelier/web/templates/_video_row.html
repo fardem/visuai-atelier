@@ -34,7 +34,7 @@
     <div class="chip-panel tier-panel" id="tier-panel" hidden>
       {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}{% if level not in possible_resolutions %} disabled{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}</label>
       {% endfor %}
-      {% if caps.no_end_frame %}<p class="chip-note">{{ t('error.end_frame_resolution', resolution=caps.no_end_frame | join(', ')) }}</p>{% endif %}
+      {% if caps.one_image_only %}<p class="chip-note">{{ t('error.one_image_resolution', resolution=caps.one_image_only | join(', ')) }}</p>{% endif %}
     </div>
   </div>
   <div class="length">

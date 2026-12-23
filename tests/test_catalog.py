@@ -147,7 +147,7 @@ def test_model_by_key():
 @pytest.mark.parametrize(("family", "variant", "service", "mention", "separator"), [
     ("gpt-image-2.6", "sunburst", "reapi", "Image {n}", ": "),
     ("gpt-image-2.6", "sunburst", "kie", "Image {n}", ": "),
-    ("veo-3.1", "fast", "reapi", "Image {n}", ": "),
+    ("veo-3.1", "lite", "kie", "Image {n}", ": "),
     ("seedance-2.5", "", "reapi", "@Image {n}", ": "),
     ("seedance-2.5", "", "kie", "@Image {n}", ": "),
     ("seedance-2.6", "", "reapi", "@Image {n}", ": "),

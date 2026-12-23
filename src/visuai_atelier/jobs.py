@@ -6,8 +6,9 @@ completed | failed | unknown.
 Every submit is billed, so a job is submitted at most once: a client token
 makes repeated clicks land on the same job, and a job is claimed atomically
 before it runs. When the answer to a submit is lost, the job ends as
-`unknown` and is never resubmitted. After a restart, jobs with a task id are
-polled again; jobs without one are never sent again.
+`unknown` and is never resubmitted; only beatapi/client.py asks again, with
+the key that rules out a second task. After a restart, jobs with a task id
+are polled again; jobs without one are never sent again.
 """
 
 import json
@@ -52,6 +53,10 @@ PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 # Stored in English for the log; the job page translates it (partly_failed).
 PARTLY_FAILED = "{failed} of {total} images failed"
 PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
+# How a service says that a model is gone: the code of BeatAPI, the wording of reAPI
+MODEL_GONE_CODE = "model_retired"
+MODEL_GONE_RE = re.compile(r"\bno longer (available|offered|supported)\b|\bmodel\b.*\b(retired|discontinued)\b",
+                           re.I | re.S)
 
 
 def job_seconds(job: Mapping[str, Any], now: datetime) -> float | None:
@@ -171,6 +176,10 @@ class JobService:
     def stop(self) -> None:
         """Stop polling at the next wait; unfinished jobs are resumed at the next start."""
         self._stopping.set()
+        for client in self.clients.values():
+            stop = getattr(client, "stop", None)  # ends the waits of a client that sends again
+            if callable(stop):
+                stop()
 
     # --- creating and reading jobs ------------------------------------------------
 
@@ -254,6 +263,18 @@ class JobService:
         job["results"] = [dict(result) for result in results]
         return job
 
+    def model_refused(self, service: str, family: str, variant: str, channel: str) -> bool:
+        """Whether the last job of the model failed because the service no longer offers it."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                """SELECT status, error_code, error_message FROM jobs
+                   WHERE service = ? AND family = ? AND variant = ? AND channel = ? AND status IN ('completed', 'failed')
+                   ORDER BY created_at DESC LIMIT 1""",
+                (service, family, variant, channel),
+            ).fetchone()
+        return row is not None and row["status"] == "failed" and (
+            row["error_code"] == MODEL_GONE_CODE or bool(MODEL_GONE_RE.search(row["error_message"] or "")))
+
     # --- running ------------------------------------------------------------------
 
     def run_job(self, job_id: str) -> None:
@@ -309,8 +330,24 @@ class JobService:
                                                         f"check {service_label(service)} before retrying")
             else:
                 logger.info("job %s: resuming after restart", job_id)
+                if status == "submitting":
+                    self._store_unsent(job_id)
                 self._update(job_id, status="processing")
                 self._continue(job_id)
+
+    def _store_unsent(self, job_id: str) -> None:
+        """Images that the restart left without a task end as failed; the first of them may have been sent."""
+        job = self.get_job(job_id)
+        target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])
+        urls = tuple(PLACEHOLDER_URL.format(number) for number in range(1, len(job["references"]) + 1))
+        try:
+            payloads = get_adapter(job["family"], job["service"]).build_payloads(self._spec(
+                job["kind"], job["family"], job["variant"], job["channel"], job["prompt"], urls, target, job["duration"],
+                job["options"], job["count"]))
+        except ValueError:  # no longer offered
+            return
+        self._store_refused(job_id, job["service"], payloads[len(job["tasks"]):], ServiceError(
+            0, message=f"interrupted by a restart while sending; check {service_label(job['service'])} before retrying"))
 
     def _submit(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], kind: str = "image") -> bool:
         label = service_label(service)

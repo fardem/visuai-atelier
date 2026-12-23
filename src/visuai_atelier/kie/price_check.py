@@ -53,6 +53,7 @@ VIDEO_ROWS = {
     "muse/video-2-0": "Muse Video 2.0, video generation, {}",
     "vidu-q4": "Vidu Q4, *-to-video, {}",
     "grok-imagine-video-1-5-preview": "grok-imagine-video-1-5-preview, {}",
+    "google/gemini-omni-flash-1-2": "google/gemini-omni-flash-1-2, video, {}",
 }
 
 

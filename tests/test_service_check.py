@@ -275,7 +275,7 @@ def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
-    assert "only 0 of 95 known prices" in view["error"] and not view["unread"]
+    assert "only 0 of 99 known prices" in view["error"] and not view["unread"]
 
 
 # ---- When it runs ----
@@ -521,11 +521,11 @@ def test_the_switch_answers_with_the_check_of_its_service(web, kie):
 
 def test_a_model_that_is_gone_stays_in_the_dialog_after_reading(web, reapi):
     check = web.app.state.service_check
-    del reapi.schemas["veo3.1-fast"]
+    del reapi.schemas["veo3.1-lite"]
     check.run("reapi")
-    assert "No longer offered: veo3.1-fast" in card(web, "reapi")
+    assert "No longer offered: veo3.1-lite" in card(web, "reapi")
     read(check, "reapi")
-    assert "No longer offered" not in card(web, "reapi") and "No longer offered: veo3.1-fast" in dialog(web, "reapi")
+    assert "No longer offered" not in card(web, "reapi") and "No longer offered: veo3.1-lite" in dialog(web, "reapi")
 
 
 def test_every_kind_of_finding_has_a_line(web, reapi, kie):
@@ -534,13 +534,13 @@ def test_every_kind_of_finding_has_a_line(web, reapi, kie):
     reapi.others.append({"id": "<b>muse-9</b>", "endpoint": "images"})
     reapi.schemas[MODEL]["properties"]["quality"]["enum"].append("max")
     reapi.schemas[MODEL]["properties"]["seed"] = {"type": "integer"}
-    del reapi.schemas["veo3.1-fast"]
+    del reapi.schemas["veo3.1-lite"]
     check.run("reapi")
     kie.found = [price(), price(None, "z-image"), unlisted(), price(9.0, "qwen3", used=9.0, key="qwen3 1K")]
     check.run("kie")
     text = card(web, "reapi")
     assert "New models, not in this version: &lt;b&gt;muse-9&lt;/b&gt;" in text
-    assert "No longer offered: veo3.1-fast" in text
+    assert "No longer offered: veo3.1-lite" in text
     assert f"Changed fields of {MODEL}: quality" in text and f"New optional fields of {MODEL}: seed" in text
     text = card(web)
     assert "qwen3: $0.0450 instead of $0.0400, taken over" in text
