@@ -24,5 +24,5 @@ jobs:
           username: fardem
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.IMAGE }}
-          short-description: Self-hosted web studio for AI image generation via reAPI and kie.ai
+          short-description: Self-hosted web studio for AI image and video generation via reAPI, kie.ai and BeatAPI
           readme-filepath: ./DOCKERHUB.md
