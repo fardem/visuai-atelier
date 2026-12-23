@@ -38,3 +38,17 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 - Heute: Ein Strich steht auch dann, wenn der Dienst die gewählte Auflösung oder Länge nicht hat, zum Beispiel Grok in 1080p bei reAPI.
 - Gewünscht: Dort steht der Grund, zum Beispiel „kein 1080p“.
 - Stelle: `web/generate.py` (`estimate_payloads` mit `exact`), `web/templates/_price.html`.
+
+### 6. Galerie: andere Dateien im Projektordner
+
+- Heute: Hochladen lassen sich nur Bilder (PNG, JPEG, WebP) und Clips (MP4, MOV). Andere Dateien weist die App ab. Liegen sie schon auf der NAS
+  im Ordner, zeigt die Galerie sie nicht.
+- Gewünscht: Auch Audiodateien, Textdateien und SRT lassen sich in einen Ordner hochladen. Der Projektordner ist zugleich der Projektordner für
+  DaVinci und enthält deshalb auch solche Dateien.
+- Gewünscht in den „Einstellungen“: je Ordner festlegen, welche Dateien hinein dürfen: Bild, Video, Audio, Sonstige. Der Name des Ordners ist frei,
+  „Assets“ ist schon vergeben, zum Beispiel „Extras“.
+- Stelle: `web/uploads.py`, `web/gallery_actions.py` (`upload`), `gallery.py` (`is_media_name`), Karte mit Ordnervorlage und Reihenfolge der Ordner.
+- Offen:
+  - Welche Endungen gelten als Audio, welche als Sonstige? Vorschlag: Audio WAV, MP3, FLAC, M4A, AIFF; Sonstige TXT, MD, SRT, PDF.
+  - Was gilt für Ordner ohne Festlegung? Vorschlag: Bild und Video wie heute.
+  - Audio in der Großansicht abspielen, Text und SRT anzeigen? Vorschlag: Audio abspielen, Sonstige nur herunterladen.
