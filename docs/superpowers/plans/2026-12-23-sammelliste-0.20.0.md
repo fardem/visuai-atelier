@@ -7,8 +7,7 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 ### 1. „Generieren“, Menü „Dienst“: Dienst ohne Schlüssel oder ausgeschaltet
 
 - Heute: Der Dienst steht grau im Menü, statt des Preises steht dort „kein Schlüssel oder aus“.
-- Gewünscht: entweder Preis und Hinweis, dass er aus ist, oder den Dienst dort nicht zeigen.
-- Vorschlag: nicht zeigen. Er lässt sich dort nicht wählen.
+- Entschieden: Der Dienst steht nicht im Menü.
 - Stelle: `web/templates/_model_row.html`. `generate.js` liest die angebotenen Dienste aus den Einträgen des Menüs. `preset_values.js` und
   `entries.js` brauchen auch die ausgeblendeten.
 
@@ -31,6 +30,8 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 
 - Heute: Ein Projekt lässt sich anlegen, aber nicht umbenennen.
 - Gewünscht: Der Projektname lässt sich ändern.
+- Entschieden: Der Ordner auf der NAS wird mit umbenannt. Vor dem Umbenennen steht der Hinweis, dass DaVinci die Dateien neu verknüpfen muss.
+  Läuft im Projekt ein Auftrag, ist das Umbenennen gesperrt.
 - Betroffen: der Ordner des Projekts und die Tabellen mit dem Projektnamen (Aufträge, Papierkorb, Presets, Bausteine, Rollen, Entwürfe).
 
 ### 5. „Generieren“, Menü „Dienst“: Grund statt Strich
@@ -59,24 +60,27 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 - Ein Ordner nimmt nur die gewählten Dateiarten an. „Sonstige Dateien“ nimmt alles an.
 - Stelle: `web/uploads.py` (`media_extension`), `web/gallery_actions.py` (`upload`), `gallery.py` (`is_media_name`), `fileops.py`
   (`_is_plain_image`), Karte mit Ordnervorlage und Reihenfolge der Ordner.
-- Offen:
-  - Ordner ohne „Dateiablage“? Vorschlag: Bild und Video in der Galerie wie heute.
-  - Gilt die Auswahl auch beim Verschieben? Vorschlag: ja, mit Meldung.
-  - Eine Datei liegt über die NAS im Ordner und passt nicht zur Auswahl? Vorschlag: trotzdem zeigen.
-  - Gilt die Auswahl für Unterordner? Vorschlag: ja, wie die Reihenfolge der Ordner.
-  - Reicht die Grenze `UPLOAD_MAX_MB` (200 MB je Upload, alle Dateien zusammen) für ZIP und lange WAV? Der Wert lässt sich in `.env` erhöhen.
+- Entschieden:
+  - Die Einstellung steht am obersten Ordner und gilt auch für seine Unterordner, in allen Projekten.
+  - Sie gilt beim Hochladen und Verschieben in der App. Eine Datei, die über die NAS in den Ordner kommt, zeigt die App immer.
+  - Die Grenze `UPLOAD_MAX_MB` bleibt, ein Wert für alle Uploads. Kein Upload in Stücken.
+- Vorschlag: Ordner ohne „Dateiablage“ zeigen Bild und Video in der Galerie wie heute.
 
 ### 7. Galerie: Ansicht „Dateiablage“
 
 - Gewünscht: eine Ansicht wie der Block „Dateien“ in Kriterion. Sie gilt nur für Ordner mit der Funktion „Dateiablage“.
-- Entschieden: keine Anbindung an Euro-Office oder einen anderen Document Server, keine Vorschau von DOCX.
 - Vorlage: Kriterion 0.62.3, `manual-de.md`, Abschnitt „Tags, Dateien, Links“; `public/app.js` (`filePreview`), `attachments.js` (`setHeader`).
+- Entschieden:
+  - Keine Anbindung an Euro-Office oder einen anderen Document Server, keine Vorschau von DOCX.
+  - Startansicht ist die Liste. Die App merkt sich die Wahl.
+  - MD erscheint als reiner Text.
+  - Audio spielt im Player des Browsers, ohne Wellenform und Pegel.
 - Vorschlag, aus Kriterion übernehmen:
   - Umschalter „Kacheln“ und „Liste“. Die Kachel zeigt Vorschaubild oder Endung, darunter Name und Größe.
   - Die Liste hat die Spalten Name, Typ, Größe und Datum. Ein Klick auf die Spalte sortiert.
   - Ein Klick auf eine Datei öffnet die Ansicht, bei Dateien ohne Ansicht das Menü. Ein Klick lädt nie herunter.
   - Menü je Datei: Öffnen, Herunterladen, Umbenennen ohne Endung, Verschieben, Löschen.
-- Vorschlag, nicht übernehmen: Wellenform und Pegel bei Audio, Proxys für Videos, Upload in Stücken, Bearbeiten und vorige Fassung.
+- Vorschlag, nicht übernehmen: Proxys für Videos, Bearbeiten und vorige Fassung.
 - Zu beachten:
   - Der Typ richtet sich nach der Endung. Im Browser öffnen sich nur Dateiarten aus einer festen Liste, alles andere kommt als Download.
   - SVG kann Skripte enthalten und bleibt deshalb Download. Text, SRT und MD erscheinen als reiner Text, nie als HTML.
