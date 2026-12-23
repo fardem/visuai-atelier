@@ -33,9 +33,8 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 - Gewünscht: Der Projektname lässt sich ändern.
 - Betroffen: der Ordner des Projekts und die Tabellen mit dem Projektnamen (Aufträge, Papierkorb, Presets, Bausteine, Rollen, Entwürfe).
 
-## Vorschläge, noch nicht bestätigt
-
-### 5. „Generieren“, Menü „Dienst“: Strich statt Preis
+### 5. „Generieren“, Menü „Dienst“: Grund statt Strich
 
 - Heute: Ein Strich steht auch dann, wenn der Dienst die gewählte Auflösung oder Länge nicht hat, zum Beispiel Grok in 1080p bei reAPI.
-- Vorschlag: den Grund nennen, zum Beispiel „kein 1080p“.
+- Gewünscht: Dort steht der Grund, zum Beispiel „kein 1080p“.
+- Stelle: `web/generate.py` (`estimate_payloads` mit `exact`), `web/templates/_price.html`.
