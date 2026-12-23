@@ -822,7 +822,7 @@ The browser tests open the pages in Chromium, with fake services. They run only 
 ```
 
 ```bash
-timeout 600 .venv/bin/pytest -m browser
+timeout 1200 .venv/bin/pytest -m browser
 ```
 
 `CHROMIUM_PATH` names a Chromium that is already installed; the second command is then not needed.

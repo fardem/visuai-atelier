@@ -1,7 +1,7 @@
 """Checks that the deploy files, the workflows and the docs that show them agree with each other."""
 import ipaddress
-import subprocess
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -132,7 +132,13 @@ def test_every_pull_request_and_push_to_main_runs_the_tests():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text("utf-8"))
     assert workflow[True] == {"pull_request": None, "push": {"branches": ["main"]}}
     assert "timeout 600 pytest" in [step.get("run") for step in workflow["jobs"]["test"]["steps"]]
-    assert "timeout 600 pytest -m browser" in [step.get("run") for step in workflow["jobs"]["browser"]["steps"]]
+    browser = workflow["jobs"]["browser"]
+    command = next(step["run"] for step in browser["steps"] if "pytest -m browser" in step.get("run", ""))
+    files = []
+    for part in browser["strategy"]["matrix"]["part"]:
+        script = command.replace("${{ matrix.part }}", str(part)).replace("timeout 600 pytest -m browser", "echo")
+        files += subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    assert sorted(files) == sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("tests/browser/test_*.py"))
 
 
 @pytest.mark.parametrize("name", ["Dockerfile", ".github/workflows/tests.yml", ".github/workflows/release.yml"])

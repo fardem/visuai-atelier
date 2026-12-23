@@ -164,6 +164,21 @@ def test_the_dialog_works_with_the_keyboard(page, connect):
     expect(tick(page)).not_to_be_checked()
 
 
+def test_closing_the_dialog_leaves_the_focus_where_it_went_meanwhile(page, connect):
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    # the event "close" comes after close() has returned
+    assert page.evaluate("""async () => {
+      const dialog = document.getElementById("setup-kie");
+      const tick = document.querySelector("#service-kie input[name=active]");
+      const closed = new Promise(resolve => dialog.addEventListener("close", resolve));
+      dialog.close();
+      tick.focus();
+      await closed;
+      return document.activeElement === tick;
+    }""")
+
+
 def test_a_message_is_shown_over_the_open_dialog(page, connect, problems):
     page.route("**/settings/services/kie/test", lambda route: route.abort())
     page.goto("/settings")
