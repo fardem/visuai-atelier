@@ -20,8 +20,7 @@ from ..models import services_with
 from ..models.catalog import GROUPS, all_models
 from ..reapi.settings import env_leftovers
 from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group, set_active
-from ..services import (MICROS_PER_USD, SERVICES, AccountError, KeyConfig, validate_key, validate_service_url,
-                        without_key)
+from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render, usable_services
 from .generate import run_in_worker, service_balance
@@ -284,7 +283,8 @@ async def save_service(
 def _state_response(request: Request, service: str, **extra: Any) -> HTMLResponse:
     """The parts of the page that depend on the check of the service and on whether it is switched on."""
     return render(request, "_service_state.html", card=service_state(request.app, service),
-                  check_unread=request.app.state.service_check.unread(), **extra)
+                  check_unread=request.app.state.service_check.unread(),
+                  usable_labels=[SERVICES[key].label for key in usable_services(request.app)], **extra)
 
 
 @router.post("/settings/services/{service}/active", response_class=HTMLResponse)
@@ -302,8 +302,7 @@ def switch_service(request: Request, service: str, active: str = Form("")) -> Re
 
 @router.get("/settings/services/{service}/balance", response_class=HTMLResponse)
 def balance_left(request: Request, service: str) -> HTMLResponse:
-    in_dollars = SERVICES[_service_or_404(service)].micros_per_credit == MICROS_PER_USD
-    return render(request, "_service_balance.html", balance=service_balance(request.app, service), in_dollars=in_dollars)
+    return render(request, "_service_balance.html", balance=service_balance(request.app, _service_or_404(service)))
 
 
 @router.post("/settings/services/{service}/test", response_class=HTMLResponse)

@@ -239,7 +239,7 @@ def test_settings_cards_stand_in_groups(web_film):
     found = re.findall(r'<h2 class="settings-group">([^<]+)</h2>|<section class="card( wide)?" id="([^"]+)">', settings)
     assert [heading or card + wide for heading, wide, card in found] == [
         "Connection and account", "service-choice", "account", "two-factor",
-        "notify wide",
+        "notify",
         "Folders", "folder-template", "folder-order",
         "Public links and server", "server wide", "handover-test wide", "access-log wide"]
     assert "settings-column" not in page

@@ -231,6 +231,7 @@ def page_context(request: Request) -> dict[str, Any]:
         "running_jobs": request.app.state.jobs.running_ids(),
         "chip_page": chip_page(request.url.path),
         "check_unread": request.app.state.service_check.unread(),
+        "usable_labels": [service_label(key) for key in usable_services(request.app)],
         "version": __version__,
         "user": user,
     }
