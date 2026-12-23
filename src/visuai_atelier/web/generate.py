@@ -24,7 +24,8 @@ from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partl
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
-from ..models.catalog import DEFAULT_MODEL, Choice, providers_of, model_by_key, model_key_for, model_label, resolve_choice, resolve_model
+from ..models.catalog import (DEFAULT_MODEL, Choice, channels_at, model_by_key, model_key_for, model_label,
+                              providers_of, resolve_choice, resolve_model)
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
@@ -213,6 +214,15 @@ def image_job_request(project: str, values: dict[str, str], references: list[str
     )
 
 
+def model_warning(app, choice: Choice, service: str) -> str:
+    """Why jobs of the choice may fail: "refused", "gone", "changed" or ""."""
+    model = choice.model
+    if app.state.jobs.model_refused(service, model.family, model.variant, choice.channel):
+        return "refused"
+    return app.state.service_check.warning(
+        service, get_adapter(model.family, service).model_id(model.variant, choice.channel))
+
+
 def model_fields_context(app, values: dict[str, str], images: int = 0, service: str = "") -> dict[str, Any]:
     """What _model_row.html and _image_row.html or _video_row.html need; corrects `values` in place.
 
@@ -242,9 +252,9 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "offered_services": offered,
         "usable_services": usable,
         "can_generate": service in usable,
-        "model_warning": app.state.service_check.warning(
-            service, get_adapter(model.family, service).model_id(model.variant, choice.channel)),
+        "model_warning": model_warning(app, choice, service),
         "first_channel": choice.channels[0],
+        "service_channels": {key: channels_at(model, key) for key in offered},
     }
     if kind == "video":
         return context | video_context(values, choice, images)
@@ -427,6 +437,9 @@ def last_job(request: Request, name: str) -> HTMLResponse:
     age_key, age_number = age_parts(request.app.state.clock(), datetime.fromisoformat(job["created_at"]))
     return render(request, "_last_job.html", project=name, job=dict(job), running=job["status"] in ACTIVE,
                   model=model_label(job["family"], job["variant"], job["kind"]) or job["model_id"],
+                  model_key=(model_key_for(job["family"], job["variant"], job["kind"]) or ("", ""))[1],
+                  refused=request.app.state.jobs.model_refused(job["service"], job["family"], job["variant"],
+                                                               job["channel"]),
                   age_key=age_key, age_number=age_number)
 
 
@@ -447,16 +460,22 @@ def model_fields(request: Request, name: str) -> HTMLResponse:
     return HTMLResponse(row.body.decode() + output_row)
 
 
-def estimate_payloads(app, name: str, values: dict[str, str], references: list[str],
-                      service: str) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
-    """The tasks that the form would send to `service`, and image count, width and height (None for a clip)."""
+def estimate_payloads(app, name: str, values: dict[str, str], references: list[str], service: str,
+                      exact: bool = False) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
+    """The tasks that the form would send to `service`, and image count, width and height (None for a clip).
+
+    `exact`: ValueError if a clip would get another resolution or length there.
+    """
     values = values | CARD_FIELDS | {"prompt": "-"}  # the price does not depend on the text
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
     values["service"] = service
     if is_video(values):
-        caps = choice.capabilities
-        references = references or [""] * caps.min_images  # the price is shown before the image is chosen
-        fit_video_values(values, caps, len(references))
+        # The price is shown before the image is chosen.
+        references = references or [""] * choice.capabilities.min_images
+        wanted = values.get("tier"), values.get("duration")
+        fit_video_values(values, choice.capabilities, len(references))
+        if exact and (values["tier"], values["duration"]) != wanted:
+            raise ValueError("the service has another resolution or length")
     else:
         try:
             # A draft can carry a size tier that the chosen aspect ratio does not offer.
@@ -479,14 +498,14 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     return get_adapter(req.family, service).build_payloads(spec), size
 
 
-async def estimate_at(app, name: str, values: dict[str, str], references: list[str],
-                      service: str) -> tuple[int | None, tuple[int, int, int] | None]:
+async def estimate_at(app, name: str, values: dict[str, str], references: list[str], service: str,
+                      exact: bool = False) -> tuple[int | None, tuple[int, int, int] | None]:
     """The price in micro-USD and the size; (None, None) without a key or a price."""
     account = app.state.accounts.get(service)
     if account is None:
         return None, None
     try:
-        payloads, size = estimate_payloads(app, name, values, references, service)
+        payloads, size = estimate_payloads(app, name, values, references, service, exact)
         equal = Counter(json.dumps(payload, sort_keys=True) for payload in payloads)  # one task per image
         total = 0
         for text, count in equal.items():
@@ -511,11 +530,15 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
     offered = services_with(model.family, model.variant)
     chosen = values["service"] if values["service"] in offered else offered[0]
     usable = [service for service in offered if service in usable_services(app)]
+    if is_video(values):  # the other services are asked for what the chosen one would make
+        caps = shown_choice(values, chosen).capabilities
+        fit_video_values(values, caps, len(references) or caps.min_images)
     asked = list(dict.fromkeys([chosen, *usable]))
 
     async def at_other(service: str):
         try:
-            return await asyncio.wait_for(estimate_at(app, name, values, references, service), OTHER_ESTIMATE_SECONDS)
+            return await asyncio.wait_for(estimate_at(app, name, values, references, service, exact=True),
+                                          OTHER_ESTIMATE_SECONDS)
         except TimeoutError:
             return None, None
 
@@ -756,6 +779,7 @@ class Balance(NamedTuple):
     label: str
     amount: int | None  # micro-USD; None when unknown, as the credits
     credits: float | None
+    in_dollars: bool = False
 
 
 def service_balance(app, service: str) -> Balance:
@@ -771,7 +795,7 @@ def service_balance(app, service: str) -> Balance:
             except AccountError:
                 credits = None
             state.balance_cache[service] = (state.clock(), credits)
-    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits)
+    return Balance(SERVICES[service].label, SERVICES[service].micros(credits), credits, SERVICES[service].in_dollars)
 
 
 def service_balances(app) -> list[Balance]:

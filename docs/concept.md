@@ -2,9 +2,9 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI und kie.ai. Grundlage für den Bau mit Claude Code. Stand: 22.12.2026.
+Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI, kie.ai und BeatAPI. Grundlage für den Bau mit Claude Code. Stand: 23.12.2026.
 
-Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18. Video steht in Abschnitt 19.
+Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18, BeatAPI in Abschnitt 20. Video steht in Abschnitt 19.
 
 Umfang: Startframes, Endframes, Figuren-Sheets, Referenzbilder und Clips.
 
@@ -32,6 +32,13 @@ Entscheidungen (22.12.2026):
 - Presets und Bausteine stehen als Tags über der Bibliothek. Ein Preset ändert nie Prompt, Referenzen oder Rollen.
 - Der getippte Prompt wird nie umgeschrieben. Rollen und Texte des Presets kommen beim Senden dazu.
 - Der Entwurf auf „Generieren“ liegt je Benutzer, Projekt und Art auf dem Server, damit ein am PC begonnener Prompt am Handy weitergeht. Ist er an zwei Stellen geändert, wählt der Nutzer den Stand.
+
+Entscheidungen (23.12.2026):
+- BeatAPI ist der dritte Dienst. Kling Video, HappyWan und Veo sind dort voreingestellt, Gemini Omni 1.2 Flash bei kie.ai.
+- Bei BeatAPI gilt der Festpreis (`standard`). `official` gibt es nur bei GPT Image 2.6 und Seedream 5.5. Seedance zum Festpreis (`-beta`) ist nicht im Katalog.
+- Ein Absenden mit verlorener Antwort wird nur bei BeatAPI wiederholt, weil dort derselbe Schlüssel eine zweite Aufgabe ausschließt.
+- Veo 3.1 Fast entfällt bei reAPI, weil der Dienst es ablehnt.
+- Hochrechnen von Clips aus Muse Video auf 1080p kommt als eigene Version.
 
 ## 1. Ziel
 
@@ -520,9 +527,10 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
 - reAPI: Für ein entfallenes Modell und für geänderte Felder warnt „Generate“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
 - kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste. Ein geänderter Preis wird in der Datenbank gespeichert (`kie.prices`) und gilt ab der nächsten Schätzung. Nur gemeldet werden die Token-Preise von GPT Image 2.6, ein Preis über dem Dreifachen oder unter einem Drittel des bisher verwendeten und eine Zeile ohne eindeutigen Preis.
+- BeatAPI: die Preise in `beatapi/prices.py` gegen die öffentliche Preisliste, mit denselben Regeln (`beatapi.prices`). Token-Preise werden hier übernommen.
 - Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
 - Fehlt mehr als die Hälfte der bekannten Modelle, Schemas oder Preise, gilt die Antwort als Fehler. Ein einzelnes nicht lesbares Schema wird übergangen.
-- Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai.
+- Nicht gefunden werden: Grenzen, die ein Schema nicht nennt (Länge und Auflösung bei Kling 4.5 und PixVerse V7), Regeln zwischen Feldern und neue Modelle bei kie.ai und BeatAPI. Hat ein Dienst den letzten Auftrag abgelehnt, weil er das Modell nicht mehr anbietet, warnt „Generieren“.
 
 ## 12. reAPI – technische Eckdaten
 
@@ -639,7 +647,7 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 
 ### Modelle
 
-23 der 27 Bildmodelle; FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro gibt es nur bei reAPI. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 27 Bildmodelle; es fehlen FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -724,3 +732,49 @@ Testaufträge vom 22.12.2026 zu Muse, Vidu und Grok, zusammen 2,68 $. Die Berech
 - Grok `official` bei reAPI: Die Form folgt dem Startframe, was `aspect_ratio` auch sagt; `audio: false` bleibt ohne Wirkung.
 - Vidu Q4 bei reAPI: Ein einzelnes Bild in `image_urls` gilt als Startframe. Als Referenz braucht es in `image_with_roles` die Rolle `reference_image`.
 - Ohne Testauftrag: Startframe von Vidu Q4 bei reAPI, Startframe allein und nur Text bei Muse Video 2, Grok in 720p.
+
+Gemini Omni 1.2 Flash, Testaufträge vom 23.12.2026, je 3 s, mit Ton:
+
+| Dienst | angefragt | geliefert | Preis |
+|---|---|---|---|
+| reAPI | 360p, 1 Bild in `image_urls`, ohne / mit `omni_reference_task_type: "reference"` | 640×360, Bild ist Startframe / Referenz | je 0,063 $ |
+| kie.ai | 360p, Start- und Endframe 9:16, bestellt 16:9 | 640×360, Frames beschnitten | 0,060 $ |
+| kie.ai | 1080p, 2 Referenzen, 9:16 | 1080×1920 | 0,150 $ |
+| BeatAPI | 720p, 2 Referenzen, 9:16 | 720×1280 | 0,147 $ |
+
+- Muse Video 2 bei reAPI: 4 s von 720p auf 1080p hochgerechnet kosten 0,017 $, die Kanten sind sichtbar schärfer.
+
+## 20. BeatAPI
+
+Entwurf: [docs/superpowers/specs/2026-12-23-0.19.0-design.md](superpowers/specs/2026-12-23-0.19.0-design.md).
+
+### Technische Eckdaten
+
+- Absenden: `POST https://api.beatapi.io/v1/images/tasks` und `/v1/videos/tasks`, `model` und Felder flach nebeneinander. Status: `GET /v1/tasks/{id}`, alle 5 Sekunden. Guthaben: `GET /v1/usage`.
+- 1 Credit = 1 $. Preise vor dem Senden stehen in `beatapi/prices.py`, geänderte übernimmt die tägliche Prüfung; abgerechnet wird nach `usage.credits_settled`.
+- Jedes Absenden trägt einen eigenen `Idempotency-Key`. Geht die Antwort verloren, fragt die App mit demselben Schlüssel und denselben Bytes bis zu 3 Minuten lang nach. Drei Anfragen mit demselben Schlüssel ergaben eine Aufgabe und eine Abbuchung (gemessen am 23.12.2026).
+- Antwortet BeatAPI mit 500, kann die Aufgabe bestehen. Gespeichert werden unter dem Schlüssel nur Antworten mit 2xx, deshalb endet der Auftrag ohne Wiederholung als `unknown`.
+- Limit: neue Aufgaben je Minute, gemessen 10. Darüber kommt 429 mit `Retry-After`, die App wartet so lange.
+- Ergebnisse sind mindestens 72 Stunden abrufbar. Referenzen gehen als Links aus `webtemp` hinaus.
+
+### Modelle
+
+16 der 27 Bildmodelle und 11 der 15 Videomodelle. Grenzen und Einstellungen stehen in der README unter „Models on BeatAPI“ und „Video models“.
+
+Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
+
+| Modell | angefragt | geliefert | Preis |
+|---|---|---|---|
+| GPT Image 2.5 Flare | 1920×1088 | 1920×1088 | 0,013 $ |
+| GPT Image 2.6 Sunburst `official` | 1408×480, `max` | wie bestellt, 2.120 Tokens | 0,051 $ |
+| Seedream 5.5 `official` | 16:9 1.5K | 2048×1152 | 0,015 $ |
+| Muse Image 2 | 4:3 | 1792×1344 WebP | 0,008 $ |
+| Muse Video 2 | 4 s, 11 Referenzen, ohne Ton | 720×720 | 0,040 $ |
+| Grok 1.5 | 480p, 1 s, 2 Referenzen | 480×480 mit Ton | 0,025 $ |
+| PixVerse V7 | 480p, 4 s, Referenzen | 480×854 mit Ton | 0,135 $ |
+| HappyWan | 480p, 4 s, Start- und Endframe | 480×854 mit Ton | 0,141 $ |
+| Kling 4.5 Preview | 480p, 4 s, Startframe 9:16 | 480×848 mit Ton | 0,196 $ |
+| Veo 3.1 Fast | 720p, 8 s, 2 Referenzen | 720×1280 mit Ton | 0,300 $ |
+
+- Kling 4.5 folgt ohne `aspect_ratio` der Form des Startframes. 480p geht nur mit `draft: true`.
+- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, GPT Image 2.6 und Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.

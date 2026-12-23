@@ -122,9 +122,9 @@ def test_input_kinds(web):
     assert 'data-max-references="30"' in page and "@Image 1" in page and page.count("H.265") == 2
     frames = web.client.get("/projects/Film/model-fields", params=form(provider="bytedance", model="seedance-2.6")).text
     assert 'data-max-references="2"' in frames and 'data-frames="true"' in frames
-    veo = web.client.get("/projects/Film/model-fields", params=form(
-        provider="google", model="veo-3.1:fast", inputs="references")).text
-    assert 'data-max-references="3"' in veo and "are called Image 1, Image 2" in veo
+    omni = web.client.get("/projects/Film/model-fields", params=form(
+        provider="google", model="gemini-omni-1.2-flash", inputs="references")).text
+    assert 'data-max-references="6"' in omni and "are called reference image 1, reference image 2" in omni
 
 
 def test_references_are_named_as_the_model_knows_them(both):  # noqa: F811
@@ -161,10 +161,10 @@ def test_the_ratio_is_offered_only_where_it_can_apply(both):  # noqa: F811
     assert checked(page, "tier") == "480p" and rules_of(page)["aspect"] == [False, False]
 
 
-def test_a_resolution_that_an_end_frame_rules_out(both):  # noqa: F811
+def test_a_resolution_that_two_images_rule_out(both):  # noqa: F811
     def level(**query) -> tuple[str, bool]:
         page = both.client.get("/projects/Film/model-fields", params=GROK | {"tier": "1080p"} | query).text
-        assert "1080p is not possible with an end frame" in page
+        assert "1080p is only possible with a single image or none" in page
         return checked(page, "tier"), bool(re.search(r'name="tier" value="1080p"[^>]* disabled', page))
 
     assert level() == level(images="1") == level(images="1", inputs="references") == ("1080p", False)

@@ -42,7 +42,7 @@
      data-limit-text="{{ limit_text }}"
      data-over-references-text="{{ over_references_text }}"
      data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
-     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}" data-with-channels="{{ services.values() | selectattr('has_channels') | map(attribute='key') | join(' ') }}"
+     data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-usable="{{ usable_services | join(' ') }}" data-channels='{{ service_channels | tojson }}'
      data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}{% else %}{{ t('generate.video_placeholder') }}{% if values.inputs == 'references' and max_references %} {{ mention_hint }}{% endif %}{% endif %}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">
@@ -109,5 +109,5 @@
     <div class="chip-panel is-end" id="limits-panel" hidden><p class="chip-note mono">{{ limits }}</p></div>
   </div>
   {% if usable_services and not can_generate %}<p class="job-note" role="status">{{ t('generate.service_missing', model=choice.model.label, services=offered_services | map('service_label') | join(', ')) }} <a href="/settings#service-{{ offered_services[0] if offered_services | length == 1 else 'choice' }}">{{ t('nav.settings') }}</a></p>
-  {% elif can_generate and model_warning %}<p class="job-note" role="status">{{ t('generate.model_' ~ model_warning, model=choice.model.label, service=service | service_label) }} <a href="/settings#service-{{ service }}">{{ t('nav.settings') }}</a></p>{% endif %}
+  {% elif can_generate and model_warning %}<p class="job-note" role="status" data-warning="{{ model_warning }}">{{ t('generate.model_' ~ model_warning ~ ('_channel' if model_warning == 'refused' and choice.channels | length > 1 else ''), model=choice.model.label, channel=choice.channel, service=service | service_label) }} <a href="/settings#service-{{ service }}">{{ t('nav.settings') }}</a></p>{% endif %}
 </div>

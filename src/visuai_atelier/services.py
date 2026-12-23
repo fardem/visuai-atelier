@@ -1,4 +1,4 @@
-"""What reAPI and kie.ai have in common: names, money, errors, task state, download and address checks."""
+"""What the services have in common: names, money, errors, task state, download and address checks."""
 
 import ipaddress
 import re
@@ -34,15 +34,28 @@ class Service:
         """The amount in micro-USD that the database stores."""
         return None if credits is None else round(credits * self.micros_per_credit)
 
+    @property
+    def in_dollars(self) -> bool:
+        """Whether a credit is a dollar, so that naming both says the same twice."""
+        return self.micros_per_credit == MICROS_PER_USD
+
 
 SERVICES: dict[str, Service] = {service.key: service for service in (
     Service("reapi", "reAPI", 1_000, has_channels=True),
     Service("kie", "kie.ai", 5_000),
+    Service("beatapi", "BeatAPI", MICROS_PER_USD, has_channels=True),
 )}
 
 
 def service_label(key: str) -> str:
     return SERVICES[key].label if key in SERVICES else key
+
+
+def stop_waiting(client: object) -> None:
+    """End the waits of a client that repeats requests; the others have no stop()."""
+    stop = getattr(client, "stop", None)
+    if callable(stop):
+        stop()
 
 
 def has_channels(key: str) -> bool:
@@ -53,7 +66,7 @@ class ServiceError(Exception):
     def __init__(
         self,
         http_status: int,
-        code: int | None = None,
+        code: int | str | None = None,
         message: str = "",
         request_id: str | None = None,
         retry_after: float | None = None,

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import UserError
-from . import get_adapter
+from . import get_adapter, services_with
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,7 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("happywan", "HappyWan", ("happywan",)),
     ("seedance", "Seedance", ("seedance-",)),
     ("veo", "Veo", ("veo-",)),
+    ("gemini-omni", "Gemini Omni", ("gemini-omni-",)),
     ("muse-video", "Muse Video", ("muse-video-",)),
     ("vidu", "Vidu", ("vidu-",)),
     ("grok", "Grok Video", ("grok-",)),
@@ -117,6 +118,7 @@ VIDEO_PROVIDERS: tuple[Provider, ...] = (
         _model("Veo 3.1 Lite", "veo-3.1", "lite"),
         _model("Veo 3.1 Fast", "veo-3.1", "fast"),
         _model("Veo 3.1 Quality", "veo-3.1", "quality"),
+        _model("Gemini Omni 1.2 Flash", "gemini-omni-1.2-flash"),
     )),
     Provider("bfl", "Black Forest Labs", (_model("FLUX 3 Video", "flux-3-video"),)),
     Provider("meta", "Meta", (_model("Muse Video 2", "muse-video-2"),)),
@@ -168,6 +170,12 @@ def model_key_for(family: str, variant: str, kind: str = "image") -> tuple[str, 
             if model.family == family and model.variant == variant:
                 return provider.key, model.key
     return None
+
+
+def channels_at(model: CatalogModel, service: str) -> tuple[str, ...]:
+    """The channels of a model at a service; none if the service does not have the model."""
+    offered = service in services_with(model.family, model.variant)
+    return tuple(get_adapter(model.family, service).channels) if offered else ()
 
 
 def model_label(family: str, variant: str, kind: str = "image") -> str | None:

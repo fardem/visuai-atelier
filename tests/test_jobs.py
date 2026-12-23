@@ -261,6 +261,65 @@ def test_submitting_without_task_id_becomes_unknown(settings, db, project, hando
     assert service.get_job(job_id)["status"] == "unknown"
 
 
+def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, project, handover, clock):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    job_id = service.create_job(request(family="nano-banana-3", variant="", count=3,
+                                        references=["References/jacket.png"]), "tok")
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
+        conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) "
+                     "VALUES (?, 'reapi', 'task_1', '{}', 'processing')", (job_id,))
+    after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
+    job = service.get_job(job_id)
+    assert after_restart.submits == [] and after_restart.polls == ["task_1"]
+    assert [task["status"] for task in job["tasks"]] == ["completed", "failed", "failed"]
+    assert len(job["results"]) == 1 and "2 of 3 images failed" in job["error_message"]
+    assert "interrupted by a restart while sending; check reAPI" in job["error_message"]
+
+
+@pytest.mark.parametrize("error,refused", [
+    (ServiceError(410, "model_retired", "This model is retired."), True),
+    (ServiceError(200, 80007, "The model `veo3.1-fast` is no longer available. Please choose another model."), True),
+    (ServiceError(400, "bad_request", '"model" gpt-image-2.6-sunburst-beta is not catalogued'), True),
+    (ServiceError(400, "bad_request", "Reference image 1 is no longer available"), False),
+    (ServiceError(200, 80007, "Invalid parameter: size"), False),
+    (ServiceError(402, "insufficient_credits", "Not enough credits"), False),
+])
+def test_a_model_that_the_service_no_longer_offers(settings, db, project, handover, clock, error, refused):
+    client = FakeClient(submit_error=error)
+    service = make_service(settings, db, handover, client, clock)
+    model = ("reapi", "gpt-image-2.6", "sunburst", "standard")
+    assert not service.model_refused(*model)
+    assert run(service)["error_code"] == error.code
+    assert service.model_refused(*model) is refused
+    assert not service.model_refused("reapi", "gpt-image-2.6", "sunburst", "official")
+    assert not service.model_refused("kie", "gpt-image-2.6", "sunburst", "standard")
+    client.submit_error = None
+    clock.advance(seconds=1)
+    assert run(service, token="tok-2")["status"] == "completed" and not service.model_refused(*model)
+
+
+@pytest.mark.parametrize("error", [SubmitOutcomeUnknown("no answer"), RuntimeError("closed")])
+def test_check_again_names_the_images_after_a_lost_answer(settings, db, project, handover, clock, error):
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    submit = client.submit_image
+
+    def second_is_lost(payload):
+        if client.submits:
+            raise error
+        return submit(payload)
+
+    client.submit_image = second_is_lost
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(family="nano-banana-3", variant="", count=4))
+    assert job["status"] == "unknown" and "check reAPI before retrying" in job["error_message"]
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], len(job["results"])) == ("completed", 1)
+    assert "3 of 4 images failed" in job["error_message"] and "check reAPI before retrying" in job["error_message"]
+
+
 def test_interrupted_before_submit_becomes_failed(settings, db, project, handover, clock):
     client = FakeClient()
     service = make_service(settings, db, handover, client, clock)
@@ -410,6 +469,14 @@ def test_stop_leaves_job_processing_for_resume(settings, db, project, handover, 
     assert job["status"] == "processing"
     assert job["finished_at"] is None
     assert len(client.submits) == 1
+
+
+def test_stop_ends_the_waits_of_a_client(settings, db, handover, clock):
+    stopped = []
+    client = FakeClient()
+    client.stop = lambda: stopped.append(True)
+    JobService(settings, db, handover, {"reapi": client, "kie": FakeClient(), "beatapi": None}, clock).stop()
+    assert stopped == [True]
 
 
 def test_stop_wakes_default_sleep(settings, db, project, handover, clock):

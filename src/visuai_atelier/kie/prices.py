@@ -66,6 +66,7 @@ VIDEO_SECONDS: dict[str, tuple[str, dict[str, float]]] = {
     "muse/video-2-0": ("resolution", {"720p": 6.0}),
     "vidu-q4": ("resolution", {"540p": 7.2, "720p": 15.2, "1080p": 19.2, "2k": 30.4, "4k": 62.4}),
     "grok-imagine-video-1-5-preview": ("resolution", {"480p": 2.4, "720p": 4.5, "1080p": 8.0}),
+    "google/gemini-omni-flash-1-2": ("resolution", {"360p": 4.0, "720p": 9.0, "1080p": 10.0, "4k": 22.0}),
 }
 # Credits per second without and with sound
 PIXVERSE_6_SECOND = {"360p": (4.0, 5.6), "540p": (5.6, 7.2), "720p": (7.2, 9.6), "1080p": (14.4, 18.4)}

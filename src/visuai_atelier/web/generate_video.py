@@ -25,7 +25,7 @@ def fit_video_values(values: dict[str, str], caps: VideoCapabilities, images: in
     """Put the closest value that the model takes into every video field."""
     if values.get("inputs") not in caps.inputs:
         values["inputs"] = caps.inputs[0] if caps.inputs else FRAMES
-    values["tier"] = caps.closest_resolution(values.get("tier", ""), values["inputs"], images)
+    values["tier"] = caps.closest_resolution(values.get("tier", ""), images)
     if caps.aspects and values.get("aspect") not in caps.aspects:
         values["aspect"] = caps.aspects[0]
     wanted = decimal(values.get("duration"), MAX_LENGTH_DIGITS) or int(VIDEO_DEFAULTS["duration"])
@@ -45,13 +45,13 @@ def video_context(values: dict[str, str], choice: Choice, images: int) -> dict[s
         "length": caps.lengths_for(values["inputs"], images),
         "aspect_applies": caps.aspect_applies(values["inputs"], images),
         "image_needed_key": image_needed_key(values["inputs"]),
-        "possible_resolutions": caps.resolutions_for(values["inputs"], images),
+        "possible_resolutions": caps.resolutions_for(images),
         # For generate_video.js: lengths, use of the ratio and blocked resolutions by number of chosen images
         "video_rules": {
             "lengths": [span(caps.lengths_for(values["inputs"], count)) for count in range(3)],
             "aspect": [caps.aspect_applies(values["inputs"], count) for count in range(2)],
             "blocked": [[level for level in caps.resolutions
-                         if level not in caps.resolutions_for(values["inputs"], count)] for count in range(3)],
+                         if level not in caps.resolutions_for(count)] for count in range(3)],
             "hevc": list(caps.hevc),
         },
     }

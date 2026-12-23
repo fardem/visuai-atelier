@@ -340,7 +340,7 @@ MIDDLES = """head => Array.from(head.children, part => {
   const box = part.getBoundingClientRect(); return Math.round((box.top + box.bottom) / 2); })"""
 
 
-@pytest.mark.parametrize("width", [1240, 1440])
+@pytest.mark.parametrize("width", [1230, 1240, 1440])
 def test_name_tick_balance_and_key_stand_in_one_line(page, studio, connect, width):
     page.set_viewport_size({"width": width, "height": 900})
     for lang in ("en", "de", "tr"):
@@ -348,7 +348,7 @@ def test_name_tick_balance_and_key_stand_in_one_line(page, studio, connect, widt
         for state in STATES:
             connect(**state)
             if state["kie"] == KIE_KEY:
-                studio.app.state.accounts["kie"].error = AccountError("down")  # its text is longer than an amount
+                studio.app.state.accounts["kie"].error = AccountError("down")  # a text in place of the amount
             page.goto("/settings")
             page.wait_for_load_state("networkidle")
             for head in page.locator(".service-head").all():

@@ -1,3 +1,3 @@
 {% if balance.amount is none %}<span title="{{ t('settings.service.no_balance_hint') }}">{{ t('settings.service.no_balance') }}</span>
-{% else %}{% if not in_dollars %}<span>{{ t('settings.service.credits', credits=balance.credits | credit_count) }}</span> {% endif %}<b>{{ balance.amount | usd(2) }}</b>
+{% else %}{% if not balance.in_dollars %}<span>{{ t('settings.service.credits', credits=balance.credits | credit_count) }}</span> {% endif %}<b>{{ balance.amount | usd(2) }}</b>
 {% endif %}

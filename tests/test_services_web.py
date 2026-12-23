@@ -81,9 +81,11 @@ def test_every_registry_has_the_same_services_in_the_same_order():
 def test_first_start_uses_reapi_and_the_preselected_services(both):
     services = group_services(both.db)
     assert len(services) == len(GROUPS)
-    assert {key for key, service in services.items() if service != "reapi"} == {"vidu", "grok"}
+    assert {key: service for key, service in services.items() if service != "reapi"} == {
+        "vidu": "kie", "grok": "kie", "gemini-omni": "kie",
+        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
     page = both.client.get("/projects/Film/generate").text
-    assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
+    assert radio_values(page, "service") == ["reapi", "kie", "beatapi"] and checked(page, "service") == "reapi"
 
 
 def test_each_group_has_its_own_service(both):
@@ -132,7 +134,7 @@ def test_switched_off_service_is_not_offered(both):
 def test_model_missing_at_the_assigned_service_uses_the_other(both):
     choose(both, "kie")
     text = fields(both, provider="minimax", model="minimax-h3-image:highspeed")
-    assert radio_values(text, "service") == ["reapi"] and checked(text, "service") == "reapi"
+    assert radio_values(text, "service") == ["reapi", "beatapi"] and checked(text, "service") == "reapi"
     response = both.client.post("/projects/Film/generate", data=form(
         provider="minimax", model="minimax-h3-image:highspeed", service="kie"))
     assert response.status_code == 400 and both.kie.submits == []
@@ -306,16 +308,18 @@ def test_running_job_blocks_only_its_own_service(both):
 def test_choice_card_shows_every_group_at_each_service(both):
     choose(both, seedream="kie", wan="kie")
     card = choice_card(both)
-    # kie.ai has no model of Muse Image
-    assert card.count('type="radio"') == 2 * len(GROUPS) - 1 and "<select" not in card
+    # kie.ai has no model of Muse Image, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
+    assert card.count('type="radio"') == 3 * len(GROUPS) - 5 and "<select" not in card
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
-    assert {key for key, service in services.items() if service == "kie"} == {"seedream", "wan", "vidu", "grok"}
-    assert f'data-count-of="reapi">{len(GROUPS) - 4} groups<' in card and 'data-count-of="kie">4 groups<' in card
+    assert {key for key, service in services.items() if service == "kie"} == {
+        "seedream", "wan", "vidu", "grok", "gemini-omni"}
+    counts = dict(re.findall(r'data-count-of="(\w+)">(\d+) groups<', card))
+    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "5", "beatapi": "3"}
 
 
 def test_a_single_group_is_named_in_the_singular(both):
-    choose(both, vidu="reapi")
+    choose(both, vidu="reapi", grok="reapi")
     count = re.search(r'data-one="([^"]+)" data-many="([^"]+)" data-count-of="kie">([^<]+)<', choice_card(both))
     assert count.groups() == ("1 group", "{n} groups", "1 group")
 
@@ -343,25 +347,33 @@ def test_settings_from_before_the_cards_change_keep_their_effect(both):
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi | {"veo"}
 
 
+def test_a_service_chosen_for_all_groups_stays_for_the_groups_it_had(both):
+    both.db.set_setting(DEFAULT_SETTING, "kie")
+    services = group_services(both.db)
+    assert (services["kling-video"], services["happywan"], services["veo"]) == ("kie", "kie", "kie")
+    assert services["muse-image"] == "reapi"
+
+
 def test_a_new_group_starts_at_its_preselected_service(both, monkeypatch):
     both.db.set_setting(DEFAULT_SETTING, "reapi")
     both.db.set_setting(GROUPS_SETTING, {"seedream": "reapi"})
-    for group in ("seedream", "veo"):
+    for group in ("seedream", "qwen"):
         monkeypatch.setitem(PRESELECTED, group, "kie")
     services = group_services(both.db)
-    assert (services["seedream"], services["veo"], services["wan"]) == ("reapi", "kie", "reapi")
-    choose(both, veo="reapi")
-    assert group_services(both.db)["veo"] == "reapi"
+    assert (services["seedream"], services["qwen"], services["wan"]) == ("reapi", "kie", "reapi")
+    choose(both, qwen="reapi")
+    assert group_services(both.db)["qwen"] == "reapi"
 
 
 def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeypatch):
     for family in [family for family in KIE_ADAPTERS if family.startswith("doubao-seedream-")]:
         monkeypatch.delitem(KIE_ADAPTERS, family)
     monkeypatch.setitem(PRESELECTED, "seedream", "kie")
-    assert services_by_group()["seedream"] == ["reapi"] and services_by_group()["veo"] == ["reapi", "kie"]
+    assert services_by_group()["seedream"] == ["reapi", "beatapi"]
+    assert services_by_group()["vidu"] == ["reapi", "kie"] and services_by_group()["veo"] == list(SERVICES)
     choose(both, "kie")
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream", "muse-image"}
-    assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi"]
+    assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi", "beatapi"]
 
 
 def test_the_tick_says_which_service_takes_jobs(both):
@@ -375,75 +387,172 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
     tags = dict(re.findall(r'<label class="tag" title="([^"]+)"><input type="radio" name="group-([\w-]+)"', choice_card(both)))
     assert tags == {
         "Not at reAPI: FLUX 3 Klein": "flux",
+        "Not at reAPI: Veo 3.1 Fast": "veo",
         "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
         "Not at kie.ai: Z-Image Pro": "z-image",
         "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
         "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
+        "Not at BeatAPI: Seedream 5.0 Flash": "seedream",
+        "Not at BeatAPI: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2": "qwen",
+        "Not at BeatAPI: PixVerse V6": "pixverse",
+        "Not at BeatAPI: Veo 3.1 Quality": "veo",
     }
 
 
-# --- a third service --------------------------------------------------------------------
-
-
-THIRD_KEY = "third-abcdefgh7777"
+# --- BeatAPI ----------------------------------------------------------------------------
 
 
 @pytest.fixture
-def third(tmp_path, clock, monkeypatch):
-    """Signed in, with a service "third" beside the real ones: one credit is one dollar, and it has only Seedream."""
+def three(tmp_path, clock):
+    """Signed in, all services with a key."""
+    settings = make_settings(tmp_path)
+    create_project(settings, "Film")
+    clients = SimpleNamespace(reapi=client(), kie=client(4), beatapi=client(0.025))
+    accounts = SimpleNamespace(reapi=FakeMcp(), kie=FakeMcp(credits=6, balance=1046.22),
+                               beatapi=FakeMcp(credits=0.025, balance=12.345))
+    app = create_app(settings, clock, connections={key: (getattr(clients, key), getattr(accounts, key))
+                                                   for key in SERVICES})
+    with signed_in(app) as web:
+        web.post("/projects/Film/select")
+        yield SimpleNamespace(client=web, app=app, db=app.state.db, clients=clients, accounts=accounts)
+
+
+def test_a_job_at_beatapi_from_form_to_costs(three):
+    job = wait_final(three.app, generate(three, provider="google", model="nano-banana-3", service="beatapi",
+                                         estimated_cost="25000"))
+    assert (job["status"], job["cost"], job["model_id"]) == ("completed", 25_000, "nano-banana-3-beta")
+    assert three.clients.beatapi.submits[0]["resolution"] == "2K" and three.clients.reapi.submits == []
+    costs = three.client.get("/projects/Film/costs").text
+    assert "<td>BeatAPI</td><td>nano-banana-3-beta</td><td>standard</td><td>1</td><td>$0.025</td>" in costs
+
+
+def test_channels_of_beatapi(three):
+    page = fields(three, provider="openai", model="gpt-image-2.6:flare", service="beatapi", service_for="gpt-image",
+                  channel="official")
+    assert radio_values(page, "channel") == ["standard", "official"] and checked(page, "quality") == "max"
+    page = fields(three, provider="openai", model="gpt-image-2.6:flare", service="beatapi", service_for="gpt-image")
+    assert checked(page, "channel") == "standard" and 'name="quality"' not in page
+
+
+def test_the_balance_of_beatapi_is_in_dollars(three):
+    text = three.client.get("/balance").text
+    assert "BeatAPI <b>$12.35</b>" in text and '($5.23)&#10;BeatAPI: $12.35"' in text
+    assert three.client.get("/settings/services/beatapi/balance").text.strip() == "<b>$12.35</b>"
+
+
+def test_the_place_of_the_balance_is_kept_while_it_loads(three):
+    page = three.client.get("/projects/Film/generate").text
+    place = page[page.index('<span class="balance"'):]
+    assert re.findall(r'<span class="balance-service">([^<]+) <b>…</b></span>', place) == ["reAPI", "kie.ai", "BeatAPI"]
+
+
+def test_veo_is_listed_with_its_quality(three):
+    three.clients.beatapi.submit_video = three.clients.beatapi.submit_image
+    values = {"kind": "video", "provider": "google", "model": "veo-3.1:fast", "service": "beatapi", "tier": "720p",
+              "duration": "8", "inputs": "frames"}
+    job = wait_final(three.app, generate(three, **values))
+    assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
+
+
+def test_no_price_where_a_clip_would_get_other_values(three):
+    def prices(**values) -> dict[str, str]:
+        page = three.client.post("/projects/Film/estimate", data=form(
+            kind="video", provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)).text
+        return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
+
+    assert "—" not in prices(tier="1080p", duration="5").values()
+    for values in ({"tier": "4K", "duration": "5"}, {"tier": "1080p", "duration": "2"}):
+        assert prices(**values)["beatapi"] == "—" != prices(**values)["kie"]
+
+
+def test_a_replaced_client_stops_waiting_with_the_app(three):
+    stopped = []
+    three.app.state.retired_clients.append(SimpleNamespace(stop=lambda: stopped.append(True)))
+    three.client.__exit__(None, None, None)
+    three.client.__enter__()
+    assert stopped == [True]
+
+
+def test_a_refused_model_is_named_before_sending(three):
+    three.clients.beatapi.submit_error = ServiceError(410, "model_retired", "gone")
+    form_at = {"provider": "google", "model": "nano-banana-3", "service": "beatapi"}
+    assert wait_final(three.app, generate(three, **form_at))["status"] == "failed"
+    text = "BeatAPI refused the last job with Nano Banana 3: the model is no longer available there."
+    assert text in fields(three, **form_at, service_for="nano-banana")
+    assert text not in fields(three, **form_at | {"service": "kie"}, service_for="nano-banana")
+
+
+def test_a_refusal_names_the_channel_where_the_model_has_several(three):
+    three.clients.beatapi.submit_error = ServiceError(410, "model_retired", "gone")
+    form_at = {"provider": "openai", "model": "gpt-image-2.6:sunburst", "service": "beatapi"}
+    assert wait_final(three.app, generate(three, **form_at, channel="standard"))["status"] == "failed"
+    text = "BeatAPI refused the last job with GPT Image 2.6 Sunburst on the channel standard"
+    assert text in fields(three, **form_at, channel="standard", service_for="gpt-image")
+    assert text not in fields(three, **form_at, channel="official", service_for="gpt-image")
+
+
+# --- a fourth service --------------------------------------------------------------------
+
+
+FOURTH_KEY = "fourth-abcdefgh7777"
+
+
+@pytest.fixture
+def fourth(tmp_path, clock, monkeypatch):
+    """Signed in, with a service "fourth" beside the real ones: one credit is one dollar, and it has only Seedream."""
     def load(db):
-        return KeyConfig(db.get_setting("third.api_key", ""))
+        return KeyConfig(db.get_setting("fourth.api_key", ""))
 
     def save(db, api_key, also=None):
-        db.set_settings(({} if api_key is None else {"third.api_key": api_key}) | (also or {}))
+        db.set_settings(({} if api_key is None else {"fourth.api_key": api_key}) | (also or {}))
         return load(db)
 
     def build(config):
         return (client(), FakeMcp(balance=12.5)) if config.has_key else (None, None)
 
     seedream = {family: adapter for family, adapter in KIE_ADAPTERS.items() if family.startswith("doubao-seedream-")}
-    monkeypatch.setitem(SERVICES, "third", Service("third", "Third", 1_000_000))
-    monkeypatch.setitem(CONNECTORS, "third", replace(CONNECTORS["kie"], addresses={}, config=KeyConfig, load=load,
+    monkeypatch.setitem(SERVICES, "fourth", Service("fourth", "Fourth", 1_000_000))
+    monkeypatch.setitem(CONNECTORS, "fourth", replace(CONNECTORS["kie"], addresses={}, config=KeyConfig, load=load,
                                                      save=save, build=build))
-    monkeypatch.setitem(ADAPTERS_BY_SERVICE, "third", seedream)
-    monkeypatch.setitem(FINDINGS, "third", lambda db, account, stopped: ([["gone", "seedream-0"]], {}))
+    monkeypatch.setitem(ADAPTERS_BY_SERVICE, "fourth", seedream)
+    monkeypatch.setitem(FINDINGS, "fourth", lambda db, account, stopped: ([["gone", "seedream-0"]], {}))
     with signed_in(create_app(make_settings(tmp_path), clock)) as web:
         yield web
 
 
-def test_a_third_service_has_its_block_dialog_and_tick(third):
-    page = third.get("/settings").text
-    assert "No key" in service_block(page, "third") and tick(page, "third") == "disabled"
-    assert re.findall(r'name="group-([\w-]+)" value="third"', page) == ["seedream"]
-    assert "Set up Third" in setup_dialog(page, "third") and 'type="url"' not in setup_dialog(page, "third")
-    saved = third.post("/settings/services/third", data={"api_key": THIRD_KEY}).text
-    assert open_dialogs(saved) == ["third"] and tick(saved, "third") == "checked"
-    assert "Connected: balance $12.50" in setup_dialog(saved, "third") and THIRD_KEY not in saved
-    assert third.get("/settings/services/third/balance").text.strip() == "<b>$12.50</b>"  # a credit is a dollar
-    assert third.post("/settings/services/third/active", data={"active": "0"}).status_code == 200
-    page = third.get("/settings").text
-    assert tick(page, "third") == "" and tick(page, "kie") == tick(page, "reapi") == "disabled"
+def test_a_fourth_service_has_its_block_dialog_and_tick(fourth):
+    page = fourth.get("/settings").text
+    assert "No key" in service_block(page, "fourth") and tick(page, "fourth") == "disabled"
+    assert re.findall(r'name="group-([\w-]+)" value="fourth"', page) == ["seedream"]
+    assert "Set up Fourth" in setup_dialog(page, "fourth") and 'type="url"' not in setup_dialog(page, "fourth")
+    saved = fourth.post("/settings/services/fourth", data={"api_key": FOURTH_KEY}).text
+    assert open_dialogs(saved) == ["fourth"] and tick(saved, "fourth") == "checked"
+    assert "Connected: balance $12.50" in setup_dialog(saved, "fourth") and FOURTH_KEY not in saved
+    assert fourth.get("/settings/services/fourth/balance").text.strip() == "<b>$12.50</b>"  # a credit is a dollar
+    assert fourth.post("/settings/services/fourth/active", data={"active": "0"}).status_code == 200
+    page = fourth.get("/settings").text
+    assert tick(page, "fourth") == "" and tick(page, "kie") == tick(page, "reapi") == "disabled"
 
 
-def test_a_group_goes_to_the_third_service(third):
-    answer = third.post("/settings/services/choice", data={"group-seedream": "third", "group-veo": "third"})
+def test_a_group_goes_to_the_fourth_service(fourth):
+    answer = fourth.post("/settings/services/choice", data={"group-seedream": "fourth", "group-veo": "fourth"})
     assert answer.status_code == 204
-    services = group_services(third.app.state.db)
-    assert services["seedream"] == "third" and services["veo"] == "reapi"
-    page = third.get("/settings").text
-    assert 'data-count-of="third">1 group<' in page and 'name="group-seedream" value="third" checked' in page
+    services = group_services(fourth.app.state.db)
+    assert services["seedream"] == "fourth" and services["veo"] == "beatapi"
+    page = fourth.get("/settings").text
+    assert 'data-count-of="fourth">1 group<' in page and 'name="group-seedream" value="fourth" checked' in page
 
 
-def test_a_model_of_two_services_without_a_key_links_to_the_card(third):
-    create_project(third.app.state.settings, "Film")
-    third.post("/settings/services/third", data={"api_key": THIRD_KEY})
-    text = third.get("/projects/Film/model-fields", params={"provider": "alibaba", "model": "z-image"}).text
+def test_a_model_of_two_services_without_a_key_links_to_the_card(fourth):
+    create_project(fourth.app.state.settings, "Film")
+    fourth.post("/settings/services/fourth", data={"api_key": FOURTH_KEY})
+    text = fourth.get("/projects/Film/model-fields", params={"provider": "alibaba", "model": "z-image"}).text
     assert re.search(r'is offered by reAPI, kie\.ai only\.[^<]*<a href="/settings#service-choice">', text)
 
 
-def test_the_findings_of_the_third_service_stand_in_its_block(third):
-    third.post("/settings/services/third", data={"api_key": THIRD_KEY})
-    third.app.state.service_check.run("third")
-    page = third.get("/settings").text
-    assert "No longer offered: seedream-0" in service_block(page, "third")
+def test_the_findings_of_the_fourth_service_stand_in_its_block(fourth):
+    fourth.post("/settings/services/fourth", data={"api_key": FOURTH_KEY})
+    fourth.app.state.service_check.run("fourth")
+    page = fourth.get("/settings").text
+    assert "No longer offered: seedream-0" in service_block(page, "fourth")
     assert "seedream-0" not in service_block(page, "kie") + service_block(page, "reapi")

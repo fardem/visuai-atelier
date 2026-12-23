@@ -29,6 +29,7 @@
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
   var unread = null; // runs for UNREAD_MS, Generate waits
+  var checkedLine = null; // the last ended job line that was compared with the rows
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
@@ -1273,6 +1274,21 @@
     checkLimits();
   }
 
+  // The line about a refused model is part of the rows; the last job can bring it up or end it.
+  document.addEventListener("htmx:afterSwap", function () {
+    var line = document.getElementById("last-job-line");
+    if (!line || line.hasAttribute("hx-get") || line === checkedLine || locked) {
+      return;
+    }
+    checkedLine = line;
+    var fields = chipFields();
+    var warned = !!modelRow().querySelector('[data-warning="refused"]');
+    if (line.getAttribute("data-choice") === [fields.service, fields.model, fields.channel].join(" ")
+        && (line.getAttribute("data-refused") === "true") !== warned) {
+      loadRows(withPreset(fields));
+    }
+  });
+
   /* ---- For entries.js ---- */
 
   function valuesForPreset() {
@@ -1308,7 +1324,7 @@
       lengthFromText: window.clipLength ? window.clipLength.fromText() : null,
       group: fields.getAttribute("data-group"),
       usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
-      withChannels: fields.getAttribute("data-with-channels").split(" ").filter(Boolean),
+      channels: JSON.parse(fields.getAttribute("data-channels")),
       offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
         return radio.value;
       }),

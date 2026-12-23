@@ -65,7 +65,7 @@ def test_create_list_and_change_a_preset(web):
     entry = add_preset(web, before="Film still.", after="No text.")
     assert entry == {
         "id": entry["id"], "version": 1, "name": "Style", "project": "", "orphan": False, "service": "",
-        "services": ["reapi", "kie"], "before": "Film still.", "after": "No text.", "values": GPT | {"channel": ""},
+        "services": ["reapi", "kie", "beatapi"], "before": "Film still.", "after": "No text.", "values": GPT | {"channel": ""},
         "gone": "", "summary": "GPT Image 2.6 Sunburst · 16:9 · Full HD · Quality max · Complexity high",
         "labels": {"model": ["Model", "GPT Image 2.6 Sunburst"], "channel": ["Channel", "standard"],
                    "aspect": ["Aspect ratio", "16:9"], "tier": ["Size", "Full HD"], "count": ["Images", "1"],

@@ -90,7 +90,8 @@ class ModelAdapter(Protocol):
 # Family → adapter class, per service. Filled below; tests may add a family with monkeypatch.setitem.
 ADAPTERS: dict[str, type] = {}
 KIE_ADAPTERS: dict[str, type] = {}
-ADAPTERS_BY_SERVICE = {"reapi": ADAPTERS, "kie": KIE_ADAPTERS}
+BEATAPI_ADAPTERS: dict[str, type] = {}
+ADAPTERS_BY_SERVICE = {"reapi": ADAPTERS, "kie": KIE_ADAPTERS, "beatapi": BEATAPI_ADAPTERS}
 
 
 def get_adapter(family: str, service: str = "reapi") -> ModelAdapter:
@@ -105,6 +106,11 @@ def kind_of(adapter: Any) -> str:
     return getattr(adapter, "kind", "image")
 
 
+def shown_model(payload: dict[str, Any]) -> str:
+    """The model id for lists and Costs; Veo at BeatAPI has one id for qualities with different prices."""
+    return f"{payload['model']}-{payload['quality']}" if payload["model"] == "veo-3.1" else payload["model"]
+
+
 def offers_resolution(job: dict[str, Any], resolution: str, service: str) -> bool:
     """Whether the model of a stored video job delivers `resolution` at `service` with the images of the job."""
     try:
@@ -112,8 +118,7 @@ def offers_resolution(job: dict[str, Any], resolution: str, service: str) -> boo
         if kind_of(adapter) != "video":
             return False
         channel = job["channel"] if job["channel"] in adapter.channels else adapter.channels[0]
-        return resolution in adapter.capabilities(job["variant"], channel).resolutions_for(
-            job["options"].get("inputs", FRAMES), len(job["references"]))
+        return resolution in adapter.capabilities(job["variant"], channel).resolutions_for(len(job["references"]))
     except ValueError:  # no longer offered
         return False
 
@@ -136,7 +141,6 @@ from .z_image import ZImageAdapter, ZImageProAdapter  # noqa: E402
 from .seedream import (  # noqa: E402
     Seedream50FlashAdapter, Seedream50LiteAdapter, Seedream50ProAdapter, Seedream55Adapter)
 from .reapi_video import REAPI_VIDEO_ADAPTERS  # noqa: E402
-from .video import FRAMES  # noqa: E402
 
 ADAPTERS.update({adapter.family: adapter for adapter in (
     Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
@@ -148,3 +152,8 @@ from .kie import KIE_ADAPTER_CLASSES  # noqa: E402
 from .kie_video import KIE_VIDEO_ADAPTERS  # noqa: E402
 
 KIE_ADAPTERS.update({adapter.family: adapter for adapter in (*KIE_ADAPTER_CLASSES, *KIE_VIDEO_ADAPTERS)})
+
+from .beatapi import BEATAPI_ADAPTER_CLASSES  # noqa: E402
+from .beatapi_video import BEATAPI_VIDEO_ADAPTERS  # noqa: E402
+
+BEATAPI_ADAPTERS.update({adapter.family: adapter for adapter in (*BEATAPI_ADAPTER_CLASSES, *BEATAPI_VIDEO_ADAPTERS)})

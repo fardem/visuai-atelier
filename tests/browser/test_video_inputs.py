@@ -203,7 +203,7 @@ def test_a_resolution_gives_way_to_an_end_frame(page, studio):
     expect(price(page)).to_be_visible()
     assert last_priced(studio) == ("720p", 3)
     page.locator("[data-chip=tier] > .chip-button").click()
-    expect(page.locator("#tier-panel .chip-note")).to_contain_text("1080p is not possible with an end frame.")
+    expect(page.locator("#tier-panel .chip-note")).to_contain_text("1080p is only possible with a single image or none.")
     blocked = page.locator("#tier-panel label", has_text="1080p")
     blocked.hover()
     page.wait_for_timeout(300)  # the transition of the hover colour

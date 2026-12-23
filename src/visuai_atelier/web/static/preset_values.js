@@ -81,7 +81,7 @@
         values[key] = valueOf(form, key);
       }
     });
-    if (service && form.withChannels.indexOf(service) < 0) {
+    if (service && (form.channels[service] || []).indexOf(values.channel) < 0) {
       values.channel = "";
     }
     return {

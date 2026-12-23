@@ -8,6 +8,9 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 
+from .beatapi import settings as beatapi_settings
+from .beatapi.account import BeatAccount
+from .beatapi.client import BeatClient
 from .db import Database
 from .kie import settings as kie_settings
 from .kie.account import KieAccount
@@ -44,6 +47,13 @@ def build_kie(config: kie_settings.KieConfig) -> tuple[KieClient | None, KieAcco
     return KieClient(config.base_url, config.secret()), KieAccount(config.base_url, config.secret(), prices=config.prices)
 
 
+def build_beatapi(config: beatapi_settings.BeatConfig) -> tuple[BeatClient | None, BeatAccount | None]:
+    if not config.has_key:
+        return None, None
+    return (BeatClient(config.base_url, config.secret()),
+            BeatAccount(config.base_url, config.secret(), prices=config.prices))
+
+
 CONNECTORS: dict[str, Connector] = {
     "reapi": Connector(
         {"base_url": reapi_settings.DEFAULT_BASE_URL, "mcp_url": reapi_settings.DEFAULT_MCP_URL},
@@ -51,6 +61,10 @@ CONNECTORS: dict[str, Connector] = {
     "kie": Connector(
         {"base_url": kie_settings.DEFAULT_BASE_URL},
         kie_settings.KieConfig, kie_settings.load_kie_config, kie_settings.save_kie_config, build_kie),
+    "beatapi": Connector(
+        {"base_url": beatapi_settings.DEFAULT_BASE_URL},
+        beatapi_settings.BeatConfig, beatapi_settings.load_beatapi_config, beatapi_settings.save_beatapi_config,
+        build_beatapi),
 }
 
 

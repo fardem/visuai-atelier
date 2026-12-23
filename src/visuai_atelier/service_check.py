@@ -1,6 +1,6 @@
 """Daily comparison of what the services offer with the models and prices of this version.
 
-It takes over changed prices of kie.ai and reports everything else.
+It takes over changed prices of kie.ai and BeatAPI and reports everything else.
 """
 
 import hashlib
@@ -13,11 +13,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import __version__
+from .beatapi import prices as beatapi_prices
+from .beatapi import settings as beatapi_settings
 from .clock import Clock
 from .connections import CONNECTORS
 from .db import Database
-from .kie.price_check import expected_rows
-from .kie.settings import KEY_PRICES
+from .kie import settings as kie_settings
+from .kie.price_check import Difference, expected_rows
 from .models import get_adapter, services_with
 from .models.catalog import all_models
 from .reapi.mcp import McpToolError
@@ -32,7 +34,7 @@ NUMBER = re.compile(r"\d+(?:[.:,]\d+)*(?:[kp]\b)?")
 logger = logging.getLogger("visuai_atelier")
 
 # ["new", id], ["gone", id], ["schema", id, field, hash or ""], ["added", id, optional field, hash],
-# ["taken", row, credits in kie/prices.py, credits taken over], ["price", row, credits in use, credits listed or None]
+# ["taken", row, credits in prices.py, credits taken over], ["price", row, credits in use, credits listed or None]
 # or ["unlisted", row]
 Finding = list[Any]
 Answer = tuple[list[Finding], dict[str, Any]]  # with the settings to store
@@ -107,18 +109,25 @@ def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> A
     return findings, {BASELINE_SETTING: baseline}
 
 
-def kie_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
-    """Compared with kie/prices.py. The prices to take over replace the stored ones."""
-    differences, known = account.price_differences(), len(expected_rows())
+def _price_findings(differences: list[Difference], known: int, setting: str) -> Answer:
+    """`known`: number of prices in prices.py. The prices to take over replace the ones stored under `setting`."""
     missing = sum(difference.theirs is None for difference in differences)  # a pattern can match several rows
     _require_half(max(known - missing, 0), known, "prices")
     findings = [["unlisted", found.name] if not found.listed
                 else ["taken", found.name, found.ours, found.theirs] if found.taken_over
                 else ["price", found.name, found.used, found.theirs] for found in differences]
-    return findings, {KEY_PRICES: {found.key: found.used for found in differences if found.used != found.ours}}
+    return findings, {setting: {found.key: found.used for found in differences if found.used != found.ours}}
 
 
-FINDINGS = {"reapi": reapi_findings, "kie": kie_findings}
+def kie_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
+    return _price_findings(account.price_differences(), len(expected_rows()), kie_settings.KEY_PRICES)
+
+
+def beatapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
+    return _price_findings(account.price_differences(), len(beatapi_prices.LISTED), beatapi_settings.KEY_PRICES)
+
+
+FINDINGS = {"reapi": reapi_findings, "kie": kie_findings, "beatapi": beatapi_findings}
 
 
 def _unread(result: Mapping[str, Any]) -> list[Finding]:

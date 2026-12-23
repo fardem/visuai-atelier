@@ -95,6 +95,14 @@ def test_kie_as_fixed_service_ends_the_channel(presets):
     assert (changed.service, changed.values["channel"]) == ("kie", "")
 
 
+def test_a_fixed_service_without_the_channel_ends_it(presets):
+    entry = preset(presets, values=GPT | {"model": "gpt-image-2.6:sunburst", "channel": "adobe"}, service="reapi")
+    assert entry.values["channel"] == "adobe"
+    assert presets.update(entry.id, entry.version, {"service": "beatapi"}).values["channel"] == ""
+    other = preset(presets, "Other", values=entry.values | {"channel": "official"}, service="beatapi")
+    assert other.values["channel"] == "official"
+
+
 def test_settings_of_every_service_and_channel_are_kept(presets):
     # GPT Image 2 has a quality on two channels of reAPI only, none on the first one and none at kie.ai
     values = {"model": "gpt-image-2", "channel": "", "aspect": "1:1", "tier": "Full HD", "count": "1", "quality": "low"}

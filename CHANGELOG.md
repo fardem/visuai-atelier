@@ -4,6 +4,46 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.19.0] - 2026-12-23
+
+BeatAPI is the third service, and Gemini Omni 1.2 Flash joins the video models. The database and `.env` stay as they are.
+
+### Added
+
+- Service BeatAPI with 16 image models and 11 video models. The key is entered in Settings under Services. Models, limits and channels stand in the README under Models on BeatAPI and Video models.
+- Video model Gemini Omni 1.2 Flash on all three services, with its own model group.
+- Channels at BeatAPI: standard with a fixed price, and official for GPT Image 2.6 and Seedream 5.5.
+- Kling Video, HappyWan and Veo start at BeatAPI, Gemini Omni at kie.ai. If that service has no key, another one is used. Existing assignments stay.
+- The daily check compares the BeatAPI prices with its public price list and takes changed ones over. They can also be compared with `python -m visuai_atelier.beatapi.price_check`.
+- Generate warns if a service refused the last job with the model because it no longer offers it.
+
+### Changed
+
+- Header: the balances stand one below the other from 1280 to 1439 px window width, too. The word Balance is shown from 1536 px on. While the balances load, each service already has its line.
+- Settings: Message when a job ends stands on the right below Two-factor sign-in.
+- Costs: all cards stand in one row from 1000 px on.
+- Presets: the choice of the service names only the service, without Always.
+- Grok: the note below the resolutions says that 1080p takes one image at most, as a frame or a reference.
+- If the answer of BeatAPI to a request is lost, the app asks again for up to three minutes with the same key, so that no second task is created.
+
+### Removed
+
+- Veo 3.1 Fast on reAPI: the service refuses it. It is on BeatAPI.
+
+### Fixed
+
+- Service chip of a clip: a service that does not have the chosen resolution or length shows a dash instead of the price of another one.
+- If the answer to one image of a job is lost, Check again names the images without a task. Before, they were missing without a note.
+- After a restart while the images of a job were being sent, the images not sent yet are shown as failed. Before, they were missing without a note.
+
+### Updating from 0.18.0
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.19.0`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
 ## [0.18.0] - 2026-12-22
 
 One card in Settings for all services, four new models, and shorter rows on Generate and in the large view. The database and `.env` stay as they are.
