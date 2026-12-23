@@ -5111,6 +5111,17 @@ body:has(.selection-bar:not([hidden])) .toasts {
   color: var(--text-muted);
 }
 
+/* Room for a balance of six digits in credits beside the German key text */
+@container (max-width: 600px) {
+  .service-head {
+    column-gap: 0.4rem;
+  }
+
+  .service-key {
+    padding: 0 0.15rem;
+  }
+}
+
 /* Name and key in the first line, tick and balance in the second */
 @container (max-width: 540px) {
   .service-head {
