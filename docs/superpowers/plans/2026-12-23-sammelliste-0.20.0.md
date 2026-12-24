@@ -30,8 +30,7 @@ Stand: 23.12.2026. Es wird nur gesammelt. Gebaut wird erst nach Freigabe.
 
 - Heute: Ein Projekt lässt sich anlegen, aber nicht umbenennen.
 - Gewünscht: Der Projektname lässt sich ändern.
-- Entschieden: Der Ordner auf der NAS wird mit umbenannt. Vor dem Umbenennen steht der Hinweis, dass DaVinci die Dateien neu verknüpfen muss.
-  Läuft im Projekt ein Auftrag, ist das Umbenennen gesperrt.
+- Entschieden: Der Ordner auf der NAS wird mit umbenannt. Kein Hinweis auf DaVinci. Läuft im Projekt ein Auftrag, ist das Umbenennen gesperrt.
 - Betroffen: der Ordner des Projekts und die Tabellen mit dem Projektnamen (Aufträge, Papierkorb, Presets, Bausteine, Rollen, Entwürfe).
 
 ### 5. „Generieren“, Menü „Dienst“: Grund statt Strich
