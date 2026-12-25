@@ -1,4 +1,4 @@
-"""BeatAPI prices in USD, read from its price list on 22.12.2026. price_check.py compares them with the list."""
+"""BeatAPI prices in USD, read from its price list on 25.12.2026. price_check.py compares them with the list."""
 
 import math
 from collections.abc import Mapping
@@ -6,14 +6,14 @@ from typing import Any
 
 # A key is "<model>-<level>", the `id` of the row in the list; models are named as in the payload.
 IMAGES: dict[str, dict[str, float]] = {  # one image
-    "gpt-image-2.6-sunburst-beta": {"1k": 0.015, "2k": 0.025, "4k": 0.035},
-    "gpt-image-2.6-flare-beta": {"1k": 0.013, "2k": 0.022, "4k": 0.03},
-    "gpt-image-2.5-sunburst": {"1k": 0.013, "2k": 0.018, "4k": 0.03},
-    "gpt-image-2.5-flare": {"1k": 0.013, "2k": 0.018, "4k": 0.03},
-    "gpt-image-2": {"1k": 0.013, "2k": 0.02, "4k": 0.03},
-    "nano-banana-3-beta": {"1k": 0.025, "2k": 0.025, "4k": 0.035},
-    "nano-banana-2.1": {"1k": 0.016, "2k": 0.018, "4k": 0.035},
-    "nano-banana-2-lite": {"1k": 0.015},
+    "gpt-image-2.6-sunburst-beta": {"1k": 0.005, "2k": 0.045, "4k": 0.045},
+    "gpt-image-2.6-flare-beta": {"1k": 0.005, "2k": 0.04, "4k": 0.04},
+    "gpt-image-2.5-sunburst": {"1k": 0.005, "2k": 0.04, "4k": 0.04},
+    "gpt-image-2.5-flare": {"1k": 0.005, "2k": 0.04, "4k": 0.04},
+    "gpt-image-2": {"1k": 0.005, "2k": 0.04, "4k": 0.04},
+    "nano-banana-3-beta": {"1k": 0.02, "2k": 0.02, "4k": 0.028},
+    "nano-banana-2.1": {"1k": 0.016, "2k": 0.016, "4k": 0.024},
+    "nano-banana-2-lite": {"1k": 0.013},
     "seedream-5.5-beta": {"1k": 0.017, "2k": 0.025, "3k": 0.06},
     "seedream-5.5": {"1.5k": 0.0149, "2k": 0.0264},
     "seedream-5-pro": {"1k": 0.0344, "2k": 0.0688},
@@ -31,7 +31,7 @@ CLIPS: dict[str, dict[str, float]] = {  # 8 seconds in 16:9
     "seedance-2.6": {"720p": 1.570248, "1080p": 3.876984, "4k": 6.2532},
     "muse-video-2": {"720p": 0.08},
     "grok-imagine-video-1.5": {"480p": 0.2, "720p": 0.4, "1080p": 0.72},
-    "gemini-omni-1.2-flash": {"720p": 0.392, "1080p": 0.5824, "4k": 1.1704},
+    "gemini-omni-1.2-flash": {"720p": 0.168, "1080p": 0.2496, "4k": 0.5016},
 }
 VEO: dict[str, dict[str, float]] = {  # one clip, always 8 seconds
     "veo-3.1-lite": {"720p": 0.15, "1080p": 0.25, "4k": 0.75},
@@ -64,12 +64,6 @@ MINIMAX_PROMPT_TOKENS, MINIMAX_REFERENCE_TOKENS = 3000, 2048
 def _pixel_size(size: str) -> tuple[int, int]:
     width, height = size.split("x")
     return int(width), int(height)
-
-
-def _gpt_level(size: str) -> str:
-    """The level that a GPT image of this size is billed as."""
-    pixels = math.prod(_pixel_size(size))
-    return "1k" if pixels <= 2_097_152 else "2k" if pixels <= 5_898_240 else "4k"
 
 
 def gpt26_tokens(width: int, height: int, quality: str) -> int:
@@ -105,8 +99,6 @@ def credits_for(model: str, input: Mapping[str, Any], changed: Mapping[str, floa
             level = "image"
         elif model == "nano-banana-2-lite":
             level = "1k"
-        elif "size" in input:
-            level = _gpt_level(input["size"])
         usd = price.get(f"{model}-{level}")
         if usd is not None:
             per_reference = (SEEDREAM_5_PRO_REFERENCE if model == "seedream-5-pro"

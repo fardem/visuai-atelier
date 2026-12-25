@@ -9,7 +9,7 @@ import pytest
 from visuai_atelier.beatapi.price_check import UNITS, differences, fetch_rows, main, read_rows
 from visuai_atelier.beatapi.prices import LISTED, credits_for, gpt26_tokens
 
-# GET /v1/pricing on 22.12.2026, only the models of the Atelier
+# GET /v1/pricing on 25.12.2026, only the models of the Atelier
 TEXT = (Path(__file__).parent / "data" / "beatapi_pricing.json").read_text()
 
 
@@ -65,9 +65,10 @@ def test_the_command(capsys):
     assert main(http(status=500)) == 2
 
 
-# Billed for the test jobs of 23.12.2026
+# Billed for test jobs of 23.12. and 25.12.2026, Gemini Omni at its price since 25.12.2026
 @pytest.mark.parametrize("model,input,usd", [
-    ("gpt-image-2.5-flare", {"size": "1920x1088"}, 0.013),
+    ("gpt-image-2.6-sunburst-beta", {"aspect_ratio": "16:9", "resolution": "1K"}, 0.005),
+    ("gpt-image-2.6-sunburst-beta", {"aspect_ratio": "16:9", "resolution": "4K"}, 0.045),
     ("muse-image-2", {"aspect_ratio": "4:3"}, 0.008),
     ("seedream-5.5", {"resolution": "1.5K"}, 0.0149),
     ("muse-video-2", {"resolution": "720p", "duration": 4, "reference_images": ["a"] * 11}, 0.04),
@@ -75,7 +76,7 @@ def test_the_command(capsys):
     ("happywan", {"resolution": "480p", "duration": 4, "images": ["a", "b"]}, 0.1412),
     ("kling-v4.5-preview", {"resolution": "480p", "duration": 4, "images": ["a"], "draft": True}, 0.196),
     ("veo-3.1", {"resolution": "720p", "quality": "fast", "reference_images": ["a", "b"]}, 0.3),
-    ("gemini-omni-1.2-flash", {"resolution": "720p", "duration": 3, "reference_images": ["a", "b"]}, 0.147),
+    ("gemini-omni-1.2-flash", {"resolution": "720p", "duration": 3, "reference_images": ["a", "b"]}, 0.063),
 ])
 def test_estimates_match_what_was_billed(model, input, usd):
     assert credits_for(model, input) == pytest.approx(usd, abs=0.0001)
