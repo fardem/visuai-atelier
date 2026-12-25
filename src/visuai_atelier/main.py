@@ -28,8 +28,8 @@ from .presets import Presets, Snippets
 from .service_check import ServiceCheck
 from .services import stop_waiting
 from .users import UserStore
-from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
-                  webtemp_routes)
+from .web import (auth, drafts, error_pages, frames, gallery_actions, generate, inbox, pages, presets, settings_page,
+                  trash, two_factor, webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
 from .web.deps import usable_services
@@ -160,7 +160,7 @@ def create_app(
     app.state.thumb_slots = threading.BoundedSemaphore(settings.thumbnail_workers)
 
     @app.get("/healthz")
-    def healthz() -> dict[str, str]:
+    async def healthz() -> dict[str, str]:  # answers also while every worker thread waits for the share
         return {"status": "ok", "version": __version__}
 
     @app.get("/favicon.ico", include_in_schema=False)
@@ -172,6 +172,7 @@ def create_app(
     app.middleware("http")(webtemp_routes.access_log_middleware)
     app.middleware("http")(same_origin_middleware)
     app.middleware("http")(page_headers_middleware)  # outermost: also on refusals of the checks above
+    error_pages.install(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(webtemp_routes.router)
     app.include_router(auth.router)

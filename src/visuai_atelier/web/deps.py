@@ -24,7 +24,7 @@ from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
 from ..jobs import ACTIVE, job_seconds, partly_failed
 from ..paging import page_numbers
-from ..projects import NotFound, list_projects, project_dir
+from ..projects import NotFound, check_share, list_projects, project_dir
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
 from ..service_choice import is_active
 from ..services import MICROS_PER_USD, SERVICES, has_channels, service_label
@@ -216,15 +216,18 @@ def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
     return "last_job.age_days", seconds // 86400
 
 
-def page_context(request: Request) -> dict[str, Any]:
-    """What base.html shows around every page."""
-    project = current_project(request)
+def page_context(request: Request, share: bool) -> dict[str, Any]:
+    """What base.html shows around every page; without `share` it names no project and reads no folder."""
+    project = current_project(request) if share else None
+    projects = list_projects(request.app.state.settings) if share else []
+    if share and not projects:
+        check_share(request.app.state.settings)  # an empty mount point looks like a share without projects
     user = getattr(request.state, "user", None)
     if user is not None:
         request.app.state.service_check.start_due()
     return {
         "language_names": LANGUAGE_NAMES,
-        "projects": list_projects(request.app.state.settings),
+        "projects": projects,
         "current_project": project,
         "active_nav": active_nav(request.url.path),
         "inbox_count": inbox_count(request, project),
@@ -237,12 +240,19 @@ def page_context(request: Request) -> dict[str, Any]:
     }
 
 
-def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
-    """A page, or a fragment (`_name.html`): it goes without page_context, which reads all project folders."""
+# These extend _auth_layout.html, which shows nothing of page_context: signing in works without the share.
+AUTH_PAGES = frozenset({"login.html", "login_code.html", "setup.html"})
+
+
+def render(request: Request, template: str, status_code: int = 200, share: bool = True, **context: Any) -> HTMLResponse:
+    """A page, or a fragment (`_name.html`): it goes without page_context, which reads all project folders.
+
+    share=False: a page that has to work while the share with the projects does not.
+    """
     lang = current_language(request)
     base_context = {"lang": lang, "t": partial(request.app.state.translator.t, lang)}
-    if not template.startswith("_"):
-        base_context |= page_context(request)
+    if not template.startswith("_") and template not in AUTH_PAGES:
+        base_context |= page_context(request, share)
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
 
 

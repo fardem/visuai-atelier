@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="empty">
+  <p>{{ t(text_key, status=status) }}</p>
+  {% if again %}<a class="btn btn-primary" href="{{ again }}">{{ t('error_page.reload') }}</a>
+  {% else %}<a class="btn btn-primary" href="/projects">{{ t('nav.projects') }}</a>{% endif %}
+</div>
+{% endblock %}

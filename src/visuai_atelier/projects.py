@@ -31,6 +31,10 @@ class NotFound(LookupError):
     pass
 
 
+class ShareMissing(OSError):
+    """BASE_DIR cannot be read, or it lacks the marker file: the NAS is off or the share is not mounted."""
+
+
 def validate_name(name: str) -> str:
     """Return name if it is a safe folder name, else raise InvalidName."""
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
@@ -95,6 +99,17 @@ def folder_names(entries: Iterable[os.DirEntry[str]]) -> list[str]:
             if not is_gone(exc):
                 raise
     return names
+
+
+def check_share(settings: Settings) -> None:
+    """Raise ShareMissing unless the share with the projects is there."""
+    try:
+        read_folder(settings.base_dir)
+        marked = not settings.base_dir_marker or (settings.base_dir / settings.base_dir_marker).is_file()
+    except OSError as exc:
+        raise ShareMissing(f"{settings.base_dir} cannot be read: {exc.strerror or exc}") from exc
+    if not marked:
+        raise ShareMissing(f"{settings.base_dir} has no file {settings.base_dir_marker}: is the NAS share mounted?")
 
 
 def list_projects(settings: Settings) -> list[str]:
