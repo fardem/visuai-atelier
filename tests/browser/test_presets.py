@@ -857,9 +857,9 @@ def test_undo_after_the_session_has_ended(page, problems):
     apply(page, "Film still")
     page.context.clear_cookies()
     toast(page, "chosen").get_by_role("button", name="Undo").click()
-    expect(toast(page, "401")).to_be_visible()
-    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
-    assert value(page, "tier") == "QHD"
+    expect(page).to_have_url(re.compile("/login"))
+    expect(page.locator("input[name=next]")).to_have_value("/projects/Film/generate")
+    expect(page.locator(".error")).to_contain_text("You are signed out.")
     problems.clear()  # the browser logs the 401
 
 

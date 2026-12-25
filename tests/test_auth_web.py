@@ -2,6 +2,7 @@ import logging
 import re
 from contextlib import closing
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -104,7 +105,26 @@ def test_pages_need_a_session(anon):
 
 def test_htmx_without_session_gets_401(anon):
     r = anon.get("/balance", headers={"HX-Request": "true"})
-    assert r.status_code == 401 and r.headers["HX-Redirect"] == "/login"
+    assert r.status_code == 401 and r.headers["HX-Redirect"] == "/login?next=/&code=ended"
+
+
+@pytest.mark.parametrize("page, wanted", [
+    ("http://testserver/projects/New%20York/generate?mode=video#top", "/projects/New%20York/generate?mode=video"),
+    ("https://evil.example/projects", "/projects"),
+    ("https://evil.example//x", "/"),
+    ("http://[", "/"),
+])
+def test_htmx_redirect_carries_the_open_page(anon, page, wanted):
+    r = anon.get("/balance", headers={"HX-Request": "true", "HX-Current-URL": page})
+    assert r.status_code == 401
+    target = urlsplit(r.headers["HX-Redirect"])
+    assert (target.scheme, target.netloc, target.path) == ("", "", "/login")
+    assert parse_qs(target.query) == {"next": [wanted], "code": ["ended"]}
+
+
+def test_the_sign_in_page_names_the_ended_session(anon):
+    page = anon.get("/login?next=/projects&code=ended").text
+    assert SIGNED_OUT in page and 'name="next" value="/projects"' in page
 
 
 SIGNED_OUT = "You are signed out. Nothing was changed. Sign in again."

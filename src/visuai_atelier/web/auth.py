@@ -16,7 +16,7 @@ import unicodedata
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Form, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -35,8 +35,9 @@ PENDING_COOKIE = "atelier_login"
 PENDING_LIFETIME = timedelta(minutes=5)
 PENDING_ATTEMPTS = 5
 PUBLIC_PATHS = frozenset({"/login", "/login/code", "/setup", "/healthz", "/favicon.ico"})
-# /login?code=…: why the code step ended (_back_to_login).
-LOGIN_NOTICES = {"expired": "login.error.code_expired", "attempts": "login.error.code_attempts"}
+# /login?code=…: why the code step (_back_to_login) or the session (_refuse, atelierSignIn in ui.js) ended.
+LOGIN_NOTICES = {"expired": "login.error.code_expired", "attempts": "login.error.code_attempts",
+                 "ended": "error.session_ended"}
 PUBLIC_PREFIXES = ("/static/", "/webtemp/")
 LOG_NAME_LENGTH = 64
 
@@ -239,9 +240,20 @@ def _from_script(request: Request) -> bool:
     )
 
 
+def _open_page(request: Request) -> str:
+    """Path and query of the page that sent an htmx request; never its host, because anyone can write the header."""
+    try:
+        parts = urlsplit(request.headers.get("hx-current-url", ""))
+    except ValueError:
+        return "/"
+    return safe_next(parts.path + (f"?{parts.query}" if parts.query else ""))
+
+
 def _refuse(request: Request, target: str) -> Response:
     """Answer a request without a valid session: htmx and scripts get 401, a page or a form goes to `target`."""
     if request.headers.get("hx-request") == "true":
+        if target == "/login":
+            target = f"/login?next={quote(_open_page(request), safe='/')}&code=ended"
         return Response(status_code=401, headers={"HX-Redirect": target})  # htmx follows it, no fragment
     if _from_script(request):
         return json_error(request, 401, "error.session_ended")  # a script would follow a redirect to the login

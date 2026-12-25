@@ -456,6 +456,7 @@
   "error.session_ended": "Oturumunuz kapandı. Hiçbir şey değiştirilmedi. Lütfen yeniden giriş yapın.",
   "error.request_failed": "İstek başarısız: sunucu {status} hatasıyla yanıt verdi.",
   "error.no_connection": "İstek başarısız: sunucuya bağlantı yok.",
+  "error.sign_in_ended": "Oturumun süresi doldu. Sayfayı yeniden yükleyin.",
   "error.upload_partly": "{total} dosyadan {count} tanesi yüklendi. Dosya sistemi diğerlerini reddetti, örneğin yazma izni olmadığı için.",
   "generate.mode": "Görsel veya video",
   "generate.mode_image": "Görsel",

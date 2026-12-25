@@ -126,13 +126,19 @@
     }
     var reload = ++reloads;
     var region = document.getElementById("toasts");
-    fetch(results.getAttribute("data-url")).then(function (response) {
+    fetch(results.getAttribute("data-url"), { headers: { Accept: "application/json" } }).then(function (response) {
+      if (response.status === 401) {
+        window.atelierSignIn();
+        throw "";
+      }
       if (!response.ok) {
         throw region.getAttribute("data-request-failed").replace("{status}", String(response.status));
       }
       return response.text();
     }, function () {
-      throw region.getAttribute("data-no-connection");
+      return window.atelierNoAnswer().then(function (text) {
+        throw text;
+      });
     }).then(function (html) {
       var current = document.getElementById("gallery-results");
       if (reload === reloads && current) {

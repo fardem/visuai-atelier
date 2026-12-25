@@ -424,6 +424,24 @@
     return schedule(toast, options.ms || TOAST_MS);
   };
 
+  // The text for a request without an answer: a sign-in page in front of the app redirects to another host, which looks
+  // like a lost connection unless the redirect is not followed.
+  window.atelierNoAnswer = function () {
+    return fetch(location.pathname, { method: "HEAD", redirect: "manual", cache: "no-store" })
+      .then(function (response) {
+        return response.type === "opaqueredirect" ? "data-sign-in-ended" : "data-no-connection";
+      }, function () {
+        return "data-no-connection";
+      }).then(function (name) {
+        return region.getAttribute(name);
+      });
+  };
+
+  // The sign-in page with the reason; afterwards the open page comes back.
+  window.atelierSignIn = function () {
+    location.assign("/login?next=" + encodeURIComponent(location.pathname + location.search) + "&code=ended");
+  };
+
   // One message per failed htmx request, except for a poll (hx-trigger "every …"), which asks again by itself;
   // a page that shows the answer itself sets isError to false.
   function requestFailed(event) {
@@ -433,9 +451,11 @@
       return;
     }
     var xhr = event.detail.xhr;
-    var text = event.type === "htmx:sendError" ? region.getAttribute("data-no-connection")
+    var text = event.type === "htmx:sendError" ? window.atelierNoAnswer()
       : region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
-    window.atelierToast(text, { error: true });
+    Promise.resolve(text).then(function (shown) {
+      window.atelierToast(shown, { error: true });
+    });
   }
 
   document.addEventListener("htmx:responseError", requestFailed);

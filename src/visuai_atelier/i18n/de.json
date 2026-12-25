@@ -456,6 +456,7 @@
   "error.session_ended": "Du bist abgemeldet. Es wurde nichts geändert. Bitte melde dich neu an.",
   "error.request_failed": "Anfrage fehlgeschlagen: Der Server hat mit Fehler {status} geantwortet.",
   "error.no_connection": "Anfrage fehlgeschlagen: keine Verbindung zum Server.",
+  "error.sign_in_ended": "Anmeldung abgelaufen. Seite neu laden.",
   "error.upload_partly": "{count} von {total} Dateien wurden hochgeladen. Das Dateisystem hat die übrigen abgelehnt, zum Beispiel wegen fehlender Schreibrechte.",
   "generate.mode": "Bild oder Video",
   "generate.mode_image": "Bild",

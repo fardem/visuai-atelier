@@ -80,7 +80,9 @@
         };
       });
     }, function () {
-      throw { text: region.getAttribute("data-no-connection") };
+      return window.atelierNoAnswer().then(function (text) {
+        throw { text: text };
+      });
     });
   }
 

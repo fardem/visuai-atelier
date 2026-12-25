@@ -846,14 +846,22 @@
       query.append("ref", path);
     });
     var region = document.getElementById("toasts");
-    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
+    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), {
+      credentials: "same-origin", headers: { Accept: "application/json" }, // 401 instead of the sign-in page
+    })
       .then(function (response) {
+        if (response.status === 401) {
+          window.atelierSignIn();
+          throw "";
+        }
         if (!response.ok) {
           throw region ? region.getAttribute("data-request-failed").replace("{status}", String(response.status)) : "";
         }
         return response.text();
       }, function () {
-        throw region ? region.getAttribute("data-no-connection") : "";
+        return window.atelierNoAnswer().then(function (text) {
+          throw text;
+        });
       })
       .then(function (html) {
         if (seq === librarySeq && library()) {
@@ -1229,9 +1237,16 @@
   }
 
   function rowsFailed(status) {
-    var region = document.getElementById("toasts");
-    toast(status ? region.getAttribute("data-request-failed").replace("{status}", String(status))
-      : region.getAttribute("data-no-connection"), { error: true });
+    if (status === 401) {
+      window.atelierSignIn();
+    } else if (status) {
+      toast(document.getElementById("toasts").getAttribute("data-request-failed").replace("{status}", String(status)),
+        { error: true });
+    } else {
+      window.atelierNoAnswer().then(function (text) {
+        toast(text, { error: true });
+      });
+    }
     return null;
   }
 

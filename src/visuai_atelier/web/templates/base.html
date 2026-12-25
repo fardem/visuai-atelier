@@ -105,7 +105,7 @@
       </div>
     </div>
   </nav>
-  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-sign-in-ended="{{ t('error.sign_in_ended') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
     <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-buttons">
