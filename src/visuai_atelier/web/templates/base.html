@@ -17,7 +17,7 @@
   <script src="{{ static('ui.js') }}" defer></script>
   <script src="{{ static('finished.js') }}" defer></script>
 </head>
-<body data-running-jobs="{{ running_jobs | join(' ') }}">
+<body data-running-jobs="{{ running_jobs | join(' ') }}" data-project="{{ current_project or '' }}">
   {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
@@ -47,7 +47,7 @@
       <a href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ t('nav.projects') }}</a>
       {% if current_project %}
       <a href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ t('nav.generate') }}</a>
-      <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }}{% if inbox_count %} <span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+      <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }} <span class="badge inbox-count"{% if not inbox_count %} hidden{% endif %}>{{ inbox_count }}</span></a>
       <a href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ t('nav.gallery') }}</a>
       <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
       {% endif %}
@@ -80,7 +80,7 @@
     <a class="tab" href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ icon_projects() }}<span>{{ t('nav.projects') }}</span></a>
     {% if current_project %}
     <a class="tab" href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ icon_generate() }}<span>{{ t('nav.generate') }}</span></a>
-    <a class="tab" href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ icon_inbox() }}<span>{{ t('nav.inbox') }}</span>{% if inbox_count %}<span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+    <a class="tab" href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ icon_inbox() }}<span>{{ t('nav.inbox') }}</span><span class="badge inbox-count"{% if not inbox_count %} hidden{% endif %}>{{ inbox_count }}</span></a>
     <a class="tab" href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ icon_gallery() }}<span>{{ t('nav.gallery') }}</span></a>
     {% endif %}
     <div class="chip tab-more" data-chip>

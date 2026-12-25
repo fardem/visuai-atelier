@@ -20,6 +20,7 @@ from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
+from ..inbox import count_inbox
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
@@ -694,8 +695,12 @@ def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
 
 # Stands before /jobs/{job_id}, which matches this address too.
 @router.get("/jobs/state")
-def job_states(request: Request, ids: list[str] = Query([], alias="id", max_length=MAX_STATE_IDS)) -> dict[str, Any]:
-    """The state of each job asked for; None for one that does not exist."""
+def job_states(request: Request, ids: list[str] = Query([], alias="id", max_length=MAX_STATE_IDS),
+               project: str = "") -> dict[str, Any]:
+    """The state of each job asked for, None for one that does not exist, and how many results wait in the inbox.
+
+    `project` is the one that the page shows: another tab can have changed the selected one.
+    """
     with request.app.state.db.connect() as conn:
         rows = conn.execute(
             f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
@@ -705,7 +710,8 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
             ids,
         ).fetchall()
     t = partial(request.app.state.translator.t, current_language(request))
-    return {"jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
+    return {"inbox": count_inbox(request.app.state.db, project),
+            "jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

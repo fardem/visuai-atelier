@@ -104,6 +104,16 @@ def test_the_message_is_in_the_language_of_the_app(web):
     assert (state["title"], state["text"]) == ("Fehlgeschlagen · Film", "2 Bilder · F1 at the harbour")
 
 
+def test_the_answer_counts_the_inbox_of_the_page(web):
+    create_project(web.settings, "Other")
+    finished(web, results=2)
+    finished(web, results=1, project="Other")
+    counts = [web.client.get("/jobs/state", params=params).json()["inbox"]
+              for params in ({"project": "Film"}, {"project": "Other"}, {"project": "Gone"}, {})]
+    assert counts == [2, 1, 0, 0]
+    assert '<body data-running-jobs="" data-project="Film">' in web.client.get("/projects").text
+
+
 def test_at_most_fifty_ids(web):
     assert len(state_of(web, *map(str, range(50)))) == 50
     assert web.client.get("/jobs/state", params={"id": [str(n) for n in range(51)]}).status_code == 422

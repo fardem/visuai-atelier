@@ -217,6 +217,29 @@ def test_in_the_large_view_it_is_shown_at_once(tab, studio):
     expect(tab).to_have_url(re.compile(f"/jobs/{job_id}$"))
 
 
+def test_the_line_outside_the_window_does_not_count(tab, studio):
+    tab.set_viewport_size({"width": 390, "height": 600})
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/generate")
+    tab.locator(f"#last-job-line a[href='/jobs/{job_id}']").wait_for()
+    tab.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    expect(toasts(tab)).to_contain_text("Done · Film")
+
+
+def test_the_large_view_covers_the_line(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/generate")
+    tab.locator(f"#last-job-line a[href='/jobs/{job_id}']").wait_for()
+    tab.locator(".tile.pick").first.hover()
+    tab.locator(".tile.pick [data-lightbox]").first.click()
+    tab.locator("#lightbox[open]").wait_for()
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    expect(toasts(tab)).to_contain_text("Done · Film")
+
+
 @pytest.mark.parametrize("path", ["/projects/Film/inbox", "/projects/Film/generate"])
 def test_many_jobs_stay_on_the_screen_of_a_phone(tab, studio, path):
     tab.set_viewport_size({"width": 390, "height": 844})

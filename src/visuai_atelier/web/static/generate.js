@@ -890,6 +890,12 @@
     return loadLibrary(shelf ? parseInt(shelf.getAttribute("data-page"), 10) || 1 : 1);
   }
 
+  document.addEventListener("job-ended", function () { // finished.js
+    if (form() && checkedValue("library-view") === "recent") {
+      reloadLibrary();
+    }
+  });
+
   // The change event lets ui.js write the chip's value.
   function setFolder(folder) {
     var radio = Array.prototype.filter.call(document.querySelectorAll('input[name="library-folder"]'), function (input) {

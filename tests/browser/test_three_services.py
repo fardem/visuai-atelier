@@ -81,8 +81,7 @@ def test_the_header_keeps_one_line_beside_a_scrollbar_and_a_full_inbox(page, thr
         go(page, f"/projects/{LONG_NAME}/generate")
         expect(page.locator(".topbar .balance-service b")).to_have_text(["$123.46", "$617.28", "$1234.56"])
         page.add_style_tag(content=".topbar { width: calc(100% - 15px); }")
-        page.locator(".topbar .nav a[href$='/inbox']").evaluate(
-            "link => link.insertAdjacentHTML('beforeend', ' <span class=\"badge inbox-count\">128</span>')")
+        page.locator(".topbar .inbox-count").evaluate("badge => { badge.textContent = '128'; badge.hidden = false; }")
         middles = page.locator(".topbar").evaluate(MIDDLES)
         assert max(middles) - min(middles) <= 2, (lang, middles)
 
