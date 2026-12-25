@@ -25,7 +25,7 @@ from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
 from ..models.catalog import (DEFAULT_MODEL, REPLACED, Choice, channels_at, model_by_key, model_key_for, model_label,
-                              providers_of, resolve_choice, resolve_model)
+                              providers_of, resolve_choice, resolve_model, setting_names)
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
@@ -242,6 +242,7 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     values.update(service=service, service_for=model.group if kept else "",
                   service_from=(values["service_from"] or "hand") if kept else "")
     choice = shown_choice(values, service)
+    shown = [setting.name for setting in choice.capabilities.settings]
     context = {
         "kind": kind,
         "choice": choice,
@@ -255,6 +256,8 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "model_warning": model_warning(app, choice, service),
         "first_channel": choice.channels[0],
         "service_channels": {key: channels_at(model, key) for key in offered},
+        # Settings that only other models or services have; they come back with these.
+        "kept_settings": {name: values[name] for name in setting_names(kind) if name not in shown and values.get(name)},
     }
     if kind == "video":
         return context | video_context(values, choice, images)

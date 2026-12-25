@@ -179,6 +179,14 @@ def channels_at(model: CatalogModel, service: str) -> tuple[str, ...]:
     return tuple(get_adapter(model.family, service).channels) if offered else ()
 
 
+def setting_names(kind: str = "image") -> list[str]:
+    """The names of all settings that a model has at one of its services."""
+    adapters = [(model, get_adapter(model.family, service)) for provider in providers_of(kind)
+                for model in provider.models for service in services_with(model.family, model.variant)]
+    return list(dict.fromkeys(setting.name for model, adapter in adapters for channel in adapter.channels
+                              for setting in adapter.capabilities(model.variant, channel).settings))
+
+
 def model_label(family: str, variant: str, kind: str = "image") -> str | None:
     """The name of a stored family and variant; None for a model the catalog does not have."""
     found = model_key_for(family, variant, kind)

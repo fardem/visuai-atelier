@@ -450,6 +450,17 @@ def test_channels_of_beatapi(three):
     assert checked(page, "channel") == "standard" and 'name="quality"' not in page
 
 
+def test_a_quality_chosen_by_hand_survives_a_service_without_it(three):
+    model = {"provider": "openai", "model": "gpt-image-2.6:flare", "service_for": "gpt-image", "quality": "low"}
+    page = fields(three, **model, service="beatapi")
+    assert '<input type="hidden" name="quality" value="low">' in page and 'type="radio" name="quality"' not in page
+    page = fields(three, **model, service="kie")
+    assert checked(page, "quality") == "low" and 'type="hidden" name="quality"' not in page
+    three.client.post("/projects/Film/estimate", data=form(**model, service="beatapi"))
+    assert three.accounts.kie.estimates[-1][1]["input"]["quality"] == "low"
+    assert "quality" not in three.accounts.beatapi.estimates[-1][1]
+
+
 def test_the_balance_of_beatapi_is_in_dollars(three):
     text = three.client.get("/balance").text
     assert "BeatAPI <b>$12.35</b>" in text and '($5.23)&#10;BeatAPI: $12.35"' in text
