@@ -139,6 +139,7 @@
   "inbox.error.folder": "Gelen klasörü dışında bir klasör seçin.",
   "inbox.error.missing": "Bu dosya artık Gelen klasöründe değil. Kayıt kaldırıldı.",
   "inbox.error.gone": "Bu sonuç zaten kaydedildi veya silindi.",
+  "inbox.names_missing": "Önce seçilen dosyalara bir ad verin.",
   "costs.hint": "Ay, servis, model ve kanala göre gerçek maliyetler.",
   "costs.balance": "Bakiye {service}",
   "costs.today": "Bugün (UTC)",

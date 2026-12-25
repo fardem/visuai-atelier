@@ -513,6 +513,49 @@ def test_a_click_while_selecting_selects_but_not_on_the_name(page, film):
     expect(page.locator(".selection-count")).to_contain_text("2")
 
 
+def select(page: Page, *results: str) -> None:
+    for result in results:
+        page.locator(f".tile[data-result={result}] [name=ids]").check(force=True)
+
+
+def test_the_selected_images_are_saved_with_numbers_without_gaps(page, film):
+    page.goto("/projects/Film/inbox")
+    select(page, "r3", "r1", "r2")
+    page.locator("#discard-form").get_by_role("button", name="Save").click()
+    expect(page.locator(".inbox-empty")).to_be_visible()
+    expect(page.locator("#discard-form")).to_be_hidden()
+    assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png", "boat_v4.png"]
+    with film.app.state.db.connect() as conn:
+        saved = [tuple(row) for row in conn.execute("SELECT id, saved_path FROM results ORDER BY id")]
+    assert saved == [(f"r{n}", f"References/boat_v{n + 1}.png") for n in (1, 2, 3)]  # in the order of the page
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
+def test_a_refused_image_stays_selected(page, film, problems):
+    page.goto("/projects/Film/inbox")
+    select(page, "r1", "r2")
+    name_of(page, "r1").fill("a:b")
+    page.locator("#discard-form").get_by_role("button", name="Save").click()
+    expect(toast(page, "This file name is not allowed: no")).to_be_visible()
+    expect(page.locator(".tile")).to_have_count(2)
+    expect(page.locator(".selection-count")).to_contain_text("1")
+    expect(page.locator(".tile[data-result=r1] [name=ids]")).to_be_checked()
+    assert files(film) == ["boat_v1.png", "boat_v2.png"]
+    problems.clear()  # the browser logs the refusal
+
+
+def test_selected_images_without_a_name_are_not_saved(page, film):
+    film.app.state.db.set_setting(LAST_NAME, "")
+    page.goto("/projects/Film/inbox")
+    name_of(page, "r1").fill("lake")
+    select(page, "r1", "r2", "r3")
+    page.locator("#discard-form").get_by_role("button", name="Save").click()
+    expect(toast(page, "Name the selected files first.")).to_be_visible()
+    expect(name_of(page, "r2")).to_be_focused()
+    expect(page.locator(".tile")).to_have_count(3)
+    assert files(film) == ["boat_v1.png"]
+
+
 def test_phone_two_tiles_per_row_with_save_below_the_name(page, film):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto("/projects/Film/inbox")

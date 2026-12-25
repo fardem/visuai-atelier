@@ -139,6 +139,7 @@
   "inbox.error.folder": "Choose a folder other than the Inbox.",
   "inbox.error.missing": "This file is no longer in the inbox. The entry has been removed.",
   "inbox.error.gone": "This result has already been saved or discarded.",
+  "inbox.names_missing": "Name the selected files first.",
   "costs.hint": "Actual costs per month, service, model and channel.",
   "costs.balance": "Balance {service}",
   "costs.today": "Today (UTC)",

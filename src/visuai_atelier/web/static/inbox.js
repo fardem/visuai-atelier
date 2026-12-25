@@ -1,5 +1,5 @@
 // Inbox: Save and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
-// and show the next image in the lightbox; the selection bar (#discard-form) discards the ticked results.
+// and show the next image in the lightbox; the selection bar (#discard-form) saves or discards the ticked results.
 // The folder stands in the head of a job, the file name at each image; the lightbox shows and changes the same two.
 (function () {
   "use strict";
@@ -106,6 +106,26 @@
       box.checked = false;
     });
     showSelection();
+  });
+
+  // Each ticked tile is saved by its own form, so the numbers follow each other as after single clicks.
+  bar.querySelector("[data-save-selected]").addEventListener("click", function () {
+    var tiles = ticked().map(function (box) {
+      return box.closest(".tile");
+    }).filter(function (tile) {
+      return !nameField(tile).readOnly; // its Save waits or runs
+    });
+    var unnamed = tiles.map(nameField).filter(function (field) {
+      return !field.value.trim();
+    });
+    if (unnamed.length) {
+      window.atelierToast(bar.getAttribute("data-names-missing"), { error: true });
+      unnamed[0].focus();
+      return;
+    }
+    tiles.forEach(function (tile) {
+      saveForm(tile).requestSubmit();
+    });
   });
 
   showSelection(); // the browser may have kept ticks on Back

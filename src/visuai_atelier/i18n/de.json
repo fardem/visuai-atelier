@@ -139,6 +139,7 @@
   "inbox.error.folder": "Wähle einen anderen Ordner als den Eingang.",
   "inbox.error.missing": "Diese Datei liegt nicht mehr im Eingang. Der Eintrag ist entfernt.",
   "inbox.error.gone": "Dieses Ergebnis wurde schon gespeichert oder verworfen.",
+  "inbox.names_missing": "Gib den ausgewählten Dateien zuerst einen Namen.",
   "costs.hint": "Tatsächliche Kosten je Monat, Dienst, Modell und Kanal.",
   "costs.balance": "Guthaben {service}",
   "costs.today": "Heute (UTC)",

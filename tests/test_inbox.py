@@ -548,6 +548,14 @@ def test_inbox_tiles_open_the_lightbox_with_save_and_discard(client, db, project
     assert client.get("/static/inbox.js").status_code == 200
 
 
+def test_the_selection_bar_offers_save_and_discard(client, db, project):
+    add_result(db, project)
+    page = client.get("/projects/Film/inbox").text
+    bar = page[page.index('<form id="discard-form"'):page.index("</form>", page.index('<form id="discard-form"'))]
+    assert re.findall(r"<button type=\"(\w+)\"[^>]*>([^<]+)</button>", bar) == [("button", "Save"), ("submit", "Discard")]
+    assert "data-save-selected" in bar and 'data-names-missing="Name the selected files first."' in bar
+
+
 def test_details_in_the_inbox_offer_save_and_discard(client, db, project):
     result_id = add_result(db, project)
     db.set_setting("ui.last_name.Film", "F1_v1.png")

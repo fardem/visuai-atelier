@@ -68,8 +68,9 @@
   {% endfor %}
   <p class="muted inbox-empty"{% if groups %} hidden{% endif %}>{{ t('inbox.empty') }}</p>
 </div>
-<form id="discard-form" class="selection-bar" method="post" action="{{ project_url }}/inbox/discard" data-count="{{ t('files.selected', count='{count}') }}" hidden>
+<form id="discard-form" class="selection-bar" method="post" action="{{ project_url }}/inbox/discard" data-count="{{ t('files.selected', count='{count}') }}" data-names-missing="{{ t('inbox.names_missing') }}" hidden>
   <span class="selection-count" aria-live="polite"></span>
+  <button type="button" class="btn btn-primary" data-save-selected>{{ t('inbox.save') }}</button>
   <button type="submit" class="btn btn-danger">{{ t('inbox.discard') }}</button>
   <button type="button" class="icon-btn" data-clear title="{{ t('files.clear_selection') }}" aria-label="{{ t('files.clear_selection') }}">{{ icon_close() }}</button>
 </form>
