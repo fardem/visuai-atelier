@@ -6,17 +6,20 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request
+import anyio
+from fastapi import APIRouter, Form, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import Match
+from starlette.staticfiles import NotModifiedResponse
 
 from ..clips import ClipError
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
-from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, filter_sections, folder_tree, is_image_name, is_media_name,
-                       list_tree, page_sections, thumbnail)
+from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, cached_thumbnail, filter_sections, folder_tree,
+                       is_image_name, is_media_name, list_tree, page_sections, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
@@ -279,23 +282,46 @@ def gallery_page(request: Request, name: str, path: str = "", sort: str = "", de
     return gallery_response(request, name, path, query=q, number=page)
 
 
+def _asked_again(request: Request, file: Path, etag: str | None = None, **options: Any) -> Response:
+    """The file for a browser that asks at every use whether its copy still counts: another file can get the same
+    name. `etag` stands in for date and size."""
+    headers = {"Cache-Control": "no-cache"}
+    if etag is not None:
+        headers["ETag"] = f'"{etag}"'
+    response = FileResponse(file, headers=headers, stat_result=file.stat(), **options)
+    known = request.headers.get("if-none-match", "").split(",")
+    if response.headers["etag"] in [tag.strip().removeprefix("W/") for tag in known]:
+        return NotModifiedResponse(response.headers)
+    return response
+
+
 @router.get("/files/{name}/{path:path}")
-def project_file(request: Request, name: str, path: str, download: bool = False) -> FileResponse:
+def project_file(request: Request, name: str, path: str, download: bool = False) -> Response:
     """The image or clip itself; with ?download=1 as an attachment under its own name (also in the installed app)."""
     file = media_or_404(request, name, path)
-    return FileResponse(file, filename=file.name if download else None)
+    return _asked_again(request, file, filename=file.name if download else None)
 
 
-@router.get("/thumbs/{name}/{path:path}")
-def project_thumbnail(request: Request, name: str, path: str, size: str = "") -> FileResponse:
-    """The tile's thumbnail; with ?size=large the start picture of the player."""
+def _thumbnail_source(request: Request, name: str, path: str, edge: int) -> tuple[Path, Path | None]:
+    """The file a thumbnail is asked for, and the thumbnail if it was rendered before."""
     file = media_or_404(request, name, path)
+    return file, cached_thumbnail(request.app.state.settings.data_dir, file, edge)
+
+
+@router.get("/thumbs/{name}/{path:path}", response_model=None)
+async def project_thumbnail(request: Request, name: str, path: str, size: str = "") -> Response:
+    """The tile's thumbnail; with ?size=large the start picture of the player."""
+    state = request.app.state
     edge = POSTER_MAX_EDGE if size == "large" else THUMB_MAX_EDGE
     try:
-        thumb = thumbnail(request.app.state.settings.data_dir, file, edge, slots=request.app.state.thumb_slots)
+        file, thumb = await run_in_threadpool(_thumbnail_source, request, name, path, edge)
+        if thumb is None:  # waits here and not in a thread, else a page of new images takes the threads of all requests
+            thumb = await anyio.to_thread.run_sync(thumbnail, state.settings.data_dir, file, edge,
+                                                   limiter=state.thumb_limiter)
+        # The name of the thumbnail stands for the source; its own date changes when _cached marks it as used.
+        return await run_in_threadpool(_asked_again, request, thumb, thumb.stem, media_type="image/webp")
     except (UnidentifiedImageError, ClipError, OSError, Image.DecompressionBombError):
         raise not_found() from None
-    return FileResponse(thumb, media_type="image/webp")
 
 
 def processing_time(state, info: ImageDetails, job: dict[str, Any] | None) -> str | None:

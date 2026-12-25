@@ -3,12 +3,10 @@
 import hashlib
 import os
 import re
-import threading
 import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -255,38 +253,37 @@ def _cached(target: Path) -> bool:
     return True
 
 
-def thumbnail(
-    data_dir: Path,
-    file: Path,
-    max_edge: int = THUMB_MAX_EDGE,
-    slots: threading.BoundedSemaphore | None = None,
-) -> Path:
-    """WebP thumbnail of an image or a clip's first frame, cached by path, modification time and size of the source.
-
-    slots limits how many thumbnails are rendered at once (memory on small machines).
-    """
+def _thumbnail_path(data_dir: Path, file: Path, max_edge: int) -> Path:
     stat = file.stat()
     key = hashlib.sha1(f"{file.resolve()}|{stat.st_mtime_ns}|{stat.st_size}|{max_edge}".encode()).hexdigest()
-    target = data_dir / THUMBS_DIRNAME / f"{key}.webp"
+    return data_dir / THUMBS_DIRNAME / f"{key}.webp"
+
+
+def cached_thumbnail(data_dir: Path, file: Path, max_edge: int) -> Path | None:
+    """The thumbnail if it was rendered before."""
+    target = _thumbnail_path(data_dir, file, max_edge)
+    return target if _cached(target) else None
+
+
+def thumbnail(data_dir: Path, file: Path, max_edge: int = THUMB_MAX_EDGE) -> Path:
+    """WebP thumbnail of an image or a clip's first frame, cached by path, modification time and size of the source."""
+    target = _thumbnail_path(data_dir, file, max_edge)
     if _cached(target):
         return target
-    with slots or nullcontext():
-        if _cached(target):  # rendered by another request while this one waited
-            return target
-        target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
-        try:
-            if is_video_name(file.name):
-                img = clips.poster(file)
-            else:
-                with Image.open(file) as source:
-                    img = ImageOps.exif_transpose(source)
-                    img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
-            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            img.save(partial, format="WEBP", quality=80)
-            partial.replace(target)
-        finally:
-            partial.unlink(missing_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        if is_video_name(file.name):
+            img = clips.poster(file)
+        else:
+            with Image.open(file) as source:
+                img = ImageOps.exif_transpose(source)
+                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+        img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+        img.save(partial, format="WEBP", quality=80)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
     return target
 
 
