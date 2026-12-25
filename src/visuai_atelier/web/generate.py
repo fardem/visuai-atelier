@@ -300,6 +300,7 @@ def library_context(request: Request, name: str, project: Path, view: str, folde
         "sorts": SORTS,
         "library_page": page,
         "page_sizes": PAGE_SIZES,
+        "upload_max_mb": settings.upload_max_mb,
     }
 
 

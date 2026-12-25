@@ -39,7 +39,7 @@
         {% endfor %}
       </div>
     </div>
-    <form class="library-upload" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data">
+    <form class="library-upload" method="post" action="/projects/{{ project | urlencode }}/references" enctype="multipart/form-data" data-max-mb="{{ upload_max_mb }}" data-too-large="{{ t('error.upload_too_large', mb=upload_max_mb) }}">
       <label class="btn" title="{{ t('generate.upload_button') }}">{{ icon_upload() }}<span>{{ t('generate.upload_button') }}</span><input type="file" name="files" multiple id="library-files" class="visually-hidden" accept="image/png,image/jpeg,image/webp"></label>
       <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
     </form>

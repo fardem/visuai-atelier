@@ -8,6 +8,7 @@ from playwright.sync_api import Page, expect
 from starlette.responses import RedirectResponse
 
 from ..conftest import TEST_PASSWORD, TEST_USER
+from ..test_generate_web import png_bytes
 from .test_roles import open_page, sent_jobs
 
 pytestmark = pytest.mark.browser
@@ -46,6 +47,13 @@ def test_a_sign_in_in_front_of_the_app_is_named(page, gate):
     page.get_by_role("button", name="Generate").click()
     expect(message(page, "The sign-in has expired. Reload the page.")).to_be_visible()
     expect(page.locator("#prompt")).to_have_value("Night at the harbour.")
+
+
+def test_an_upload_names_the_ended_sign_in(page, gate):
+    open_page(page)
+    gate()
+    page.locator("#library-files").set_input_files({"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
+    expect(message(page, "The sign-in has expired. Reload the page.")).to_be_visible()
 
 
 def test_a_lost_connection_is_named_as_before(page, problems):

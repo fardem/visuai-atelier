@@ -101,6 +101,7 @@
   "generate.upload": "Referenzen hochladen",
   "generate.upload_button": "Hochladen",
   "generate.upload_error": "Nichts wurde hochgeladen",
+  "generate.upload_proxy_limit": "Nichts wurde hochgeladen: Der Proxy vor der App nimmt so große Uploads nicht an (413).",
   "job.title": "Auftrag",
   "job.model": "Modell",
   "job.cost": "Kosten",

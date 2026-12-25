@@ -101,6 +101,7 @@
   "generate.upload": "Referans yükle",
   "generate.upload_button": "Yükle",
   "generate.upload_error": "Hiçbir şey yüklenmedi",
+  "generate.upload_proxy_limit": "Hiçbir şey yüklenmedi: Uygulamanın önündeki proxy bu kadar büyük yüklemeleri kabul etmiyor (413).",
   "job.title": "İş",
   "job.model": "Model",
   "job.cost": "Maliyet",

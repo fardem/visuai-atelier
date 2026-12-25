@@ -101,6 +101,7 @@
   "generate.upload": "Upload references",
   "generate.upload_button": "Upload",
   "generate.upload_error": "Nothing was uploaded",
+  "generate.upload_proxy_limit": "Nothing was uploaded: the proxy in front of the app does not accept uploads this large (413).",
   "job.title": "Job",
   "job.model": "Model",
   "job.cost": "Cost",

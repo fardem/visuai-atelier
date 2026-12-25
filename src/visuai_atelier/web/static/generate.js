@@ -33,6 +33,7 @@
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
+  var uploads = 0; // running ones, Generate waits for their references
   var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
   var meaning = null; // {frames, paths}: the chosen images before another model or service took them as something else
   var sentPrompt = ""; // the prompt when Generate was pressed
@@ -226,7 +227,8 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null);
+    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null ||
+      uploads > 0);
   }
 
   function holdGenerate() {
@@ -947,7 +949,6 @@
     }
   }
 
-  // Paths come back in upload order; they join the row at the end while it has room.
   function upload(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     var target = document.querySelector("form.library-upload");
@@ -955,41 +956,62 @@
       return;
     }
     var data = new FormData();
+    var size = 0;
     files.forEach(function (file) {
       data.append("files", file, file.name);
+      size += file.size;
     });
+    if (size > Number(target.getAttribute("data-max-mb")) * 1024 * 1024) {
+      toast(target.getAttribute("data-too-large"), { error: true });
+      return;
+    }
     var busy = toastBusy();
+    uploads += 1;
+    checkLimits();
     fetch(target.action, { method: "POST", body: data, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
         return response.json().catch(function () {
           return {};
         }).then(function (body) {
-          return { ok: response.ok, body: body || {} };
+          return { status: response.status, ok: response.ok, body: body || {} };
         });
+      }, function () {
+        return { status: 0, ok: false, body: {} };
       })
       .then(function (result) {
-        var paths = result.body.paths;
-        if (!result.ok || !Array.isArray(paths)) {
-          toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library; it shows page 1 again
-          return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
-        }
-        var skipped = paths.filter(function (path) {
-          return !addReference(path);
-        }).length;
-        refresh(true);
-        var text = fill(texts.uploaded, { count: paths.length });
-        toast(skipped ? text + " " + notSelectedText(skipped) : text);
-        return loadLibrary(1);
-      })
-      .catch(function () {
-        toast(texts.uploadFailed, { error: true });
-      })
-      .then(function () {
+        uploads -= 1; // the only place, so that no answer leaves Generate blocked
         if (busy) {
           busy.remove();
         }
+        if (result.ok && Array.isArray(result.body.paths)) {
+          uploaded(result.body.paths);
+        } else {
+          checkLimits();
+          uploadFailed(result);
+        }
       });
+  }
+
+  // Paths come back in upload order; they join the row at the end while it has room.
+  function uploaded(paths) {
+    var skipped = paths.filter(function (path) {
+      return !addReference(path);
+    }).length;
+    refresh(true);
+    var text = fill(texts.uploaded, { count: paths.length });
+    toast(skipped ? text + " " + notSelectedText(skipped) : text);
+    loadLibrary(1);
+  }
+
+  // A 413 without an answer of the app comes from the proxy in front of it: the size is checked before sending.
+  function uploadFailed(result) {
+    var text = result.body.error || (result.status === 413 ? texts.uploadProxyLimit : texts.uploadFailed);
+    Promise.resolve(result.status ? text : window.atelierNoAnswer()).then(function (shown) {
+      toast(shown, { error: true });
+    });
+    if (Array.isArray(result.body.paths) && result.body.paths.length) {
+      loadLibrary(1); // the files placed before the refusal stay
+    }
   }
 
   function toastBusy() {

@@ -7,7 +7,6 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.service_choice import set_active
 
-from ..test_generate_web import png_bytes
 from .conftest import open_with_draft
 from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
 
@@ -1022,21 +1021,3 @@ def test_update_stores_the_input_of_a_service_with_only_one(page):
     expect(toast(page, "updated")).to_be_visible()
     values = stored(page, preset)["values"]
     assert (values["model"], values["inputs"]) == ("veo-3.1:lite", "frames")
-
-
-def test_an_upload_that_ends_during_the_question_changes_it(page):
-    """Veo 3.1 Lite makes only 8 s with a reference."""
-    add_preset(page, "Veo", kind="video", service="kie",
-               values={"model": "veo-3.1:lite", "inputs": "references", "tier": "720p", "duration": "4"})
-    open_page(page, "?mode=video")
-    apply(page, "Veo")
-    page.locator("#prompt").fill("Night.")
-    waiting = []
-    page.route(re.compile("/references$"), waiting.append)
-    page.locator("#library-files").set_input_files(
-        {"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
-    page.get_by_role("button", name="Generate").click()
-    facts = page.locator("#send-dialog .send-facts")
-    expect(facts).to_contain_text("4 s")
-    waiting[0].continue_()
-    expect(facts).to_contain_text("8 s")
