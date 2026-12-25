@@ -12,6 +12,7 @@ from packaging.utils import canonicalize_name
 
 from visuai_atelier import __version__
 from visuai_atelier.config import Settings
+from visuai_atelier.main import WORKER_WAIT_SECONDS
 
 ROOT = Path(__file__).parent.parent
 APP_PORT = "3060"
@@ -59,6 +60,12 @@ def test_app_port_is_the_same_everywhere():
     assert f"EXPOSE {APP_PORT}" in dockerfile
     assert f"--port {APP_PORT}" in dockerfile
     assert f"http://127.0.0.1:{APP_PORT}/healthz" in dockerfile
+
+
+def test_the_app_stops_before_docker_kills_it():
+    # Docker sends SIGKILL 10 s after SIGTERM; uvicorn waits for open requests, then the app for its jobs.
+    requests = re.search(r"--timeout-graceful-shutdown (\d+)", (ROOT / "Dockerfile").read_text("utf-8")).group(1)
+    assert int(requests) + WORKER_WAIT_SECONDS < 10
 
 
 def test_network_and_port_live_in_the_compose_file():

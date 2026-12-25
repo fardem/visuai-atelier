@@ -296,6 +296,20 @@ def test_a_database_whose_mode_cannot_be_changed_is_used_all_the_same(tmp_path, 
     assert f"{db.path} stays readable by others: " in caplog.text
 
 
+def test_a_newer_database_is_refused(tmp_path):
+    db = Database(tmp_path / "atelier.db")
+    db.migrate()
+    with db.connect() as conn:
+        conn.execute("PRAGMA user_version = 99")
+    with pytest.raises(SystemExit) as stop:
+        db.migrate()
+    text = str(stop.value)
+    assert "version 99" in text and f"version {len(MIGRATIONS)}" in text and f"atelier.db.v{len(MIGRATIONS)}" in text
+    assert "README" in text and len(text.splitlines()) == 1
+    assert version_of(db) == 99
+    assert [path.name for path in tmp_path.iterdir()] == ["atelier.db"]
+
+
 def test_no_copy_without_a_migration(tmp_path):
     db = Database(tmp_path / "atelier.db")
     db.migrate()

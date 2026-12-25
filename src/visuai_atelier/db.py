@@ -342,11 +342,16 @@ class Database:
     def migrate(self) -> int:
         """Apply pending migrations and return the resulting schema version.
 
-        A database with data is copied to backup_path() first; without the copy nothing is migrated.
+        A database with data is copied to backup_path() first; without the copy nothing is migrated. A database of a
+        newer app ends this one with SystemExit.
         """
         self._restrict_to_owner()
         with self.connect() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > len(MIGRATIONS):
+                raise SystemExit(f"{self.path} has version {version}, this app knows up to version {len(MIGRATIONS)}: start "
+                                 f"the newer app again or put back the copy {self.backup_path(len(MIGRATIONS)).name}, "
+                                 "see README, Updating")
             if 0 < version < len(MIGRATIONS):
                 self._back_up(conn, version)
             for number, script in enumerate(MIGRATIONS[version:], start=version + 1):

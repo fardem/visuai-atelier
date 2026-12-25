@@ -17,13 +17,16 @@ from .users import UserStore
 
 logger = logging.getLogger("visuai_atelier")
 DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
+ACCESS_LOG_ROWS = 10_000
 
 
-def prune_access_log(db: Database, now: datetime, days: int) -> int:
-    """Delete public access log rows older than `days` days; return how many."""
+def prune_access_log(db: Database, now: datetime, days: int, rows: int = ACCESS_LOG_ROWS) -> int:
+    """Delete public access log rows older than `days` days and all but the newest `rows`; return how many."""
     cutoff = (now - timedelta(days=days)).isoformat()
     with db.connect() as conn:
-        return conn.execute("DELETE FROM webtemp_access WHERE ts < ?", (cutoff,)).rowcount
+        old = conn.execute("DELETE FROM webtemp_access WHERE ts < ?", (cutoff,)).rowcount
+        return old + conn.execute("DELETE FROM webtemp_access WHERE id <= (SELECT id FROM webtemp_access "
+                                  "ORDER BY id DESC LIMIT 1 OFFSET ?)", (rows,)).rowcount
 
 
 def prune_deleted_tokens(db: Database, now: datetime, days: int) -> int:

@@ -35,6 +35,18 @@ def test_base_dir_must_be_writable(tmp_path, monkeypatch):
     assert "not writable" in str(err.value)
 
 
+def test_a_folder_without_write_access_names_the_user_and_the_host_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(config.os, "access", lambda path, mode: False)
+    monkeypatch.setenv("HOST_BASE_DIR", "/mnt/nas/atelier")
+    monkeypatch.delenv("HOST_DATA_DIR", raising=False)
+    with pytest.raises(ValidationError) as err:
+        make_settings(tmp_path)
+    base, data = (error["msg"] for error in err.value.errors())
+    user = f"{os.getuid()}:{os.getgid()}"
+    assert user in base and f"{tmp_path / 'base'} (HOST_BASE_DIR=/mnt/nas/atelier)" in base
+    assert user in data and data.endswith(str(tmp_path / "data"))
+
+
 def test_public_base_url_strips_trailing_slash(tmp_path):
     settings = make_settings(tmp_path, public_base_url="https://a.example/")
     assert settings.public_base_url == "https://a.example"
@@ -77,6 +89,19 @@ def test_settings_load_from_env(tmp_path, monkeypatch):
     settings = config.load_settings()
     assert settings.base_dir == base
     assert settings.webtemp_ttl_minutes == 15
+
+
+def test_wrong_values_end_with_one_line_each(tmp_path, monkeypatch):
+    make_settings(tmp_path)
+    for name, value in {"BASE_DIR": tmp_path / "base", "DATA_DIR": tmp_path / "data", "UPLOAD_MAX_MB": "", "UMASK": "999",
+                        "PUBLIC_BASE_URL": "https://env.example"}.items():
+        monkeypatch.setenv(name, str(value))
+    with pytest.raises(SystemExit) as stop:
+        config.load_settings()
+    upload, umask = str(stop.value).splitlines()
+    assert upload.startswith("UPLOAD_MAX_MB: ") and "integer" in upload
+    assert umask == "UMASK: must be an octal mask such as 002 or 022"
+    assert "pydantic" not in upload and "type=" not in upload
 
 
 def test_healthz(client):

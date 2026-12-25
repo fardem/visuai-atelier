@@ -5,13 +5,10 @@ Serves exactly the requested file by GET or HEAD. Everything else under
 under /webtemp is written to the access log.
 """
 
-import logging
-
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-logger = logging.getLogger("visuai_atelier.webtemp")
 router = APIRouter()
 
 PREFIX = "/webtemp"
@@ -53,7 +50,6 @@ def log_access(db, ts: str, ip: str | None, path: str, status: int, user_agent: 
             "INSERT INTO webtemp_access (ts, ip, token_prefix, filename, status, user_agent) VALUES (?, ?, ?, ?, ?, ?)",
             (ts, ip, token_prefix, filename, status, user_agent[:200]),
         )
-    logger.info("webtemp %s %s %s/%s", status, ip, token_prefix, filename)
 
 
 async def access_log_middleware(request: Request, call_next):

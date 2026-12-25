@@ -21,6 +21,7 @@ from .drafts import Drafts
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
+from .logs import start_logging
 from .maintenance import housekeeping
 from .overview import OverviewCache
 from .presets import Presets, Snippets
@@ -37,6 +38,8 @@ from .web.generate import run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
+# With --timeout-graceful-shutdown in the Dockerfile below the 10 s after which Docker kills the app.
+WORKER_WAIT_SECONDS = 4
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -70,7 +73,9 @@ def create_app(
 
     For tests, `connections` gives a service's client and account, and `factories` replaces how they are built.
     """
-    settings = settings or load_settings()
+    if settings is None:
+        start_logging()
+        settings = load_settings()
     if settings.umask is not None:
         os.umask(settings.umask)  # before anything is written: applies to every new file and folder
     db = Database(settings.data_dir / "atelier.db")
@@ -93,7 +98,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        db.migrate()
         handover.purge_expired()
         try:
             await asyncio.to_thread(housekeeping, settings, db, clock)
@@ -117,7 +121,7 @@ def create_app(
                 stop_waiting(replaced)
             app.state.service_check.stop()
             if workers:
-                await asyncio.wait(workers, timeout=10)
+                await asyncio.wait(workers, timeout=WORKER_WAIT_SECONDS)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
             for obj in (*app.state.retired_clients, *(o for o in current if o is not None and o not in injected)):
                 close_quietly(obj)

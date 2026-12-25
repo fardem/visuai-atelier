@@ -37,6 +37,15 @@ def test_prune_access_log_keeps_recent_rows(settings, clock):
         assert conn.execute("SELECT COUNT(*) FROM webtemp_access").fetchone()[0] == 1
 
 
+def test_the_access_log_keeps_the_newest_rows(settings, clock):
+    db = make_db(settings)
+    for minute in range(5):
+        add_access(db, (clock() - timedelta(minutes=5 - minute)).isoformat())
+    assert prune_access_log(db, clock(), days=30, rows=3) == 2
+    with db.connect() as conn:
+        assert [row["id"] for row in conn.execute("SELECT id FROM webtemp_access ORDER BY id")] == [3, 4, 5]
+
+
 def test_housekeeping_drops_old_deleted_tokens(settings, clock):
     db = make_db(settings)
     add_token(db, "old", (clock() - timedelta(days=40)).isoformat())

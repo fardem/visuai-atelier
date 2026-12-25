@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,11 +56,13 @@ class Settings(BaseSettings):
 
     @field_validator("base_dir", "data_dir")
     @classmethod
-    def _writable_directory(cls, value: Path) -> Path:
+    def _writable_directory(cls, value: Path, info) -> Path:
         if not value.is_dir():
             raise ValueError(f"directory does not exist: {value}")
         if not os.access(value, os.W_OK):
-            raise ValueError(f"directory is not writable: {value}")
+            host_name = f"HOST_{info.field_name.upper()}"  # names the folder outside the container
+            host = f" ({host_name}={os.environ[host_name]})" if os.environ.get(host_name) else ""
+            raise ValueError(f"directory is not writable for user {os.getuid()}:{os.getgid()}: {value}{host}")
         return value
 
     @field_validator("umask", mode="before")
@@ -143,5 +145,11 @@ class Settings(BaseSettings):
 
 
 def load_settings() -> Settings:
-    """Load settings from the environment and `.env`."""
-    return Settings()
+    """Load settings from the environment and `.env`; wrong values end the app with one line each."""
+    try:
+        return Settings()
+    except ValidationError as exc:
+        raise SystemExit("\n".join(
+            ": ".join([*(str(name).upper() for name in error["loc"]), error["msg"].removeprefix("Value error, ")])
+            for error in exc.errors()
+        )) from None
