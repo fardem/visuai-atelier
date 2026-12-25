@@ -18,7 +18,6 @@ from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName
 from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models import services_with
 from ..models.catalog import GROUPS, all_models
-from ..reapi.settings import env_leftovers
 from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group, set_active
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
@@ -58,7 +57,6 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
         ("WEBTEMP_TTL_MINUTES", str(settings.webtemp_ttl_minutes)),
         ("WEBTEMP_DIRNAME", settings.webtemp_dirname),
         ("WEBTEMP_DELETE_ON_COMPLETE", str(settings.webtemp_delete_on_complete).lower()),
-        ("HANDOVER_BACKEND", settings.handover_backend),
         ("FOLDER_INBOX", settings.folder_inbox),
         ("FOLDER_REFERENCES", settings.folder_references),
         ("FOLDER_IMAGES", settings.folder_images),
@@ -91,7 +89,6 @@ def service_state(app: FastAPI, service: str) -> dict[str, Any]:
     return {
         "key": service,
         "label": SERVICES[service].label,
-        "env_leftovers": env_leftovers(state.settings) if service == "reapi" else [],
         "check": state.service_check.view(service) if service in usable_services(app) else None,
     }
 

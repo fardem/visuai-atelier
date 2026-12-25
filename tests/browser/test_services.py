@@ -35,7 +35,6 @@ class Account(Prices):
 def connect(studio, vp9_clip):
     """connect(kie=…) stores the keys and gives each service with one a client and an account; reAPI has all groups."""
     app = studio.app
-    app.state.settings.model_fields_set.discard("reapi_api_key")  # no notice about .env
     app.state.db.set_setting(GROUPS_SETTING, {key: "reapi" for key, _, _ in GROUPS})
 
     def build(config):

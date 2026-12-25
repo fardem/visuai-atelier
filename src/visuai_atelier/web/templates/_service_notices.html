@@ -1,6 +1,5 @@
 {% set check = card.check %}
 <div id="notices-{{ card.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
-  {% if card.env_leftovers %}<p class="notice">{{ t('settings.service.env_leftovers', names=card.env_leftovers | join(', ')) }}</p>{% endif %}
   {% if check and check.unread %}
   <div class="notice">
     <ul>

@@ -68,6 +68,18 @@ def test_the_app_stops_before_docker_kills_it():
     assert int(requests) + WORKER_WAIT_SECONDS < 10
 
 
+def test_the_image_sets_the_mount_points():
+    mounts = {volume.rsplit(":", 1)[1] for volume in compose()["services"]["atelier"]["volumes"]}
+    dockerfile = (ROOT / "Dockerfile").read_text("utf-8")
+    assert {re.search(rf"\b{name}=(\S+)", dockerfile).group(1) for name in ("BASE_DIR", "DATA_DIR")} == mounts
+    assert not {"BASE_DIR", "DATA_DIR"} & env_example().keys()
+
+
+def test_env_example_names_only_known_settings():
+    compose_only = {"HOST_BASE_DIR", "HOST_DATA_DIR", "PUID", "PGID"}
+    assert env_example().keys() - compose_only <= {name.upper() for name in Settings.model_fields}
+
+
 def test_network_and_port_live_in_the_compose_file():
     text = COMPOSE.read_text("utf-8")
     for name in ("PROXY_NETWORK", "APP_PUBLISH"):
@@ -161,6 +173,14 @@ def test_constraints_meet_the_requirements():
     for text in project["dependencies"] + sum(project["optional-dependencies"].values(), []):
         requirement = Requirement(text)
         assert requirement.specifier.contains(pins[canonicalize_name(requirement.name)]), text
+
+
+def test_no_unused_server_packages():
+    pins = {line.split("==")[0] for line in (ROOT / "constraints.txt").read_text("utf-8").split()}
+    assert not {"httptools", "uvloop", "watchfiles", "websockets"} & pins
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    [uvicorn] = [requirement for requirement in map(Requirement, project["dependencies"]) if requirement.name == "uvicorn"]
+    assert uvicorn.extras == set()
 
 
 def test_docker_hub_description_follows_main():

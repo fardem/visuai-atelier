@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from pydantic import SecretStr
 
 from visuai_atelier.inbox import get_result
 from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
@@ -19,7 +18,7 @@ from visuai_atelier.service_choice import set_active
 from visuai_atelier.services import TaskState
 from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 
-from .conftest import make_clip, make_settings, signed_in
+from .conftest import make_clip, make_settings, save_key, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
 from .test_jobs import CDN
 from .test_services_web import both  # noqa: F401
@@ -57,7 +56,8 @@ def large_clip(tmp_path_factory):
 
 @pytest.fixture
 def web(tmp_path, clock, clip_file):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "sk-test")
     project = create_project(settings, "Film")
     for name in ("a.png", "b.png"):
         (project / "References" / name).write_bytes(png_bytes())

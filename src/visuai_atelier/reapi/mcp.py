@@ -3,9 +3,6 @@
 The OpenAPI spec has no REST endpoint for these, so the app calls four MCP
 tools. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
-
-Live check with the stored key (free, creates no task):
-    python -m visuai_atelier.reapi.mcp
 """
 
 import itertools
@@ -16,7 +13,6 @@ import httpx
 from pydantic import SecretStr
 
 from .. import __version__
-from ..config import load_settings
 from ..services import AccountError
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -72,7 +68,6 @@ class ReapiMcp:
         self._ids = itertools.count(1)
         self._session_id: str | None = None
         self.initialized = False
-        self.last_format: str | None = None  # "json" or "sse", for the live check
 
     def __repr__(self) -> str:
         return f"ReapiMcp({self.url})"
@@ -158,10 +153,8 @@ class ReapiMcp:
         request_id = next(self._ids)
         response = self._post({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
         if response.headers.get("content-type", "").startswith("text/event-stream"):
-            self.last_format = "sse"
             messages = _messages_from_sse(response.text)
         else:
-            self.last_format = "json"
             try:
                 body = response.json()
             except ValueError:
@@ -179,26 +172,3 @@ class ReapiMcp:
         if response.status_code >= 400:
             raise McpError(f"MCP HTTP {response.status_code}")
         return message.get("result") or {}
-
-
-def main() -> None:
-    from ..db import Database
-    from .settings import import_reapi_from_env, load_reapi_config
-
-    settings = load_settings()
-    db = Database(settings.data_dir / "atelier.db")
-    db.migrate()
-    import_reapi_from_env(db, settings)
-    config = load_reapi_config(db)
-    if not config.has_key:
-        raise SystemExit("no reAPI key: set it in the Atelier settings")
-    mcp = ReapiMcp(config.mcp_url, config.secret())
-    payload = {"prompt": "test", "size": "1920x1088", "quality": "max", "complexity": "high",
-               "output_format": "png", "n": 1}
-    print("balance (credits):", mcp.get_balance())
-    print("estimate gpt-image-2.6-sunburst 1920x1088 (credits):", mcp.estimate_cost("gpt-image-2.6-sunburst", payload))
-    print("response format:", mcp.last_format, "| initialize needed:", mcp.initialized)
-
-
-if __name__ == "__main__":
-    main()

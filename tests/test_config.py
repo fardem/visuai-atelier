@@ -66,14 +66,7 @@ def test_defaults_from_concept(tmp_path):
     assert settings.folder_images == "Images"
     assert settings.folder_original == "_original"
     assert settings.folder_meta == "_meta"
-    assert settings.handover_backend == "webtemp"
     assert settings.default_language == "en"
-
-
-def test_api_key_not_in_repr(tmp_path):
-    settings = make_settings(tmp_path, reapi_api_key="secret123")
-    assert "secret123" not in repr(settings)
-    assert settings.reapi_api_key.get_secret_value() == "secret123"
 
 
 def test_settings_load_from_env(tmp_path, monkeypatch):
@@ -102,6 +95,24 @@ def test_wrong_values_end_with_one_line_each(tmp_path, monkeypatch):
     assert upload.startswith("UPLOAD_MAX_MB: ") and "integer" in upload
     assert umask == "UMASK: must be an octal mask such as 002 or 022"
     assert "pydantic" not in upload and "type=" not in upload
+
+
+def test_an_env_file_of_an_older_version_still_starts(tmp_path, clock, monkeypatch):
+    make_settings(tmp_path)
+    for name in ("BASE_DIR", "DATA_DIR", "PUBLIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / ".env").write_text(f"""BASE_DIR={tmp_path}/base
+DATA_DIR={tmp_path}/data
+PUBLIC_BASE_URL=https://env.example
+REAPI_API_KEY=sk-abcdefgh1234
+REAPI_BASE_URL=broken
+HANDOVER_BACKEND=r2
+""")
+    monkeypatch.chdir(tmp_path)
+    app = create_app(config.load_settings(), clock)
+    assert app.state.settings.base_dir == tmp_path / "base"
+    with app.state.db.connect() as conn:
+        assert conn.execute("SELECT key FROM settings WHERE key LIKE 'reapi.%'").fetchall() == []
 
 
 def test_healthz(client):
@@ -134,18 +145,6 @@ def test_webtemp_dirname_must_be_a_hidden_single_folder(tmp_path, dirname):
 @pytest.mark.parametrize("dirname", ["_webtemp", "_public", ".webtemp"])
 def test_webtemp_dirname_accepts_hidden_names(tmp_path, dirname):
     assert make_settings(tmp_path, webtemp_dirname=dirname).webtemp_dirname == dirname
-
-
-def test_reapi_urls_default_to_documented_endpoints(tmp_path):
-    settings = make_settings(tmp_path)
-    assert settings.reapi_base_url == "https://api.reapi.ai/v1"
-    assert settings.reapi_mcp_url == "https://api.reapi.ai/api/mcp"
-
-
-def test_reapi_urls_from_env(tmp_path):
-    settings = make_settings(tmp_path, reapi_base_url="https://proxy.example/v1/", reapi_mcp_url="https://proxy.example/mcp")
-    assert settings.reapi_base_url == "https://proxy.example/v1"
-    assert settings.reapi_mcp_url == "https://proxy.example/mcp"
 
 
 @pytest.mark.parametrize("field", ["folder_inbox", "folder_references", "folder_images", "folder_original", "folder_meta"])

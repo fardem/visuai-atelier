@@ -7,7 +7,7 @@ from visuai_atelier.handover import Publication
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings, signed_in
+from .conftest import make_settings, save_key, signed_in
 
 
 def make_png(path: Path) -> Path:
@@ -120,7 +120,8 @@ def test_startup_purges_expired(settings, clock, png):
 
 
 def test_settings_page_masks_key(tmp_path, clock):
-    settings = make_settings(tmp_path, reapi_api_key="secret-key-123")
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "secret-key-123")
     with signed_in(create_app(settings, clock)) as client:
         response = client.get("/settings")
     assert response.status_code == 200

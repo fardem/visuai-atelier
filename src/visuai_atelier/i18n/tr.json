@@ -267,7 +267,6 @@
   "settings.service.key_removed": "Anahtar kaldırıldı",
   "settings.service.test_ok": "Bağlantı kuruldu: bakiye {usd}",
   "settings.service.test_failed": "Bağlantı yok: {error}",
-  "settings.service.env_leftovers": ".env dosyasında hâlâ tanımlı: {names}. Uygulama bunları artık okumuyor; lütfen oradan silin.",
   "settings.service.job_running": "1 iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam eder; başka bir {service} hesabının anahtarı onu bulamaz.",
   "settings.service.jobs_running": "{n} iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam ederler; başka bir {service} hesabının anahtarı onları bulamaz.",
   "settings.service.error.key": "Anahtar, bir anahtarda bulunamayacak karakterler içeriyor. Servisten yeniden kopyalayın.",

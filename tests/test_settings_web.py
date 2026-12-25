@@ -386,15 +386,6 @@ def test_connection_test_without_key(tmp_path, clock, factory):
     assert all(not config.has_key for config in factory.configs)
 
 
-def test_env_leftover_notice(tmp_path, clock, factory):
-    settings = make_settings(tmp_path, reapi_api_key="sk-env-12345678")
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
-        page = client.get("/settings").text
-    assert "Still set in .env: REAPI_API_KEY." in service_block(page, "reapi")
-    assert ".env" not in service_block(page, "kie") + setup_dialog(page, "reapi")
-    assert "sk-env" not in page
-
-
 def test_running_jobs_notice(web):
     assert "still running" not in web.get("/settings").text
     running_jobs(web, 2)

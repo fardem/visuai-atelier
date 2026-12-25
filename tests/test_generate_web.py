@@ -13,7 +13,6 @@ from urllib.parse import quote
 
 import pytest
 from PIL import Image
-from pydantic import SecretStr
 
 from visuai_atelier import __version__
 from visuai_atelier.i18n import Translator
@@ -28,7 +27,7 @@ from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
-from .conftest import make_clip, make_settings, signed_in
+from .conftest import make_clip, make_settings, save_key, signed_in
 from .fake_models import use_no_reference_model, use_small_model
 from .test_jobs import CDN, FakeClient
 
@@ -65,7 +64,8 @@ def png_bytes(size=(16, 16), color="red", fmt="PNG") -> bytes:
 
 @pytest.fixture
 def web(tmp_path, clock):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "sk-test")
     project = create_project(settings, "Film")
     (project / "References" / "sheet.png").write_bytes(png_bytes())
     reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
@@ -1018,7 +1018,8 @@ def test_upload_errors_translated(web):
 
 
 def test_upload_too_large_refused_before_reading(tmp_path, clock):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), upload_max_mb=1)
+    settings = make_settings(tmp_path, upload_max_mb=1)
+    save_key(settings, "reapi", "sk-test")
     create_project(settings, "Film")
     with signed_in(create_app(settings, clock, connections={"reapi": (FakeClient(), FakeMcp())})) as client:
         big = png_bytes() + b"x" * (1024 * 1024)

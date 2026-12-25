@@ -13,6 +13,7 @@ from PIL import Image
 
 from visuai_atelier import users
 from visuai_atelier.config import Settings
+from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
 from visuai_atelier.service_check import ServiceCheck
 
@@ -49,6 +50,13 @@ def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Set
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def save_key(settings: Settings, service: str, key: str) -> None:
+    """Store the key of a service; before create_app, which reads the keys only once."""
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    db.set_setting(f"{service}.api_key", key)
 
 
 @pytest.fixture(autouse=True)

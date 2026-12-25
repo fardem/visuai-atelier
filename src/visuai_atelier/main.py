@@ -25,7 +25,6 @@ from .logs import start_logging
 from .maintenance import housekeeping
 from .overview import OverviewCache
 from .presets import Presets, Snippets
-from .reapi.settings import import_reapi_from_env
 from .service_check import ServiceCheck
 from .services import stop_waiting
 from .users import UserStore
@@ -81,7 +80,6 @@ def create_app(
     db = Database(settings.data_dir / "atelier.db")
     handover = create_handover(settings, db, clock)
     db.migrate()
-    import_reapi_from_env(db, settings)
     factories = {key: connector.build for key, connector in CONNECTORS.items()} | dict(factories or {})
     given = dict(connections or {})
     injected = [obj for pair in given.values() for obj in pair]  # the caller closes these

@@ -267,7 +267,6 @@
   "settings.service.key_removed": "Key removed",
   "settings.service.test_ok": "Connected: balance {usd}",
   "settings.service.test_failed": "No connection: {error}",
-  "settings.service.env_leftovers": "Still set in .env: {names}. The app no longer reads them; delete them there.",
   "settings.service.job_running": "1 job is still running. It is polled with the new key; a key of another {service} account no longer finds it.",
   "settings.service.jobs_running": "{n} jobs are still running. They are polled with the new key; a key of another {service} account no longer finds them.",
   "settings.service.error.key": "The key contains characters that a key cannot have. Copy it again from the service.",

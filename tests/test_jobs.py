@@ -12,7 +12,7 @@ from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
 
-from .conftest import make_settings, signed_in
+from .conftest import make_settings, save_key, signed_in
 
 CDN = "https://cdn.reapi.test/media"
 
@@ -497,7 +497,7 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
 
     from visuai_atelier.main import create_app
 
-    settings = settings.model_copy(update={"reapi_api_key": __import__("pydantic").SecretStr("sk-test")})
+    save_key(settings, "reapi", "sk-test")
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()
     create_project(settings, "Film")

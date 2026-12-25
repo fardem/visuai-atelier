@@ -1,17 +1,17 @@
-"""Hand-over of reference images to reAPI, which accepts only public URLs.
-
-Each backend publishes local files under public URLs for a limited time; only `webtemp` is implemented.
-"""
+"""Hand-over of reference images to the services, which accept only public URLs."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
+
+if TYPE_CHECKING:
+    from .webtemp import WebtempHandover
 
 
 @dataclass(frozen=True)
@@ -39,13 +39,7 @@ class ImageHandover(Protocol):
     def purge_expired(self) -> int: ...
 
 
-class HandoverNotAvailable(RuntimeError):
-    pass
+def create_handover(settings: Settings, db: Database, clock: Clock) -> "WebtempHandover":
+    from .webtemp import WebtempHandover  # imports Publication from here
 
-
-def create_handover(settings: Settings, db: Database, clock: Clock) -> ImageHandover:
-    if settings.handover_backend == "webtemp":
-        from .webtemp import WebtempHandover
-
-        return WebtempHandover(settings, db, clock)
-    raise HandoverNotAvailable(f"hand-over backend {settings.handover_backend!r} is not implemented yet")
+    return WebtempHandover(settings, db, clock)

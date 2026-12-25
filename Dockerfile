@@ -3,7 +3,9 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    FORWARDED_ALLOW_IPS=127.0.0.1
+    FORWARDED_ALLOW_IPS=127.0.0.1 \
+    BASE_DIR=/atelier/base \
+    DATA_DIR=/atelier/data
 
 WORKDIR /app
 COPY pyproject.toml constraints.txt README.md LICENSE ./

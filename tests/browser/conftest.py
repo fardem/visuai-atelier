@@ -10,13 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 import uvicorn
-from pydantic import SecretStr
 
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import TaskState
 
-from ..conftest import TEST_PASSWORD, TEST_USER, make_clip, make_settings
+from ..conftest import TEST_PASSWORD, TEST_USER, make_clip, make_settings, save_key
 from ..test_gallery import make_image
 from ..test_generate_web import FakeMcp
 from ..test_jobs import CDN, FakeClient
@@ -86,7 +85,8 @@ def chromium() -> Iterator:
 @pytest.fixture
 def studio(tmp_path, clock, vp9_clip) -> Iterator[SimpleNamespace]:
     """The running app with the project Film: References a, b and c, the clip Shots/S01.mp4 and an empty inbox."""
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), kie_api_key=SecretStr("sk-test"))
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "sk-test")
     project = create_project(settings, "Film")
     for name, color in (("a", "red"), ("b", "green"), ("c", "blue")):
         make_image(project / "References" / f"{name}.png", size=(64, 36), color=color)

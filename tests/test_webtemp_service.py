@@ -6,10 +6,8 @@ import pytest
 from PIL import Image
 
 from visuai_atelier.db import Database
-from visuai_atelier.handover import HandoverNotAvailable, Publication, create_handover
+from visuai_atelier.handover import Publication, create_handover
 from visuai_atelier.handover.webtemp import FILENAME_RE, TOKEN_RE, WebtempHandover
-
-from .conftest import make_settings
 
 
 def make_image(path: Path, fmt: str, size=(32, 32)) -> Path:
@@ -200,12 +198,6 @@ def test_release_unknown_handle_is_harmless(handover):
 
 def test_create_handover_webtemp(settings, db, clock):
     assert isinstance(create_handover(settings, db, clock), WebtempHandover)
-
-
-@pytest.mark.parametrize("backend", ["imgbb", "r2"])
-def test_create_handover_rejects_unbuilt_backends(tmp_path, db, clock, backend):
-    with pytest.raises(HandoverNotAvailable):
-        create_handover(make_settings(tmp_path, handover_backend=backend), db, clock)
 
 
 def test_filename_pattern():

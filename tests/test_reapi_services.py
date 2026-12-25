@@ -6,12 +6,11 @@ from visuai_atelier.db import Database
 from visuai_atelier.jobs import JobService
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
-from visuai_atelier.reapi import mcp as mcp_module
 from visuai_atelier.services import TaskState
 from visuai_atelier.connections import apply_config, build_reapi
-from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig, save_reapi_config
+from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig
 
-from .conftest import make_settings, signed_in
+from .conftest import make_settings, save_key, signed_in
 from .test_generate_web import FakeMcp
 from .test_jobs import CDN, FakeClient, FakeHandover, request
 
@@ -54,24 +53,14 @@ def test_build_reapi_without_key():
     assert build_reapi(config("")) == (None, None)
 
 
-def test_key_from_env_reaches_the_factory(tmp_path, clock):
-    seen = []
-    factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    settings = make_settings(tmp_path, reapi_api_key="sk-test12345")
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
-        assert seen[0].api_key == "sk-test12345"
-        assert isinstance(client.app.state.jobs.clients["reapi"], FakeClient)
-
-
 def test_key_in_database_reaches_the_factory(tmp_path, clock):
     settings = make_settings(tmp_path)
-    database = Database(settings.data_dir / "atelier.db")
-    database.migrate()
-    save_reapi_config(database, "sk-stored-1234", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    save_key(settings, "reapi", "sk-stored-1234")
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})):
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         assert seen[0].api_key == "sk-stored-1234"
+        assert isinstance(client.app.state.jobs.clients["reapi"], FakeClient)
 
 
 def test_apply_swaps_clients_and_resets_balance(tmp_path, clock):
@@ -142,34 +131,6 @@ def test_job_pages_work_without_key(client, project):
     assert client.get(f"/jobs/{job_id}/status").status_code == 200
     assert client.get("/projects/Film/jobs").status_code == 200
     assert client.get("/balance").status_code == 200
-
-
-def test_mcp_command_reads_key_from_database(monkeypatch, tmp_path, capsys):
-    settings = make_settings(tmp_path)
-    database = Database(settings.data_dir / "atelier.db")
-    database.migrate()
-    save_reapi_config(database, "sk-cli-1234", DEFAULT_BASE_URL, "https://mcp.example.com/mcp")
-    seen = {}
-
-    class Fake(FakeMcp):
-        last_format = "json"
-        initialized = True
-
-        def __init__(self, url, key):
-            super().__init__()
-            seen.update(url=url, key=key.get_secret_value())
-
-    monkeypatch.setattr(mcp_module, "load_settings", lambda: settings)
-    monkeypatch.setattr(mcp_module, "ReapiMcp", Fake)
-    mcp_module.main()
-    assert seen == {"url": "https://mcp.example.com/mcp", "key": "sk-cli-1234"}
-    assert "balance" in capsys.readouterr().out
-
-
-def test_mcp_command_without_key(monkeypatch, tmp_path):
-    monkeypatch.setattr(mcp_module, "load_settings", lambda: make_settings(tmp_path))
-    with pytest.raises(SystemExit, match="no reAPI key: set it in the Atelier settings"):
-        mcp_module.main()
 
 
 def test_factory_built_objects_closed_on_shutdown_but_injected_not(tmp_path, clock):

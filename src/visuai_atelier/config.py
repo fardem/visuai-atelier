@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,15 +24,9 @@ class Settings(BaseSettings):
     data_dir: Path
     public_base_url: str
 
-    # Read only by reapi/settings.py import_reapi_from_env; the database holds the values in use.
-    reapi_api_key: SecretStr | None = None
-    reapi_base_url: str = "https://api.reapi.ai/v1"
-    reapi_mcp_url: str = "https://api.reapi.ai/api/mcp"
-
     webtemp_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     webtemp_dirname: str = "_webtemp"
     webtemp_delete_on_complete: bool = True
-    handover_backend: Literal["webtemp", "imgbb", "r2"] = "webtemp"
 
     folder_inbox: str = "Inbox"
     folder_references: str = "References"
@@ -131,7 +125,7 @@ class Settings(BaseSettings):
             )
         return self
 
-    @field_validator("public_base_url", "reapi_base_url", "reapi_mcp_url")
+    @field_validator("public_base_url")
     @classmethod
     def _http_url(cls, value: str) -> str:
         value = value.strip().rstrip("/")
