@@ -7,10 +7,11 @@
       <li>{{ t('settings.check.found', date=check.checked_at[:10], service=card.label) }}</li>
       {% if check.new %}<li>{{ t('settings.check.new', models=check.new | join(', ')) }}</li>{% endif %}
       {% if check.gone %}<li>{{ t('settings.check.gone', models=check.gone | join(', ')) }}</li>{% endif %}
-      {% for model, fields in check.fields.items() %}<li>{{ t('settings.check.fields', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
-      {% for model, fields in check.added.items() %}<li>{{ t('settings.check.added', model=model, fields=fields | join(', ')) }}</li>{% endfor %}
+      {% for fields, models in check.fields.items() %}<li>{{ t('settings.check.fields', fields=fields, models=models | join(', ')) }}</li>{% endfor %}
+      {% for fields, models in check.added.items() %}<li>{{ t('settings.check.added', fields=fields, models=models | join(', ')) }}</li>{% endfor %}
       {% for key, prices in (('settings.check.taken', check.taken), ('settings.check.price', check.prices)) %}
-      {% for name, ours, theirs in prices %}
+      {% for name, ours, theirs, per_tokens in prices %}
+      {% if per_tokens %}{% set name = name ~ ', ' ~ t('settings.check.per_tokens') %}{% endif %}
       {% set digits = 6 if theirs is not none and ours | usd(4) == theirs | usd(4) else 4 %}
       <li>{{ t(key, name=name, ours=ours | usd(digits), theirs=theirs | usd(digits) if theirs is not none else '–', service=card.label) }}</li>
       {% endfor %}

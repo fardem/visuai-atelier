@@ -151,6 +151,13 @@ def beatapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) ->
 FINDINGS = {"reapi": reapi_findings, "kie": kie_findings, "beatapi": beatapi_findings}
 
 
+def _per_tokens(service: str, row: str) -> bool:
+    """Whether the row of the price list names a price per million tokens."""
+    if service == "beatapi":
+        return row in {f"{model}-{kind}" for model, kinds in beatapi_prices.RATES.items() for kind in kinds}
+    return service == "kie" and row.casefold().startswith("gpt-image-2-6-")
+
+
 def _unread(result: Mapping[str, Any]) -> list[Finding]:
     read = set(map(tuple, result.get("read", [])))
     return [finding for finding in result.get("findings", []) if tuple(finding) not in read]
@@ -247,13 +254,19 @@ class ServiceCheck:
         micros = SERVICES[service].micros
 
         def fields(kind: str) -> dict[str, list[str]]:
+            """Names of the fields → the models with exactly these fields."""
             by_model: dict[str, list[str]] = {}
             for model, field, _ in found.get(kind, []):
                 by_model.setdefault(model, []).append(field)
-            return by_model
+            by_fields: dict[str, list[str]] = {}
+            for model, names in by_model.items():
+                by_fields.setdefault(", ".join(names), []).append(model)
+            return by_fields
 
-        def prices(kind: str) -> list[tuple[str, int, int | None]]:
-            return [(row, micros(ours), micros(theirs)) for row, ours, theirs in found.get(kind, [])]
+        def prices(kind: str) -> list[tuple[str, int, int | None, bool]]:
+            """Name, old and new price, and whether they are per million tokens."""
+            return [(row, micros(ours), micros(theirs), _per_tokens(service, row))
+                    for row, ours, theirs in found.get(kind, [])]
 
         return {
             "tried_at": result["tried_at"],
