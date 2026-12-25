@@ -7,6 +7,7 @@ system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 
 import errno
 import os
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -44,6 +45,16 @@ def validate_name(name: str) -> str:
     if name.split(".")[0].upper() in WINDOWS_RESERVED:
         raise InvalidName("name is reserved on Windows")
     return name
+
+
+def name_key(name: str) -> str:
+    """Equal for two spellings of one file name: SMB ignores case, and macOS writes an umlaut as two characters."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def is_hidden_file(name: str) -> bool:
+    """Files the app never shows. Cameras write _MG_1234.jpg, so RESERVED_PREFIXES apply to folders only."""
+    return name.startswith(".") or name.casefold() in ("thumbs.db", "desktop.ini")
 
 
 def standard_folders(settings: Settings) -> tuple[str, ...]:
@@ -144,7 +155,7 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
     `references` is the name of the references folder; empty: FOLDER_REFERENCES."""
     validate_name(name)
     path = settings.base_dir / name
-    if any(entry.name.casefold() == name.casefold() for entry in settings.base_dir.iterdir()):  # SMB ignores case
+    if any(name_key(entry.name) == name_key(name) for entry in settings.base_dir.iterdir()):
         raise FileExistsError(name)
     path.mkdir()
     ensure_structure(settings, name)
@@ -155,12 +166,12 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
 
 
 def existing_spelling(project: Path, rel: str) -> str:
-    """`rel` with each folder that differs from an existing one only in case written like that one."""
+    """`rel` with each folder that has the name_key of an existing one written like that one."""
     path, parts = project, []
     for part in rel.split("/"):
         present = folder_names(read_existing(path))
         if part not in present:
-            part = next((name for name in present if name.casefold() == part.casefold()), part)
+            part = next((name for name in present if name_key(name) == name_key(part)), part)
         parts.append(part)
         path = path / part
     return "/".join(parts)

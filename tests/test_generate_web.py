@@ -633,7 +633,7 @@ def test_form_upload_refused_while_placing_does_not_say_nothing_was_uploaded(web
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["a.png", "b.png", "sheet.png"]
 
 
-@pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "reference.png")])
+@pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "x.png")])
 def test_upload_sanitizes_names(web, name, expected):
     web.client.post("/projects/Film/references", files=[("files", (name, png_bytes(), "image/png"))])
     assert (web.project / "References" / expected).is_file()

@@ -118,10 +118,27 @@ def test_place_without_overwrite_takes_next_name_when_reserved_meanwhile(tmp_pat
     assert not temp.exists()
 
 
-def test_upload_stem_falls_back_for_invalid_names():
-    assert upload_stem("C:\\x\\F1 face.png", "image") == "F1 face"
-    assert upload_stem("_secret.png", "image") == "image"
-    assert upload_stem("CON.png", "reference") == "reference"
+def test_free_name_knows_both_spellings_of_an_umlaut(tmp_path):
+    (tmp_path / "u\u0308ber.png").write_bytes(b"x")  # as macOS writes it
+    assert free_name(tmp_path, "\u00fcber", "png").name == "\u00fcber-2.png"
+
+
+@pytest.mark.parametrize("filename,stem", [
+    ("C:\\x\\F1 face.png", "F1 face"),
+    ("_MG_1234.jpg", "MG_1234"),
+    ("#1 Boot.png", "1 Boot"),
+    ("Szene 3: Hafen.png", "Szene 3 Hafen"),
+    ("a <?> b\t.png", "a b"),
+    ("u\u0308ber.png", "\u00fcber"),
+    ("name. .png", "name"),
+    ("x" * 59 + " y.png", "x" * 59),
+    ("CON.png", "reference"),
+    ("___.png", "reference"),
+    (".png", "reference"),
+    ("", "reference"),
+])
+def test_upload_stem_falls_back_for_invalid_names(filename, stem):
+    assert upload_stem(filename, "reference") == stem
 
 
 def test_managed_folder_allows_root_and_visible_folders(settings, project):
@@ -367,6 +384,13 @@ def test_rename_to_same_name_changes_nothing(settings, db, project):
     image(project / "Images" / "f1.png")
     assert rename_image(settings, db, "Film", "Images", "f1.png", "f1") == "f1.png"
     assert listing(project / "Images") == ["f1.png"]
+
+
+def test_dotless_i_is_another_name(settings, db, project):
+    image(project / "Images" / "\u0131l\u0131k.png")
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", "ilik") == "ilik.png"
+    assert listing(project / "Images") == ["ilik.png", "\u0131l\u0131k.png"]
 
 
 @pytest.mark.parametrize("stem", ["_x", "a/b", "CON", ""])

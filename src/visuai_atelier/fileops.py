@@ -1,4 +1,4 @@
-"""File operations in project folders: never overwrite, compare names case-insensitively.
+"""File operations in project folders: never overwrite, compare names by projects.name_key.
 
 The NAS is also used from Windows over SMB, where `a.png` and `A.PNG` are the same file.
 """
@@ -18,8 +18,8 @@ from .db import Database
 from .errors import UserError
 from .gallery import is_media_name, natural_key
 from .meta import free_meta_path, write_meta
-from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, read_existing,
-                       resolve_inside, validate_name)
+from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
+                       project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
 
 NAME_ATTEMPTS = 100
@@ -27,10 +27,10 @@ logger = logging.getLogger("visuai_atelier.files")
 
 
 def free_name(folder: Path, stem: str, extension: str) -> Path:
-    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any letter case."""
-    taken = {entry.name.casefold() for entry in folder.iterdir()}
+    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any spelling."""
+    taken = {name_key(entry.name) for entry in folder.iterdir()}
     candidate, number = f"{stem}.{extension}", 1
-    while candidate.casefold() in taken:
+    while name_key(candidate) in taken:
         number += 1
         candidate = f"{stem}-{number}.{extension}"
     return folder / candidate
@@ -115,7 +115,7 @@ def create_folder(settings: Settings, project: Path, rel: str, name: str) -> str
     except InvalidName as exc:
         raise UserError(str(exc), "folders.error.invalid_name") from exc
     exists = UserError("a folder or file with this name exists", "error.folder_exists", name=name)
-    if any(entry.name.casefold() == name.casefold() for entry in folder.iterdir()):
+    if any(name_key(entry.name) == name_key(name) for entry in folder.iterdir()):
         raise exists
     try:
         (folder / name).mkdir()
@@ -184,7 +184,7 @@ class _Companion:
 
 
 def _is_plain_image(folder: Path, name: str) -> bool:
-    if not name or "/" in name or "\\" in name or name.startswith(RESERVED_PREFIXES) or not is_media_name(name):
+    if not name or "/" in name or "\\" in name or is_hidden_file(name) or not is_media_name(name):
         return False
     path = folder / name
     return path.is_file() and not path.is_symlink()
@@ -439,12 +439,12 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
     if source == target:
         raise UserError("source and target are the same folder", "error.same_folder")
     report = MoveReport()
-    taken = {entry.name.casefold() for entry in target.iterdir()}
+    taken = {name_key(entry.name) for entry in target.iterdir()}
     for name in dict.fromkeys(names):
         if not _is_plain_image(source, name):
             report.missing.append(name)
             continue
-        if name.casefold() in taken:
+        if name_key(name) in taken:
             report.skipped.append(name)
             continue
         dest = target / name
@@ -462,7 +462,7 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
         except FileNotFoundError:
             report.missing.append(name)
             continue
-        taken.add(name.casefold())
+        taken.add(name_key(name))
         try:
             if target_root == project:
                 _follow_within(settings, db, project_name, project, companion, old_rel, new_rel)
@@ -502,7 +502,7 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
         validate_name(new_name)
     except InvalidName as exc:
         raise UserError(str(exc), "error.file_name") from exc
-    if any(entry.name.casefold() == new_name.casefold() and entry.name != name for entry in folder.iterdir()):
+    if any(name_key(entry.name) == name_key(new_name) and entry.name != name for entry in folder.iterdir()):
         raise UserError("a file with this name exists", "error.name_exists", name=new_name)
     source, dest = folder / name, folder / new_name
     old_rel = source.relative_to(project).as_posix()

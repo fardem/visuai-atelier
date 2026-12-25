@@ -9,6 +9,7 @@ from PIL import Image
 
 from visuai_atelier import gallery
 from visuai_atelier.gallery import IMAGE_EXTS, list_folder, prune_thumbnails, thumbnail
+from visuai_atelier.library import LibraryImage, filter_library, reference_library
 from visuai_atelier.projects import NotFound, create_project
 
 
@@ -358,7 +359,7 @@ def test_folder_tree_order_and_counts(tmp_path):
     make_image(project / "Images" / "Scenes" / "F10" / "x.png")
     make_image(project / "Images" / "Scenes" / "F10" / "y.png")
     make_image(project / "Images" / "Scenes" / "f2" / "z.png")
-    make_image(project / "Images" / "_hidden.png")
+    make_image(project / "Images" / ".hidden.png")
     (project / "Images" / "notes.txt").write_text("x")
     (project / "References").mkdir()
     assert folder_tree(project, frozenset()) == [
@@ -401,6 +402,35 @@ def test_filter_sections_by_name_without_case():
     assert (found.rel, [i.name for i in found.images], found.total) == ("References", ["Cat.png"], 1)
     assert gallery.filter_sections(sections, "") == sections
     assert gallery.filter_sections(sections, "zzz") == []
+
+
+@pytest.mark.parametrize("query,name", [
+    ("\u00fcber", "u\u0308ber.png"), ("u\u0308ber", "\u00dcBER.png"), ("i\u011fde", "\u0130\u011fde.png"),
+    ("\u0131sparta", "ISPARTA.png"), ("ISPARTA", "\u0131sparta.png"),
+])
+def test_filter_finds_umlauts_and_turkish_i(query, name):
+    [found] = gallery.filter_sections([gallery.Section("Images", "", entries("Images", name, "x.png"), 2)], query)
+    assert [image.name for image in found.images] == [name]
+    images = [LibraryImage(f"Images/{each}", each, "Images", 1.0) for each in (name, "x.png")]
+    assert [image.name for image in filter_library(images, "", query)] == [name]
+
+
+def test_camera_files_from_the_share_are_shown(client, settings, project):
+    for name in ("_MG_9999.jpg", "@2x.png", "#3.png", ".x.png"):
+        make_image(project / "Images" / name)
+    shown = ["#3.png", "@2x.png", "_MG_9999.jpg"]
+    assert sorted(entry.name for entry in list_folder(project, "Images").images) == shown
+    [section] = list_tree(project, "Images", "name").sections
+    assert sorted(image.name for image in section.images) == shown
+    assert [node.image_count for node in folder_tree(project, frozenset({"Inbox"})) if node.rel == "Images"] == [3]
+    assert sorted(image.name for image in reference_library(settings, project)) == shown
+    details = client.get("/projects/Film/details", params={"path": "Images/_MG_9999.jpg"})
+    assert details.status_code == 200
+    assert client.get("/projects/Film/details", params={"path": "Images/.x.png"}).status_code == 404
+    renamed = client.post("/projects/Film/gallery/rename", data={"path": "Images", "name": "_MG_9999.jpg", "new_name": "F1"})
+    deleted = client.post("/projects/Film/gallery/delete", data={"path": "Images", "names": ["@2x.png", ".x.png"]})
+    assert renamed.status_code == deleted.status_code == 200
+    assert sorted(entry.name for entry in (project / "Images").iterdir()) == ["#3.png", ".x.png", "F1.jpg"]
 
 
 def test_page_sections_cuts_across_sections_and_keeps_totals():

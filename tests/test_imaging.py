@@ -162,6 +162,16 @@ def test_image_extension_rejects_huge_image(tmp_path, monkeypatch):
         image_extension(path)
 
 
+@pytest.mark.parametrize("fmt", ["JPEG", "WEBP", "PNG"])
+def test_image_extension_rejects_a_truncated_jpeg(tmp_path, fmt):
+    whole, cut = tmp_path / "whole", tmp_path / "cut"
+    Image.frombytes("RGB", (400, 400), os.urandom(400 * 400 * 3)).save(whole, format=fmt)
+    cut.write_bytes(whole.read_bytes()[:whole.stat().st_size // 3])
+    assert image_extension(whole) == {"JPEG": "jpg"}.get(fmt, fmt.lower())
+    with pytest.raises(ValueError, match="not a readable image"):
+        image_extension(cut)
+
+
 def test_converted_reference_respects_max_bytes(settings, clock, tmp_path):
     from visuai_atelier.db import Database
 

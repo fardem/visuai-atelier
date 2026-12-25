@@ -11,8 +11,9 @@ from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
 from .folders import FolderOrder
-from .gallery import SORTS, SUBFOLDER_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, sorted_images
-from .projects import RESERVED_PREFIXES, NotFound, project_dir, resolve_inside
+from .gallery import (SORTS, SUBFOLDER_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, search_key,
+                      sorted_images)
+from .projects import RESERVED_PREFIXES, NotFound, is_hidden_file, project_dir, resolve_inside
 
 RECENT_LIMIT = 60
 
@@ -119,10 +120,10 @@ def chosen_images(settings: Settings, project: Path, paths: list[str]) -> list[L
 
 
 def filter_library(images: list[LibraryImage], folder: str, query: str) -> list[LibraryImage]:
-    """Images of one folder (all for ""), whose name or folder contains the query, without case."""
-    needle = query.strip().casefold()
+    """Images of one folder (all for ""), whose name or folder contains the query, compared by search_key."""
+    needle = search_key(query.strip())
     return [image for image in images
-            if (not folder or image.folder == folder) and needle in f"{image.name} {image.folder}".casefold()]
+            if (not folder or image.folder == folder) and needle in search_key(f"{image.name} {image.folder}")]
 
 
 def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:
@@ -143,7 +144,8 @@ def image_details(settings: Settings, db: Database, project_name: str, rel: str,
     parts = rel.split("/")
     below = parts[1:] if in_trash else parts  # inside the trash only the trash folder itself is hidden
     if (not rel or not is_media_name(rel) or (in_trash and parts[0] != settings.folder_trash)
-            or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in below)):
+            or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in below[:-1])
+            or is_hidden_file(parts[-1])):
         raise NotFound(rel)
     file = resolve_inside(project, rel)
     if not file.is_file() or file.relative_to(project.resolve()).as_posix() != rel:

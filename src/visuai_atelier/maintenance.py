@@ -1,22 +1,27 @@
-"""Housekeeping: trim the access log, token rows, thumbnails, deleted presets and snippets and login sessions, and empty
-the trash."""
+"""Housekeeping: trim the access log, token rows, thumbnails, leftover uploads, deleted presets and snippets and login
+sessions, and empty the trash."""
 
 import logging
+import os
 import re
 import shutil
 from datetime import date, datetime, timedelta
+from functools import cache
 
 from .clock import Clock
 from .config import Settings
 from .db import Database
-from .fileops import purge_trash_rows
+from .fileops import purge_trash_rows, target_folders
 from .gallery import prune_thumbnails
 from .presets import purge_deleted
-from .projects import list_projects
+from .projects import NotFound, list_projects, project_dir, read_existing
 from .users import UserStore
 
 logger = logging.getLogger("visuai_atelier")
 DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Temp files of web/uploads.py stage_uploads and frames.py save_frame; imaging.py save_png adds a dot and a .partial.
+PARTIAL = re.compile(r"\.+(upload|frame)-[0-9a-f]+(\.partial)+")
+PARTIAL_AGE = timedelta(days=1)
 
 
 def prune_access_log(db: Database, now: datetime, days: int) -> int:
@@ -65,6 +70,26 @@ def purge_trash(settings: Settings, db: Database, now: datetime) -> int:
     return removed
 
 
+def prune_partials(settings: Settings, now: datetime) -> int:
+    """Delete the temp files of uploads and saved frames that broke off, once older than PARTIAL_AGE, in all visible
+    folders of every project; return how many."""
+    before = (now - PARTIAL_AGE).timestamp()
+    removed = 0
+    for name in list_projects(settings):
+        read = cache(read_existing)  # one listing per folder for the walk and the search
+        try:
+            project = project_dir(settings, name).resolve()
+            for rel in target_folders(settings, project, read=read):
+                for entry in read(str(project / rel)):
+                    if (PARTIAL.fullmatch(entry.name) and entry.is_file(follow_symlinks=False)
+                            and entry.stat(follow_symlinks=False).st_mtime < before):
+                        os.unlink(entry.path)
+                        removed += 1
+        except (NotFound, OSError) as exc:
+            logger.warning("could not remove leftover uploads in %s: %s", name, exc)
+    return removed
+
+
 def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, int]:
     """Run all clean-ups once; return how much each removed."""
     now = clock()
@@ -73,6 +98,7 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
         "trash": purge_trash(settings, db, now),
+        "partials": prune_partials(settings, now),
         "entries": purge_deleted(db, now),
         "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }

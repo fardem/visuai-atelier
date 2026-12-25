@@ -13,11 +13,14 @@ MIN_EDGE = 16
 
 
 def image_extension(path: Path) -> str:
-    """Extension for the real image format; ValueError for anything but PNG, JPEG or WebP."""
+    """Extension for the real image format; ValueError for anything but a complete PNG, JPEG or WebP."""
     try:
         with Image.open(path) as img:
             fmt = img.format
             img.verify()
+        if fmt in EXTENSIONS:
+            with Image.open(path) as img:
+                img.load()  # verify() reads no pixels and accepts a JPEG that ends too early
     except Image.DecompressionBombError as exc:
         raise ValueError(f"image too large: {path.name}") from exc
     except (UnidentifiedImageError, OSError, SyntaxError) as exc:

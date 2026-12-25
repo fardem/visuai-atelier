@@ -184,6 +184,7 @@
   "files.inbox_hint": "New results are saved or discarded on the Inbox page.",
   "files.done.folder": "Folder {name} created.",
   "files.done.upload": "Files uploaded: {count}.",
+  "files.done.upload_renamed": "Saved under another name: {names}",
   "error.folder_exists": "{name} already exists here.",
   "error.folder_readonly": "The Inbox cannot be changed in the gallery. Use the Inbox page.",
   "files.select_all": "Select all",

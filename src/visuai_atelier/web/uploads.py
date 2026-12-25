@@ -1,6 +1,8 @@
 """Uploads: size checked before reading, content checked, all or nothing."""
 
+import re
 import shutil
+import unicodedata
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -13,14 +15,23 @@ from starlette.datastructures import UploadFile
 from ..clips import ClipCache, clip_extension
 from ..errors import UserError
 from ..imaging import image_extension
-from ..projects import InvalidName, validate_name
+from ..projects import INVALID_CHARS, RESERVED_PREFIXES, InvalidName, validate_name
 
 UPLOAD_CHUNK = 1024 * 1024
+STEM_LENGTH = 60  # leaves room for the extension within projects.MAX_NAME_LENGTH
+FORBIDDEN = re.escape("".join(sorted(INVALID_CHARS))) + r"\x00-\x1f"
+FORBIDDEN_RUN = re.compile(f" *[{FORBIDDEN}][{FORBIDDEN} ]*")
+
+
+def sent_name(filename: str) -> str:
+    """The name of an uploaded file without folders, in the composed spelling (NFC)."""
+    return unicodedata.normalize("NFC", Path(filename.replace("\\", "/")).name)
 
 
 def upload_stem(filename: str, fallback: str) -> str:
-    """Name for an uploaded file without extension; fallback if the name is not usable."""
-    stem = Path(filename.replace("\\", "/")).name.rsplit(".", 1)[0].strip()[:60].strip()
+    """Name for an uploaded file without extension and what validate_name refuses; fallback if nothing is left."""
+    stem = FORBIDDEN_RUN.sub(" ", sent_name(filename).rsplit(".", 1)[0]).lstrip("".join(RESERVED_PREFIXES) + " ")
+    stem = stem[:STEM_LENGTH].rstrip(". ")
     try:
         return validate_name(stem)
     except InvalidName:

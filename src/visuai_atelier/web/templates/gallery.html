@@ -50,6 +50,8 @@
       <p>
         {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
         {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
+        {% if notice.renamed %}<br>{{ t('files.done.upload_renamed', names=notice.renamed | join(', ')) }}{% endif %}
+        {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
         {% elif notice.done == 'restore' %}{{ t('files.done.restore', count=notice.count) }}
         {% elif notice.done == 'delete' %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}

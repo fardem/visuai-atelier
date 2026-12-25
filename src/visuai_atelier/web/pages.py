@@ -196,6 +196,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
         "item": query.get("item", ""),
         "skipped": query.getlist("skipped"),
         "missing": query.getlist("missing"),
+        "renamed": query.getlist("renamed"),
         "more": _int(query.get("more")),
         "to_project": query.get("to_project", ""),
         "to_path": query.get("to_path", ""),

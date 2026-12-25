@@ -184,6 +184,7 @@
   "files.inbox_hint": "Yeni sonuçları Gelen sayfasında kaydedin veya silin.",
   "files.done.folder": "{name} klasörü oluşturuldu.",
   "files.done.upload": "Yüklenen dosya: {count}.",
+  "files.done.upload_renamed": "Başka bir adla kaydedildi: {names}",
   "error.folder_exists": "{name} burada zaten var.",
   "error.folder_readonly": "Gelen klasörü galeride değiştirilemez. Gelen sayfasını kullanın.",
   "files.select_all": "Tümünü seç",

@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
 from contextlib import nullcontext
@@ -17,7 +18,8 @@ from PIL import Image, ImageOps
 
 from . import clips
 from .paging import Page
-from .projects import RESERVED_PREFIXES, NotFound, folder_names, is_gone, read_existing, read_folder, resolve_inside
+from .projects import (RESERVED_PREFIXES, NotFound, folder_names, is_gone, is_hidden_file, read_existing, read_folder,
+                       resolve_inside)
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov"}
@@ -80,12 +82,11 @@ def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str],
     subfolders: list[str] = []
     images: list[ImageEntry] = []
     for entry in entries:
-        if entry.name.startswith(RESERVED_PREFIXES):
-            continue
         try:
             if entry.is_dir():
-                subfolders.append(entry.name)
-            elif is_media_name(entry.name) and entry.is_file():
+                if not entry.name.startswith(RESERVED_PREFIXES):
+                    subfolders.append(entry.name)
+            elif is_media_name(entry.name) and not is_hidden_file(entry.name) and entry.is_file():
                 stat = entry.stat()
                 images.append(ImageEntry(name=entry.name, rel_path=f"{rel}/{entry.name}" if rel else entry.name,
                                          size_bytes=stat.st_size, mtime=stat.st_mtime))
@@ -170,14 +171,19 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
                     sections=sections)
 
 
+def search_key(text: str) -> str:
+    """What a search compares: like projects.name_key, but the Turkish İ and ı count as i."""
+    return unicodedata.normalize("NFC", text).replace("İ", "i").replace("ı", "i").casefold()
+
+
 def filter_sections(sections: list[Section], query: str) -> list[Section]:
-    """Images whose name contains the query, without case; sections without such images are left out."""
-    needle = query.strip().casefold()
+    """Images whose name contains the query, compared by search_key; sections without such images are left out."""
+    needle = search_key(query.strip())
     if not needle:
         return sections
     found = []
     for section in sections:
-        images = [image for image in section.images if needle in image.name.casefold()]
+        images = [image for image in section.images if needle in search_key(image.name)]
         if images:
             found.append(Section(rel=section.rel, sub=section.sub, images=images, total=len(images)))
     return found
@@ -221,11 +227,10 @@ def folder_tree(project_dir: Path, skip: frozenset[str],
         subfolders: list[os.DirEntry[str]] = []
         image_count = 0
         for entry in read(str(folder)):
-            if entry.name.startswith(RESERVED_PREFIXES):
-                continue
             if entry.is_dir(follow_symlinks=False):
-                subfolders.append(entry)
-            elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name):
+                if not entry.name.startswith(RESERVED_PREFIXES):
+                    subfolders.append(entry)
+            elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name) and not is_hidden_file(entry.name):
                 image_count += 1
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:

@@ -161,6 +161,34 @@ def test_housekeeping_removes_deleted_presets_and_snippets(settings, clock):
         assert [row["name"] for row in conn.execute("SELECT name FROM snippets")] == ["Recent"]
 
 
+def test_housekeeping_removes_leftover_uploads(settings, clock):
+    project = create_project(settings, "Film")
+    (project / "Shots" / "S01").mkdir(parents=True)
+    (project / "@eaDir").mkdir()
+    old, young = (clock() - timedelta(hours=25)).timestamp(), (clock() - timedelta(hours=23)).timestamp()
+    gone = [project / "Images" / ".upload-1a.partial", project / "Shots" / "S01" / ".frame-2b.partial",
+            project / ".upload-3c.partial", project / "Images" / "..frame-9d.partial.partial"]
+    kept = [project / "Images" / ".rename-4d", project / "Images" / ".upload-5e.txt",
+            project / "Images" / "upload-6f.partial", project / "@eaDir" / ".upload-7a.partial"]
+    for path in (*gone, *kept):
+        path.write_bytes(b"half")
+        os.utime(path, (old, old))
+    recent = project / "Images" / ".upload-8b.partial"
+    recent.write_bytes(b"half")
+    os.utime(recent, (young, young))
+    assert housekeeping(settings, make_db(settings), clock)["partials"] == 4
+    assert not any(path.exists() for path in gone)
+    assert all(path.exists() for path in (*kept, recent))
+
+
+def test_leftovers_a_share_refuses_do_not_stop_the_housekeeping(settings, clock, monkeypatch):
+    from visuai_atelier import maintenance
+
+    create_project(settings, "Film")
+    monkeypatch.setattr(maintenance, "target_folders", lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError("no")))
+    assert housekeeping(settings, make_db(settings), clock)["partials"] == 0
+
+
 def test_housekeeping_purges_expired_sessions(settings, clock):
     from visuai_atelier.users import UserStore
 
