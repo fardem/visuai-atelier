@@ -13,6 +13,21 @@ from .price_check import differences, fetch_rows
 from .prices import credits_for
 
 
+def _fetch_schemas(http: httpx.Client) -> dict[str, dict[str, Any]]:
+    """httpx.HTTPError or ValueError if the list cannot be read."""
+    response = http.get("/v1/media/models")
+    response.raise_for_status()
+    listed = answer_part(response, "data").get("data")
+    try:
+        schemas = {model["id"]: model["input_schema"] for model in listed if model["media_type"] in ("image", "video")}
+        readable = schemas and all(isinstance(schema["properties"], dict) for schema in schemas.values())
+    except (KeyError, TypeError):
+        readable = False
+    if not readable:
+        raise ValueError("unexpected structure")
+    return schemas
+
+
 class BeatAccount:
     def __init__(self, base_url: str, api_key: SecretStr, transport: httpx.BaseTransport | None = None,
                  timeout: float = 20.0, prices: Callable[[], Mapping[str, float]] = dict) -> None:
@@ -45,9 +60,16 @@ class BeatAccount:
 
     def price_differences(self) -> list[Difference]:
         """Where BeatAPI's price list differs from beatapi/prices.py. The list is public: it is read without the key."""
+        return differences(self._public("price list", fetch_rows), self._prices())
+
+    def model_schemas(self) -> dict[str, dict[str, Any]]:
+        """Model id → JSON schema of its payload, for images and videos. The list is public, too."""
+        return self._public("model list", _fetch_schemas)
+
+    def _public(self, name: str, fetch: Callable[[httpx.Client], Any]) -> Any:
         try:
             with httpx.Client(base_url=self._http.base_url, transport=self._transport, timeout=self._timeout) as http:
-                return differences(fetch_rows(http), self._prices())
+                return fetch(http)
         except (httpx.HTTPError, ValueError) as exc:
             reason = str(exc).partition("\n")[0]  # httpx adds a line with a link to the HTTP status
-            raise AccountError(f"price list not readable: {reason}") from exc
+            raise AccountError(f"{name} not readable: {reason}") from exc

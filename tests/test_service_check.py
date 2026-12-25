@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from visuai_atelier import __version__, main, service_check
 from visuai_atelier.db import Database
 from visuai_atelier.kie.account import KieAccount
-from visuai_atelier.kie.price_check import Difference, expected_rows
+from visuai_atelier.kie.price_check import Difference, differences, expected_rows
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.mcp import McpError, McpToolError
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, save_reapi_config
@@ -94,14 +94,30 @@ def kie():
     return Kie()
 
 
+class Beatapi(Kie):
+    """Offers every built-in model with SCHEMA and one other."""
+
+    def __init__(self, *found: Difference):
+        super().__init__(*found)
+        self.schemas = {name: copy.deepcopy(SCHEMA) for name in built_in_ids("beatapi")} | {"other": SCHEMA}
+
+    def model_schemas(self):
+        return self.schemas
+
+
+@pytest.fixture
+def beatapi():
+    return Beatapi()
+
+
 @pytest.fixture
 def usable():
     return ["reapi", "kie"]
 
 
 @pytest.fixture
-def check(db, clock, reapi, kie, usable):
-    return ServiceCheck(db, clock, {"reapi": reapi, "kie": kie}, lambda: usable)
+def check(db, clock, reapi, kie, beatapi, usable):
+    return ServiceCheck(db, clock, {"reapi": reapi, "kie": kie, "beatapi": beatapi}, lambda: usable)
 
 
 def price(theirs=9.5, name="nano-banana-2-lite, 1k", used=8.0, key=""):
@@ -124,6 +140,7 @@ def test_every_service_has_a_check():
 
 
 def test_built_in_ids_hold_every_channel_at_reapi_only():
+    assert {"gpt-image-2.6-flare", "gpt-image-2.6-flare-beta", "veo-3.1"} <= built_in_ids("beatapi")
     ids = built_in_ids()
     assert {MODEL, f"{MODEL}-adobe", f"{MODEL}-official", "kling-4-5-preview"} <= ids
     assert "kling-4.5-preview" not in ids  # its name at kie.ai
@@ -220,6 +237,77 @@ def test_a_model_that_is_gone_is_warned_of_until_it_is_back(check, reapi):
     reapi.schemas[MODEL] = schema
     check.run("reapi")
     assert check.warning("reapi", MODEL) == ""
+
+
+def test_a_changed_field_at_beatapi_warns_on_generate(settings, clock, beatapi):
+    create_project(settings, "Film")
+    app = main.create_app(settings, clock, connections={"beatapi": (FakeClient(), beatapi)})
+    check = app.state.service_check
+    beatapi.schemas["gpt-image-2"]["properties"]["size"] = {"type": "string"}
+    check.run("beatapi")
+    assert not check.view("beatapi")["unread"] and check.warning("beatapi", "gpt-image-2") == ""
+    del beatapi.schemas["gpt-image-2"]["properties"]["size"]
+    beatapi.schemas["new"] = SCHEMA
+    beatapi.found = [price(0.009, "muse-image-2-image")]
+    check.run("beatapi")
+    view = check.view("beatapi")
+    assert view["fields"] == {"gpt-image-2": ["size"]} and view["new"] == [] and len(view["prices"]) == 1
+    assert check.warning("beatapi", "gpt-image-2") == "changed" and check.warning("beatapi", "gpt-image-2.6-flare") == ""
+    with signed_in(app) as client:
+        page = client.get("/projects/Film/model-fields", params={
+            "provider": "openai", "model": "gpt-image-2", "service": "beatapi", "service_for": "gpt-image"}).text
+    assert "BeatAPI has changed the fields for GPT Image 2." in page
+
+
+def test_a_model_that_left_beatapi_is_gone(check, beatapi):
+    check.run("beatapi")
+    del beatapi.schemas["veo-3.1"]
+    check.run("beatapi")
+    assert check.view("beatapi")["gone"] == ["veo-3.1"] and check.warning("beatapi", "veo-3.1") == "gone"
+
+
+def test_a_check_of_beatapi_needs_both_lists(check, beatapi, db):
+    del beatapi.schemas["veo-3.1"]
+    check.run("beatapi")
+    baseline = db.get_setting("service_check.baseline.beatapi")
+    beatapi.schemas["veo-3.1"] = SCHEMA
+    beatapi.price_differences = lambda: 1 / 0
+    check.run("beatapi")
+    assert check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    del beatapi.price_differences
+    beatapi.schemas = {"other": SCHEMA}
+    check.run("beatapi")
+    assert "only 0 of" in check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    assert db.get_setting("service_check.baseline.beatapi") == baseline
+
+
+def kie_list(*without: str) -> list[Difference]:
+    """The differences of a price list that lacks the rows with these patterns."""
+    return differences([{"modelDescription": row.pattern.replace("*", "x"), "creditPrice": row.credits}
+                        for row in expected_rows() if row.pattern not in without])
+
+
+def test_a_kie_model_without_any_price_row_is_gone(check, kie):
+    kie.found = kie_list("Qwen Image 2, *-to-image", "gpt-image-2-6-flare, text-to-image / image-to-image, Text Input")
+    check.run("kie")
+    view = check.view("kie")
+    assert view["gone"] == view["not_offered"] == ["qwen2/text-to-image"]
+    assert view["unlisted"] == ["gpt-image-2-6-flare, text-to-image / image-to-image, Text Input"]
+    assert check.warning("kie", "qwen2/text-to-image") == "gone"
+
+
+def test_one_of_several_missing_rows_is_only_unlisted(check, kie):
+    kie.found = kie_list("nano-banana-3, 4K")
+    check.run("kie")
+    assert check.view("kie")["unlisted"] == ["nano-banana-3, 4K"] and check.view("kie")["gone"] == []
+    assert check.warning("kie", "nano-banana-3") == ""
+
+
+def test_a_kie_list_with_other_names_marks_no_model_as_gone(check, kie):
+    kie.found = kie_list(*(row.pattern for row in expected_rows()))
+    check.run("kie")
+    view = check.view("kie")
+    assert "only 0 of 92 known prices" in view["error"] and view["gone"] == [] and not view["unread"]
 
 
 def test_prices_are_reported_in_the_unit_of_the_database(check, kie):

@@ -95,7 +95,8 @@ def _listed() -> dict[str, float]:
 LISTED = _listed()
 
 
-def _base(model: str) -> str:
+def base_name(model: str) -> str:
+    """The model as in the tables: text-to-image and image-to-image share their prices."""
     return next((model.removesuffix(ending) for ending in _ENDINGS if model.endswith(ending)), model)
 
 
@@ -110,7 +111,7 @@ def _gpt26(input: dict[str, Any], references: int) -> float | None:
 
 def credits_for(model: str, input: dict[str, Any], changed: Mapping[str, float] | None = None) -> float | None:
     """Credits for one task, or None when the list has no price for it. `changed` replaces prices of LISTED."""
-    base = _base(model)
+    base = base_name(model)
     price = LISTED | dict(changed or {})
     references = next((len(input[field]) for field in REFERENCE_FIELDS if input.get(field)), 0)
     images = input.get("n") or input.get("count") or input.get("num_images") or 1
