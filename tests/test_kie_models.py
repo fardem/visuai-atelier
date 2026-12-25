@@ -24,7 +24,7 @@ def payloads(family, variant="", size=FULL_HD, references=0, count=1, prompt="A 
 def test_models_missing_on_kie():
     assert len(ON_KIE) == 23
     assert [model.key for model in CATALOG if model not in ON_KIE] == ["minimax-h3-image:highspeed", "z-image-pro",
-                                                                            "flux-3-image", "muse-image-2"]
+                                                                            "flux-3.1-image", "muse-image-2"]
 
 
 def test_seedance_is_not_at_kie():

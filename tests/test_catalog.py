@@ -87,7 +87,7 @@ def test_every_catalog_model_has_an_adapter():
 
 def test_flux_models_in_order():
     assert [(m.key, m.label) for m in PROVIDERS[6].models] == [
-        ("flux-3-image", "FLUX 3 Image"), ("flux-3-klein", "FLUX 3 Klein"), ("flux-2-pro", "FLUX.2 Pro")]
+        ("flux-3.1-image", "FLUX 3.1 Image"), ("flux-3-klein", "FLUX 3 Klein"), ("flux-2-pro", "FLUX.2 Pro")]
 
 
 def test_models_of_meta_vidu_and_xai():

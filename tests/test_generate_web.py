@@ -301,6 +301,19 @@ def test_from_job_with_a_model_that_is_gone_shows_a_valid_choice(web):
     assert checked(page.text, "model") == "gpt-image-2.6:sunburst"
 
 
+def test_a_job_of_flux_3_image_repeats_with_its_successor(web):
+    job_id = make_job(web)
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET family = 'flux-3-image', variant = '', model_id = 'flux-3-image'")
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert (checked(page, "provider"), checked(page, "model")) == ("bfl", "flux-3.1-image")
+
+
+def test_a_draft_of_flux_3_image_opens_the_successor(web):
+    page = web.client.get("/projects/Film/model-fields", params={"provider": "bfl", "model": "flux-3-image"}).text
+    assert checked(page, "model") == "flux-3.1-image"
+
+
 def test_from_job_of_another_project_is_404(web):
     create_project(web.settings, "Other")
     job_id = web.app.state.jobs.create_job(JobRequest(**{**make_job_kwargs(), "project": "Other"}), "tok-other")

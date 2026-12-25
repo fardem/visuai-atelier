@@ -392,7 +392,7 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
         "Not at reAPI: Veo 3.1 Fast": "veo",
         "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
         "Not at kie.ai: Z-Image Pro": "z-image",
-        "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
+        "Not at kie.ai: FLUX 3.1 Image, FLUX 3 Video": "flux",
         "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
         "Not at BeatAPI: Seedream 5.0 Flash": "seedream",
         "Not at BeatAPI: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2": "qwen",
