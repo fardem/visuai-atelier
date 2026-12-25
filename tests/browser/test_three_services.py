@@ -106,6 +106,7 @@ def test_a_refusal_shows_on_the_open_page_and_a_success_ends_it(page, studio, pr
     expect(warning).to_contain_text("refused the last job")
     expect(page.locator("textarea[name=prompt]")).to_have_value("F1 at the harbour")
     studio.reapi.submit_error = studio.kie.submit_error = None
+    expect(page.locator(".job-card button[type=submit]")).to_be_enabled()
     page.locator("textarea[name=prompt]").press("Control+Enter")
     expect(page.locator("#last-job-line")).to_contain_text("Done")
     expect(warning).to_have_count(0)

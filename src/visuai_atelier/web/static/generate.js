@@ -14,7 +14,7 @@
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
   var UNDO_MS = 10000; // for a message that brings back a replaced draft
   var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
-  var UNREAD_MS = 1000; // a click on Generate this soon after the draft was replaced meant the one before
+  var SEND_WAIT_MS = 1000; // a click on Generate this soon after another draft or a job started meant the one before
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -28,7 +28,7 @@
   var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
-  var unread = null; // runs for UNREAD_MS, Generate waits
+  var sendWait = null; // runs for SEND_WAIT_MS, Generate waits
   var checkedLine = null; // the last ended job line that was compared with the rows
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
@@ -226,15 +226,15 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || unread !== null || rowsRequest !== null);
+    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null);
   }
 
   function holdGenerate() {
-    clearTimeout(unread);
-    unread = setTimeout(function () {
-      unread = null;
+    clearTimeout(sendWait);
+    sendWait = setTimeout(function () {
+      sendWait = null;
       checkLimits();
-    }, UNREAD_MS);
+    }, SEND_WAIT_MS);
     checkLimits();
   }
 
@@ -1501,6 +1501,29 @@
 
   /* ---- Sending ---- */
 
+  // The line about a refused job belongs to the form as it was sent.
+  function dropRefusal() {
+    var line = document.getElementById("send-refusal");
+    if (line) {
+      line.remove();
+      window.promptCard.layout();
+    }
+  }
+
+  document.addEventListener("card:changed", function (event) {
+    if (event.detail.user) {
+      dropRefusal();
+    }
+  });
+
+  // A held Enter on Generate would answer the question before sending as well.
+  document.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter" && event.target.closest &&
+        event.target.closest("form.job-card button[type='submit'], #send-dialog")) {
+      event.preventDefault();
+    }
+  });
+
   // Ctrl or Cmd + Enter sends, unless sending is blocked or already running.
   document.addEventListener("keydown", function (event) {
     var current = form();
@@ -1510,7 +1533,7 @@
     }
     event.preventDefault();
     var button = current.querySelector('button[type="submit"]');
-    if (button && !button.disabled && !current.classList.contains("htmx-request")) {
+    if (button && !event.repeat && !button.disabled && !current.classList.contains("htmx-request")) {
       button.click();
     }
   });
@@ -1522,6 +1545,8 @@
     if (current && detail.token) {
       current.elements.client_token.value = detail.token;
     }
+    dropRefusal();
+    holdGenerate();
     toast(fill(texts.started, { service: detail.service }), detail.url ? { action: { label: texts.open, href: detail.url } } : {});
   });
 
