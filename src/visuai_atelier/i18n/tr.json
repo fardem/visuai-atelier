@@ -222,6 +222,7 @@
   "trash.restore": "Geri yükle",
   "trash.discard": "Kalıcı olarak sil",
   "trash.discard_confirm": "{name} kalıcı olarak silinsin mi? Bu geri alınamaz.",
+  "trash.discard_confirm_selected": "{count} dosya kalıcı olarak silinsin mi? Bu geri alınamaz.",
   "trash.done.restore": "Geri yüklendi: {name}.",
   "trash.done.discard": "Kalıcı olarak silindi: {name}.",
   "error.trash_gone": "Bu dosya artık çöp kutusunda değil.",

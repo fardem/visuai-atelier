@@ -33,8 +33,8 @@ def delete(web, names, path="References"):
 
 
 def tile(page, name):
-    found = re.search(rf'<figure class="tile">(?:(?!</figure>).)*?{re.escape(name)}(?:(?!</figure>).)*</figure>', page,
-                      re.S)
+    found = re.search(rf'<figure class="tile managed">(?:(?!</figure>).)*?{re.escape(name)}(?:(?!</figure>).)*</figure>',
+                      page, re.S)
     assert found, f"no tile for {name}"
     return found.group(0)
 
@@ -151,7 +151,7 @@ def test_restore_several(web):
     assert location.startswith("/projects/Film/gallery?path=References&") and "done=restore" in location
     assert listing(web.project / "References") == ["a.png", "b.png"]
     assert "Restored: 2." in web.client.get(location).text
-    assert web.client.get("/projects/Film/trash").text.count('<figure class="tile">') == 0
+    assert '<figure class="tile' not in web.client.get("/projects/Film/trash").text
 
 
 def test_restore_several_goes_to_next_with_the_message(web):
@@ -169,7 +169,9 @@ def test_restore_several_goes_to_next_with_the_message(web):
 def test_restore_several_with_an_unknown_id_restores_nothing(web):
     delete(web, ["a.png", "b.png"])
     for ids in (["1", "9"], ["1", "x"], []):
-        assert web.client.post("/projects/Film/trash/restore", data={"ids": ids}).status_code == 404
+        response = web.client.post("/projects/Film/trash/restore", data={"ids": ids})
+        assert response.status_code == 404
+        assert "This file is no longer in the trash." in response.text and tile(response.text, "a.png")
     assert listing(web.project / DAY / "References") == ["a.png", "b.png"]
     assert web.client.post("/projects/Other/trash/restore", data={"ids": ["1"]}).status_code == 404
     assert listing(web.project / DAY / "References") == ["a.png", "b.png"]
@@ -199,6 +201,51 @@ def test_restore_several_refuses_foreign_origin(web):
                                headers={"Origin": "https://evil.example"})
     assert response.status_code == 403
     assert (web.project / DAY / "References" / "a.png").is_file()
+
+
+# --- selection on the trash page ------------------------------------------------------------
+
+
+def notice(page):
+    return re.search(r'<p class="notice".*?</p>', page, re.S).group(0)
+
+
+def test_the_trash_page_offers_a_selection(web):
+    assert "trash-form" not in web.client.get("/projects/Film/trash").text  # nothing to select
+    delete(web, ["a.png"])
+    page = web.client.get("/projects/Film/trash").text
+    assert '<input type="checkbox" name="ids" value="1" form="trash-form" aria-label="Select: a.png">' in tile(page, "a.png")
+    bar = page[page.index('<form id="trash-form"'):page.index("</form>", page.index('<form id="trash-form"'))]
+    assert 'action="/projects/Film/trash/restore"' in bar and 'name="next" value="/projects/Film/trash"' in bar
+    assert 'formaction="/projects/Film/trash/discard"' in bar
+    assert 'data-confirm-selected="Delete {count} files for good? This cannot be undone."' in bar
+
+
+def test_restore_from_the_selection_returns_to_the_trash(web):
+    delete(web, ["a.png", "b.png", "c.png"])
+    response = web.client.post("/projects/Film/trash/restore", follow_redirects=False,
+                               data={"ids": ["1", "3"], "next": "/projects/Film/trash"})
+    assert response.headers["location"] == "/projects/Film/trash?done=restore&count=2"
+    page = web.client.get(response.headers["location"]).text
+    assert "Restored: 2." in notice(page) and "<a " not in notice(page)
+    assert listing(web.project / "References") == ["a.png", "c.png"]
+
+
+def test_discard_several(web):
+    delete(web, ["a.png", "b.png", "c.png"])
+    response = web.client.post("/projects/Film/trash/discard", data={"ids": ["1", "2"]}, follow_redirects=False)
+    assert response.status_code == 303
+    page = web.client.get(response.headers["location"]).text
+    assert "Deleted for good: 2." in notice(page)
+    assert listing(web.project / DAY / "References") == ["c.png"]
+    empty = web.client.post("/projects/Film/trash/discard")
+    assert empty.status_code == 400 and "Select at least one file." in empty.text
+    assert web.client.post("/projects/Film/trash/discard", data={"ids": ["x"]}).status_code == 404
+    foreign = web.client.post("/projects/Film/trash/discard", data={"ids": ["3"]},
+                              headers={"Origin": "https://evil.example"})
+    assert foreign.status_code == 403
+    assert web.client.post("/projects/Other/trash/discard", data={"ids": ["3"]}).status_code == 200
+    assert listing(web.project / DAY / "References") == ["c.png"]
 
 
 # --- Undo after discarding in the inbox -----------------------------------------------------

@@ -1,23 +1,27 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_restore, icon_trash %}
+{% from "_icons.html" import icon_close, icon_restore, icon_trash %}
 {% block title %}{{ t('trash.title') }} – {{ project }} – {{ t('app.name') }}{% endblock %}
 {% block content %}
+{% set trash_url = '/projects/' ~ (project | urlencode) ~ '/trash' %}
 <h1><a href="/projects/{{ project | urlencode }}/gallery">{{ project }}</a> / {{ t('trash.title') }}</h1>
 
 {% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
 {% if notice %}
 <p class="notice" role="status">
-  {% if notice.done == 'restore' %}{{ t('trash.done.restore', name=notice.item) }}
-  <a href="{{ place_url(notice.folder) }}">{{ t('files.open_target') }}</a>
-  {% else %}{{ t('trash.done.discard', name=notice.item) }}{% endif %}
+  {% if notice.done == 'restore' %}{{ t('trash.done.restore', name=notice.item or notice.count) }}
+  {% if notice.item %}<a href="{{ place_url(notice.folder) }}">{{ t('files.open_target') }}</a>{% endif %}
+  {% else %}{{ t('trash.done.discard', name=notice.item or notice.count) }}{% endif %}
 </p>
 {% endif %}
 <p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder, original=original_folder) }}</p>
 
 {% if items %}
+<div class="trash">
+<label class="select-all" hidden><input type="checkbox"> {{ t('files.select_all') }}</label>
 <div class="grid trash-grid">
   {% for item in items %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (item.trash_path | urlencode) %}
-  <figure class="tile">
+  <figure class="tile managed">
+    <input type="checkbox" name="ids" value="{{ item.id }}" form="trash-form" aria-label="{{ t('files.select') }}: {{ item.name }}">
     <div class="tile-image">
       <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="trash" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ item.trash_path | urlencode }}&amp;from=trash">
         <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">{{ clip_mark(project, item.trash_path) }}
@@ -36,6 +40,16 @@
   </figure>
   {% endfor %}
 </div>
+</div>
+<form id="trash-form" class="selection-bar" method="post" action="{{ trash_url }}/restore" data-count="{{ t('files.selected', count='{count}') }}" hidden>
+  <input type="hidden" name="next" value="{{ trash_url }}">
+  <span class="selection-count" aria-live="polite"></span>
+  <button type="submit" class="btn">{{ t('trash.restore') }}</button>
+  <button type="submit" class="btn btn-danger" formaction="{{ trash_url }}/discard"
+          data-confirm-selected="{{ t('trash.discard_confirm_selected', count='{count}') }}" data-confirm-yes="{{ t('trash.discard') }}">{{ t('trash.discard') }}</button>
+  <button type="button" class="icon-btn" data-clear title="{{ t('files.clear_selection') }}" aria-label="{{ t('files.clear_selection') }}">{{ icon_close() }}</button>
+</form>
+<script src="{{ static('trash.js') }}" defer></script>
 {% else %}
 <p class="muted">{{ t('trash.empty') }}</p>
 {% endif %}

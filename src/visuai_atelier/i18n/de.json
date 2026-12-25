@@ -222,6 +222,7 @@
   "trash.restore": "Wiederherstellen",
   "trash.discard": "Endgültig löschen",
   "trash.discard_confirm": "{name} endgültig löschen? Das lässt sich nicht rückgängig machen.",
+  "trash.discard_confirm_selected": "{count} Dateien endgültig löschen? Das lässt sich nicht rückgängig machen.",
   "trash.done.restore": "Wiederhergestellt: {name}.",
   "trash.done.discard": "Endgültig gelöscht: {name}.",
   "error.trash_gone": "Diese Datei ist nicht mehr im Papierkorb.",

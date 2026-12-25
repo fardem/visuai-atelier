@@ -12,6 +12,7 @@ from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (
     create_folder,
     delete_images,
+    discard_several,
     discard_trashed,
     list_trash,
     free_name,
@@ -929,6 +930,14 @@ def test_discard_deletes_for_good(settings, db, project):
     assert row(db, rid)["status"] == "deleted"
     assert listing(project / "_original") == []
 
+
+def test_discard_several_skips_entries_already_gone(settings, db, project):
+    for idx in (1, 2, 3):
+        saved_result(settings, db, project, f"Images/F{idx}.png", idx)
+    ids = delete_images(settings, db, "Film", "Images", ["F1.png", "F2.png", "F3.png"], NOW).trash_ids
+    discard_trashed(settings, db, "Film", ids[0])
+    assert discard_several(settings, db, "Film", [*ids, ids[2]]) == 2
+    assert trash_rows(db) == [] and listing(project / "_original") == []
 
 
 # --- originals of images deleted for good ---------------------------------------------------

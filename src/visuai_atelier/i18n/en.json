@@ -222,6 +222,7 @@
   "trash.restore": "Restore",
   "trash.discard": "Delete for good",
   "trash.discard_confirm": "Delete {name} for good? This cannot be undone.",
+  "trash.discard_confirm_selected": "Delete {count} files for good? This cannot be undone.",
   "trash.done.restore": "Restored: {name}.",
   "trash.done.discard": "Deleted for good: {name}.",
   "error.trash_gone": "This file is no longer in the trash.",

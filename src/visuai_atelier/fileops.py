@@ -863,6 +863,18 @@ def discard_trashed(settings: Settings, db: Database, project_name: str, trash_i
     return PurePosixPath(found["original_path"]).name
 
 
+def discard_several(settings: Settings, db: Database, project_name: str, trash_ids: list[int]) -> int:
+    """discard_trashed for each id; returns how many were deleted. Entries that left the trash before are skipped."""
+    count = 0
+    for trash_id in dict.fromkeys(trash_ids):
+        try:
+            discard_trashed(settings, db, project_name, trash_id)
+        except NotFound:
+            continue
+        count += 1
+    return count
+
+
 def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:
     """Delete images listed in the trash for longer than trash_days, with their meta files; return how many."""
     cutoff = (now - timedelta(days=settings.trash_days)).isoformat()
