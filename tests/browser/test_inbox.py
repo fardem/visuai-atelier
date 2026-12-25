@@ -11,7 +11,7 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.web import inbox as inbox_routes
 
-from ..test_inbox import OTHER_JOB, add_result
+from ..test_inbox import JOB, OTHER_JOB, add_result
 from .test_pages import toast
 
 pytestmark = pytest.mark.browser
@@ -70,14 +70,14 @@ def held(monkeypatch) -> Callable[..., threading.Event]:
 def test_save_by_enter_and_by_button_numbers_the_images_without_gaps(page, film):
     page.goto("/projects/Film/inbox")
     for result in ("r1", "r2", "r3"):
-        expect(name_of(page, result)).to_have_value("boat_v2.png")
+        expect(name_of(page, result)).to_have_value("boat_v2")
     name_of(page, "r2").press("Enter")
     expect(toast(page, "Saved as References/boat_v2.png.")).to_be_visible()
     expect(page.locator(".tile")).to_have_count(2)
     for result in ("r1", "r3"):
-        expect(name_of(page, result)).to_have_value("boat_v3.png")
+        expect(name_of(page, result)).to_have_value("boat_v3")
     save(page, "r1")
-    expect(name_of(page, "r3")).to_have_value("boat_v4.png")
+    expect(name_of(page, "r3")).to_have_value("boat_v4")
     save(page, "r3")
     expect(page.locator(".inbox-empty")).to_be_visible()
     expect(page.locator(".inbox-group")).to_have_count(0)
@@ -99,19 +99,19 @@ def test_quick_saves_get_different_names(page, film, held):
 def test_a_quick_save_keeps_the_name_that_was_shown(page, film, held):
     first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
     page.goto("/projects/Film/inbox")
-    name_of(page, "r1").fill("pier_v7.png")
+    name_of(page, "r1").fill("pier_v7")
     save(page, "r1")
     save(page, "r2")
     first.set()
     expect(toast(page, "Saved as References/boat_v2.png.")).to_be_visible()
     assert files(film) == ["boat_v1.png", "boat_v2.png", "pier_v7.png"]
-    expect(name_of(page, "r3")).to_have_value("boat_v3.png")
+    expect(name_of(page, "r3")).to_have_value("boat_v3")
 
 
 def test_waiting_saves_all_keep_the_name_that_was_shown(page, film, held):
     first = held("save_result", lambda settings, db, result_id, *_: result_id == "r1")
     page.goto("/projects/Film/inbox")
-    name_of(page, "r1").fill("pier_v7.png")
+    name_of(page, "r1").fill("pier_v7")
     for result in ("r1", "r2", "r3"):
         save(page, result)
     first.set()
@@ -141,7 +141,7 @@ def test_a_folder_chosen_after_the_click_on_save_counts_for_the_other_images(pag
     save(page, "r1")
     save(page, "r2")
     folder(page).fill("Images")
-    expect(name_of(page, "r3")).to_have_value("boat_v1.png")
+    expect(name_of(page, "r3")).to_have_value("boat_v1")
     first.set()
     expect(page.locator(".tile")).to_have_count(1)
     assert files(film) == ["boat_v1.png", "boat_v2.png", "boat_v3.png"]
@@ -177,27 +177,27 @@ def test_a_typed_name_stays_and_an_emptied_one_takes_the_suggestion(page, film):
     page.goto("/projects/Film/inbox")
     name_of(page, "r1").fill("pier")
     save(page, "r2")
-    expect(name_of(page, "r3")).to_have_value("boat_v3.png")
+    expect(name_of(page, "r3")).to_have_value("boat_v3")
     expect(name_of(page, "r1")).to_have_value("pier")
     name_of(page, "r1").fill("")
     name_of(page, "r3").focus()
-    expect(name_of(page, "r1")).to_have_value("boat_v3.png")
+    expect(name_of(page, "r1")).to_have_value("boat_v3")
     name_of(page, "r1").fill("pier")
     save(page, "r1")
     expect(toast(page, "Saved as References/pier.png.")).to_be_visible()
-    expect(name_of(page, "r3")).to_have_value("pier_v2.png")
+    expect(name_of(page, "r3")).to_have_value("pier_v2")
 
 
 def test_without_a_saved_name_the_field_is_empty(page, film):
     film.app.state.db.set_setting(LAST_NAME, "")
     page.goto("/projects/Film/inbox")
     expect(name_of(page, "r1")).to_have_value("")
-    expect(name_of(page, "r1")).to_have_attribute("placeholder", "name_v1.png")
+    expect(name_of(page, "r1")).to_have_attribute("placeholder", "name_v1")
     save(page, "r1")  # the browser asks for a name
     expect(name_of(page, "r1")).to_be_focused()
-    name_of(page, "r1").fill("lake_v1.png")
+    name_of(page, "r1").fill("lake_v1")
     save(page, "r1")
-    expect(name_of(page, "r2")).to_have_value("lake_v2.png")
+    expect(name_of(page, "r2")).to_have_value("lake_v2")
 
 
 def test_a_long_name_shows_its_end_until_it_is_edited(page, film):
@@ -212,22 +212,22 @@ def test_a_long_name_shows_its_end_until_it_is_edited(page, film):
     assert field.evaluate(hidden)[0] == 0
     field.press("Tab")
     page.wait_for_function("(input) => input.scrollLeft > 20", arg=field.element_handle())
-    expect(name_of(page, "r2")).to_have_value("boat_in_the_harbour_before_the_storm_17_Start_v1.png")
+    expect(name_of(page, "r2")).to_have_value("boat_in_the_harbour_before_the_storm_17_Start_v1")
 
 
 def test_a_taken_name_leads_to_the_next_free_one(page, film, problems):
     shutil.copyfile(film.project / "References" / "a.png", film.project / "References" / "pier_v3.png")
     page.goto("/projects/Film/inbox")
-    name_of(page, "r1").fill("pier_v3.png")
+    name_of(page, "r1").fill("pier_v3")
     save(page, "r1")
     expect(toast(page, "This name already exists in the folder.")).to_be_visible()
-    expect(name_of(page, "r1")).to_have_value("pier_v4.png")
-    expect(name_of(page, "r2")).to_have_value("boat_v2.png")
+    expect(name_of(page, "r1")).to_have_value("pier_v4")
+    expect(name_of(page, "r2")).to_have_value("boat_v2")
     shutil.copyfile(film.project / "References" / "a.png", film.project / "References" / "boat_v2.png")
     save(page, "r2")  # taken since the page was loaded
-    expect(name_of(page, "r2")).to_have_value("boat_v3.png")
-    expect(name_of(page, "r3")).to_have_value("boat_v3.png")
-    expect(name_of(page, "r1")).to_have_value("pier_v4.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v3")
+    expect(name_of(page, "r3")).to_have_value("boat_v3")
+    expect(name_of(page, "r1")).to_have_value("pier_v4")
     expect(page.locator(".tile")).to_have_count(3)
     save(page, "r1")
     expect(toast(page, "Saved as References/pier_v4.png.")).to_be_visible()
@@ -239,18 +239,44 @@ def test_another_error_leaves_name_and_image(page, film, monkeypatch, problems):
         raise PermissionError(13, "Permission denied")
 
     page.goto("/projects/Film/inbox")
-    name_of(page, "r1").fill("a:b.png")
+    name_of(page, "r1").fill("a:b")
     save(page, "r1")
-    expect(toast(page, "This folder or file name is not allowed.")).to_be_visible()
-    expect(name_of(page, "r1")).to_have_value("a:b.png")
+    expect(toast(page, "This file name is not allowed: no")).to_be_visible()
+    expect(name_of(page, "r1")).to_have_value("a:b")
     monkeypatch.setattr(inbox_routes, "save_result", refused)
-    name_of(page, "r1").fill("pier_v1.png")
+    name_of(page, "r1").fill("pier_v1")
     save(page, "r1")
     expect(toast(page, "The file system refused the change")).to_be_visible()
-    expect(name_of(page, "r1")).to_have_value("pier_v1.png")
+    expect(name_of(page, "r1")).to_have_value("pier_v1")
     expect(page.locator(".tile")).to_have_count(3)
     expect(page.locator(".tile[data-result=r1] button[type=submit]").first).to_be_enabled()
     problems.clear()
+
+
+def test_an_image_gone_from_the_share_is_marked_and_leaves_on_save(page, film, problems):
+    (film.project / "Inbox" / f"{JOB[:8]}_1.png").unlink()
+    page.goto("/projects/Film/inbox")
+    tile = page.locator(".tile[data-result=r1]")
+    expect(tile.get_by_text("missing")).to_be_visible()
+    expect(tile.locator("img")).to_be_hidden()
+    expect(page.locator(".tile.is-gone")).to_have_count(1)
+    expect(name_of(page, "r1")).to_have_value("boat_v2")
+    save(page, "r1")
+    expect(toast(page, "This file is no longer in the inbox. The entry has been removed.")).to_have_count(1)
+    expect(page.locator(".toast")).to_have_count(1)
+    expect(page.locator(".tile")).to_have_count(2)
+    expect(page.locator(".inbox-count").first).to_have_text("2")
+    expect(name_of(page, "r2")).to_have_value("boat_v2")
+    problems.clear()  # the browser logs the missing image and the refusal
+
+
+def test_an_image_further_down_is_not_marked(page, film):
+    for number in range(4, 40):
+        add_result(film.app.state.db, film.project, number)
+    page.goto("/projects/Film/inbox")
+    page.wait_for_load_state("networkidle")
+    assert page.locator(".tile img").evaluate_all("images => images.some(image => !image.naturalWidth)")
+    expect(page.locator(".tile.is-gone")).to_have_count(0)
 
 
 def test_a_folder_counts_for_all_images_of_its_job_only(page, film):
@@ -261,14 +287,14 @@ def test_a_folder_counts_for_all_images_of_its_job_only(page, film):
     folder(page).click()
     page.get_by_role("option", name="Images").click()
     for result in ("r1", "r2", "r3"):
-        expect(name_of(page, result)).to_have_value("boat_v1.png")
-    expect(name_of(page, "f0e1-r1")).to_have_value("boat_v2.png")
+        expect(name_of(page, result)).to_have_value("boat_v1")
+    expect(name_of(page, "f0e1-r1")).to_have_value("boat_v2")
     assert len(asked) == 2  # one per folder, not per image
     save(page, "r1")
     expect(toast(page, "Saved as Images/boat_v1.png.")).to_be_visible()
-    expect(name_of(page, "r2")).to_have_value("boat_v2.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v2")
     folder(page).fill("Images/Night")
-    expect(name_of(page, "r2")).to_have_value("boat_v1.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v1")
     save(page, "r2")
     expect(toast(page, "Saved as Images/Night/boat_v1.png.")).to_be_visible()
 
@@ -281,11 +307,11 @@ def test_a_late_answer_for_an_earlier_folder_changes_nothing(page, film, held):
         folder(page).fill("Images")
     name_of(page, "r1").fill("typed meanwhile")
     folder(page).fill("Shots")
-    expect(name_of(page, "r2")).to_have_value("boat_v1.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v1")
     with page.expect_response(re.compile("target=Images&")):
         late.set()
     page.wait_for_timeout(100)
-    expect(name_of(page, "r2")).to_have_value("boat_v1.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v1")
     expect(name_of(page, "r1")).to_have_value("typed meanwhile")
 
 
@@ -302,7 +328,7 @@ def test_an_empty_folder_is_not_sent(page, film):
     save(page, "r2")
     expect(folder(page)).to_be_focused()
     expect(page.locator(".toast")).to_have_count(0)
-    expect(name_of(page, "r2")).to_have_value("boat_v2.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v2")
 
 
 def test_clips_and_images_get_their_own_folder_and_ending(page, film, vp9_clip):
@@ -314,10 +340,10 @@ def test_clips_and_images_get_their_own_folder_and_ending(page, film, vp9_clip):
     page.goto("/projects/Film/inbox")
     expect(folder(page)).to_have_value("References")
     expect(page.locator(".inbox-folder input").nth(1)).to_have_value("Shots")
-    expect(name_of(page, "f0e1-r1")).to_have_value("boat_v1.mp4")
+    expect(name_of(page, "f0e1-r1")).to_have_value("boat_v1")
     save(page, "f0e1-r1")
     expect(toast(page, "Saved as Shots/boat_v1.mp4.")).to_be_visible()
-    expect(name_of(page, "r1")).to_have_value("boat_v2.png")
+    expect(name_of(page, "r1")).to_have_value("boat_v2")
 
 
 def test_undo_of_a_discard_after_a_save_shows_the_next_name(page, film):
@@ -329,7 +355,7 @@ def test_undo_of_a_discard_after_a_save_shows_the_next_name(page, film):
     expect(page.locator(".tile")).to_have_count(1)
     toast(page, "Discarded").get_by_role("button", name="Undo").click()
     expect(page.locator(".tile")).to_have_count(2)
-    expect(name_of(page, "r1")).to_have_value("boat_v3.png")
+    expect(name_of(page, "r1")).to_have_value("boat_v3")
 
 
 @pytest.mark.parametrize("where", ["tile", "large view"])
@@ -359,7 +385,7 @@ def test_the_number_in_the_navigation_follows(page, film):
     save(page, "r1")
     expect(badge).to_have_text("2")
     save(page, "r2")
-    expect(name_of(page, "r3")).to_have_value("boat_v4.png")
+    expect(name_of(page, "r3")).to_have_value("boat_v4")
     save(page, "r3")
     expect(badge).to_be_hidden()
 
@@ -368,7 +394,7 @@ def test_the_number_in_the_navigation_follows(page, film):
 def test_folder_and_typed_name_come_back_with_the_last_image_of_a_job(page, film, how):
     page.goto("/projects/Film/inbox")
     folder(page).fill("Images")
-    name_of(page, "r1").fill("pier_v5.png")
+    name_of(page, "r1").fill("pier_v5")
     if how == "tile":
         for result in ("r2", "r3", "r1"):
             tile = page.locator(f".tile[data-result={result}]")
@@ -381,14 +407,14 @@ def test_folder_and_typed_name_come_back_with_the_last_image_of_a_job(page, film
             box.check(force=True)
         page.locator("#discard-form").get_by_role("button", name="Discard").click()
         page.locator(".notice").get_by_role("button", name="Undo").click()
-    expect(name_of(page, "r1")).to_have_value("pier_v5.png")
+    expect(name_of(page, "r1")).to_have_value("pier_v5")
     expect(folder(page)).to_have_value("Images")
 
 
 def test_back_does_not_bring_a_saved_image_back(page, film):
     page.goto("/projects/Film/inbox")
     save(page, "r1")
-    expect(name_of(page, "r2")).to_have_value("boat_v3.png")
+    expect(name_of(page, "r2")).to_have_value("boat_v3")
     page.get_by_role("link", name="Open job").click()
     page.wait_for_url("**/jobs/**")
     page.go_back()
@@ -399,8 +425,8 @@ def test_back_does_not_bring_a_saved_image_back(page, film):
 def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
     page.goto("/projects/Film/inbox")
     folder(page).fill("Images")
-    expect(name_of(page, "r1")).to_have_value("boat_v1.png")
-    name_of(page, "r2").fill("pier_v1.png")
+    expect(name_of(page, "r1")).to_have_value("boat_v1")
+    name_of(page, "r2").fill("pier_v1")
     tile = page.locator(".tile[data-result=r1]")
     tile.hover()
     tile.get_by_role("button", name="Discard").click()
@@ -408,8 +434,8 @@ def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
     for _ in range(2):
         expect(page.locator(".tile")).to_have_count(3)
         expect(folder(page)).to_have_value("Images")
-        expect(name_of(page, "r1")).to_have_value("boat_v1.png")
-        expect(name_of(page, "r2")).to_have_value("pier_v1.png")
+        expect(name_of(page, "r1")).to_have_value("boat_v1")
+        expect(name_of(page, "r2")).to_have_value("pier_v1")
         page.get_by_role("link", name="Open job").first.click()
         page.wait_for_url("**/jobs/**")
         page.go_back()
@@ -418,25 +444,25 @@ def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
 def test_the_large_view_shares_folder_and_name_with_the_tile(page, film):
     page.goto("/projects/Film/inbox")
     folder(page).fill("Images")
-    name_of(page, "r1").fill("pier_v1.png")
+    name_of(page, "r1").fill("pier_v1")
     page.locator(".inbox a[data-lightbox]").first.click()
     form = page.locator(".keep-form")
     name, target = form.locator("[name=filename]"), form.locator("[name=target]")
     expect(target).to_have_value("Images")
-    expect(name).to_have_value("pier_v1.png")
-    name.fill("pier_v5.png")
+    expect(name).to_have_value("pier_v1")
+    name.fill("pier_v5")
     target.fill("Shots")
     page.locator(".lightbox-step.is-next").click()
-    expect(name).to_have_value("boat_v1.png")
+    expect(name).to_have_value("boat_v1")
     expect(target).to_have_value("Shots")
     page.locator(".lightbox-step.is-previous").click()
-    expect(name).to_have_value("pier_v5.png")
+    expect(name).to_have_value("pier_v5")
     form.get_by_role("button", name="Save").click()
     expect(toast(page, "Saved as Shots/pier_v5.png.")).to_be_visible()
     expect(page.locator(".details-name-text")).to_have_text(re.compile("_2.png"))
-    expect(name).to_have_value("pier_v6.png")
+    expect(name).to_have_value("pier_v6")
     name.press("Enter")
-    expect(name).to_have_value("pier_v7.png")
+    expect(name).to_have_value("pier_v7")
     form.get_by_role("button", name="Discard").click()
     expect(page.locator("#lightbox")).to_be_hidden()
     expect(page.locator(".inbox-empty")).to_be_visible()
@@ -460,7 +486,7 @@ def test_a_running_save_stays_locked_in_the_large_view(page, film, held):
     page.goto("/projects/Film/inbox")
     page.locator(".inbox a[data-lightbox]").first.click()
     form, shown = page.locator(".keep-form"), page.locator(".details-name-text")
-    form.locator("[name=filename]").fill("pier_v5.png")
+    form.locator("[name=filename]").fill("pier_v5")
     form.get_by_role("button", name="Save").click()
     page.locator(".lightbox-step.is-next").click()
     expect(shown).to_have_text(re.compile("_2.png"))

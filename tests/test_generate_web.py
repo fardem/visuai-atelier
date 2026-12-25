@@ -724,10 +724,10 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    assert 'name="filename" value="" title="" placeholder="name_v1.png"' in web.client.get("/projects/Film/inbox").text
+    assert 'name="filename" value="" title="" placeholder="name_v1"' in web.client.get("/projects/Film/inbox").text
     (web.project / "References" / "boat_v1.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
-    assert 'name="filename" value="boat_v2.png" title="boat_v2.png"' in web.client.get("/projects/Film/inbox").text
+    assert 'name="filename" value="boat_v2" title="boat_v2"' in web.client.get("/projects/Film/inbox").text
 
 
 def test_suggest_endpoint(web):
@@ -740,10 +740,10 @@ def test_suggest_endpoint(web):
     (web.project / "Images" / "boat_v1.png").write_bytes(png_bytes())
     (web.project / "Images" / "pier_v4.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
-    assert name(target="Images") == "boat_v2.png"
-    assert name(target="Shots", extension="mp4") == "boat_v1.mp4"
-    assert name(target="Images", like="pier_v4.png") == "pier_v5.png"
-    assert name(target="Images", extension="exe") == "boat_v2.png"
+    assert name(target="Images") == "boat_v2"
+    assert name(target="Shots", extension="mp4") == "boat_v1"
+    assert name(target="Images", like="pier_v4") == "pier_v5"
+    assert name(target="Images", extension="exe") == "boat_v2"
     assert name(target="../Other") == ""
     assert web.client.get("/projects/Nope/suggest", params={"target": "Images"}).status_code == 404
 

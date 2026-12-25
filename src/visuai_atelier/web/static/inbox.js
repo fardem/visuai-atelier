@@ -10,6 +10,7 @@
     return;
   }
   var details = document.getElementById("lightbox-details");
+  var GONE = 410; // the file of the result is missing, so Save removed its entry
 
   function each(list, action) {
     Array.prototype.forEach.call(list, action);
@@ -36,6 +37,24 @@
       badge.hidden = badge.textContent === "0";
     });
   }
+
+  // The file was deleted on the share: the tile says so, and its Save removes it.
+  function markGone(image) {
+    var tile = image.closest(".tile");
+    if (tile) {
+      tile.classList.add("is-gone");
+    }
+  }
+
+  inbox.addEventListener("error", function (event) {
+    markGone(event.target);
+  }, true);
+
+  each(inbox.querySelectorAll(".tile img"), function (image) {
+    if (image.complete && !image.naturalWidth) { // failed before this script ran
+      markGone(image);
+    }
+  });
 
   // A job without tiles loses its group; without any group the page says that the inbox is empty.
   function tidy() {
@@ -379,7 +398,7 @@
     var form = event.target;
     var tile = tileOf(form);
     var status = event.detail.xhr.status;
-    var done = status >= 200 && status <= 299;
+    var done = (status >= 200 && status <= 299) || status === GONE;
     var next = done && isShown(form);
     if (done && tile) {
       keep();
@@ -421,10 +440,10 @@
     }
   });
 
-  // A refused file operation is answered with a message too: htmx swaps no 5xx answer by itself, and isError
+  // A refused file operation is answered with a message too: htmx swaps no 410 or 5xx answer by itself, and isError
   // false keeps ui.js from adding a second one (detail.elt is the target here, the form is in requestConfig).
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (isInboxForm(event.detail.requestConfig.elt) && event.detail.xhr.status === 500) {
+    if (isInboxForm(event.detail.requestConfig.elt) && [GONE, 500].indexOf(event.detail.xhr.status) !== -1) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
     }

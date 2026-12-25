@@ -16,7 +16,7 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import is_media_name, natural_key
+from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
                        project_dir, read_existing, resolve_inside, validate_name)
@@ -480,28 +480,36 @@ def rename_limit(name: str) -> int:
     return MAX_NAME_LENGTH - len(name.rsplit(".", 1)[-1]) - 1
 
 
-def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
-    """Rename an image in a gallery folder, keeping its extension; returns the new file name.
+def typed_stem(typed: str, extension: str) -> str:
+    """A typed file name without the extension `extension` or that of any image or clip: the file keeps its own."""
+    typed = typed.strip()
+    stem, dot, ending = typed.rpartition(".")
+    known = ending.casefold() == extension.casefold() or f".{ending.lower()}" in IMAGE_EXTS | VIDEO_EXTS
+    return stem if dot and known else typed
 
-    A typed extension equal to the file's own (`F1.png` for a PNG) is ignored.
-    """
+
+def check_file_name(name: str) -> str:
+    """Return name if a file can have it, else UserError with the reason."""
+    if len(name) > MAX_NAME_LENGTH:
+        raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
+    try:
+        validate_name(name.rpartition(".")[0])
+        return validate_name(name)
+    except InvalidName as exc:
+        raise UserError(str(exc), "error.file_name") from exc
+
+
+def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
+    """Rename an image in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
     project = project_dir(settings, project_name).resolve()
     folder = managed_folder(settings, project, rel)
     if not _is_plain_image(folder, name):
         raise NotFound(name)
-    extension = name.rsplit(".", 1)[1]
-    if new_stem.casefold().endswith(f".{extension.casefold()}"):
-        new_stem = new_stem[: -len(extension) - 1]
-    new_name = f"{new_stem}.{extension}"
-    if new_name == name:
+    stem, _, extension = name.rpartition(".")
+    new_name = f"{typed_stem(new_stem, extension)}.{extension}"
+    if new_stem == stem or new_name == name:  # typed_stem would shorten the stem of a.jpg.png
         return name
-    if len(new_name) > MAX_NAME_LENGTH:
-        raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
-    try:
-        validate_name(new_stem)
-        validate_name(new_name)
-    except InvalidName as exc:
-        raise UserError(str(exc), "error.file_name") from exc
+    check_file_name(new_name)
     if any(name_key(entry.name) == name_key(new_name) and entry.name != name for entry in folder.iterdir()):
         raise UserError("a file with this name exists", "error.name_exists", name=new_name)
     source, dest = folder / name, folder / new_name

@@ -350,18 +350,18 @@ def test_json_follows_back_and_forth_and_old_json_does_not_match_new_file(settin
 
 
 def test_rename_keeps_extension_and_follows_json(settings, db, project):
-    rid = saved_result(settings, db, project, "Images/F1_v1.PNG")
-    assert rename_image(settings, db, "Film", "Images", "F1_v1.PNG", "F1_final") == "F1_final.PNG"
-    assert listing(project / "Images") == ["F1_final.PNG"]
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    assert rename_image(settings, db, "Film", "Images", "F1_v1.png", "F1_final") == "F1_final.png"
+    assert listing(project / "Images") == ["F1_final.png"]
     assert listing(project / "_meta") == ["F1_final.json"]
-    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.PNG"
-    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.PNG", "_meta/F1_final.json")
+    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.png"
+    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.png", "_meta/F1_final.json")
 
 
 def test_rename_plain_image(settings, db, project):
-    image(project / "References" / "a.webp")
-    assert rename_image(settings, db, "Film", "References", "a.webp", "Face") == "Face.webp"
-    assert listing(project / "References") == ["Face.webp"]
+    image(project / "References" / "a.WEBP")
+    assert rename_image(settings, db, "Film", "References", "a.WEBP", "Face") == "Face.WEBP"
+    assert listing(project / "References") == ["Face.WEBP"]
 
 
 def test_rename_refuses_existing_name_in_any_case(settings, db, project):
@@ -382,8 +382,10 @@ def test_rename_only_case_works(settings, db, project):
 
 def test_rename_to_same_name_changes_nothing(settings, db, project):
     image(project / "Images" / "f1.png")
+    image(project / "Images" / "_MG_1.jpg.png")
     assert rename_image(settings, db, "Film", "Images", "f1.png", "f1") == "f1.png"
-    assert listing(project / "Images") == ["f1.png"]
+    assert rename_image(settings, db, "Film", "Images", "_MG_1.jpg.png", "_MG_1.jpg") == "_MG_1.jpg.png"
+    assert listing(project / "Images") == ["_MG_1.jpg.png", "f1.png"]
 
 
 def test_dotless_i_is_another_name(settings, db, project):
@@ -505,7 +507,8 @@ def test_rename_ignores_a_typed_extension(settings, db, project, typed):
 
 def test_rename_keeps_other_dots(settings, db, project):
     image(project / "Images" / "a.png")
-    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.jpg") == "F1.jpg.png"
+    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.2") == "F1.2.png"
+    assert rename_image(settings, db, "Film", "Images", "F1.2.png", "F1.jpg") == "F1.png"
 
 
 def snapshot(folder):

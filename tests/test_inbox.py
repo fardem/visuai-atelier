@@ -1,3 +1,4 @@
+import html
 import json
 import re
 from datetime import UTC, datetime
@@ -9,8 +10,11 @@ from PIL import Image
 from visuai_atelier import inbox
 from visuai_atelier.db import Database
 from visuai_atelier.fileops import list_trash, restore_trashed
-from visuai_atelier.inbox import discard_result, get_result, save_folders, save_result, suggest_name
+from visuai_atelier.inbox import (FileGone, NotInInbox, discard_result, get_result, save_folders, save_result,
+                                  suggest_name)
 from visuai_atelier.projects import create_project
+
+from .conftest import make_settings
 
 JOB = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
 OTHER_JOB = "f0e1d2c3b4a5968778695a4b3c2d1e0f"
@@ -73,21 +77,21 @@ def test_images_saved_before_the_app_kept_the_last_name_count(settings, db, proj
         conn.execute("DELETE FROM settings WHERE key LIKE 'ui.last_name%'")
         conn.execute("UPDATE results SET created_at = '2026-12-18' WHERE job_id = ?", (JOB,))
         conn.execute("UPDATE results SET saved_path = 'Images/Day/pier_v4.png' WHERE job_id = ?", (JOB,))
-    assert suggest_name(db, project, "Images", "png") == "pier_v1.png"
+    assert suggest_name(db, project, "Images", "png") == "pier_v1"
 
 
 @pytest.mark.parametrize("last,present,expected", [
-    ("boat_night_v2.png", ["boat_night_v1.png", "boat_night_v2.png"], "boat_night_v3.png"),
-    ("boat.png", ["boat.png"], "boat_v2.png"),
-    ("boat_v2_C3.png", ["boat_v2_C3.png"], "boat_v3.png"),
-    ("boat_v1.png", ["boat_v1.png", "boat_v2_C3.png", "boat_v3_APPROVED.png"], "boat_v4.png"),
-    ("boat_v1.png", ["boat_v1.png", "BOAT_V2.png"], "boat_v3.png"),  # one name on SMB
-    ("boat_v1.png", ["boat_v1.png", "boat_v2.mp4"], "boat_v3.png"),
-    ("boat_v9.png", ["boat_v9.png", "boat_v10.png"], "boat_v11.png"),
-    ("boat_v1.png", ["boat_v1.png", "boat_night_v7.png", "red_boat_v8.png", "boathouse_v9.png"], "boat_v2.png"),
-    ("take_v2_boat_v1.png", ["take_v2_boat_v1.png", "take_v5.png"], "take_v2_boat_v2.png"),
-    ("boat (1)+_v1.png", ["boat (1)+_v1.png"], "boat (1)+_v2.png"),
-    ("boat_night_v2.png", [], "boat_night_v1.png"),  # another folder counts for itself
+    ("boat_night_v2.png", ["boat_night_v1.png", "boat_night_v2.png"], "boat_night_v3"),
+    ("boat.png", ["boat.png"], "boat_v2"),
+    ("boat_v2_C3.png", ["boat_v2_C3.png"], "boat_v3"),
+    ("boat_v1.png", ["boat_v1.png", "boat_v2_C3.png", "boat_v3_APPROVED.png"], "boat_v4"),
+    ("boat_v1.png", ["boat_v1.png", "BOAT_V2.png"], "boat_v3"),  # one name on SMB
+    ("boat_v1.png", ["boat_v1.png", "boat_v2.mp4"], "boat_v3"),
+    ("boat_v9.png", ["boat_v9.png", "boat_v10.png"], "boat_v11"),
+    ("boat_v1.png", ["boat_v1.png", "boat_night_v7.png", "red_boat_v8.png", "boathouse_v9.png"], "boat_v2"),
+    ("take_v2_boat_v1.png", ["take_v2_boat_v1.png", "take_v5.png"], "take_v2_boat_v2"),
+    ("boat (1)+_v1.png", ["boat (1)+_v1.png"], "boat (1)+_v2"),
+    ("boat_night_v2.png", [], "boat_night_v1"),  # another folder counts for itself
 ])
 def test_the_next_free_number_after_the_last_saved_name(db, project, last, present, expected):
     for name in present:
@@ -96,26 +100,31 @@ def test_the_next_free_number_after_the_last_saved_name(db, project, last, prese
 
 
 def test_the_extension_comes_from_the_result(db, project):
-    assert suggested(db, project, "boat_v1.png", "Shots", "mp4") == "boat_v1.mp4"
+    assert suggested(db, project, "boat_v1.png", "Shots", "mp4") == "boat_v1"
 
 
 def test_a_taken_name_leads_to_its_own_next_number(db, project):
     for name in ("harbour_v1.png", "harbour_v2.png", "pier.png"):
         (project / "Images" / name).touch()
-    assert suggested(db, project, "boat_v1.png", like="harbour_v1.png") == "harbour_v3.png"
-    assert suggested(db, project, like="harbour_v1") == "harbour_v3.png"
-    assert suggested(db, project, like="pier") == "pier_v2.png"
+    assert suggested(db, project, "boat_v1.png", like="harbour_v1.png") == "harbour_v3"
+    assert suggested(db, project, like="harbour_v1") == "harbour_v3"
+    assert suggested(db, project, like="pier") == "pier_v2"
 
 
 def test_a_new_folder_starts_at_1_and_letter_case_does_not_make_one(db, project):
     (project / "Images" / "boat_v1.png").touch()
-    assert suggested(db, project, "boat_v1.png", "Images/Night") == "boat_v1.png"
-    assert suggested(db, project, target=" images/ ") == "boat_v2.png"
+    assert suggested(db, project, "boat_v1.png", "Images/Night") == "boat_v1"
+    assert suggested(db, project, target=" images/ ") == "boat_v2"
 
 
 @pytest.mark.parametrize("target", ["", "..", "../Other", "Images/../../Other", "a\0b", "a" * 300, "_original"])
 def test_a_folder_that_takes_no_image_gets_no_name(db, project, target):
     assert suggested(db, project, "boat_v1.png", target) == ""
+
+
+def test_the_number_counts_in_both_spellings_of_an_umlaut(db, project):
+    (project / "Images" / "u\u0308ber_v1.png").touch()  # as macOS writes it
+    assert suggested(db, project, "\u00fcber_v1.png") == "\u00fcber_v2"
 
 
 def test_a_name_that_no_file_can_have_leads_to_no_suggestion(db, project):
@@ -129,7 +138,7 @@ def test_a_suggested_name_is_never_too_long(settings, db, project, last):
     db.set_setting("ui.last_name.Film", last)
     for number in (1, 2):
         name = suggest_name(db, project, "Images", "png")
-        assert name == f"{last[0] * 55}_v{number}.png"
+        assert name == f"{last[0] * 55}_v{number}"
         save_result(settings, db, add_result(db, project, number), "Images", name)
 
 
@@ -138,6 +147,20 @@ def test_save_folders_leave_out_the_inbox_in_any_letter_case(settings, project):
     folders = save_folders(settings, project)
     assert "inbox" not in folders
     assert "Images" in folders
+
+
+def test_save_folders_go_as_deep_as_the_gallery(settings, project):
+    (project / "Shots" / "S01" / "T03" / "x").mkdir(parents=True)
+    folders = save_folders(settings, project)
+    assert folders == ["Images", "References", "Shots", "Shots/S01", "Shots/S01/T03", "Shots/S01/T03/x"]
+
+
+def test_save_folders_leave_out_visible_originals(tmp_path):
+    settings = make_settings(tmp_path, folder_original="Raw", folder_meta="Notes")
+    project = create_project(settings, "Film")
+    (project / "Raw" / "2026").mkdir()
+    (project / "Images" / "Raw").mkdir()
+    assert save_folders(settings, project) == ["Images", "Images/Raw", "References"]
 
 
 def test_get_result(settings, db, project):
@@ -170,6 +193,15 @@ def test_save_moves_png_and_meta(settings, db, project):
 def test_save_appends_png_extension(settings, db, project):
     dest = save_result(settings, db, add_result(db, project), "Images", "F1_v1")
     assert dest.name == "F1_v1.png"
+
+
+@pytest.mark.parametrize("typed,saved", [
+    ("name_v1.jpg", "name_v1.png"), ("name_v1.PNG", "name_v1.png"), (" name_v1 ", "name_v1.png"),
+    ("name_v1.mov", "name_v1.png"), ("name.v2", "name.v2.png"),
+])
+def test_a_typed_extension_is_dropped(settings, db, project, typed, saved):
+    assert save_result(settings, db, add_result(db, project), "Images", typed).name == saved
+    assert db.get_setting("ui.last_name.Film") == saved
 
 
 def test_save_into_a_folder_typed_in_another_letter_case(settings, db, project):
@@ -297,9 +329,30 @@ def test_save_never_overwrites_a_file_made_after_the_check(settings, db, project
 def test_save_of_a_missing_image_leaves_no_empty_file(settings, db, project):
     result_id = add_result(db, project)
     (project / "Inbox" / "a1b2c3d4_1.png").unlink()
+    with pytest.raises(FileGone):
+        save_result(settings, db, result_id, "Images/New", "F1_v1.png")
+    assert list((project / "Images").iterdir()) == []
+    row = get_result(db, result_id)
+    assert (row["status"], row["inbox_path"]) == ("discarded", None)
+    with pytest.raises(NotInInbox) as again:
+        save_result(settings, db, result_id, "Images", "F1_v1.png")
+    assert not isinstance(again.value, FileGone)
+
+
+def test_save_into_a_folder_that_went_is_no_missing_image(settings, db, project, monkeypatch):
+    result_id = add_result(db, project)
+    iterdir = Path.iterdir
+
+    def deleted_meanwhile(folder):
+        if folder.name == "Images":
+            raise FileNotFoundError(folder)
+        return iterdir(folder)
+
+    monkeypatch.setattr(Path, "iterdir", deleted_meanwhile)
     with pytest.raises(FileNotFoundError):
         save_result(settings, db, result_id, "Images", "F1_v1.png")
-    assert list((project / "Images").iterdir()) == []
+    assert get_result(db, result_id)["status"] == "inbox"
+    assert (project / "Inbox" / "a1b2c3d4_1.png").is_file()
 
 
 @pytest.mark.parametrize("error", [OSError(5, "share gone"), FileNotFoundError("Inbox/a1b2c3d4_1.png")])
@@ -440,10 +493,46 @@ def test_the_folder_stands_in_the_head_of_a_job_and_the_name_at_each_image(clien
         form = tile[tile.index('<form class="tile-save"'):tile.index("</form>")]
         assert f'hx-post="/results/r{idx}/save"' in form and 'data-extension="png"' in form
         assert 'name="target" value="References"' in form
-        assert re.search(rf'name="filename" value="boat_v1.png"[^>]* aria-label="File name: {JOB[:8]}_{idx}.png" required', form)
+        assert re.search(rf'name="filename" value="boat_v1"[^>]* aria-label="File name: {JOB[:8]}_{idx}.png" required maxlength="60"', form)
         assert tile.index("</form>") < tile.index('<div class="tile-image">')
         assert f'title="{JOB[:8]}_{idx}.png" data-lightbox="inbox"' in tile
     assert "asset_id" not in group and "<details" not in group
+
+
+def test_the_field_shows_the_name_without_its_extension(client, db, project):
+    add_result(db, project)
+    db.set_setting("ui.last_name.Film", "boat_v1.png")
+    path = f"Inbox/{JOB[:8]}_1.png"
+    for page in (client.get("/projects/Film/inbox").text,
+                 client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text):
+        field = re.search(r'<input name="filename"[^>]*>', page).group(0)
+        assert 'value="boat_v1"' in field and 'maxlength="60"' in field and 'placeholder="name_v1"' in field
+    assert client.get("/projects/Film/suggest", params={"target": "Images"}).json() == {"name": "boat_v1"}
+
+
+@pytest.mark.parametrize("target,filename,text", [
+    ("Images", "szene 3: hafen", "This file name is not allowed: no < > : "),
+    ("Images", "x" * 80, "The name may have at most 60 characters."),
+    ("Images/_x", "F1_v1", "This folder name is not allowed: at most 64 characters"),
+    ("Inbox", "F1_v1", "Choose a folder other than the Inbox."),
+])
+def test_save_names_what_is_wrong(client, db, project, target, filename, text):
+    result_id = add_result(db, project)
+    for headers in ({}, {"HX-Request": "true"}):
+        answer = client.post(f"/results/{result_id}/save", data={"target": target, "filename": filename}, headers=headers)
+        assert answer.status_code == 400 and text in html.unescape(answer.text)
+    assert get_result(db, result_id)["status"] == "inbox"
+
+
+@pytest.mark.parametrize("headers", [{}, {"HX-Request": "true"}])
+def test_saving_an_image_gone_from_the_share_removes_its_entry(client, db, project, headers):
+    result_id = add_result(db, project)
+    (project / "Inbox" / f"{JOB[:8]}_1.png").unlink()
+    answer = client.post(f"/results/{result_id}/save", data={"target": "Images", "filename": "F1_v1"}, headers=headers)
+    assert answer.status_code == 410
+    assert "This file is no longer in the inbox. The entry has been removed." in answer.text
+    assert f'data-result="{result_id}"' not in answer.text
+    assert get_result(db, result_id)["status"] == "discarded"
 
 
 def test_inbox_tiles_open_the_lightbox_with_save_and_discard(client, db, project):
@@ -469,7 +558,7 @@ def test_details_in_the_inbox_offer_save_and_discard(client, db, project):
     assert f'hx-post="/results/{result_id}/save"' in panel
     assert "asset_id" not in panel
     assert 'name="target" value="References"' in panel
-    assert 'name="filename" value="F1_v2.png"' in panel
+    assert 'name="filename" value="F1_v2"' in panel
     assert '<datalist id="details-folders">' in panel and '<option value="References">' in panel
     assert f'hx-post="/results/{result_id}/discard"' in panel
     for other in ({"path": path}, {"path": path, "from": "gallery"}):

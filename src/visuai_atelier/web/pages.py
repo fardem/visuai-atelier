@@ -18,7 +18,7 @@ from ..folders import folder_order
 from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, filter_sections, folder_tree, is_image_name, is_media_name,
                        list_tree, page_sections, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
-from ..inbox import count_inbox, file_extension, save_form
+from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
 from ..models import offers_resolution
@@ -355,7 +355,8 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     own_job = job if job is not None and job["project"] == name else None  # an image can come from another project
     # A project folder renamed on the share keeps its references, but the job still has the old name.
     of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
-    return render(request, "_details.html", project=name, info=info, keep=keep, can_rename=can_rename,
+    folders = save_folders(state.settings, project, folder_order(state.db, state.settings).key) if keep else []
+    return render(request, "_details.html", project=name, info=info, keep=keep, folders=folders, can_rename=can_rename,
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
                   frames=clip_frames(request.app, project, info, own_job) if info.clip and not in_trash else None,
                   repeat=not in_trash and own_job is not None, has_job=job is not None,

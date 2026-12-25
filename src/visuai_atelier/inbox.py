@@ -10,18 +10,18 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
-from .fileops import is_inbox, move_to_reserved, put_back, trash_inbox_result, undo_steps, update_result
-from .folders import folder_order
+from .errors import UserError
+from .fileops import (check_file_name, is_inbox, move_to_reserved, put_back, rename_limit, target_folders,
+                      trash_inbox_result, typed_stem, undo_steps, update_result)
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
 from .projects import (
-    MAX_NAME_LENGTH,
-    RESERVED_PREFIXES,
     InvalidName,
     NotFound,
     create_subfolder,
     existing_spelling,
     folder_names,
+    name_key,
     project_dir,
     read_existing,
     read_folder,
@@ -32,7 +32,6 @@ from .projects import (
 from .reference_roles import move_role
 
 VERSION_RE = re.compile(r"(.+)_v(\d+)", re.IGNORECASE)
-FOLDER_DEPTH = 2
 FOLDER_CLIPS = "Shots"  # as in projects.DEFAULT_FOLDER_TEMPLATE
 
 
@@ -40,24 +39,14 @@ class NotInInbox(ValueError):
     """The result was saved or discarded before."""
 
 
+class FileGone(NotInInbox):
+    """The file of the result was deleted on the share; the result counts as discarded now."""
+
+
 def save_folders(settings: Settings, project: Path, top_key: Callable[[str], Any] = natural_key) -> list[str]:
-    """Visible project folders (two levels deep) that saved images may go to."""
-    hidden = {settings.folder_original, settings.folder_meta}
-    found: list[str] = []
-
-    def walk(folder: Path, rel: str, depth: int) -> None:
-        for entry in sorted(read_existing(folder), key=lambda e: (natural_key if rel else top_key)(e.name)):
-            if not entry.is_dir(follow_symlinks=False) or entry.name.startswith(RESERVED_PREFIXES):
-                continue
-            path = f"{rel}/{entry.name}" if rel else entry.name
-            if path in hidden or is_inbox(settings, path):
-                continue
-            found.append(path)
-            if depth < FOLDER_DEPTH:
-                walk(Path(entry.path), path, depth + 1)
-
-    walk(project, "", 1)
-    return found
+    """Folders that saved images may go to: target_folders without the top level, originals and descriptions."""
+    hidden = {settings.folder_original, settings.folder_meta}  # may have names without a leading _ or .
+    return [rel for rel in target_folders(settings, project, top_key) if rel and rel.split("/", 1)[0] not in hidden]
 
 
 def keep_folder(settings: Settings, db: Database, project: Path, extension: str) -> str:
@@ -93,11 +82,9 @@ def _last_name(db: Database, project: str) -> str:
 
 
 def suggest_name(db: Database, project: Path, target: str, extension: str, like: str = "") -> str:
-    """The name saved last in the project, or `like`, with the next free number in the folder `target`.
-
-    "" if nothing was saved yet or no file can have such a name.
-    """
-    last = _with_extension(like, extension) if like else _last_name(db, project.name)
+    """The name saved last in the project, or `like`, with the next free number in the folder `target`, without
+    extension. "" if nothing was saved yet or no file can have such a name."""
+    last = f"{typed_stem(like, extension)}.{extension}" if like else _last_name(db, project.name)
     if not last:
         return ""
     target = target.strip().strip("/")
@@ -111,14 +98,15 @@ def suggest_name(db: Database, project: Path, target: str, extension: str, like:
                if not entry.is_dir(follow_symlinks=False)]
 
     def numbered(name: str) -> str:
-        taken = [number for other, number in present if other.casefold() == name.casefold()]
-        return f"{name}_v{max(taken, default=0) + 1}.{extension}"
+        taken = [number for other, number in present if name_key(other) == name_key(name)]
+        return f"{name}_v{max(taken, default=0) + 1}"
 
+    limit = rename_limit(f"x.{extension}")
     name, _ = _name_and_number(last)
     suggestion = numbered(name)
-    if len(suggestion) > MAX_NAME_LENGTH:  # shortened once for all numbers up to 999
-        suggestion = numbered(name[:MAX_NAME_LENGTH - len(f"_v999.{extension}")].rstrip())
-    return suggestion if len(suggestion) <= MAX_NAME_LENGTH else ""
+    if len(suggestion) > limit:  # shortened once for all numbers up to 999
+        suggestion = numbered(name[:limit - len("_v999")].rstrip())
+    return suggestion if len(suggestion) <= limit else ""
 
 
 @dataclass(frozen=True)
@@ -126,15 +114,14 @@ class SaveForm:
     """What the fields for saving show before anything is typed."""
 
     target: str
-    filename: str
-    folders: list[str]
+    filename: str  # without extension
     extension: str  # of the inbox file: png, mp4, mov
+    max_length: int  # of the file name without extension
 
 
 def save_form(settings: Settings, db: Database, project: Path, extension: str = "png") -> SaveForm:
     target = keep_folder(settings, db, project, extension)
-    return SaveForm(target, suggest_name(db, project, target, extension),
-                    save_folders(settings, project, folder_order(db, settings).key), extension)
+    return SaveForm(target, suggest_name(db, project, target, extension), extension, rename_limit(f"x.{extension}"))
 
 
 def count_inbox(db: Database, project: str) -> int:
@@ -173,18 +160,6 @@ def file_extension(path: str) -> str:
     return PurePosixPath(path).suffix.lstrip(".").lower()
 
 
-def _with_extension(filename: str, extension: str) -> str:
-    filename = filename.strip()
-    return filename if filename.lower().endswith(f".{extension}") else f"{filename}.{extension}"
-
-
-def _checked_filename(filename: str, extension: str) -> str:
-    try:
-        return validate_name(_with_extension(filename, extension))
-    except InvalidName as exc:
-        raise ValueError(f"invalid file name: {exc}") from exc
-
-
 def _description(meta: Path) -> dict[str, Any] | None:
     """Content of a meta file, empty if there is none. None if it is not a JSON object: it then stays as it is."""
     if not meta.is_file():
@@ -197,30 +172,36 @@ def _description(meta: Path) -> dict[str, Any] | None:
 
 
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
-    """Move the inbox file to target_rel/filename; meta file and role follow. Never overwrites.
+    """Move the inbox file to target_rel/filename (see typed_stem); meta file and role follow. Never overwrites.
 
-    On any failure every step done so far is undone before the error goes on.
+    UserError names what is wrong with name or folder, FileGone discards a result without its file. On any other
+    failure every step done so far is undone before the error goes on.
     """
     result, project = _inbox_result(settings, db, result_id)
-    filename = _checked_filename(filename, file_extension(result["inbox_path"]))
+    source = project / result["inbox_path"]
+    if not source.is_file():
+        update_result(db, result_id, status="discarded", inbox_path=None)
+        raise FileGone(f"{result['inbox_path']} is gone")
+    extension = file_extension(result["inbox_path"])
+    filename = check_file_name(f"{typed_stem(filename, extension)}.{extension}")
     target_rel = target_rel.strip()
+    bad_folder = UserError(f"invalid target folder: {target_rel}", "folders.error.invalid_name")
     if Path(target_rel).is_absolute() or "\\" in target_rel:
-        raise ValueError(f"invalid target folder: {target_rel}")
+        raise bad_folder
     target_rel = target_rel.strip("/")
     if is_inbox(settings, target_rel):  # neither the Inbox page nor the gallery would show the image
-        raise ValueError(f"invalid target folder: {target_rel}")
+        raise UserError("the target folder is the Inbox", "inbox.error.folder")
     try:
         target_rel = existing_spelling(project, target_rel)  # the paths of roles and results tell case apart
         create_subfolder(project, target_rel)
         folder = resolve_inside(project, target_rel)  # also catches symlinks leading out
     except (InvalidName, NotFound) as exc:
-        raise ValueError(f"invalid target folder: {target_rel}") from exc
-    if any(entry.name.casefold() == filename.casefold() for entry in folder.iterdir()):
+        raise bad_folder from exc
+    if any(name_key(entry.name) == name_key(filename) for entry in folder.iterdir()):
         raise FileExistsError(f"{target_rel}/{filename} exists")
     dest = folder / filename
     with open(dest, "xb"):
         pass  # reserved: fails if someone took the name since the check
-    source = project / result["inbox_path"]
     move_to_reserved(source, dest)
     undo: list[Callable[[], object]] = [lambda: put_back(dest, source)]
     try:

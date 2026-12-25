@@ -11,7 +11,7 @@ from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
 from .folders import FolderOrder
-from .gallery import (SORTS, SUBFOLDER_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, search_key,
+from .gallery import (SORTS, TREE_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, search_key,
                       sorted_images)
 from .projects import RESERVED_PREFIXES, NotFound, is_hidden_file, project_dir, resolve_inside
 
@@ -45,7 +45,7 @@ class ImageDetails:
 
 
 def _scan(settings: Settings, project: Path, top: str, clips: bool = False) -> list[LibraryImage]:
-    """Images (with `clips` also video files) below a top folder, subfolders down to SUBFOLDER_DEPTH, newest first."""
+    """Images (with `clips` also video files) in a top folder and below it down to TREE_DEPTH, newest first."""
     found: list[LibraryImage] = []
     in_inbox = is_inbox(settings, top)
 
@@ -56,11 +56,11 @@ def _scan(settings: Settings, project: Path, top: str, clips: bool = False) -> l
             return
         found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime, in_inbox)
                      for entry in view.images if clips or is_image_name(entry.name))
-        if depth < SUBFOLDER_DEPTH:
+        if depth < TREE_DEPTH:
             for sub in view.subfolders:
                 collect(f"{view.rel}/{sub}", depth + 1)
 
-    collect(top, 0)
+    collect(top, 1)
     return sorted(found, key=lambda image: image.mtime, reverse=True)
 
 

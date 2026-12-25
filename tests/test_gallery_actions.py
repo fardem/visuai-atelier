@@ -82,7 +82,7 @@ def test_create_existing_folder_is_409_with_message_in_german(web):
 def test_create_folder_with_invalid_name_is_400(web):
     response = web.client.post("/projects/Film/gallery/folder", data={"path": "", "folder_name": "_hidden"})
     assert response.status_code == 400
-    assert "This folder path is not allowed." in response.text
+    assert "This folder name is not allowed: at most 64 characters" in response.text
     assert not (web.project / "_hidden").exists()
 
 
@@ -413,7 +413,7 @@ def test_rename_conflict_is_409(web):
 def test_rename_invalid_name_is_400_and_missing_file_is_404(web):
     image(web.project / "Images" / "a.png")
     response = rename(web, "a.png", "CON")
-    assert response.status_code == 400 and "This file name is not allowed." in response.text
+    assert response.status_code == 400 and "This file name is not allowed: no" in response.text
     assert rename(web, "gone.png", "x").status_code == 404
     assert rename(web, "../a.png", "x").status_code == 404
     assert rename(web, "a.png", "x", path="Inbox").status_code == 403

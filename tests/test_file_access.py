@@ -98,6 +98,16 @@ def test_the_gallery_lists_each_folder_once(web, access):
     assert access("/projects/Film/gallery")["scandir"] <= 1 + folders + 1
 
 
+def test_the_inbox_lists_each_folder_once(web, access):
+    add_result(web.app.state.db, web.project)
+    add_result(web.app.state.db, web.project, 2)
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE results SET inbox_path = 'Inbox/x.mp4' WHERE id = 'r2'")
+    before = access("/projects/Film/inbox")["scandir"]
+    (web.project / "Shots" / "S01" / "T03" / "x").mkdir(parents=True)
+    assert access("/projects/Film/inbox")["scandir"] == before + 4
+
+
 def test_details_ask_only_for_the_description_of_the_image(web, access):
     for number in range(IMAGES):
         (web.project / "_meta" / f"other{number}.json").write_text("{}")

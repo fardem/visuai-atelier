@@ -339,12 +339,12 @@ def test_clips_are_saved_to_shots(web):
     result = run(web)["results"][0]
     web.app.state.db.set_setting("ui.last_name.Film", "S01_v4.png")
     page = web.client.get("/projects/Film/inbox").text
-    assert 'name="target" value="Shots"' in page and 'value="S01_v1.mp4"' in page and "480p · 3 s" in page
-    assert 'data-extension="mp4"' in page and 'placeholder="name_v1.mp4"' in page
+    assert 'name="target" value="Shots"' in page and 'value="S01_v1"' in page and "480p · 3 s" in page
+    assert 'data-extension="mp4"' in page and 'placeholder="name_v1"' in page
     saved = web.client.post(f"/results/{result['id']}/save", data={"target": "Shots", "filename": "S01_v1.png"},
                             follow_redirects=False)
     assert saved.status_code == 303
-    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.png.mp4"
+    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.mp4"
 
 
 def test_discarded_clip_can_be_restored(web):
