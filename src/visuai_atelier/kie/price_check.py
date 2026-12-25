@@ -48,8 +48,6 @@ VIDEO_ROWS = {
     "pixverse-v7": "pixverse-v7, * to Video, {}",
     "happywan/video": "HappyWan, video generation, {}",
     "happywan/video-prime": "HappyWan Prime, video generation, {} output video",
-    "bytedance/seedance-2-5": "bytedance/seedance-2-5, {} no video",
-    "bytedance/seedance-2-6": "bytedance/seedance-2-6, {} no video",
     "muse/video-2-0": "Muse Video 2.0, video generation, {}",
     "vidu-q4": "Vidu Q4, *-to-video, {}",
     "grok-imagine-video-1-5-preview": "grok-imagine-video-1-5-preview, {}",

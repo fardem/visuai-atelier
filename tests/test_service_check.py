@@ -275,7 +275,7 @@ def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
-    assert "only 0 of 99 known prices" in view["error"] and not view["unread"]
+    assert "only 0 of 92 known prices" in view["error"] and not view["unread"]
 
 
 # ---- When it runs ----

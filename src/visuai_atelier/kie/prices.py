@@ -61,8 +61,6 @@ VIDEO_SECONDS: dict[str, tuple[str, dict[str, float]]] = {
     "pixverse-v7": ("quality", {"480p": 7.2, "720p": 14.2, "1080p": 28.4, "2k": 53.4}),
     "happywan/video": ("resolution", {"480P": 10.0, "720P": 20.0, "1080P": 40.0}),
     "happywan/video-prime": ("resolution", {"480P": 13.6, "720P": 28.0, "1080P": 56.0, "4K": 102.0}),
-    "bytedance/seedance-2-5": ("resolution", {"480p": 28.0, "720p": 63.0, "1080p": 158.0, "4k": 251.0}),
-    "bytedance/seedance-2-6": ("resolution", {"720p": 66.5, "1080p": 167.5, "4k": 267.0}),
     "muse/video-2-0": ("resolution", {"720p": 6.0}),
     "vidu-q4": ("resolution", {"540p": 7.2, "720p": 15.2, "1080p": 19.2, "2k": 30.4, "4k": 62.4}),
     "grok-imagine-video-1-5-preview": ("resolution", {"480p": 2.4, "720p": 4.5, "1080p": 8.0}),

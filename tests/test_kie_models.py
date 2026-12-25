@@ -27,6 +27,10 @@ def test_models_missing_on_kie():
                                                                             "flux-3-image", "muse-image-2"]
 
 
+def test_seedance_is_not_at_kie():
+    assert services_with("seedance-2.6", "") == services_with("seedance-2.5", "") == ["reapi", "beatapi"]
+
+
 def test_every_model_belongs_to_a_group():
     keys = {key for key, _, _ in GROUPS}
     models = [*CATALOG, *(model for provider in VIDEO_PROVIDERS for model in provider.models)]
