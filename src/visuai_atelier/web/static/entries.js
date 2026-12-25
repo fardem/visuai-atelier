@@ -168,7 +168,12 @@
     if (key === "inputs") {
       return texts.inputs[value]; // a model with one kind of input has no chip for it
     }
-    return chip(key) ? chip(key).querySelector(".chip-value").textContent.trim() : value;
+    if (chip(key)) {
+      return chip(key).querySelector(".chip-value").textContent.trim();
+    }
+    // a model that no active service offers has no chip for the service
+    var field = document.querySelector('#model-row input[type="hidden"][name="' + key + '"][data-label]');
+    return field ? field.getAttribute("data-label") : value;
   }
 
   function nameOf(key, preset) {

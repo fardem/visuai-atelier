@@ -75,8 +75,6 @@
   "generate.model": "Modell",
   "generate.channel": "Kanal",
   "generate.service": "Dienst",
-  "generate.service_off": "kein Schlüssel oder aus",
-  "generate.service_hint": "Vorausgewählt nach den Einstellungen. Eine Änderung hier gilt für diese Modellgruppe, bis die Seite neu geladen wird. Danach gilt der feste Dienst des Presets, sonst der aus den Einstellungen.",
   "generate.service_missing": "{model} gibt es nur bei {services}. Dort ist kein Schlüssel eingetragen oder der Dienst ist abgeschaltet.",
   "generate.model_gone": "{service} bietet {model} nicht mehr an. Der Auftrag wird wahrscheinlich fehlschlagen.",
   "generate.model_refused": "{service} hat den letzten Auftrag mit {model} abgelehnt: Das Modell gibt es dort nicht mehr. Einen anderen Dienst oder ein anderes Modell wählen.",

@@ -75,8 +75,6 @@
   "generate.model": "Model",
   "generate.channel": "Channel",
   "generate.service": "Service",
-  "generate.service_off": "no key or off",
-  "generate.service_hint": "Preselected by the settings. A change here applies to this model group until the page is reloaded; then the service fixed by the preset applies, or the one from the settings.",
   "generate.service_missing": "{model} is offered by {services} only. No key is entered there, or the service is switched off.",
   "generate.model_gone": "{service} no longer offers {model}. The job will probably fail.",
   "generate.model_refused": "{service} refused the last job with {model}: the model is no longer available there. Choose another service or model.",

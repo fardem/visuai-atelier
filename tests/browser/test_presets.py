@@ -483,6 +483,34 @@ def pick_service(page: Page, name: str) -> None:
     page.keyboard.press("Escape")
 
 
+def test_a_preset_can_name_a_service_that_is_off(page, studio):
+    set_active(studio.app.state.db, "kie", False)
+    preset = add_preset(page, "Look", values=GPT)
+    open_page(page)
+    offered = page.locator('#service-panel input[name="service"]')
+    assert offered.evaluate_all("all => all.map(one => one.value)") == ["reapi"]
+    apply(page, "Look")
+    dialog = edit(page, "Look")
+    dialog.locator("label", has_text="kie.ai").click()
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    assert stored(page, preset, "image")["service"] == "kie"
+
+
+def test_a_model_without_a_service_is_left_with_the_names_of_both(page, studio):
+    set_active(studio.app.state.db, "reapi", False)
+    add_preset(page, "Look", values=GPT)
+    open_page(page)
+    page.locator('[data-chip="model"] > .chip-button').click()
+    with page.expect_response(re.compile("/model-fields")):
+        page.locator("#model-panel label", has_text="Black Forest Labs").click()
+    expect(page.locator("#model-row .job-note")).to_contain_text("FLUX 3.1 Image is offered by reAPI only.")
+    expect(page.locator('[data-chip="service"]')).to_have_count(0)
+    page.keyboard.press("Escape")
+    apply(page, "Look")
+    expect(toast(page, "Service: reAPI → kie.ai.")).to_be_visible()
+
+
 # The chip and the tag change before the rows from the server are there.
 OFFICIAL_AGAIN = """() => { const fields = atelierCard.fields();
   return fields.channel === "official" && fields.thinking_level === "minimal"; }"""

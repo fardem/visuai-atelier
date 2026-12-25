@@ -75,8 +75,6 @@
   "generate.model": "Model",
   "generate.channel": "Kanal",
   "generate.service": "Servis",
-  "generate.service_off": "anahtar yok veya kapalı",
-  "generate.service_hint": "Ayarlara göre önceden seçilir. Buradaki değişiklik, sayfa yeniden yüklenene kadar bu model grubu için geçerlidir. Sonrasında ön ayarın sabit servisi, yoksa ayarlardaki servis geçerlidir.",
   "generate.service_missing": "{model} yalnızca {services} üzerinde var. Orada anahtar girilmemiş veya servis kapalı.",
   "generate.model_gone": "{service} artık {model} sunmuyor. İş büyük olasılıkla başarısız olur.",
   "generate.model_refused": "{service}, {model} ile gönderilen son işi reddetti: Model orada artık yok. Başka bir servis veya model seçin.",
