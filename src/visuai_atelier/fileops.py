@@ -40,23 +40,36 @@ def free_name(folder: Path, stem: str, extension: str) -> Path:
     return folder / candidate
 
 
+def _is_there(path: Path) -> bool:
+    """Whether the file exists. Opening asks the share; stat may answer from its cache."""
+    try:
+        with open(path, "rb"):
+            return True
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
+
+
 def move_to_reserved(source: Path, target: Path) -> None:
     """Move source onto the empty file that reserves target's name; the empty file goes if the move fails.
 
-    A share can report an error for a rename it did. A target with content is therefore never removed.
+    A share can report an error for a rename it did. The target is therefore removed only if it is empty and source is
+    still there or, by the error, was gone before.
     """
     try:
         source.replace(target)
-    except OSError:
+    except OSError as error:
         try:
-            with open(target, "rb") as file:  # stat may answer from the cache of the share, reading does not
+            with open(target, "rb") as file:
                 filled = bool(file.read(1))
-            if not filled:
+            moved = not _is_there(source) and (filled or not isinstance(error, FileNotFoundError))
+            if not moved and not filled:
                 target.unlink()
         except OSError:
             logger.exception("could not check or remove %s", target)
-            filled = False
-        if not filled or source.exists():
+            moved = False
+        if not moved:
             raise
 
 
@@ -305,7 +318,11 @@ def _rename_case_safe(source: Path, target: Path) -> None:
     FileExistsError, with source back in place, if target is another file.
     """
     step = source.with_name(f".rename-{uuid.uuid4().hex}")
-    source.replace(step)
+    try:
+        source.replace(step)
+    except OSError:
+        if not _is_there(step):  # else the share did it all the same
+            raise
     try:
         with open(target, "xb"):
             pass  # source sits at step, so only another file fails here

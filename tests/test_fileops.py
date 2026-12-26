@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1272,3 +1273,71 @@ def test_a_refused_move_removes_the_reserved_file(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         move_to_reserved(source, target)
     assert source.read_bytes() == b"mine" and not target.exists()
+
+
+# --- a share that reports an error for a rename it did, with empty files ------------------------
+
+
+def empty_names(project):
+    """Every file of the project, all empty, without the marks of the app."""
+    return sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if path.is_file())
+
+
+@pytest.mark.parametrize("change, left", [
+    ("move", ["Extras/Old/marker.txt"]), ("delete", [f"_trash/{NOW.date()}/Extras/marker.txt"]),
+    ("rename", ["Extras/done.txt"]), ("case", ["Extras/Marker.txt"])])
+def test_an_empty_file_survives_an_error_for_a_rename_the_share_did(settings, db, project, monkeypatch, change, left):
+    storage(db, Extras=["other"])
+    (project / "Extras" / "Old").mkdir(parents=True)
+    put(project / "Extras" / "marker.txt", b"")
+    real, calls = Path.replace, []
+
+    def late(self, target):
+        moved = real(self, target)
+        calls.append(target)
+        if len(calls) <= 2:
+            raise OSError(5, "Input/output error")
+        return moved
+
+    monkeypatch.setattr(Path, "replace", late)
+    if change == "move":
+        assert move_images(settings, db, "Film", "Extras", ["marker.txt"], "Film", "Extras/Old").moved == ["marker.txt"]
+    elif change == "delete":
+        assert delete_images(settings, db, "Film", "Extras", ["marker.txt"], NOW).deleted == ["marker.txt"]
+    else:
+        new = "done" if change == "rename" else "Marker"
+        assert rename_image(settings, db, "Film", "Extras", "marker.txt", new) == f"{new}.txt"
+    assert empty_names(project) == left
+
+
+def test_an_empty_file_that_was_gone_before_leaves_no_reserved_file(tmp_path):
+    target = tmp_path / "b.txt"
+    target.touch()
+    with pytest.raises(FileNotFoundError):
+        move_to_reserved(tmp_path / "a.txt", target)
+    assert listing(tmp_path) == []
+
+
+def test_a_refused_move_of_an_empty_file_removes_the_reserved_file(tmp_path, monkeypatch):
+    source, target = put(tmp_path / "a.txt", b""), put(tmp_path / "b.txt", b"")
+    refuse_replace(monkeypatch, "a.txt")
+    with pytest.raises(PermissionError):
+        move_to_reserved(source, target)
+    assert listing(tmp_path) == ["a.txt"]
+
+
+def test_nothing_is_removed_while_the_share_does_not_answer(tmp_path, monkeypatch):
+    source, target = put(tmp_path / "a.txt", b""), put(tmp_path / "b.txt", b"")
+
+    def late(path, to):
+        os.replace(path, to)
+        monkeypatch.setattr("builtins.open", unanswered)
+        raise OSError(5, "Input/output error")
+
+    def unanswered(path, *args, **kwargs):
+        raise OSError(112, "Host is down")
+
+    monkeypatch.setattr(Path, "replace", late)
+    with pytest.raises(OSError, match="Input/output error"):
+        move_to_reserved(source, target)
+    assert listing(tmp_path) == ["b.txt"]
