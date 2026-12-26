@@ -150,15 +150,11 @@ class BeatClient:
 def _task_state(data: dict[str, Any]) -> TaskState:
     credits = (data.get("usage") or {}).get("credits_settled")
     credits = float(credits) if isinstance(credits, int | float) else None
-    request_id = data.get("request_id")
     if data.get("status") == "succeeded":
         media = (data.get("output") or {}).get("media") or []
         urls = [item["url"] for item in media if isinstance(item, dict) and isinstance(item.get("url"), str)]
-        if urls:
-            return TaskState("completed", urls, credits)
-        return TaskState("failed", [], credits, ServiceError(200, message="BeatAPI reported success without a file",
-                                                             request_id=request_id))
+        return TaskState("completed", urls, credits)
     if data.get("status") == "failed":
         return TaskState("failed", [], credits, ServiceError(
-            200, data.get("error_code"), data.get("error_message") or "task failed", request_id))
+            200, data.get("error_code"), data.get("error_message") or "", data.get("request_id")))
     return TaskState("processing")

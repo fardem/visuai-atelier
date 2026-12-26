@@ -94,14 +94,6 @@ class FormAlreadySent(ValueError):
     """The client token belongs to a job with other values (e.g. a form restored by the back button)."""
 
 
-class _Refused(Exception):
-    """The service refused reading a task (401/403): polling on would only repeat it."""
-
-    def __init__(self, error: ServiceError) -> None:
-        super().__init__(str(error))
-        self.error = error
-
-
 class _Stopped(Exception):
     """The app is shutting down; the job stays as it is and is resumed at the next start."""
 
@@ -279,7 +271,7 @@ class JobService:
             job = self.get_job(job_id)
             payloads = self._prepare(job)
             if payloads is not None and self._submit(job, payloads):
-                self._continue(job_id)
+                self._fetch(job_id)
 
     @contextmanager
     def _ending(self, job_id: str) -> Iterator[None]:
@@ -351,7 +343,7 @@ class JobService:
                     if status == "submitting":
                         self._store_unsent(job_id)
                     self._update(job_id, status="processing")
-                    self._continue(job_id)
+                    self._fetch(job_id)
 
     def _store_unsent(self, job_id: str) -> None:
         """Images that the restart left without a task end as failed; the first of them may have been sent."""
@@ -475,69 +467,62 @@ class JobService:
 
     def continue_job(self, job_id: str) -> None:
         with self._ending(job_id):
-            self._continue(job_id)
+            self._fetch(job_id)
 
-    def _continue(self, job_id: str) -> None:
-        """Poll the job's tasks to the end, then store the results."""
+    def _fetch(self, job_id: str) -> None:
+        """Poll the job's tasks to the end, then store the results; the finished ones also when a task stays open."""
         job = self.get_job(job_id)
-        label = service_label(job["service"])
-        task_ids = [task["task_id"] for task in job["tasks"] if task["task_id"]]
-        refused_tasks = [task for task in job["tasks"] if not task["task_id"]]
-        try:
-            states = self._poll(job_id, job["service"], task_ids, job["kind"])
-        except _Refused as refused:
-            error = refused.error
-            self._finish(job_id, "unknown", message=own_message("job.error.status_refused", service=label),
-                         error=ServiceError(error.http_status, error.code or error.http_status, error.message,
-                                            error.request_id))
-            return
-        if states is None:
-            minutes = round(self._max_poll_seconds(job["kind"]) / 60)
-            self._finish(job_id, "unknown", message=own_message("job.error.timeout", service=label, minutes=minutes))
-            return
-        charged = [SERVICES[job["service"]].micros(state.credits) for state in states.values()]
-        known = [amount for amount in charged if amount is not None]
-        cost = sum(known) if known else None
-        completed = [(task_id, states[task_id]) for task_id in task_ids if states[task_id].status == "completed"]
-        if not completed:
-            error = next((state.error for state in states.values() if state.error), None)
-            self._finish(job_id, "failed", cost=cost, error=error, message=self._message_of(label, error))
-            self._release(job_id)
-            return
-        self._update(job_id, status="downloading")
-        try:
-            self._store_results(job, completed)
-        except Exception as exc:
-            if self._stopping.is_set():
-                raise
-            logger.exception("job %s: storing results failed", job_id)
-            total = sum(len(state.result_urls) for _, state in completed)
-            missing = total - len(self.get_job(job_id)["results"])
-            self._finish(job_id, "failed", cost=cost, detail=str(exc),
-                         message=own_message("job.error.download", failed=missing, total=total))
-            self._release(job_id)
-            return
-        failed = [states[task_id] for task_id in task_ids if states[task_id].status != "completed"]
-        if failed or refused_tasks:
+        states: dict[str, TaskState] = {}
+        still_open = self._poll(job, states)
+        finished = [(number, task["task_id"], states[task["task_id"]]) for number, task in enumerate(job["tasks"], 1)
+                    if task["task_id"] in states and states[task["task_id"]].status == "completed"]
+        delivered = sum(len(state.result_urls) for _, _, state in finished)
+        lost: list[Exception] = []
+        if delivered:
+            self._update(job_id, status="downloading")
+            lost = self._store_results(job, finished)
+        if still_open:
+            message, error = still_open
+            self._finish(job_id, "unknown", message=message, error=error)
+            return  # the open task may still read the references
+        if lost:
+            self._finish(job_id, "failed", detail=str(lost[0]),
+                         message=own_message("job.error.download", failed=len(lost), total=delivered))
+        elif not delivered:
+            message, error = self._reason(job, states)
+            self._finish(job_id, "failed", message=message, error=error)
+        elif delivered < job["count"]:
             # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
-            error = next((state.error for state in failed if state.error), None)
-            reason = self._message_of(label, error)
-            if not failed:
-                first = refused_tasks[0]
-                error = ServiceError(200, first["error_code"], first["error_message"] or "", first["request_id"])
-                reason = first["message_json"]
-            missing = len(failed) + len(refused_tasks)
-            self._finish(job_id, "completed", cost=cost, error=error, message=own_message(
-                "job.partly_failed", reason, failed=missing, total=len(job["tasks"])))
+            message, error = self._reason(job, states)
+            self._finish(job_id, "completed", error=error, message=own_message(
+                "job.partly_failed", message, failed=job["count"] - delivered, total=job["count"]))
         else:
-            self._finish(job_id, "completed", cost=cost)
+            self._finish(job_id, "completed")
         self._release(job_id)
 
-    def _poll(self, job_id: str, service: str, task_ids: list[str], kind: str = "image") -> dict[str, TaskState] | None:
-        states: dict[str, TaskState] = {}
-        deadline = self.clock() + timedelta(seconds=self._max_poll_seconds(kind))
-        interval = MIN_VIDEO_POLL_INTERVAL if kind == "video" else 0.0
+    def _reason(self, job: dict[str, Any], states: Mapping[str, TaskState]) -> tuple[str | None, ServiceError | None]:
+        """Message and error of the first task without a file; every task has ended."""
+        label = service_label(job["service"])
+        for task in job["tasks"]:
+            state = states.get(task["task_id"])
+            if state is None:  # never sent, or sent without an answer
+                return task["message_json"], ServiceError(200, task["error_code"], task["error_message"] or "",
+                                                          task["request_id"])
+            if state.status == "failed":
+                return self._message_of(label, state.error), state.error
+            if not state.result_urls:
+                return own_message("job.error.no_file", service=label), None
+        return own_message("job.error.fewer", service=label), None
+
+    def _poll(self, job: dict[str, Any], states: dict[str, TaskState]) -> tuple[str, ServiceError | None] | None:
+        """Fill `states` with the tasks that ended; message and error if one stays open, else None."""
+        job_id, service, label = job["id"], job["service"], service_label(job["service"])
+        task_ids = [task["task_id"] for task in job["tasks"] if task["task_id"]]
+        seconds = self._max_poll_seconds(job["kind"])
+        deadline = self.clock() + timedelta(seconds=seconds)
+        interval = MIN_VIDEO_POLL_INTERVAL if job["kind"] == "video" else 0.0
         while True:
+            refused: ServiceError | None = None
             for task_id in task_ids:
                 if task_id in states:
                     continue
@@ -548,8 +533,9 @@ class JobService:
                     state = client.get_task(task_id)
                 except ServiceError as exc:
                     if exc.http_status in (401, 403):
-                        raise _Refused(exc) from exc
-                    logger.warning("job %s: status of %s not available: %s", job_id, task_id, exc)
+                        refused = ServiceError(exc.http_status, exc.code or exc.http_status, exc.message, exc.request_id)
+                    else:
+                        logger.warning("job %s: status of %s not available: %s", job_id, task_id, exc)
                     continue
                 if state.status in ("completed", "failed"):
                     states[task_id] = state
@@ -562,9 +548,11 @@ class JobService:
                         note=f"job {job_id}",
                     )
             if len(states) == len(task_ids):
-                return states
-            if self.clock() >= deadline:
                 return None
+            if refused is not None:  # polling on would only repeat it
+                return own_message("job.error.status_refused", service=label), refused
+            if self.clock() >= deadline:
+                return own_message("job.error.timeout", service=label, minutes=round(seconds / 60)), None
             self.sleep(max(self._interval(service), interval))
             if self._stopping.is_set():
                 raise _Stopped
@@ -586,55 +574,67 @@ class JobService:
                 raise _Stopped
         return client
 
-    def _store_results(self, job: dict[str, Any], completed: list[tuple[str, TaskState]]) -> None:
-        project = ensure_structure(self.settings, job["project"])
+    def _store_results(self, job: dict[str, Any], finished: Sequence[tuple[int, str, TaskState]]) -> list[Exception]:
+        """Store the files of the tasks, each given with its place in the job; the errors of the files that are missing."""
         with self.db.connect() as conn:
-            done = {row["idx"] for row in conn.execute("SELECT idx FROM results WHERE job_id = ?", (job["id"],))}
-        index = 0
-        for task_id, state in completed:
-            for url in state.result_urls:
-                index += 1
-                if index in done:
-                    continue  # stored before a restart
-                base = f"{job['id'][:8]}_{index}"
-                store = self._store_clip if job["kind"] == "video" else self._store_image
-                original, inbox, size, facts = store(job, project, base, url)
-                meta = project / self.settings.folder_meta / f"{base}.json"
-                rel = {name: path.relative_to(project).as_posix() for name, path in
-                       (("original", original), ("inbox", inbox), ("meta", meta))}
-                write_meta(meta, {
-                    "job_id": job["id"],
-                    "result_index": index,
-                    "task_id": task_id,
-                    "service": job["service"],
-                    "model_id": job["model_id"],
-                    "family": job["family"],
-                    "variant": job["variant"],
-                    "channel": job["channel"],
-                    "prompt": job["prompt"],
-                    **_prompt_parts(job),
-                    "options": job["options"],
-                    "references": job["references"],
-                    "aspect": job["aspect"],
-                    "tier": job["tier"],
-                    **facts,
-                    "estimated_cost_usd": _usd(job["estimated_cost"]),
-                    "cost_usd": _usd(SERVICES[job["service"]].micros(state.credits)),
-                    "credits": state.credits,
-                    "task_image_count": len(state.result_urls),
-                    "original": rel["original"],
-                    "created_at": job["created_at"],
-                    "stored_at": self.clock().isoformat(),
-                })
-                self._save(
-                    """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path,
-                           width, height, status, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?)""",
-                    (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
-                     *size, self.clock().isoformat()),
-                    note=f"job {job['id']}",
-                )
-                self.on_result(job["project"])
+            stored = {row["idx"] for row in conn.execute("SELECT idx FROM results WHERE job_id = ?", (job["id"],))}
+        lost: list[Exception] = []
+        for number, task_id, state in finished:
+            for place, url in enumerate(state.result_urls):
+                # Depends on nothing but the place of the task: one that ends later must not shift the numbers.
+                index = number + place * len(job["tasks"])
+                if index in stored:
+                    continue
+                try:
+                    self._store_result(job, index, task_id, state, url)
+                except Exception as exc:
+                    if self._stopping.is_set():
+                        raise
+                    logger.exception("job %s: storing result %s failed", job["id"], index)
+                    lost.append(exc)
+        return lost
+
+    def _store_result(self, job: dict[str, Any], index: int, task_id: str, state: TaskState, url: str) -> None:
+        project = ensure_structure(self.settings, job["project"])
+        base = f"{job['id'][:8]}_{index}"
+        store = self._store_clip if job["kind"] == "video" else self._store_image
+        original, inbox, size, facts = store(job, project, base, url)
+        meta = project / self.settings.folder_meta / f"{base}.json"
+        rel = {name: path.relative_to(project).as_posix() for name, path in
+               (("original", original), ("inbox", inbox), ("meta", meta))}
+        write_meta(meta, {
+            "job_id": job["id"],
+            "result_index": index,
+            "task_id": task_id,
+            "service": job["service"],
+            "model_id": job["model_id"],
+            "family": job["family"],
+            "variant": job["variant"],
+            "channel": job["channel"],
+            "prompt": job["prompt"],
+            **_prompt_parts(job),
+            "options": job["options"],
+            "references": job["references"],
+            "aspect": job["aspect"],
+            "tier": job["tier"],
+            **facts,
+            "estimated_cost_usd": _usd(job["estimated_cost"]),
+            "cost_usd": _usd(SERVICES[job["service"]].micros(state.credits)),
+            "credits": state.credits,
+            "task_image_count": len(state.result_urls),
+            "original": rel["original"],
+            "created_at": job["created_at"],
+            "stored_at": self.clock().isoformat(),
+        })
+        self._save(
+            """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path,
+                   width, height, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?)""",
+            (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
+             *size, self.clock().isoformat()),
+            note=f"job {job['id']}",
+        )
+        self.on_result(job["project"])
 
     def _store_image(self, job: dict[str, Any], project: Path, base: str, url: str) -> Stored:
         """The original as downloaded, and a PNG in exactly the wanted size in the inbox."""
@@ -736,21 +736,18 @@ class JobService:
         self._save(f"UPDATE jobs SET {columns} WHERE id = ?", (*values.values(), job_id), note=f"job {job_id}")
 
     def _finish(self, job_id: str, status: str, *, message: str | None = None, error: ServiceError | None = None,
-                detail: str = "", cost: int | None = None) -> None:
+                detail: str = "") -> None:
         """End the job: `message` from own_message, `error` in the words of the service or `detail` of an exception."""
         error = error or ServiceError(0, message=detail)
         if message or error.message:
             logger.warning("job %s %s: %s %s (HTTP %s, code %s, request_id %s)", job_id, status, message or "",
                            error.message, error.http_status, error.code, error.request_id)
-        self._update(
-            job_id,
-            status=status,
-            cost=cost,
-            message_json=message,
-            error_code=error.code,
-            error_message=error.message or None,
-            request_id=error.request_id,
-            finished_at=self.clock().isoformat(),
+        self._save(
+            """UPDATE jobs SET status = ?, message_json = ?, error_code = ?, error_message = ?, request_id = ?,
+                   finished_at = ?, cost = (SELECT SUM(cost) FROM job_tasks WHERE job_id = jobs.id)
+               WHERE id = ?""",
+            (status, message, error.code, error.message or None, error.request_id, self.clock().isoformat(), job_id),
+            note=f"job {job_id}",
         )
 
     def _release(self, job_id: str) -> None:

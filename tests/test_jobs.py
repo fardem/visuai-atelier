@@ -853,6 +853,131 @@ def test_partly_failed_tasks_keep_delivered_images(settings, db, project, handov
     assert job["cost"] == 20_000
 
 
+class ByTask(FakeClient):
+    """Answers per task; `gone` names files that the service no longer has."""
+
+    def __init__(self, **states):
+        super().__init__()
+        self.by_task, self.gone = states, set()
+
+    def get_task(self, task_id):
+        self.polls.append(task_id)
+        state = self.by_task[task_id]
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    def download(self, url, dest: Path):
+        if url in self.gone:
+            raise ServiceError(404, message=f"download failed: {url}")
+        return super().download(url, dest)
+
+
+def done(number: int, *more: str) -> TaskState:
+    return TaskState("completed", [f"{CDN}/{number}.png", *more], 10)
+
+
+FOUR = {"family": "gpt-image-2", "variant": "", "count": 4}  # one task per image
+
+
+def numbers(job: dict) -> list[int]:
+    return [result["idx"] for result in job["results"]]
+
+
+def test_finished_images_come_although_one_task_hangs(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1), task_2=TaskState("processing"), task_3=done(3), task_4=done(4))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR, references=["References/jacket.png"]))
+    assert (job["status"], numbers(job), job["cost"]) == ("unknown", [1, 3, 4], 30_000)
+    assert said(job) == {"key": "job.error.timeout", "service": "reAPI", "minutes": 30}
+    assert handover.released == []  # the open task may still read them
+    client.by_task["task_2"] = done(2)
+    client.downloads.clear()
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), job["cost"]) == ("completed", [1, 2, 3, 4], 40_000)
+    assert client.downloads == [f"{CDN}/2.png"] and len(client.submits) == 4
+    assert [Path(result["inbox_path"]).name for result in job["results"]] == [f"{job['id'][:8]}_{n}.png" for n in range(1, 5)]
+
+
+def test_one_missing_file_does_not_hold_up_the_others(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1), task_2=done(2), task_3=done(3), task_4=done(4))
+    client.gone = {f"{CDN}/2.png"}
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR))
+    assert (job["status"], numbers(job), job["cost"]) == ("failed", [1, 3, 4], 40_000)
+    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 4} and "2.png" in job["error_message"]
+    client.gone.clear()
+    client.downloads.clear()
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), said(job)) == ("completed", [1, 2, 3, 4], None)
+    assert client.downloads == [f"{CDN}/2.png"]
+
+
+@pytest.mark.parametrize("refused,finished", [(2, 1), (1, 2)])
+def test_a_rejected_key_keeps_what_was_finished(settings, db, project, handover, clock, refused, finished):
+    client = ByTask(**{f"task_{refused}": ServiceError(401, None, "invalid api key"), f"task_{finished}": done(finished)})
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    assert (job["status"], numbers(job), job["cost"]) == ("unknown", [finished], 10_000)
+    assert said(job)["key"] == "job.error.status_refused" and job["error_code"] == 401
+    assert (project / job["results"][0]["inbox_path"]).is_file() and len(client.polls) == 2
+
+
+def test_fewer_images_than_ordered_are_named(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    job = run(make_service(settings, db, handover, client, clock), request(count=4))
+    assert client.submits[0]["n"] == 4 and (job["status"], numbers(job)) == ("completed", [1])
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4,
+                         "cause": {"key": "job.error.fewer", "service": "reAPI"}}
+
+
+def test_success_without_a_file_is_a_failure(settings, db, project, handover, clock):
+    client = FakeClient(states=[TaskState("completed", [], 10)])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert (job["status"], job["cost"], job["results"]) == ("failed", 10_000, [])
+    assert said(job) == {"key": "job.error.no_file", "service": "reAPI"}
+    client.states = [done(1)]
+    assert service.recheck(job["id"]) and numbers(service.get_job(job["id"])) == [1]
+
+
+def test_a_task_without_a_file_among_others_is_named(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1), task_2=TaskState("completed", [], 10))
+    job = run(make_service(settings, db, handover, client, clock), request(**FOUR | {"count": 2}))
+    assert (job["status"], numbers(job), job["cost"]) == ("completed", [1], 20_000)
+    assert said(job)["cause"] == {"key": "job.error.no_file", "service": "reAPI"}
+
+
+def test_a_second_check_keeps_the_known_cost(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1), task_2=TaskState("processing"))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    client.by_task = dict.fromkeys(client.by_task, ServiceError(503, message="unavailable"))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], job["cost"], numbers(job)) == ("unknown", 10_000, [1])
+
+
+def test_the_files_of_several_tasks_never_share_a_number(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1, f"{CDN}/1b.png"), task_2=done(2, f"{CDN}/2b.png"))
+    job = run(make_service(settings, db, handover, client, clock), request(**FOUR | {"count": 2}))
+    assert (job["status"], numbers(job)) == ("completed", [1, 2, 3, 4])
+
+
+def test_a_project_that_is_gone_can_be_checked_again(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    submit = client.submit_image
+    away = settings.base_dir / "_away"
+    client.submit_image = lambda payload: (submit(payload), project.rename(away))[0]
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert (job["status"], said(job)["key"]) == ("failed", "job.error.download")
+    away.rename(project)
+    assert service.recheck(job["id"]) and numbers(service.get_job(job["id"])) == [1]
+
+
 def test_each_job_uses_the_client_of_its_service(settings, db, project, handover, clock):
     reapi = FakeClient()
     kie = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 4.5)])

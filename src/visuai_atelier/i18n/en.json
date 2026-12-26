@@ -122,6 +122,8 @@
   "job.error.status_refused": "{service} refused the status request. Check the key under “Settings”, then use “Check again”.",
   "job.error.timeout": "No final status from {service} after {minutes} minutes.",
   "job.error.no_reason": "{service} gives no reason.",
+  "job.error.no_file": "{service} reports “finished” but names no file.",
+  "job.error.fewer": "{service} delivered fewer images than ordered.",
   "job.error.download": "{failed} of {total} files not fetched. “Check again” tries once more.",
   "job.to_inbox": "Name and save in the inbox",
   "job.again": "New job",

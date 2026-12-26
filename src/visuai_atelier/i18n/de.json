@@ -122,6 +122,8 @@
   "job.error.status_refused": "{service} hat die Statusabfrage abgelehnt. Prüfe den Schlüssel in den „Einstellungen“, dann „Erneut prüfen“.",
   "job.error.timeout": "Kein Endstatus von {service} nach {minutes} Minuten.",
   "job.error.no_reason": "{service} nennt keinen Grund.",
+  "job.error.no_file": "{service} meldet „fertig“, nennt aber keine Datei.",
+  "job.error.fewer": "{service} hat weniger Bilder geliefert als bestellt.",
   "job.error.download": "{failed} von {total} Dateien nicht geladen. „Erneut prüfen“ versucht es noch einmal.",
   "job.to_inbox": "Im Eingang benennen und speichern",
   "job.again": "Neuer Auftrag",

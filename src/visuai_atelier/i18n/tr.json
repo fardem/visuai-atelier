@@ -122,6 +122,8 @@
   "job.error.status_refused": "{service} durum sorgusunu reddetti. “Ayarlar” içindeki anahtarı kontrol edin, sonra “Tekrar kontrol et” seçin.",
   "job.error.timeout": "{service} {minutes} dakika sonra hâlâ son durum bildirmedi.",
   "job.error.no_reason": "{service} neden belirtmedi.",
+  "job.error.no_file": "{service} “tamamlandı” bildiriyor ama dosya belirtmiyor.",
+  "job.error.fewer": "{service} sipariş edilenden daha az görsel teslim etti.",
   "job.error.download": "{total} dosyadan {failed} tanesi indirilemedi. “Tekrar kontrol et” yeniden dener.",
   "job.to_inbox": "Gelen kutusunda adlandır ve kaydet",
   "job.again": "Yeni iş",
