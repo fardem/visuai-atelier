@@ -59,18 +59,23 @@ class KieClient:
         api_key: SecretStr,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 60.0,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], object] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._api = open_http(base_url, api_key, transport, timeout)
-        self._downloader = FileDownloader(transport, timeout, sleep)
-        self._sleep = sleep
+        self._stopping = threading.Event()
+        self._sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self._monotonic = monotonic
+        self._api = open_http(base_url, api_key, transport, timeout)
+        self._downloader = FileDownloader(transport, timeout, self._sleep)
         self._submit_lock = threading.Lock()
         self._submitted: deque[float] = deque(maxlen=SUBMIT_LIMIT)
 
     def __repr__(self) -> str:
         return f"KieClient({self._api.base_url})"
+
+    def stop(self) -> None:
+        """End the waits; a task that waits for its slot is not sent."""
+        self._stopping.set()
 
     def close(self) -> None:
         self._api.close()
@@ -82,6 +87,8 @@ class KieClient:
                 wait = self._submitted[0] + SUBMIT_WINDOW_SECONDS - self._monotonic()
                 if wait > 0:
                     self._sleep(wait)
+            if self._stopping.is_set():
+                raise ServiceError(http_status=0, message="the app stopped before sending")
             self._submitted.append(self._monotonic())
 
     def submit_image(self, payload: dict[str, Any]) -> str:

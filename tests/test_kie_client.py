@@ -1,6 +1,8 @@
 """kie.ai client and account: envelope errors, lost answers, task states, submit limit, key handling."""
 
 import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -94,6 +96,30 @@ def test_twenty_tasks_in_ten_seconds():
     assert waits == [pytest.approx(8.0)]
     client.submit_image(PAYLOAD)
     assert waits[1] == pytest.approx(0.1)
+
+
+def test_stop_ends_the_wait_for_a_slot_without_sending():
+    requests, caught = [], []
+    client = KieClient(BASE, KEY, transport=httpx.MockTransport(
+        lambda request: (requests.append(request), envelope({"taskId": "t"}))[1]))
+    for _ in range(20):
+        client.submit_image(PAYLOAD)
+
+    def submit():
+        try:
+            client.submit_image(PAYLOAD)
+        except Exception as exc:
+            caught.append(exc)
+
+    threads = [threading.Thread(target=submit, daemon=True) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.1)
+    client.stop()
+    for thread in threads:
+        thread.join(2)
+    assert len(requests) == 20 and [type(exc) for exc in caught] == [ServiceError] * 3
+    assert {(exc.http_status, exc.message) for exc in caught} == {(0, "the app stopped before sending")}
 
 
 @pytest.mark.parametrize("state", ["waiting", "queuing", "generating", "something new"])
