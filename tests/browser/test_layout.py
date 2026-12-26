@@ -248,6 +248,18 @@ def test_a_long_name_in_the_access_log_keeps_the_page_narrow(page, studio):
 
 
 @pytest.mark.parametrize("width", [360, 390])
+def test_the_link_of_the_handover_test_stays_in_its_card(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/settings")
+    page.locator("#handover-test form button").click()
+    link = page.locator("#handover-test a[target=_blank]")
+    expect(link).to_contain_text("/webtemp/")
+    card, text = page.locator("#handover-test").bounding_box(), link.bounding_box()
+    assert text["x"] + text["width"] <= card["x"] + card["width"]
+    assert no_sideways_scrolling(page)
+
+
+@pytest.mark.parametrize("width", [360, 390])
 def test_the_rows_of_the_jobs_fit_a_phone(page, studio, width):
     page.set_viewport_size({"width": width, "height": 844})
     jobs = [studio.app.state.jobs.create_job(JobRequest(

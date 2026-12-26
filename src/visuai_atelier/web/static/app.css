@@ -5413,6 +5413,10 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 }
 
+#handover-test a {
+  overflow-wrap: anywhere;
+}
+
 form.inline.is-wide > label {
   flex: 1 1 20rem;
   flex-wrap: nowrap;
