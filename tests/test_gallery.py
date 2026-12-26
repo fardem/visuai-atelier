@@ -242,7 +242,10 @@ def test_pages_answer_while_thumbnails_are_rendered(client, settings, project, m
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver", cookies=cookies) as browser:
             tiles = [asyncio.create_task(browser.get(f"/thumbs/Film/Images/{number:02}.png")) for number in range(60)]
             try:
-                await asyncio.sleep(0.3)
+                async with asyncio.timeout(8):
+                    while active[0] < settings.thumbnail_workers:
+                        await asyncio.sleep(0.02)
+                await asyncio.sleep(0.3)  # time for one too many to start
                 async with asyncio.timeout(2):
                     assert (await browser.get("/healthz")).status_code == 200
             finally:
