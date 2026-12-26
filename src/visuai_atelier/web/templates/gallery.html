@@ -58,6 +58,7 @@
         {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}
+        {% if notice.refused %}<br>{{ t('files.done.refused', names=notice.refused | join(', ')) }}{% endif %}
         {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
         {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
@@ -97,7 +98,7 @@
       <div class="chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="sort-panel">
           <span class="chip-label">{{ t('gallery.sort') }}</span>
-          {% set sort_key = 'gallery.sort_' ~ sort %}<span class="chip-value">{{ t(sort_key) }}</span>
+          {% set sort_key = 'gallery.sort_' ~ sort %}<span class="chip-value" id="sort-value">{{ t(sort_key) }}</span>
         </button>
         <div class="chip-panel" id="sort-panel" hidden>
           {% for s in sorts %}{% set sort_key = 'gallery.sort_' ~ s %}<a href="{{ here }}&amp;sort={{ s }}"{% if s == sort %} aria-current="true"{% endif %}>{{ t(sort_key) }}</a>
@@ -107,10 +108,10 @@
       <div class="chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="density-panel">
           <span class="chip-label">{{ t('gallery.view') }}</span>
-          {% set density_key = 'gallery.density_' ~ density %}<span class="chip-value">{{ t(density_key) }}</span>
+          {% set layout_key = ('gallery.view_' if lists_files else 'gallery.density_') ~ layout %}<span class="chip-value">{{ t(layout_key) }}</span>
         </button>
         <div class="chip-panel is-end" id="density-panel" hidden>
-          {% for d in densities %}{% set density_key = 'gallery.density_' ~ d %}<a href="{{ here }}&amp;density={{ d }}"{% if d == density %} aria-current="true"{% endif %}>{{ t(density_key) }}</a>
+          {% for choice in layouts %}{% set layout_key = ('gallery.view_' if lists_files else 'gallery.density_') ~ choice %}<a href="{{ here }}&amp;{{ 'view' if lists_files else 'density' }}={{ choice }}"{% if choice == layout %} aria-current="true"{% endif %}>{{ t(layout_key) }}</a>
           {% endfor %}
         </div>
       </div>
@@ -146,7 +147,8 @@
     <details class="folder-section" data-rel="{{ section.rel }}" open>
       <summary><span class="section-title">{{ (section.rel | replace('/', ' / ')) if section.rel else project }}</span> <span class="muted section-count">({{ section.total }})</span></summary>
       {% if can_manage %}<label class="select-all" hidden><input type="checkbox" class="select-section"> {{ t('files.select_all') }}</label>{% endif %}
-      <div class="grid gallery-grid is-{{ density }}">
+      {% if lists_files %}{% with menu_ids = 'file-menu-' ~ loop.index ~ '-' %}{% include "_files.html" %}{% endwith %}{% else %}
+      <div class="grid gallery-grid is-{{ layout }}">
         {% for image in section.images %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (image.rel_path | urlencode) %}
         <figure class="tile{% if can_manage %} managed{% endif %}"{% if can_manage %} draggable="true"{% endif %} data-name="{{ image.name }}" data-folder="{{ section.rel }}" data-path="{{ image.rel_path }}">
           {% if can_manage %}<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ image.name) if section.sub else image.name }}" form="move-form" aria-label="{{ t('files.select') }}: {{ image.name }}">{% endif %}
@@ -155,7 +157,7 @@
               <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ image.rel_path | urlencode }}" alt="{{ image.name }}" draggable="false">{{ clip_mark(project, image.rel_path) }}
             </a>
             <div class="tile-tools">
-              {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" data-max="{{ rename_limit(image.name) }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
+              {% if can_manage %}<button type="button" class="icon" data-rename="{{ image.name }}" data-folder="{{ section.rel }}" data-max="{{ rename_limit(image.name) }}" data-stem="{{ split_name(image.name)[0] }}" title="{{ t('files.rename') }}" aria-label="{{ t('files.rename') }}: {{ image.name }}">{{ icon_rename() }}</button>{% endif %}
               <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ image.name }}">{{ icon_download() }}</a>
               {% if can_manage %}
               <form class="delete" method="post" action="{{ gallery_url }}/delete" data-confirm="{{ t('files.delete_confirm', name=image.name) }}" data-confirm-yes="{{ t('files.delete') }}">
@@ -170,9 +172,10 @@
         </figure>
         {% endfor %}
       </div>
+      {% endif %}
     </details>
     {% endfor %}
-    <p class="muted gallery-empty"{% if view.sections %} hidden{% endif %}>{{ t('gallery.empty') }}</p>
+    <p class="muted gallery-empty"{% if view.sections %} hidden{% endif %}>{{ t('gallery.empty_files' if lists_files else 'gallery.empty') }}</p>
     {% if view.sections %}<p class="gallery-none muted"{% if sections %} hidden{% endif %}>{{ t('gallery.no_match') }}</p>{% endif %}
     {% if sections %}{{ pager(page, here ~ '&page=') }}{% endif %}
     </div>

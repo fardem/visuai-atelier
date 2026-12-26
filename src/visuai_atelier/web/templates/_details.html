@@ -50,7 +50,7 @@
       <form class="rename-inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename" hidden>
         <input type="hidden" name="path" value="{{ info.folder }}">
         <input type="hidden" name="name" value="{{ info.name }}">
-        <input name="new_name" value="{{ info.name.rpartition('.')[0] }}" required maxlength="{{ rename_max }}" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
+        <input name="new_name" value="{{ split_name(info.name)[0] }}" required maxlength="{{ rename_max }}" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
         <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
         <button type="button" class="btn" data-rename-cancel>{{ t('dialog.cancel') }}</button>
         <p class="rename-error" hidden></p>
@@ -58,7 +58,7 @@
       {% endif %}
     </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %} · {{ info.size_bytes | file_size(lang) }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{% if info.width %}{{ info.width }} × {{ info.height }} · {% endif %}{{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %}{% if info.file_format %} · {% endif %}{{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
     {% if meta and meta.source_clip %}
     <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} s</dd>

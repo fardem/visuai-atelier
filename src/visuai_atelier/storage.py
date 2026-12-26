@@ -1,14 +1,18 @@
-"""Storage folders: top folders that hold any kind of file, set on the Settings page by name for all projects."""
+"""Storage folders: top folders that hold any kind of file, set on the Settings page by name for all projects, and how
+the gallery sorts and opens their files."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from .config import Settings
 from .db import Database
-from .gallery import KINDS, file_kind, is_media_name
+from .gallery import KINDS, SORTS, ImageEntry, file_kind, is_media_name, sorted_images, split_name
 from .projects import InvalidName, name_key, references_name, validate_name
+from .textfile import READABLE
 
 STORAGE_SETTING = "ui.storage_folders"
+FILE_SORTS = ("name", "name_desc", "newest", "oldest", "largest", "smallest", "type", "type_desc")  # first = default
+FILE_VIEWS = ("list", "tiles")  # first = default
 
 
 @dataclass(frozen=True)
@@ -70,3 +74,22 @@ def ticked_storage(db: Database, settings: Settings, names: list[str], ticked: l
 
 def file_folders(db: Database, settings: Settings) -> FileFolders:
     return FileFolders({name_key(name): kinds for name, kinds in saved_storage(db, settings).items()})
+
+
+def sorted_files(files: list[ImageEntry], sort: str) -> list[ImageEntry]:
+    """The files in one of FILE_SORTS; those of one type or size by name."""
+    if sort in SORTS:
+        return sorted_images(files, sort)
+    by_name = sorted_images(files, "name")
+    if sort in ("type", "type_desc"):
+        return sorted(by_name, key=lambda file: split_name(file.name)[1].lower(), reverse=sort == "type_desc")
+    return sorted(by_name, key=lambda file: file.size_bytes, reverse=sort == "largest")
+
+
+def opens_as(name: str) -> str:
+    """What the browser shows of a file: `image`, `video`, `audio` or `text` in the lightbox, `pdf` in a new tab, else
+    ""."""
+    extension, kind = split_name(name)[1].lower(), file_kind(name)
+    if kind == "text":
+        return "text" if extension in READABLE else extension
+    return "" if kind == "other" else kind

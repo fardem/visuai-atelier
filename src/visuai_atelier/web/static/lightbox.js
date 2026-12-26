@@ -1,7 +1,6 @@
-// Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
-// data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
-// Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
-// lightbox:renamed (old, path, src). window.atelierLightbox: post and remove for the tiles of the gallery.
+// Large view of the files with data-lightbox (group), data-src and data-details; audio and text also have data-kind,
+// text data-text, and data-delete and data-restore offer Delete and Undo. Events on the document: lightbox:next,
+// lightbox:deleted, lightbox:restored and lightbox:renamed. For files.js: window.atelierLightbox.
 (function () {
   "use strict";
 
@@ -14,6 +13,9 @@
   var frame = dialog.querySelector(".lightbox-fit");
   var image = dialog.querySelector(".lightbox-image");
   var video = dialog.querySelector(".lightbox-video");
+  var audio = dialog.querySelector(".lightbox-audio");
+  var textBox = dialog.querySelector(".lightbox-text");
+  var note = dialog.querySelector(".lightbox-note");
   var counter = dialog.querySelector(".lightbox-count");
   var download = dialog.querySelector(".lightbox-download");
   var remove = dialog.querySelector(".lightbox-delete");
@@ -29,6 +31,8 @@
   var opener = null; // the element clicked to open the lightbox
   var current = null; // the group member shown: the opener, then the member stepped to
   var src = "";
+  var kind = ""; // of the file shown
+  var shows = 0; // files shown so far: tells whether an answer is still for the shown file, also after a rename
   var index = 0;
   var detailsUrl = "";
   var pressedBackground = false;
@@ -93,8 +97,9 @@
     return Promise.resolve();
   }
 
-  function isClip() {
-    return /\.(mp4|mov)$/i.test(src);
+  function kindOf(member) {
+    return member.getAttribute("data-kind") ||
+      (/\.(mp4|mov)$/i.test(member.getAttribute("data-src")) ? "video" : "image");
   }
 
   // Fits the image into the stage, and says whether it is larger in the file than shown.
@@ -102,7 +107,7 @@
     frame.classList.remove("is-actual");
     stage.style.minHeight = "";
     image.style.width = "";
-    frame.classList.toggle("can-zoom", !!src && !isClip() && actualWidth() > image.offsetWidth);
+    frame.classList.toggle("can-zoom", kind === "image" && actualWidth() > image.offsetWidth);
   }
 
   // One pixel of the file on one pixel of the screen, in CSS pixels.
@@ -134,19 +139,97 @@
     video.style.setProperty("--ratio", String(ratio));
   }
 
-  function dropVideo() {
-    setHidden(video, true);
-    video.pause();
-    video.removeAttribute("src");
-    video.load(); // ends the download
+  function drop(player) {
+    setHidden(player, true);
+    player.pause();
+    player.removeAttribute("src");
+    player.load(); // ends the download
+  }
+
+  function showNote(message) {
+    note.textContent = message;
+    note.hidden = false;
+  }
+
+  function refusal(status) {
+    return toasts.getAttribute("data-request-failed").replace("{status}", String(status));
+  }
+
+  // The answer may come after a step to another file.
+  function loadText(url) {
+    var shown = shows;
+    fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" }).then(function (response) {
+      if (!response.ok) {
+        throw refusal(response.status);
+      }
+      return response.json().catch(function () { // the login page of a proxy
+        throw dialog.getAttribute("data-text-failed");
+      });
+    }, function () {
+      return window.atelierNoAnswer().then(function (message) {
+        throw message;
+      });
+    }).then(function (answer) {
+      if (shows !== shown) {
+        return;
+      }
+      textBox.textContent = answer.text;
+      if (answer.shortened) {
+        showNote(dialog.getAttribute("data-text-shortened"));
+      } else if (!answer.text) {
+        setHidden(textBox, true);
+        showNote(dialog.getAttribute("data-text-empty"));
+      }
+    }).catch(function (message) {
+      if (shows === shown) {
+        setHidden(textBox, true);
+        showNote(String(message));
+      }
+    });
+  }
+
+  // With a lost connection the player keeps its place. Otherwise the answer to one byte tells a file that is gone from
+  // one that the browser cannot play.
+  function audioFailed() {
+    var shown = shows;
+    function tell(message) {
+      if (shows === shown) {
+        showNote(message);
+      }
+    }
+    if (audio.error.code === MediaError.MEDIA_ERR_NETWORK) {
+      audio.pause();
+      window.atelierNoAnswer().then(tell);
+      return;
+    }
+    drop(audio);
+    fetch(src, { headers: { Accept: "application/json", Range: "bytes=0-0" } }).then(function (response) {
+      var there = response.ok || response.status === 416; // 416: an empty file
+      tell(there ? dialog.getAttribute("data-audio-unplayable") : refusal(response.status));
+    }, function () {
+      window.atelierNoAnswer().then(tell);
+    });
+  }
+
+  // The player goes on in its place with another address, or after an error with the same.
+  function loadAgain(player) {
+    var place = player.currentTime;
+    var speed = player.playbackRate;
+    var plays = !player.paused;
+    player.src = src;
+    player.currentTime = place;
+    player.playbackRate = speed;
+    if (plays) {
+      player.play().catch(function () {}); // broken off by a step to another file
+    }
   }
 
   // The tile's thumbnail shows at once; this one replaces it, also where the browser cannot play the clip.
   function loadPoster(thumbUrl) {
-    var clip = src;
+    var shown = shows;
     var large = new Image();
     large.addEventListener("load", function () {
-      if (src !== clip) {
+      if (shows !== shown) {
         return;
       }
       if (!video.hidden) {
@@ -159,16 +242,54 @@
   }
 
   function showMedia(member) {
+    shows += 1;
+    kind = kindOf(member);
+    stage.setAttribute("data-kind", kind);
     unplayable = false;
+    note.hidden = true;
     fitImage();
-    if (!isClip()) {
-      dropVideo();
+    if (kind !== "video") {
+      drop(video);
+    }
+    if (kind !== "audio") {
+      drop(audio);
+    }
+    setHidden(textBox, kind !== "text");
+    textBox.textContent = "";
+    if (kind === "image") {
       showImage(src);
       return;
     }
-    var thumb = member.querySelector("img");
     frame.hidden = true;
     image.removeAttribute("src");
+    if (kind === "video") {
+      showClip(member);
+    } else if (kind === "audio") {
+      audio.hidden = false;
+      audio.setAttribute("aria-label", fileName(src));
+      audio.src = src;
+    } else {
+      textBox.setAttribute("aria-label", fileName(src));
+      loadText(member.getAttribute("data-text"));
+    }
+  }
+
+  // The shown file has another name: what is shown, its place and the playback stay.
+  function nameMedia() {
+    var player = { video: video, audio: audio }[kind];
+    [audio, textBox].forEach(function (element) {
+      element.setAttribute("aria-label", fileName(src));
+    });
+    image.alt = fileName(src);
+    if (kind === "image") {
+      image.src = src;
+    } else if (player && player.hasAttribute("src")) {
+      loadAgain(player);
+    }
+  }
+
+  function showClip(member) {
+    var thumb = member.querySelector("img");
     video.hidden = false;
     video.poster = thumb ? thumb.src : "";
     setRatio(thumb && thumb.naturalWidth ? thumb.naturalWidth / thumb.naturalHeight : 16 / 9);
@@ -178,10 +299,11 @@
     }
   }
 
-  // The browser plays and pauses the focused video with the space bar.
-  function focusVideo() {
-    if (!video.hidden) {
-      video.focus({ preventScroll: true });
+  // With the focus the browser plays and pauses a clip or sound by the space bar, and scrolls a text by its keys.
+  function focusMedia() {
+    var media = { video: video, audio: audio, text: textBox }[kind];
+    if (media && !media.hidden) {
+      media.focus({ preventScroll: true });
     }
   }
 
@@ -205,7 +327,7 @@
       return false;
     }
     show(list[target], target, list.length);
-    focusVideo();
+    focusMedia();
     return true;
   }
 
@@ -218,7 +340,7 @@
       dialog.appendChild(toasts); // the top layer covers everything else: messages show and work only in here
     }
     dialog.showModal();
-    focusVideo();
+    focusMedia();
   }
 
   /* ---- Clips: frame steps and saving a frame (.clip-tools in the details) ---- */
@@ -246,7 +368,7 @@
     }
     var poster = video.poster;
     unplayable = true;
-    dropVideo();
+    drop(video);
     if (poster) {
       showImage(poster);
     }
@@ -256,6 +378,9 @@
   function showClipState() {
     var tools = clipTools();
     if (!tools) {
+      if (unplayable && details.firstElementChild) { // the details are there and name no reason
+        showNote(dialog.getAttribute("data-audio-unplayable"));
+      }
       return;
     }
     tools.querySelector(".clip-unplayable").hidden = !unplayable;
@@ -327,6 +452,17 @@
       setRatio(video.videoWidth / video.videoHeight);
     } else {
       markUnplayable();
+    }
+  });
+  audio.addEventListener("error", function () {
+    if (!audio.hidden && audio.hasAttribute("src")) {
+      audioFailed();
+    }
+  });
+  audio.addEventListener("play", function () {
+    if (audio.error) {
+      note.hidden = true;
+      loadAgain(audio);
     }
   });
   video.addEventListener("timeupdate", showTime);
@@ -425,7 +561,7 @@
           } } : null);
         var gone = member.isConnected ? member : memberFor(member.getAttribute("data-lightbox"), shown);
         if (gone) {
-          (gone.closest(".tile") || gone).remove();
+          (gone.closest(".tile, .file-row") || gone).remove();
         }
         document.dispatchEvent(new CustomEvent("lightbox:deleted", { detail: { src: shown, path: path } }));
         return true;
@@ -437,6 +573,8 @@
     if (!current) {
       return;
     }
+    video.pause();
+    audio.pause();
     removeMember(current).then(function (removed) {
       if (removed && dialog.open && src === shown && !step(1) && !step(-1)) {
         dialog.close();
@@ -444,7 +582,7 @@
     });
   }
 
-  window.atelierLightbox = { post: post, remove: removeMember };
+  window.atelierLightbox = { open: open, post: post, remove: removeMember };
 
   /* ---- Rename (form.rename-inline in the details) ---- */
 
@@ -453,6 +591,13 @@
     return encodeURIComponent(name).replace(/[!'()*]/g, function (character) {
       return "%" + character.charCodeAt(0).toString(16).toUpperCase();
     });
+  }
+
+  // The address of the details or the text, for the file at another path.
+  function withPath(address, path) {
+    var url = new URL(address, window.location.href);
+    url.searchParams.set("path", path);
+    return url.pathname + url.search;
   }
 
   function showRename(open) {
@@ -497,14 +642,18 @@
         return;
       }
       var fresh = shown.slice(0, shown.lastIndexOf("/") + 1) + quoteName(answer.name);
-      var url = new URL(member.getAttribute("data-details"), window.location.href);
-      url.searchParams.set("path", answer.path);
       member.setAttribute("data-src", fresh);
-      member.setAttribute("href", fresh);
-      member.setAttribute("data-details", url.pathname + url.search);
+      if (member.hasAttribute("href")) {
+        member.setAttribute("href", fresh);
+      }
+      ["data-details", "data-text"].forEach(function (name) {
+        if (member.hasAttribute(name)) {
+          member.setAttribute(name, withPath(member.getAttribute(name), answer.path));
+        }
+      });
       if (dialog.open && src === shown) {
         src = fresh;
-        showMedia(member);
+        nameMedia();
         download.href = fresh + "?download=1";
         // the new details replace the focused name field
         loadDetails(member.getAttribute("data-details")).then(function () {
@@ -579,7 +728,7 @@
     if (!dialog.open || details.querySelector("dialog[open]")) {
       return;
     }
-    if ((event.key === "," || event.key === ".") && isClip() && !event.target.closest("input, textarea, select")) {
+    if ((event.key === "," || event.key === ".") && kind === "video" && !event.target.closest("input, textarea, select")) {
       event.preventDefault();
       event.stopPropagation();
       stepFrame(event.key === "," ? -1 : 1);
@@ -599,13 +748,18 @@
 
   image.addEventListener("load", function () {
     image.classList.remove("is-loading");
-    fitImage();
+    if (!frame.classList.contains("is-actual")) { // after a rename the image loads again
+      fitImage();
+    }
   });
 
   window.addEventListener("resize", fitImage);
 
   image.addEventListener("error", function () {
     image.classList.remove("is-loading");
+    if (kind === "video") { // a clip without a thumbnail
+      frame.hidden = true;
+    }
   });
 
   details.addEventListener("htmx:beforeSwap", function (event) {
@@ -651,10 +805,14 @@
     opener = null;
     current = null;
     src = "";
+    kind = "";
+    shows += 1;
     detailsUrl = "";
     image.removeAttribute("src");
     fitImage();
-    dropVideo();
+    drop(video);
+    drop(audio);
+    textBox.textContent = "";
     details.textContent = "";
     if (back) {
       back.focus();

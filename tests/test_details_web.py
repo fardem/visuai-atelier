@@ -10,6 +10,7 @@ from visuai_atelier.web.deps import file_size
 
 from .conftest import make_clip
 from .test_generate_web import JSON, form, generate, png_bytes, wait_final, web  # noqa: F401
+from .test_storage_web import put
 
 
 def test_details_of_a_result_show_prompt_and_actions(web):
@@ -71,6 +72,53 @@ def test_details_refuse_paths_outside(web, path):
     (web.project / "_meta").mkdir(exist_ok=True)
     (web.project / "_meta" / "a.png").write_bytes(png_bytes())
     assert web.client.get("/projects/Film/details", params={"path": path}).status_code == 404
+
+
+def file_details(web, path, **params):
+    return web.client.get("/projects/Film/details", params={"path": path, **params})
+
+
+@pytest.mark.parametrize("name, stem, limit, line", [
+    ("Take 1.WAV", "Take 1", 60, "WAV · 2.0\u00a0KB"), ("Notes.md", "Notes", 61, "MD · 2.0\u00a0KB"),
+    ("Plan.pdf", "Plan", 60, "PDF · 2.0\u00a0KB"), ("Notes of 3. May", "Notes of 3. May", 64, "2.0\u00a0KB")])
+def test_details_of_audio_and_text(web, name, stem, limit, line):
+    put(web.project, f"Extras/Ton/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/Ton/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["audio", "text"]})
+    response = file_details(web, f"Extras/Ton/{name}", **{"from": "gallery"})
+    assert response.status_code == 200
+    panel = response.text
+    assert f'<span class="details-name-text">{name}</span>' in panel and "<dd>Extras/Ton</dd>" in panel
+    assert f"<dt>File</dt><dd>{line}</dd>" in panel and "×" not in panel and "None" not in panel
+    assert f'<input name="new_name" value="{stem}" required maxlength="{limit}"' in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+
+
+@pytest.mark.parametrize("name", ["a.png", "a.mp4", "a.MOV"])
+def test_details_of_a_damaged_image_or_clip(web, name):
+    """Only a storage folder has them: a clip may still be on its way there."""
+    put(web.project, f"Extras/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["other"]})
+    response = file_details(web, f"Extras/{name}")
+    assert response.status_code == 200
+    panel, kind = response.text, name.partition(".")[2].upper()
+    assert f"<dt>File</dt><dd>{kind} · 2.0\u00a0KB</dd>" in panel and "data-rename-open" in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+    web.client.post("/projects/Film/images/delete", data={"path": f"Extras/{name}"}, headers=JSON)
+    [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    assert file_details(web, item.trash_path, **{"from": "trash"}).status_code == 200
+
+
+def test_details_show_no_file_that_a_storage_folder_hides(web, tmp_path):
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["text"]})
+    for path in ("Extras/_old/a.txt", "Extras/.a.txt", "Extras/Thumbs.db", "_meta/a.txt", "Shots/a.txt", "a.txt"):
+        put(web.project, path)
+        assert file_details(web, path).status_code == 404, path
+    (web.project / "Extras" / "link.txt").symlink_to(web.project / "Shots" / "a.txt")
+    (web.project / "Extras" / "out.txt").symlink_to(put(tmp_path, "outside.txt"))
+    for path in ("Extras/link.txt", "Extras/out.txt", "Extras/a\0.txt", "Extras/../Shots/a.txt", "Extras/_old"):
+        assert file_details(web, path).status_code == 404, path
 
 
 def test_details_unknown_project(web):
@@ -298,23 +346,30 @@ def test_details_from_the_trash_only_show_listed_trash_images(web, path):
 
 def test_details_name_the_format_from_the_content_and_the_file_size(web):
     photo = web.project / "References" / "photo.png"
-    Image.new("RGB", (40, 30), "green").save(photo, format="JPEG")
+    Image.new("RGB", (400, 300), "green").save(photo, format="JPEG")
     kilobytes = f"{photo.stat().st_size / 1024:.1f}"
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
+    assert f"<dt>File</dt><dd>400 × 300 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
     web.client.post("/language", data={"lang": "de"})
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
+    assert f"<dt>Datei</dt><dd>400 × 300 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
 
 
 @pytest.mark.parametrize("size,lang,text", [
-    (512, "en", "0.5 KB"),
+    (0, "en", "0 B"),
+    (36, "de", "36 B"),
+    (1023, "tr", "1023 B"),
+    (1024, "tr", "1,0 KB"),
     (1536, "de", "1,5 KB"),
     (1_048_524, "en", "1023.9 KB"),  # the largest size shown in KB
     (1_048_525, "tr", "1,0 MB"),  # 1023.95 KB would round to 1024.0 KB
     (1_048_576, "en", "1.0 MB"),
     (1_258_291, "de", "1,2 MB"),
     (52_428_800, "en", "50.0 MB"),
+    (1_073_689_395, "en", "1023.9 MB"),
+    (1_073_689_396, "de", "1,0 GB"),  # 1023.95 MB
+    (51_539_607_552, "tr", "48,0 GB"),
+    (5 * 1024 ** 4, "en", "5120.0 GB"),
 ])
 def test_file_size_counts_like_windows_explorer(size, lang, text):
     assert file_size(size, lang) == text.replace(" ", "\u00a0")  # number and unit stay in one line

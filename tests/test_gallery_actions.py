@@ -12,6 +12,7 @@ from PIL import Image
 from visuai_atelier import __version__, clips
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
+from visuai_atelier.storage import STORAGE_SETTING
 
 from .conftest import make_clip, make_settings, signed_in
 from .test_fileops import row, saved_result
@@ -589,6 +590,47 @@ def test_undo_of_a_move_with_crafted_paths_does_nothing(web, paths, from_path, s
     data = {"moved": paths, "from_project": "Film", "from_path": from_path}
     assert web.client.post("/projects/Film/gallery/move/undo", data=data).status_code == status
     assert listing(web.project / "Images") == ["a.png"]
+
+
+def storage(web, **kinds):
+    web.client.app.state.db.set_setting(STORAGE_SETTING, kinds)
+
+
+def put(path, content=b"content"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+@pytest.mark.parametrize("lang, text", [
+    ("en", "Not moved because the target folder does not take this kind of file: Extras/a.wav, Extras/README"),
+    ("de", "Nicht verschoben, weil der Zielordner diese Dateiart nicht annimmt: Extras/a.wav, Extras/README")])
+def test_move_notice_names_refused_files(web, lang, text):
+    storage(web, Extras=["other"])
+    names = ["Extras/a.wav", "Extras/README", "Extras/c.png"]
+    for name in names:
+        put(web.project / name)
+    web.client.post("/language", data={"lang": lang})
+    page = move(web, names, path="").text
+    assert text in page and listing(web.other / "Images") == ["c.png"]
+    assert listing(web.project / "Extras") == ["README", "a.wav"]
+
+
+def test_refused_files_of_one_folder_are_named_too(web):
+    storage(web, Extras=["other"])
+    put(web.project / "Extras" / "a.wav")
+    page = move(web, ["a.wav"], path="Extras").text
+    assert "Moved: 0." in page and "does not take this kind of file: a.wav" in page and undo_data(page) is None
+
+
+@pytest.mark.parametrize("target_project", ["Film", "Other"])
+def test_undo_of_a_move_does_not_check_the_kind(web, target_project):
+    storage(web, Extras=["text"], Sounds=["audio"])
+    put(web.project / "Extras" / "Night" / "a.mp3")
+    put(web.settings.base_dir / target_project / "Sounds" / "b.mp3")
+    page = move(web, ["Night/a.mp3"], path="Extras", target_project=target_project, target_path="Sounds").text
+    assert "Moved: 1." in page and not (web.project / "Extras" / "Night" / "a.mp3").exists()
+    assert "Moved back: 1." in undo_move(web, page).text
+    assert listing(web.project / "Extras" / "Night") == ["a.mp3"]
 
 
 # --- rename -----------------------------------------------------------------------------

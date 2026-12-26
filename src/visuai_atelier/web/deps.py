@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,7 @@ from markupsafe import Markup
 from .. import __version__
 from ..clips import clock_text
 from ..fileops import rename_limit
-from ..gallery import is_video_name
+from ..gallery import is_video_name, split_name
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
 from ..jobs import ACTIVE, job_seconds
@@ -29,6 +29,7 @@ from ..projects import NotFound, check_share, list_projects, project_dir
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
 from ..service_choice import is_active
 from ..services import MICROS_PER_USD, SERVICES, has_channels, service_label
+from ..storage import opens_as
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 TEMPLATES.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # entries.js shows the settings in their order
@@ -59,11 +60,22 @@ DECIMAL_COMMA_LANGUAGES = frozenset({"de", "tr"})
 
 
 def file_size(size: int, lang: str) -> str:
-    """Bytes as KB below 1 MB, else MB, 1024-based with one decimal as Windows Explorer shows them;
-    a no-break space keeps number and unit in one line."""
-    kilobytes = size / 1024
-    text = f"{kilobytes:.1f}\u00a0KB" if round(kilobytes, 1) < 1024 else f"{kilobytes / 1024:.1f}\u00a0MB"
+    """Bytes below 1 KB, else KB, MB or GB, 1024-based as in Windows Explorer, with one decimal; a no-break space keeps
+    number and unit in one line."""
+    if size < 1024:
+        return f"{size}\u00a0B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB"):
+        value /= 1024
+        if round(value, 1) < 1024:
+            break
+    text = f"{value:.1f}\u00a0{unit}"
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
+def file_date(mtime: float) -> str:
+    """Date and time of a file in UTC, to the minute."""
+    return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d %H:%M")
 
 
 def seconds(value: float, lang: str) -> str:
@@ -143,6 +155,9 @@ TEMPLATES.env.filters["grouped"] = grouped
 TEMPLATES.env.filters["credit_count"] = credit_count
 TEMPLATES.env.filters["service_label"] = service_label
 TEMPLATES.env.filters["file_size"] = file_size
+TEMPLATES.env.filters["file_date"] = file_date
+TEMPLATES.env.globals["split_name"] = split_name
+TEMPLATES.env.globals["opens_as"] = opens_as
 
 
 def static_url(path: str) -> str:

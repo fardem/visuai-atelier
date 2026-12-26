@@ -77,7 +77,7 @@ async def restore_ids(request: Request, name: str) -> Response:
         return await _refused(request, name, 404, UserError("no longer in the trash", "error.trash_gone"))
     except UserError as exc:  # gone from the trash between the check and the move
         if wants_json(request):
-            return json_error(request, 409, exc.key)
+            return json_error(request, 409, exc.key, **exc.params)
         return await _refused(request, name, 409, exc)
     except OSError as exc:
         error = file_system_error(exc)

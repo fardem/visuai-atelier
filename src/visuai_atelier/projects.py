@@ -6,6 +6,7 @@ system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 """
 
 import errno
+import logging
 import os
 import unicodedata
 from collections.abc import Iterable
@@ -22,6 +23,8 @@ DEFAULT_REFERENCES = "Referenzen"
 DEFAULT_FOLDER_TEMPLATE = ("References", "Shots", "Assets", "Images")  # the first is replaced by the references folder
 REFERENCES_SETTING = "ui.references_folder"
 FOLDER_TEMPLATE_SETTING = "ui.folder_template"
+logger = logging.getLogger("visuai_atelier.projects")
+_left_out: set[str] = set()  # paths that read_folder has logged
 
 
 class InvalidName(UserError):
@@ -79,11 +82,29 @@ def _is_valid(name: str) -> bool:
     return True
 
 
+def _is_utf8(name: str) -> bool:
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def read_folder(path: str | Path) -> list[os.DirEntry[str]]:
     """The entries of a folder from one listing. It brings the type of each entry, so on a network share is_dir and
-    is_file cost no further request; only links are followed."""
+    is_file cost no further request; only links are followed.
+
+    A name that is not UTF-8 is left out, as no address can hold it, and logged once.
+    """
+    entries = []
     with os.scandir(path) as listing:
-        return list(listing)
+        for entry in listing:
+            if _is_utf8(entry.name):
+                entries.append(entry)
+            elif entry.path not in _left_out:
+                _left_out.add(entry.path)
+                logger.warning("%r is not listed: its name is not valid UTF-8", entry.path)
+    return entries
 
 
 def read_existing(path: str | Path) -> list[os.DirEntry[str]]:
@@ -219,6 +240,12 @@ def resolve_inside(root: Path, rel: str) -> Path:
     if not candidate.is_relative_to(base):
         raise NotFound(rel)
     return candidate
+
+
+def own_path(project: Path, rel: str) -> str:
+    """The path in the project that `rel` leads to over links, "" for the project itself. NotFound if it leads outside."""
+    own = resolve_inside(project, rel).relative_to(project.resolve()).as_posix()
+    return "" if own == "." else own
 
 
 def references_name(db: Database) -> str:
