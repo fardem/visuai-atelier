@@ -120,6 +120,11 @@ def run(service: JobService, req: JobRequest | None = None, token: str = "tok-1"
     return service.get_job(job_id)
 
 
+def said(job: dict) -> dict | None:
+    """What the app itself says about the end of the job."""
+    return json.loads(job["message_json"]) if job["message_json"] else None
+
+
 def test_happy_path_creates_inbox_original_meta(settings, db, project, handover, clock):
     client = FakeClient()
     job = run(make_service(settings, db, handover, client, clock))
@@ -215,6 +220,52 @@ def test_submit_error_records_request_id(settings, db, project, handover, clock)
     assert (job["error_code"], job["request_id"]) == (20003, "req_4")
 
 
+def test_a_missing_reference_names_its_own_reason(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(references=["References/jacket.png"]), "tok")
+    (project / "References" / "jacket.png").unlink()
+    service.run_job(job_id)
+    job = service.get_job(job_id)
+    assert (job["status"], job["error_message"], client.submits) == ("failed", None, [])
+    assert said(job) == {"key": "job.error.prepare",
+                         "cause": {"key": "error.reference_missing", "path": "References/jacket.png"}}
+
+
+def test_a_failure_while_preparing_keeps_its_text(settings, db, project, handover, clock):
+    def full(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    handover.publish = full
+    job = run(make_service(settings, db, handover, FakeClient(), clock), request(references=["References/jacket.png"]))
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.prepare"})
+    assert job["error_message"] == "No space left on device"
+
+
+def test_a_service_out_of_reach_got_nothing(settings, db, project, handover, clock):
+    client = FakeClient(submit_error=ServiceError(0, message="connection failed: refused"))
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.not_sent", "service": "reAPI"})
+    assert job["error_message"] == "connection failed: refused"
+
+
+def test_a_failure_without_a_reason_says_so(settings, db, project, handover, clock):
+    client = FakeClient(states=[TaskState("failed", [], 0)])
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.no_reason", "service": "reAPI"})
+    client.states = [TaskState("failed", [], 0, ServiceError(200, 80006, "", "req_9"))]
+    job = run(make_service(settings, db, handover, client, clock), token="tok-2")
+    assert said(job)["key"] == "job.error.no_reason" and (job["error_code"], job["request_id"]) == (80006, "req_9")
+
+
+def test_the_log_names_the_message_the_code_and_the_request(settings, db, project, handover, clock, caplog):
+    client = FakeClient(states=[ServiceError(401, None, "invalid api key", "req_9")])
+    job = run(make_service(settings, db, handover, client, clock))
+    [line] = [text for text in caplog.messages if "job.error.status_refused" in text]
+    assert job["error_code"] == 401  # the service gave no code of its own
+    assert all(text in line for text in (job["id"], "invalid api key", "401", "req_9"))
+
+
 def test_unknown_submit_outcome_not_retried(settings, db, project, handover, clock):
     client = FakeClient(submit_error=SubmitOutcomeUnknown("read timeout"))
     job = run(make_service(settings, db, handover, client, clock))
@@ -258,7 +309,8 @@ def test_submitting_without_task_id_becomes_unknown(settings, db, project, hando
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
     service.resume_pending("reapi")
-    assert service.get_job(job_id)["status"] == "unknown"
+    job = service.get_job(job_id)
+    assert (job["status"], said(job)) == ("unknown", {"key": "job.error.interrupted", "service": "reAPI"})
 
 
 def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, project, handover, clock):
@@ -274,8 +326,9 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
     job = service.get_job(job_id)
     assert after_restart.submits == [] and after_restart.polls == ["task_1"]
     assert [task["status"] for task in job["tasks"]] == ["completed", "failed", "failed"]
-    assert len(job["results"]) == 1 and "2 of 3 images failed" in job["error_message"]
-    assert "interrupted by a restart while sending; check reAPI" in job["error_message"]
+    assert len(job["results"]) == 1 and job["error_message"] is None
+    assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3,
+                         "cause": {"key": "job.error.interrupted", "service": "reAPI"}}
 
 
 @pytest.mark.parametrize("error,refused", [
@@ -313,11 +366,13 @@ def test_check_again_names_the_images_after_a_lost_answer(settings, db, project,
     client.submit_image = second_is_lost
     service = make_service(settings, db, handover, client, clock)
     job = run(service, request(family="nano-banana-3", variant="", count=4))
-    assert job["status"] == "unknown" and "check reAPI before retrying" in job["error_message"]
+    lost = {"key": "job.unknown_hint", "service": "reAPI"}
+    assert (job["status"], said(job), job["error_message"]) == ("unknown", lost, str(error))
     assert service.recheck(job["id"])
     job = service.get_job(job["id"])
     assert (job["status"], len(job["results"])) == ("completed", 1)
-    assert "3 of 4 images failed" in job["error_message"] and "check reAPI before retrying" in job["error_message"]
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4, "cause": lost}
+    assert job["error_message"] == str(error)
 
 
 def test_interrupted_before_submit_becomes_failed(settings, db, project, handover, clock):
@@ -327,7 +382,8 @@ def test_interrupted_before_submit_becomes_failed(settings, db, project, handove
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'publishing' WHERE id = ?", (job_id,))
     service.resume_pending("reapi")
-    assert service.get_job(job_id)["status"] == "failed"
+    job = service.get_job(job_id)
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.interrupted_before"})
     assert client.submits == []
 
 
@@ -433,7 +489,7 @@ def test_poll_errors_are_tolerated(settings, db, project, handover, clock):
 def test_poll_gives_up_as_unknown(settings, db, project, handover, clock):
     client = FakeClient(states=[TaskState("processing", [], 0)])
     job = run(make_service(settings, db, handover, client, clock, max_poll_seconds=30))
-    assert job["status"] == "unknown"
+    assert (job["status"], said(job)) == ("unknown", {"key": "job.error.timeout", "service": "reAPI", "minutes": 0})
     assert len(client.submits) == 1
 
 
@@ -442,7 +498,7 @@ def test_download_failure_marks_failed_with_task_id(settings, db, project, hando
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
     assert job["cost"] == 10_000
-    assert "download" in job["error_message"]
+    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 1} and "reset" in job["error_message"]
     assert job["tasks"][0]["task_id"] == "task_1"
 
 
@@ -535,7 +591,8 @@ def test_rejected_key_while_polling_stops_at_once(settings, db, project, handove
     service = make_service(settings, db, handover, client, clock)
     job = run(service)
     assert job["status"] == "unknown"
-    assert "401" in job["error_message"] and "req_9" in job["error_message"]
+    assert said(job) == {"key": "job.error.status_refused", "service": "reAPI"}
+    assert (job["error_code"], job["error_message"], job["request_id"]) == (10001, "invalid api key", "req_9")
     assert len(client.polls) == 1
     assert len(client.submits) == 1
 
@@ -607,8 +664,8 @@ def test_partly_failed_tasks_keep_delivered_images(settings, db, project, handov
     assert job["status"] == "completed"
     assert len(job["results"]) == 2
     assert (job["error_code"], job["request_id"]) == (80006, "req_7")
-    assert job["error_message"].startswith("1 of 3 images failed")
-    assert "content blocked" in job["error_message"]
+    assert said(job) == {"key": "job.partly_failed", "failed": 1, "total": 3}
+    assert job["error_message"] == "content blocked"
     assert job["cost"] == 20_000
 
 
@@ -629,7 +686,8 @@ def test_each_job_uses_the_client_of_its_service(settings, db, project, handover
 def test_job_without_a_key_for_its_service_is_not_sent_elsewhere(settings, db, project, handover, clock):
     reapi = FakeClient()
     job = run(make_service(settings, db, handover, reapi, clock), request(service="kie"))
-    assert job["status"] == "failed" and "no kie.ai key" in job["error_message"]
+    assert (job["status"], job["error_message"]) == ("failed", None)
+    assert said(job) == {"key": "job.error.no_key", "service": "kie.ai"}
     assert reapi.submits == []
 
 
@@ -647,7 +705,8 @@ def test_refusal_after_the_first_image_keeps_the_first(settings, db, project, ha
     job = run(service, request(service="kie", family="nano-banana-3", variant="", count=3))
     assert len(client.submits) == 2  # nothing is sent after the refusal
     assert job["status"] == "completed" and len(job["results"]) == 1
-    assert job["error_message"] == "2 of 3 images failed: insufficient credits" and job["error_code"] == 402
+    assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3}
+    assert (job["error_code"], job["error_message"]) == (402, "insufficient credits")
     assert job["cost"] == 30_000
     assert client.polls == ["task_1"]
 

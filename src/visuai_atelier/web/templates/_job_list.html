@@ -1,9 +1,9 @@
 {% from "_icons.html" import icon_generate %}
 {% if jobs %}
 <div id="job-list" class="job-list"{% if running %} hx-get="/projects/{{ project | urlencode }}/jobs?part=list" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  {% for job in jobs %}{% set status_key = 'status.' ~ job.status %}
+  {% for job in jobs %}{% set status_key = 'status.' ~ job.status %}{% set message = job_message(job) %}
   <a class="job-row" href="/jobs/{{ job.id }}">
-    <span class="status-chip status-{{ job.status }}"{% if job.error_message %} title="{{ job_message(job) }}"{% endif %}>{{ t(status_key) }}</span>
+    <span class="status-chip status-{{ job.status }}"{% if message %} title="{{ message }}"{% endif %}>{{ t(status_key) }}</span>
     <time class="job-time mono" datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }}</time>
     <span class="job-model mono">{{ job.model_id }}</span>
     <span class="job-service">{{ service_and_channel(job.service, job.channel) }}</span>

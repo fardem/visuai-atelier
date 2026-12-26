@@ -20,7 +20,7 @@ from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
-from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
+from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import GenerationSpec, get_adapter, services_with
@@ -34,8 +34,8 @@ from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text
 from ..reference_roles import remember_roles
 from ..service_choice import pick_service
 from ..services import SERVICES, AccountError, service_label
-from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, usable_services,
-                   wants_json)
+from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, own_texts, render, service_and_channel,
+                   usable_services, wants_json)
 from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
@@ -652,8 +652,7 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
-            "partly_failed": partly_failed(job["error_message"])}
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
@@ -681,8 +680,7 @@ def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
         kind = t("jobs.clip", seconds=row["duration"])
     else:
         kind = t("jobs.image") if count == 1 else t("jobs.images", count=count)
-    part = partly_failed(row["error_message"])
-    missing = t("job.partly_failed", failed=part[0], total=part[1]) if part else ""
+    missing = "".join(own_texts(t, row["message_json"])[:1]) if row["status"] == "completed" else ""
     prompt = " ".join(row["prompt"].split())
     if len(prompt) > MESSAGE_PROMPT_CHARS:
         prompt = prompt[:MESSAGE_PROMPT_CHARS - 1].rstrip() + "…"
@@ -698,7 +696,7 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
     with request.app.state.db.connect() as conn:
         rows = conn.execute(
             f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
-                       error_message, finished_at,
+                       message_json, finished_at,
                        (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results
                 FROM jobs WHERE id IN ({",".join("?" * len(ids))})""",
             ids,
@@ -744,8 +742,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
             dict(row)
             for row in conn.execute(
                 f"""SELECT id, status, service, channel, model_id, kind, count, duration,
-                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, error_message, created_at,
-                           finished_at
+                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, message_json, error_message,
+                           created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

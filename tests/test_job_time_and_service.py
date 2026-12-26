@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from visuai_atelier.jobs import job_seconds
+from visuai_atelier.jobs import job_seconds, own_message
 from visuai_atelier.models.catalog import model_label
 from visuai_atelier.web.deps import duration_text, service_and_channel
 
@@ -41,10 +41,11 @@ def test_model_label():
     assert model_label("gone", "", "image") is None
 
 
-def end_job(web, job_id: str, status: str, message: str | None = None) -> None:
+def end_job(web, job_id: str, status: str, error: str | None = None, message: str | None = None) -> None:
+    """`error` in the words of the service, `message` from own_message."""
     with web.app.state.db.connect() as conn:
-        conn.execute("UPDATE jobs SET status = ?, error_message = ?, created_at = ?, finished_at = ? WHERE id = ?",
-                     (status, message, START, END, job_id))
+        conn.execute("""UPDATE jobs SET status = ?, error_message = ?, message_json = ?, created_at = ?, finished_at = ?
+                        WHERE id = ?""", (status, error, message, START, END, job_id))
 
 
 @pytest.mark.parametrize("status,text", [("completed", "took 2:53"), ("failed", "failed after 2:53"),
@@ -58,12 +59,15 @@ def test_job_page_and_list_show_the_time_of_a_finished_job(web, status, text):
     assert ('title="blocked by the &lt;filter&gt;"' in row) == (status != "completed")
 
 
-@pytest.mark.parametrize("message,title", [
-    ("1 of 4 images failed: blocked", "1 von 4 Bildern fehlgeschlagen: blocked"),
-    ("1 of 4 images failed", "1 von 4 Bildern fehlgeschlagen"), ("blocked", "blocked")])
-def test_job_list_translates_the_message_of_a_partly_failed_job(web, message, title):
+SOME_FAILED = own_message("job.partly_failed", failed=1, total=4)
+
+
+@pytest.mark.parametrize("message,error,title", [
+    (SOME_FAILED, "blocked", "1 von 4 Bildern fehlgeschlagen · blocked"),
+    (SOME_FAILED, None, "1 von 4 Bildern fehlgeschlagen"), (None, "blocked", "blocked")])
+def test_job_list_translates_the_message_of_a_partly_failed_job(web, message, error, title):
     job_id = make_job(web)
-    end_job(web, job_id, "completed", message)
+    end_job(web, job_id, "completed", error, message)
     web.client.post("/language", data={"lang": "de"})
     assert f'title="{title}"' in job_row(web.client.get("/projects/Film/jobs").text, job_id)
 

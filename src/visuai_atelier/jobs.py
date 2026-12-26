@@ -43,9 +43,6 @@ MAX_VIDEO_BYTES = 2 * 1024**3
 MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
 MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
-# Stored in English for the log; the job page translates it (partly_failed).
-PARTLY_FAILED = "{failed} of {total} images failed"
-PARTLY_FAILED_RE = re.compile(r"(\d+) of (\d+) images failed(?:: (.*))?", re.S)
 # How a service says that a model is gone: the code of BeatAPI, the wording of both
 MODEL_GONE_CODE = "model_retired"
 MODEL_GONE_RE = re.compile(
@@ -58,10 +55,10 @@ def job_seconds(job: Mapping[str, Any], now: datetime) -> float | None:
     return (end - datetime.fromisoformat(job["created_at"])).total_seconds() if end else None
 
 
-def partly_failed(message: str | None) -> tuple[int, int, str | None] | None:
-    """(failed, total, the service's message) when a job's message says that some of its images failed."""
-    match = PARTLY_FAILED_RE.fullmatch(message or "")
-    return (int(match[1]), int(match[2]), match[3]) if match else None
+def own_message(key: str, cause: str | None = None, **values: Any) -> str:
+    """What the app says about a job, for message_json: translation key, its values and the own_message behind it."""
+    reason = {"cause": json.loads(cause)} if cause else {}
+    return json.dumps({"key": key, **values, **reason}, ensure_ascii=False, default=str)
 
 
 def takes_roles(job: Mapping[str, Any]) -> bool:
@@ -294,10 +291,11 @@ class JobService:
                                                          job["count"]))
         except Exception as exc:
             logger.exception("job %s: preparing failed", job_id)
-            self._finish(job_id, "failed", message=f"preparing failed: {exc}")
+            cause = own_message(exc.key, **exc.params) if isinstance(exc, UserError) else None
+            self._finish(job_id, "failed", message=own_message("job.error.prepare", cause), detail="" if cause else str(exc))
             self._release(job_id)
             return
-        if not self._submit(job_id, job["service"], payloads, job["kind"]):
+        if not self._submit(job, payloads):
             return
         self._continue(job_id)
 
@@ -314,11 +312,10 @@ class JobService:
         for row in rows:
             job_id, status, task_count = row["id"], row["status"], row["task_count"]
             if status in ("queued", "publishing"):
-                self._finish(job_id, "failed", message="interrupted by a restart before sending; nothing was sent")
+                self._finish(job_id, "failed", message=own_message("job.error.interrupted_before"))
                 self._release(job_id)
             elif task_count == 0:
-                self._finish(job_id, "unknown", message="interrupted by a restart while sending; "
-                                                        f"check {service_label(service)} before retrying")
+                self._finish(job_id, "unknown", message=own_message("job.error.interrupted", service=service_label(service)))
             else:
                 logger.info("job %s: resuming after restart", job_id)
                 if status == "submitting":
@@ -337,40 +334,41 @@ class JobService:
                 job["options"], job["count"]))
         except ValueError:  # no longer offered
             return
-        self._store_refused(job_id, job["service"], payloads[len(job["tasks"]):], ServiceError(
-            0, message=f"interrupted by a restart while sending; check {service_label(job['service'])} before retrying"))
+        self._store_refused(job, payloads[len(job["tasks"]):],
+                            own_message("job.error.interrupted", service=service_label(job["service"])))
 
-    def _submit(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], kind: str = "image") -> bool:
-        label = service_label(service)
+    def _submit(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]]) -> bool:
+        job_id, service, label = job["id"], job["service"], service_label(job["service"])
         self._update(job_id, status="submitting")
+        lost = own_message("job.unknown_hint", service=label)
         for sent, payload in enumerate(payloads):
             client = self.clients.get(service)  # the key may be removed at any time: read once
             if client is None:
+                message = own_message("job.error.no_key", service=label)
                 if sent == 0:
-                    logger.error("job %s: no %s key is set; nothing was sent", job_id, label)
-                    self._finish(job_id, "failed", message=f"no {label} key is set; nothing was sent")
+                    self._finish(job_id, "failed", message=message)
                     self._release(job_id)
                 else:
-                    self._lose(job_id, service, payloads[sent:], f"{label} key removed while sending")
+                    self._lose(job, payloads[sent:], message)
                 return False
             try:
-                task_id = client.submit_video(payload) if kind == "video" else client.submit_image(payload)
+                task_id = client.submit_video(payload) if job["kind"] == "video" else client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
-                logger.error("job %s: submit outcome unknown: %s", job_id, exc)
-                self._lose(job_id, service, payloads[sent:], f"no answer from {label} after sending: {exc}")
+                self._lose(job, payloads[sent:], lost, str(exc))
                 return False  # the task may exist: keep the references, never resubmit
             except ServiceError as exc:
-                logger.error("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
+                message = self._message_of(label, exc)
                 if sent:
+                    logger.warning("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
                     # The images sent before are paid: fetch them and report the rest as failed.
-                    self._store_refused(job_id, service, payloads[sent:], exc)
+                    self._store_refused(job, payloads[sent:], message, exc)
                     break
-                self._finish(job_id, "failed", error=exc)
+                self._finish(job_id, "failed", message=message, error=exc)
                 self._release(job_id)
                 return False
             except Exception as exc:
                 logger.exception("job %s: submit outcome unknown", job_id)
-                self._lose(job_id, service, payloads[sent:], f"error while sending: {exc}")
+                self._lose(job, payloads[sent:], lost, str(exc))
                 return False
             logger.info("job %s: submitted %s task %s", job_id, label, task_id)
             with self.db.connect() as conn:
@@ -382,20 +380,29 @@ class JobService:
         self._update(job_id, status="processing")
         return True
 
-    def _lose(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], message: str) -> None:
-        """End the job as unknown; the images without a task are kept, so that Check again names them."""
-        message = f"{message}; check {service_label(service)} before retrying"
-        if self.get_job(job_id)["tasks"]:
-            self._store_refused(job_id, service, payloads, ServiceError(0, message=message))
-        self._finish(job_id, "unknown", message=message)
+    @staticmethod
+    def _message_of(label: str, error: ServiceError | None) -> str | None:
+        """What the app says about an error of the service; None where the service gives the reason itself."""
+        if error is not None and error.http_status == 0:
+            return own_message("job.error.not_sent", service=label)
+        return None if error is not None and error.message else own_message("job.error.no_reason", service=label)
 
-    def _store_refused(self, job_id: str, service: str, payloads: Sequence[dict[str, Any]], error: ServiceError) -> None:
+    def _lose(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str, detail: str = "") -> None:
+        """End the job as unknown; the images without a task are kept, so that Check again names them."""
+        if self.get_job(job["id"])["tasks"]:
+            self._store_refused(job, payloads, message, ServiceError(0, message=detail))
+        self._finish(job["id"], "unknown", message=message, detail=detail)
+
+    def _store_refused(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str | None,
+                       error: ServiceError | None = None) -> None:
+        error = error or ServiceError(0)
         with self.db.connect() as conn:
             conn.executemany(
-                """INSERT INTO job_tasks (job_id, service, payload_json, status, error_code, error_message, request_id)
-                   VALUES (?, ?, ?, 'failed', ?, ?, ?)""",
-                [(job_id, service, json.dumps(payload, ensure_ascii=False), error.code, error.message,
-                  error.request_id) for payload in payloads],
+                """INSERT INTO job_tasks (job_id, service, payload_json, status, message_json, error_code, error_message,
+                       request_id)
+                   VALUES (?, ?, ?, 'failed', ?, ?, ?, ?)""",
+                [(job["id"], job["service"], json.dumps(payload, ensure_ascii=False), message, error.code,
+                  error.message or None, error.request_id) for payload in payloads],
             )
 
     # --- checking again ------------------------------------------------------------
@@ -412,7 +419,7 @@ class JobService:
             return False
         with self.db.connect() as conn:
             claimed = conn.execute(
-                """UPDATE jobs SET status = 'processing', error_code = NULL, error_message = NULL,
+                """UPDATE jobs SET status = 'processing', message_json = NULL, error_code = NULL, error_message = NULL,
                        request_id = NULL, finished_at = NULL
                    WHERE id = ? AND status IN ('failed', 'unknown')""",
                 (job_id,),
@@ -444,19 +451,13 @@ class JobService:
             return
         except _Refused as refused:
             error = refused.error
-            self._finish(
-                job_id,
-                "unknown",
-                message=(
-                    f"{label} refused the status request (HTTP {error.http_status}, code {error.code}, "
-                    f"request_id {error.request_id}): {error.message}. The task may still finish: "
-                    f"check the {label} key in the settings, then use Check again."
-                ),
-            )
+            self._finish(job_id, "unknown", message=own_message("job.error.status_refused", service=label),
+                         error=ServiceError(error.http_status, error.code or error.http_status, error.message,
+                                            error.request_id))
             return
         if states is None:
             minutes = round(self._max_poll_seconds(job["kind"]) / 60)
-            self._finish(job_id, "unknown", message=f"no final status from {label} after {minutes} minutes")
+            self._finish(job_id, "unknown", message=own_message("job.error.timeout", service=label, minutes=minutes))
             return
         charged = [SERVICES[job["service"]].micros(state.credits) for state in states.values()]
         known = [amount for amount in charged if amount is not None]
@@ -464,7 +465,7 @@ class JobService:
         completed = [(task_id, states[task_id]) for task_id in task_ids if states[task_id].status == "completed"]
         if not completed:
             error = next((state.error for state in states.values() if state.error), None)
-            self._finish(job_id, "failed", cost=cost, error=error, message=None if error else "task failed")
+            self._finish(job_id, "failed", cost=cost, error=error, message=self._message_of(label, error))
             self._release(job_id)
             return
         self._update(job_id, status="downloading")
@@ -475,18 +476,24 @@ class JobService:
             return
         except Exception as exc:
             logger.exception("job %s: storing results failed", job_id)
-            self._finish(job_id, "failed", cost=cost, message=f"download failed: {exc}")
+            total = sum(len(state.result_urls) for _, state in completed)
+            missing = total - len(self.get_job(job_id)["results"])
+            self._finish(job_id, "failed", cost=cost, detail=str(exc),
+                         message=own_message("job.error.download", failed=missing, total=total))
             self._release(job_id)
             return
         failed = [states[task_id] for task_id in task_ids if states[task_id].status != "completed"]
         if failed or refused_tasks:
             # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
             error = next((state.error for state in failed if state.error), None)
-            if error is None and refused_tasks:
+            reason = self._message_of(label, error)
+            if not failed:
                 first = refused_tasks[0]
                 error = ServiceError(200, first["error_code"], first["error_message"] or "", first["request_id"])
-            self._finish(job_id, "completed", cost=cost, error=error,
-                         message=PARTLY_FAILED.format(failed=len(failed) + len(refused_tasks), total=len(job["tasks"])))
+                reason = first["message_json"]
+            missing = len(failed) + len(refused_tasks)
+            self._finish(job_id, "completed", cost=cost, error=error, message=own_message(
+                "job.partly_failed", reason, failed=missing, total=len(job["tasks"])))
         else:
             self._finish(job_id, "completed", cost=cost)
         self._release(job_id)
@@ -675,26 +682,21 @@ class JobService:
         with self.db.connect() as conn:
             conn.execute(f"UPDATE jobs SET {columns} WHERE id = ?", (*values.values(), job_id))
 
-    def _finish(
-        self,
-        job_id: str,
-        status: str,
-        *,
-        cost: int | None = None,
-        error: ServiceError | None = None,
-        message: str | None = None,
-    ) -> None:
-        if error is not None:
-            logger.warning("job %s %s: code %s, request_id %s: %s", job_id, status, error.code, error.request_id, error.message)
-        elif message:
-            logger.warning("job %s %s: %s", job_id, status, message)
+    def _finish(self, job_id: str, status: str, *, message: str | None = None, error: ServiceError | None = None,
+                detail: str = "", cost: int | None = None) -> None:
+        """End the job: `message` from own_message, `error` in the words of the service or `detail` of an exception."""
+        error = error or ServiceError(0, message=detail)
+        if message or error.message:
+            logger.warning("job %s %s: %s %s (HTTP %s, code %s, request_id %s)", job_id, status, message or "",
+                           error.message, error.http_status, error.code, error.request_id)
         self._update(
             job_id,
             status=status,
             cost=cost,
-            error_code=error.code if error else None,
-            error_message=(f"{message}: {error.message}" if message else error.message) if error else message,
-            request_id=error.request_id if error else None,
+            message_json=message,
+            error_code=error.code,
+            error_message=error.message or None,
+            request_id=error.request_id,
             finished_at=self.clock().isoformat(),
         )
 
