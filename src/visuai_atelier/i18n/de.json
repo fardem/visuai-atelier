@@ -196,6 +196,7 @@
   "error.upload_too_large": "Der Upload ist größer als {mb} MB.",
   "error.upload_not_image": "{name} ist kein PNG-, JPEG- oder WebP-Bild.",
   "error.upload_kind": "{name} passt nicht in diesen Ordner. Er nimmt an: {kinds}.",
+  "error.upload_system": "{name} ist eine Systemdatei von Windows und wird nicht hochgeladen.",
   "nav.jobs": "Aufträge",
   "jobs.hint": "Die letzten {limit} Aufträge dieses Projekts, laufende zuerst, dann die neuesten. Zeiten in UTC.",
   "jobs.image": "1 Bild",

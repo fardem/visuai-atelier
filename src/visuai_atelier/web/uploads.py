@@ -14,13 +14,14 @@ from starlette.datastructures import UploadFile
 
 from ..clips import ClipCache, clip_extension
 from ..errors import UserError
-from ..gallery import split_name
+from ..gallery import is_media_name, split_name
 from ..imaging import image_extension
 from ..projects import INVALID_CHARS, MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, validate_name
 
 UPLOAD_CHUNK = 1024 * 1024
 STEM_LENGTH = MAX_NAME_LENGTH - len("-999.webp")  # a taken name gets a number; the app cannot edit a longer name
-FORBIDDEN = re.escape("".join(sorted(INVALID_CHARS))) + r"\x00-\x1f"
+DIRECTION_MARKS = r"\u200e\u200f\u202a-\u202e\u2066-\u2069"  # they can show another extension than the file has
+FORBIDDEN = re.escape("".join(sorted(INVALID_CHARS))) + r"\x00-\x1f" + DIRECTION_MARKS
 FORBIDDEN_RUN = re.compile(f" *[{FORBIDDEN}][{FORBIDDEN} ]*")
 
 
@@ -32,7 +33,7 @@ def sent_name(filename: str) -> str:
 def upload_stem(filename: str, fallback: str) -> str:
     """Name for an uploaded file without extension and what validate_name refuses; fallback if nothing is left."""
     stem, extension = split_name(sent_name(filename))
-    if not extension and stem.startswith("."):
+    if not extension and is_media_name(f"x{stem}"):  # ".png" is an extension without a name, ".env" is a name
         return fallback
     stem = FORBIDDEN_RUN.sub(" ", stem).lstrip("".join(RESERVED_PREFIXES) + " ")
     stem = stem[:min(STEM_LENGTH, MAX_NAME_LENGTH - len(f"-999.{extension}"))].rstrip(". ")

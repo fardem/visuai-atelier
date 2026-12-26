@@ -214,15 +214,23 @@
     showEnds(list);
   });
 
-  document.addEventListener("change", function (event) {
-    var chip = event.target.closest(".folder-kinds");
-    if (!chip) {
-      return;
-    }
+  function showKinds(chip) {
     var names = Array.prototype.map.call(chip.querySelectorAll("input:checked"), function (input) {
       return input.getAttribute("data-label");
     });
     chip.querySelector(".chip-value").textContent = names.join(", ") || chip.getAttribute("data-off");
+  }
+
+  document.addEventListener("change", function (event) {
+    var chip = event.target.closest(".folder-kinds");
+    if (chip) {
+      showKinds(chip);
+    }
+  });
+
+  // After Back the browser brings the ticks back, but not the texts of the chips.
+  window.addEventListener("pageshow", function () {
+    Array.prototype.forEach.call(document.querySelectorAll(".folder-kinds"), showKinds);
   });
 
   var drag = null;

@@ -1194,6 +1194,7 @@ button.danger:not(.icon):hover {
 
 :is(p, div).error {
   padding: 0.55rem 0.8rem;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   background: var(--status-danger-soft);
   border: 1px solid var(--status-danger-line);
@@ -2064,6 +2065,7 @@ label.check {
 .last-job {
   margin: 0;
   font-size: 13px;
+  overflow-wrap: anywhere; /* a reason of the service can be an address or a long code */
 }
 
 /* the spinner stands apart from the label before it and closer to its own word */

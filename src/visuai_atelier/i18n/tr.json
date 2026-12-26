@@ -196,6 +196,7 @@
   "error.upload_too_large": "Yükleme {mb} MB'tan büyük.",
   "error.upload_not_image": "{name} bir PNG, JPEG veya WebP görseli değil.",
   "error.upload_kind": "{name} bu klasöre uygun değil. Klasörün kabul ettikleri: {kinds}.",
+  "error.upload_system": "{name} bir Windows sistem dosyasıdır ve yüklenmez.",
   "nav.jobs": "İşler",
   "jobs.hint": "Bu projenin son {limit} işi, önce çalışanlar, sonra en yeniler. Saatler UTC.",
   "jobs.image": "1 görsel",

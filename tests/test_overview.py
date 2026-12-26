@@ -132,6 +132,23 @@ def test_forget_while_counting_is_not_lost(settings, db, clock, monkeypatch):
     assert cache.summary(settings, db, "Film").image_count == 1
 
 
+def test_forgetting_all_while_counting_is_not_lost(settings, db, clock, monkeypatch):
+    cache = OverviewCache(clock=clock)
+    project = create_project(settings, "Film")
+    count = overview.project_summary
+
+    def count_then_change(*args):
+        summary = count(*args)
+        add(project, "Images/late.png", 100)
+        cache.forget_all()
+        return summary
+
+    monkeypatch.setattr(overview, "project_summary", count_then_change)
+    assert cache.summary(settings, db, "Film").image_count == 0
+    monkeypatch.setattr(overview, "project_summary", count)
+    assert cache.summary(settings, db, "Film").image_count == 1
+
+
 # --- every change to a project's images forgets its summary ------------------------------
 
 
@@ -183,6 +200,17 @@ def test_change_forgets_the_summary(web, change):
     before = summary(web)
     change(web)
     assert summary(web) != before
+
+
+def test_new_storage_folders_forget_every_summary(web):
+    film = web.app.state.settings.base_dir / "Film"
+    (film / "Extras").mkdir()
+    (film / "Extras" / "a.wav").write_bytes(b"x")
+    assert summary(web).image_count == 1
+    web.post("/settings/folder-order", data={"order": ["Extras"], "kinds": ["Extras/audio"]})
+    assert summary(web).image_count == 2
+    web.post("/settings/folder-order", data={"order": ["Extras"]})
+    assert summary(web).image_count == 1
 
 
 def test_move_forgets_both_projects(web):

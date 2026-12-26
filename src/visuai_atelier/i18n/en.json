@@ -196,6 +196,7 @@
   "error.upload_too_large": "The upload is larger than {mb} MB.",
   "error.upload_not_image": "{name} is not a PNG, JPEG or WebP image.",
   "error.upload_kind": "{name} does not fit into this folder. It takes: {kinds}.",
+  "error.upload_system": "{name} is a system file of Windows and is not uploaded.",
   "nav.jobs": "Jobs",
   "jobs.hint": "The latest {limit} jobs of this project, running ones first, then the newest. Times in UTC.",
   "jobs.image": "1 image",

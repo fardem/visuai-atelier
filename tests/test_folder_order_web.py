@@ -101,6 +101,25 @@ def test_a_folder_becomes_a_storage_folder_with_its_kinds(client, settings):
     assert db.get_setting("ui.library_folders") == ["Shots"]
 
 
+def test_both_spellings_of_an_umlaut_are_one_folder(client, settings):
+    composed, decomposed = "Töne", "To\u0308ne"  # macOS writes an umlaut as two characters
+    (create_project(settings, "A") / composed).mkdir()
+    (create_project(settings, "B") / decomposed).mkdir()
+    db = client.app.state.db
+    names = [composed, decomposed, composed.upper()]
+    data = {"order": [composed, decomposed, "Shots"], "folders": [decomposed, composed], "kinds": f"{composed}/audio"}
+    client.post("/settings/folder-order", data=data)
+    assert db.get_setting("ui.folder_order") == [composed, "Shots"]
+    assert db.get_setting("ui.library_folders") == [decomposed]
+    order = folder_order(db, settings)
+    assert {order.same(name) for name in names} == {order.same(composed)}
+    assert all(order.key(name) < order.key("Shots") for name in names)
+    [row] = [row for row in folder_rows(db, settings) if order.same(row.name) == order.same(composed)]
+    assert (row.ticked, row.kinds) == (True, {"audio"})
+    client.post("/settings/folder-order", data={"order": [row.name, "Shots"]})
+    assert all(file_folders(db, settings).kinds_of(name) is None for name in names)
+
+
 def test_no_kind_ends_the_storage_folder(client, settings):
     db = client.app.state.db
     db.set_setting("ui.storage_folders", {"Assets": ["audio"], "Gone": ["text"]})

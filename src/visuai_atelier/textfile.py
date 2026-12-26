@@ -8,6 +8,7 @@ TEXT_LIMIT = 200 * 1024  # bytes read of a file
 READABLE = frozenset({"txt", "srt", "md"})  # extensions; a PDF opens in the browser
 MARKS = ((codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")  # all but tab and line ends
+NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
 
 def _utf16_without_mark(data: bytes) -> str | None:
@@ -28,14 +29,17 @@ def decode_text(data: bytes, cut: bool = False) -> str:
     marked = next((encoding for mark, encoding in MARKS if data.startswith(mark)), None)
     if encoding := marked or _utf16_without_mark(data):
         return CONTROL.sub("", decoded(encoding, "replace"))
+    text = decoded("utf-8", "replace")
+    broken = text.count("\ufffd") - data.count("\ufffd".encode())
+    if broken * 4 <= len(NON_ASCII.findall(text)) - broken:  # at most one in five; text in another encoding breaks more
+        return CONTROL.sub("", text)
     # Turkish before Western: cp1252 differs in six letters that German and English lack, and in Ž and ž, which
     # cp1254 refuses.
-    for encoding in ("utf-8", "cp1254"):
-        try:
-            return CONTROL.sub("", decoded(encoding, "strict"))
-        except UnicodeDecodeError:
-            continue
-    return CONTROL.sub("", decoded("cp1252", "replace"))
+    try:
+        text = decoded("cp1254", "strict")
+    except UnicodeDecodeError:
+        text = decoded("cp1252", "replace")
+    return CONTROL.sub("", text)
 
 
 def read_text(path: Path) -> tuple[str, bool]:
