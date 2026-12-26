@@ -454,6 +454,7 @@
   "generate.not_selected_no_references": "{count} dosya seçilmedi: Bu model referans görsel almaz.",
   "generate.started": "İş {service} üzerinde başlatıldı",
   "generate.from_job_applied": "Ayarlar işten alındı.",
+  "generate.start_replaced": "Görsel, daha önce seçilenlerin yerine geçti.",
   "generate.shortcut": "Ctrl veya ⌘ + Enter",
   "library.title": "Kütüphane",
   "library.references": "Referanslar",

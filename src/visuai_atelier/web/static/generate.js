@@ -1554,11 +1554,17 @@
     var old = found && found.draft;
     var start = new URLSearchParams(window.location.search).get("start");
     if (start) {
-      // the frame saved in the lightbox becomes the start frame; prompt and settings stay
-      var next = old || currentDraft();
-      next.references = [start];
+      // the image from the lightbox becomes the start frame; prompt and settings stay
+      var next = Object.assign({}, old || currentDraft(), { references: [start] });
       next.fields = Object.assign({}, next.fields, { inputs: "frames" });
-      applyDraft(next).then(applyAddress);
+      applyDraft(next).then(function () {
+        applyAddress();
+        if (old && (old.references || []).some(function (path) { return path !== start; })) {
+          toast(texts.startReplaced, { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
+            applyDraft(old);
+          } } });
+        }
+      });
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
       meaning = chosenAs(form().getAttribute("data-inputs"));

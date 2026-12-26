@@ -226,6 +226,7 @@ def actions(panel: str) -> set[str]:
     """The actions a details panel offers."""
     found = {
         "reference": "data-use-reference=" in panel,
+        "start": 'href="/projects/Film/generate?mode=video&amp;start=' in panel,
         "repeat": "/projects/Film/generate?from=" in panel,
         "keep": re.search(r'hx-post="/results/[^"]+/save"', panel) is not None,
         "discard": "/discard" in panel,
@@ -237,15 +238,15 @@ def actions(panel: str) -> set[str]:
 def test_details_actions_depend_on_the_place(places):
     client = places.web.client
     cases = [
-        (places.saved, None, {"reference", "repeat"}),
-        (places.saved, "gallery", {"reference", "repeat"}),
-        ("References/sheet.png", "gallery", {"reference"}),
-        (places.inbox, None, {"reference", "repeat"}),
-        (places.inbox, "gallery", {"reference", "repeat"}),
-        (places.saved, "job", {"reference", "repeat"}),
-        (places.inbox, "job", {"reference", "repeat"}),
-        ("References/sheet.png", "job", {"reference"}),
-        (places.inbox, "inbox", {"keep", "discard", "reference", "repeat"}),
+        (places.saved, None, {"reference", "start", "repeat"}),
+        (places.saved, "gallery", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "gallery", {"reference", "start"}),
+        (places.inbox, None, {"reference", "start", "repeat"}),
+        (places.inbox, "gallery", {"reference", "start", "repeat"}),
+        (places.saved, "job", {"reference", "start", "repeat"}),
+        (places.inbox, "job", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "job", {"reference", "start"}),
+        (places.inbox, "inbox", {"keep", "discard", "reference", "start", "repeat"}),
         (places.trashed, "trash", set()),
     ]
     for path, place, expected in cases:
