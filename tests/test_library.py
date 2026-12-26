@@ -84,8 +84,8 @@ def test_library_shows_the_chosen_folders_in_their_order(settings):
 
 def test_reference_library_depth(settings):
     project = create_project(settings, "Film")
-    add(project, "References/a/b/c/ok.png", 100)
-    add(project, "References/a/b/c/d/deep.png", 100)
+    add(project, "References/a/b/c/d/e/ok.png", 100)  # six folders, as many as the folder tree shows
+    add(project, "References/a/b/c/d/e/f/deep.png", 100)
     assert [i.name for i in reference_library(settings, project)] == ["ok.png"]
 
 

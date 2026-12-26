@@ -9,6 +9,8 @@
   if (!dialog || typeof dialog.showModal !== "function") {
     return; // the triggers stay links to the image
   }
+  var stage = dialog.querySelector(".lightbox-stage");
+  var frame = dialog.querySelector(".lightbox-fit");
   var image = dialog.querySelector(".lightbox-image");
   var video = dialog.querySelector(".lightbox-video");
   var counter = dialog.querySelector(".lightbox-count");
@@ -94,8 +96,33 @@
     return /\.(mp4|mov)$/i.test(src);
   }
 
+  // Fits the image into the stage, and says whether it is larger in the file than shown.
+  function fitImage() {
+    frame.classList.remove("is-actual");
+    stage.style.minHeight = "";
+    image.style.width = "";
+    frame.classList.toggle("can-zoom", !!src && !isClip() && actualWidth() > image.offsetWidth);
+  }
+
+  // One pixel of the file on one pixel of the screen, in CSS pixels.
+  function actualWidth() {
+    return image.naturalWidth / window.devicePixelRatio;
+  }
+
+  // The clicked place moves to the middle of the frame.
+  function showActualSize(event) {
+    var box = image.getBoundingClientRect();
+    var x = (event.clientX - box.left) / box.width;
+    var y = (event.clientY - box.top) / box.height;
+    stage.style.minHeight = stage.getBoundingClientRect().height + "px"; // on phones the image gives the stage its height
+    image.style.width = actualWidth() + "px";
+    frame.classList.add("is-actual");
+    frame.scrollLeft = image.offsetLeft + x * image.offsetWidth - frame.clientWidth / 2;
+    frame.scrollTop = image.offsetTop + y * image.offsetHeight - frame.clientHeight / 2;
+  }
+
   function showImage(url) {
-    image.hidden = false;
+    frame.hidden = false;
     image.classList.add("is-loading"); // else the old image shows until the new one has loaded
     image.src = url;
     image.alt = fileName(src);
@@ -107,7 +134,7 @@
   }
 
   function dropVideo() {
-    video.hidden = true;
+    setHidden(video, true);
     video.pause();
     video.removeAttribute("src");
     video.load(); // ends the download
@@ -132,13 +159,14 @@
 
   function showMedia(member) {
     unplayable = false;
+    fitImage();
     if (!isClip()) {
       dropVideo();
       showImage(src);
       return;
     }
     var thumb = member.querySelector("img");
-    image.hidden = true;
+    frame.hidden = true;
     image.removeAttribute("src");
     video.hidden = false;
     video.poster = thumb ? thumb.src : "";
@@ -146,6 +174,13 @@
     video.src = src;
     if (thumb) {
       loadPoster(thumb.src);
+    }
+  }
+
+  // The browser plays and pauses the focused video with the space bar.
+  function focusVideo() {
+    if (!video.hidden) {
+      video.focus({ preventScroll: true });
     }
   }
 
@@ -169,6 +204,7 @@
       return false;
     }
     show(list[target], target, list.length);
+    focusVideo();
     return true;
   }
 
@@ -181,6 +217,7 @@
       dialog.appendChild(toasts); // the top layer covers everything else: messages show and work only in here
     }
     dialog.showModal();
+    focusVideo();
   }
 
   /* ---- Clips: frame steps and saving a frame (.clip-tools in the details) ---- */
@@ -491,7 +528,7 @@
   // The empty stage around the image counts as background; a press that started on the image or the
   // details and ends outside does not close.
   function isBackground(target) {
-    return target === dialog || target.classList.contains("lightbox-stage");
+    return target === dialog || target === stage || target === frame;
   }
 
   dialog.addEventListener("pointerdown", function (event) {
@@ -506,6 +543,10 @@
       dialog.close();
     } else if (control === remove) {
       deleteShown();
+    } else if (event.target === image && frame.classList.contains("is-actual")) {
+      fitImage();
+    } else if (event.target === image && frame.classList.contains("can-zoom")) {
+      showActualSize(event);
     } else if (pressedBackground && isBackground(event.target)) {
       dialog.close();
     }
@@ -537,7 +578,10 @@
 
   image.addEventListener("load", function () {
     image.classList.remove("is-loading");
+    fitImage();
   });
+
+  window.addEventListener("resize", fitImage);
 
   image.addEventListener("error", function () {
     image.classList.remove("is-loading");
@@ -583,6 +627,7 @@
     src = "";
     detailsUrl = "";
     image.removeAttribute("src");
+    fitImage();
     dropVideo();
     details.textContent = "";
     if (back) {

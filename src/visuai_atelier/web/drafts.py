@@ -6,7 +6,8 @@ from typing import Any, Self
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
-from ..drafts import MAX_DRAFT_CHARS, Draft
+from ..drafts import MAX_DRAFT_CHARS, Draft, paths_in, with_paths
+from ..moved_files import current_paths
 from ..presets import KINDS
 from ..projects import InvalidName, validate_name
 from .deps import json_error
@@ -57,6 +58,8 @@ def save_draft(request: Request, name: str, kind: str, body: DraftSave) -> Respo
     checked(name, kind)
     if len(json.dumps(body.draft)) > MAX_DRAFT_CHARS:
         return json_error(request, 413, "error.form_incomplete")
-    done, draft = request.app.state.drafts.save(request.state.user.id, name, kind, body.base, body.page, body.pages,
-                                                body.draft)
+    state = request.app.state
+    moved = current_paths(state.db, state.settings.base_dir / name, paths_in(body.draft))
+    done, draft = state.drafts.save(request.state.user.id, name, kind, body.base, body.page, body.pages,
+                                    with_paths(body.draft, moved))
     return {"version": draft.version} if done else draft_json(draft, 409)

@@ -5,7 +5,7 @@
 {% set project_url = '/projects/' ~ (project | urlencode) %}
 <h1>{{ t('nav.inbox') }} <span class="muted">· {{ project }}</span></h1>
 <p class="muted">{{ t('inbox.hint', original=original_folder) }}</p>
-{% if error %}<p class="error" role="alert">{{ t(error) }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
 {% if notice %}
 <div class="notice" role="status">
   <p>
@@ -46,13 +46,13 @@
       <figure class="tile managed" data-result="{{ r.id }}">
         <form class="tile-save" method="post" action="/results/{{ r.id }}/save" hx-post="/results/{{ r.id }}/save" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ r.id }}" data-extension="{{ r.extension }}">
           <input type="hidden" name="target" value="{{ keep.target }}">
-          <input name="filename" value="{{ keep.filename }}" title="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example', extension=r.extension) }}" aria-label="{{ t('inbox.filename') }}: {{ name }}" required autocomplete="off" spellcheck="false">
+          <input name="filename" value="{{ keep.filename }}" title="{{ keep.filename }}" placeholder="{{ t('inbox.filename_example') }}" aria-label="{{ t('inbox.filename') }}: {{ name }}" required maxlength="{{ keep.max_length }}" autocomplete="off" spellcheck="false">
           <button type="submit" class="btn" aria-label="{{ t('inbox.save') }}: {{ name }}">{{ t('inbox.save') }}</button>
         </form>
         <input type="checkbox" name="ids" value="{{ r.id }}" form="discard-form" aria-label="{{ t('files.select') }}: {{ name }}">
         <div class="tile-image">
           <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ name }}" data-lightbox="inbox" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ r.inbox_path | urlencode }}&amp;from=inbox">
-            <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}">{{ clip_mark(project, r.inbox_path) }}
+            <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ r.inbox_path | urlencode }}" alt="{{ name }}"><span class="tile-gone">{{ t('generate.missing') }}</span>{{ clip_mark(project, r.inbox_path) }}
           </a>
           <div class="tile-tools">
             <a class="icon" href="{{ file_url }}?download=1" download title="{{ t('files.download') }}" aria-label="{{ t('files.download') }}: {{ name }}">{{ icon_download() }}</a>
@@ -68,8 +68,9 @@
   {% endfor %}
   <p class="muted inbox-empty"{% if groups %} hidden{% endif %}>{{ t('inbox.empty') }}</p>
 </div>
-<form id="discard-form" class="selection-bar" method="post" action="{{ project_url }}/inbox/discard" data-count="{{ t('files.selected', count='{count}') }}" hidden>
+<form id="discard-form" class="selection-bar" method="post" action="{{ project_url }}/inbox/discard" data-count="{{ t('files.selected', count='{count}') }}" data-names-missing="{{ t('inbox.names_missing') }}" hidden>
   <span class="selection-count" aria-live="polite"></span>
+  <button type="button" class="btn btn-primary" data-save-selected>{{ t('inbox.save') }}</button>
   <button type="submit" class="btn btn-danger">{{ t('inbox.discard') }}</button>
   <button type="button" class="icon-btn" data-clear title="{{ t('files.clear_selection') }}" aria-label="{{ t('files.clear_selection') }}">{{ icon_close() }}</button>
 </form>

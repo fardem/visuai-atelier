@@ -12,6 +12,7 @@ from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (
     create_folder,
     delete_images,
+    discard_several,
     discard_trashed,
     list_trash,
     free_name,
@@ -118,10 +119,27 @@ def test_place_without_overwrite_takes_next_name_when_reserved_meanwhile(tmp_pat
     assert not temp.exists()
 
 
-def test_upload_stem_falls_back_for_invalid_names():
-    assert upload_stem("C:\\x\\F1 face.png", "image") == "F1 face"
-    assert upload_stem("_secret.png", "image") == "image"
-    assert upload_stem("CON.png", "reference") == "reference"
+def test_free_name_knows_both_spellings_of_an_umlaut(tmp_path):
+    (tmp_path / "u\u0308ber.png").write_bytes(b"x")  # as macOS writes it
+    assert free_name(tmp_path, "\u00fcber", "png").name == "\u00fcber-2.png"
+
+
+@pytest.mark.parametrize("filename,stem", [
+    ("C:\\x\\F1 face.png", "F1 face"),
+    ("_MG_1234.jpg", "MG_1234"),
+    ("#1 Boot.png", "1 Boot"),
+    ("Szene 3: Hafen.png", "Szene 3 Hafen"),
+    ("a <?> b\t.png", "a b"),
+    ("u\u0308ber.png", "\u00fcber"),
+    ("name. .png", "name"),
+    ("x" * 59 + " y.png", "x" * 59),
+    ("CON.png", "reference"),
+    ("___.png", "reference"),
+    (".png", "reference"),
+    ("", "reference"),
+])
+def test_upload_stem_falls_back_for_invalid_names(filename, stem):
+    assert upload_stem(filename, "reference") == stem
 
 
 def test_managed_folder_allows_root_and_visible_folders(settings, project):
@@ -333,18 +351,18 @@ def test_json_follows_back_and_forth_and_old_json_does_not_match_new_file(settin
 
 
 def test_rename_keeps_extension_and_follows_json(settings, db, project):
-    rid = saved_result(settings, db, project, "Images/F1_v1.PNG")
-    assert rename_image(settings, db, "Film", "Images", "F1_v1.PNG", "F1_final") == "F1_final.PNG"
-    assert listing(project / "Images") == ["F1_final.PNG"]
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    assert rename_image(settings, db, "Film", "Images", "F1_v1.png", "F1_final") == "F1_final.png"
+    assert listing(project / "Images") == ["F1_final.png"]
     assert listing(project / "_meta") == ["F1_final.json"]
-    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.PNG"
-    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.PNG", "_meta/F1_final.json")
+    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.png"
+    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.png", "_meta/F1_final.json")
 
 
 def test_rename_plain_image(settings, db, project):
-    image(project / "References" / "a.webp")
-    assert rename_image(settings, db, "Film", "References", "a.webp", "Face") == "Face.webp"
-    assert listing(project / "References") == ["Face.webp"]
+    image(project / "References" / "a.WEBP")
+    assert rename_image(settings, db, "Film", "References", "a.WEBP", "Face") == "Face.WEBP"
+    assert listing(project / "References") == ["Face.WEBP"]
 
 
 def test_rename_refuses_existing_name_in_any_case(settings, db, project):
@@ -365,8 +383,17 @@ def test_rename_only_case_works(settings, db, project):
 
 def test_rename_to_same_name_changes_nothing(settings, db, project):
     image(project / "Images" / "f1.png")
+    image(project / "Images" / "_MG_1.jpg.png")
     assert rename_image(settings, db, "Film", "Images", "f1.png", "f1") == "f1.png"
-    assert listing(project / "Images") == ["f1.png"]
+    assert rename_image(settings, db, "Film", "Images", "_MG_1.jpg.png", "_MG_1.jpg") == "_MG_1.jpg.png"
+    assert listing(project / "Images") == ["_MG_1.jpg.png", "f1.png"]
+
+
+def test_dotless_i_is_another_name(settings, db, project):
+    image(project / "Images" / "\u0131l\u0131k.png")
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", "ilik") == "ilik.png"
+    assert listing(project / "Images") == ["ilik.png", "\u0131l\u0131k.png"]
 
 
 @pytest.mark.parametrize("stem", ["_x", "a/b", "CON", ""])
@@ -481,7 +508,8 @@ def test_rename_ignores_a_typed_extension(settings, db, project, typed):
 
 def test_rename_keeps_other_dots(settings, db, project):
     image(project / "Images" / "a.png")
-    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.jpg") == "F1.jpg.png"
+    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.2") == "F1.2.png"
+    assert rename_image(settings, db, "Film", "Images", "F1.2.png", "F1.jpg") == "F1.png"
 
 
 def snapshot(folder):
@@ -902,6 +930,14 @@ def test_discard_deletes_for_good(settings, db, project):
     assert row(db, rid)["status"] == "deleted"
     assert listing(project / "_original") == []
 
+
+def test_discard_several_skips_entries_already_gone(settings, db, project):
+    for idx in (1, 2, 3):
+        saved_result(settings, db, project, f"Images/F{idx}.png", idx)
+    ids = delete_images(settings, db, "Film", "Images", ["F1.png", "F2.png", "F3.png"], NOW).trash_ids
+    discard_trashed(settings, db, "Film", ids[0])
+    assert discard_several(settings, db, "Film", [*ids, ids[2]]) == 2
+    assert trash_rows(db) == [] and listing(project / "_original") == []
 
 
 # --- originals of images deleted for good ---------------------------------------------------

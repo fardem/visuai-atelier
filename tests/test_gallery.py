@@ -1,15 +1,19 @@
+import asyncio
 import os
 import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from PIL import Image
 
 from visuai_atelier import gallery
 from visuai_atelier.gallery import IMAGE_EXTS, list_folder, prune_thumbnails, thumbnail
+from visuai_atelier.library import LibraryImage, filter_library, reference_library
 from visuai_atelier.projects import NotFound, create_project
+from visuai_atelier.web import pages
 
 
 def make_image(path: Path, size=(64, 32), color="red", fmt=None) -> Path:
@@ -189,30 +193,64 @@ def test_same_thumbnail_rendered_twice_at_once(settings, project, monkeypatch):
     assert errors == []
 
 
-def test_thumbnail_renders_are_bounded(settings, project, monkeypatch):
-    sources = [make_image(project / "Images" / f"{i}.png") for i in range(4)]
-    active, peak, lock = [0], [0], threading.Lock()
-    transpose = gallery.ImageOps.exif_transpose
+def test_files_and_thumbnails_are_asked_for_again(client, project):
+    source = make_image(project / "Images" / "a.png")
+    for date, url in enumerate(("/files/Film/Images/a.png", "/thumbs/Film/Images/a.png",
+                                "/thumbs/Film/Images/a.png?size=large"), start=1_000_000):
+        first = client.get(url)
+        etag = first.headers["etag"]
+        assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+        for known in (etag, f"W/{etag}", f'"other", {etag}'):
+            again = client.get(url, headers={"If-None-Match": known})
+            assert (again.status_code, again.content, again.headers["etag"]) == (304, b"", etag)
+            assert again.headers["cache-control"] == "no-cache"
+        make_image(source, color="blue", size=(32, 64))
+        set_mtime(source, date)
+        assert client.get(url, headers={"If-None-Match": etag}).status_code == 200
 
-    def slow_transpose(img, **kwargs):
+
+def test_the_daily_mark_keeps_the_etag_of_a_thumbnail(client, settings, project):
+    make_image(project / "Images" / "a.png")
+    url = "/thumbs/Film/Images/a.png"
+    etag = client.get(url).headers["etag"]
+    [thumb] = (settings.data_dir / "thumbs").iterdir()
+    set_mtime(thumb, int(time.time()) - 3 * 86400)
+    assert client.get(url, headers={"If-None-Match": etag}).status_code == 304
+    assert time.time() - thumb.stat().st_mtime < 60  # marked as used
+    assert client.get(url, headers={"If-None-Match": etag}).status_code == 304
+
+
+def test_pages_answer_while_thumbnails_are_rendered(client, settings, project, monkeypatch):
+    for number in range(60):
+        make_image(project / "Images" / f"{number:02}.png")
+    done, lock, active, peak = threading.Event(), threading.Lock(), [0], [0]
+
+    def slow(data_dir, file, max_edge):
         with lock:
             active[0] += 1
             peak[0] = max(peak[0], active[0])
-        time.sleep(0.05)
+        done.wait(10)
         with lock:
             active[0] -= 1
-        return transpose(img, **kwargs)
+        return gallery.thumbnail(data_dir, file, max_edge)
 
-    monkeypatch.setattr(gallery.ImageOps, "exif_transpose", slow_transpose)
-    slots = threading.BoundedSemaphore(1)
-    threads = [threading.Thread(target=thumbnail, args=(settings.data_dir, s), kwargs={"slots": slots}, daemon=True)
-               for s in sources]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(10)
-    assert peak[0] == 1
-    assert len(list((settings.data_dir / "thumbs").glob("*.webp"))) == 4
+    monkeypatch.setattr(pages, "thumbnail", slow)
+
+    async def load() -> list[int]:
+        transport = httpx.ASGITransport(app=client.app)
+        cookies = dict(client.cookies)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver", cookies=cookies) as browser:
+            tiles = [asyncio.create_task(browser.get(f"/thumbs/Film/Images/{number:02}.png")) for number in range(60)]
+            try:
+                await asyncio.sleep(0.3)
+                async with asyncio.timeout(2):
+                    assert (await browser.get("/healthz")).status_code == 200
+            finally:
+                done.set()
+            return [response.status_code for response in await asyncio.gather(*tiles)]
+
+    assert asyncio.run(load()) == [200] * 60
+    assert peak[0] == settings.thumbnail_workers
 
 
 def test_thumb_route_huge_image_404(client, project, monkeypatch):
@@ -358,7 +396,7 @@ def test_folder_tree_order_and_counts(tmp_path):
     make_image(project / "Images" / "Scenes" / "F10" / "x.png")
     make_image(project / "Images" / "Scenes" / "F10" / "y.png")
     make_image(project / "Images" / "Scenes" / "f2" / "z.png")
-    make_image(project / "Images" / "_hidden.png")
+    make_image(project / "Images" / ".hidden.png")
     (project / "Images" / "notes.txt").write_text("x")
     (project / "References").mkdir()
     assert folder_tree(project, frozenset()) == [
@@ -401,6 +439,36 @@ def test_filter_sections_by_name_without_case():
     assert (found.rel, [i.name for i in found.images], found.total) == ("References", ["Cat.png"], 1)
     assert gallery.filter_sections(sections, "") == sections
     assert gallery.filter_sections(sections, "zzz") == []
+
+
+@pytest.mark.parametrize("query,name", [
+    ("\u00fcber", "u\u0308ber.png"), ("u\u0308ber", "\u00dcBER.png"), ("i\u011fde", "\u0130\u011fde.png"),
+    ("\u0131sparta", "ISPARTA.png"), ("ISPARTA", "\u0131sparta.png"),
+])
+def test_filter_finds_umlauts_and_turkish_i(query, name):
+    [found] = gallery.filter_sections([gallery.Section("Images", "", entries("Images", name, "x.png"), 2)], query)
+    assert [image.name for image in found.images] == [name]
+    images = [LibraryImage(f"Images/{each}", each, "Images", 1.0) for each in (name, "x.png")]
+    assert [image.name for image in filter_library(images, "", query)] == [name]
+
+
+def test_camera_files_from_the_share_are_shown(client, settings, project):
+    for name in ("_MG_9999.jpg", "@2x.png", "#3.png", ".x.png"):
+        make_image(project / "Images" / name)
+    shown = ["#3.png", "@2x.png", "_MG_9999.jpg"]
+    assert sorted(entry.name for entry in list_folder(project, "Images").images) == shown
+    [section] = list_tree(project, "Images", "name").sections
+    assert sorted(image.name for image in section.images) == shown
+    assert [node.image_count for node in folder_tree(project, frozenset({"Inbox"})) if node.rel == "Images"] == [3]
+    assert sorted(image.name for image in reference_library(settings, project)) == shown
+    details = client.get("/projects/Film/details", params={"path": "Images/_MG_9999.jpg"})
+    assert details.status_code == 200
+    assert client.get("/projects/Film/details", params={"path": "Images/.x.png"}).status_code == 404
+    renamed = client.post("/projects/Film/gallery/rename",
+                          data={"path": "Images", "name": "_MG_9999.jpg", "new_name": "F1"})
+    deleted = client.post("/projects/Film/gallery/delete", data={"path": "Images", "names": ["@2x.png", ".x.png"]})
+    assert renamed.status_code == deleted.status_code == 200
+    assert sorted(entry.name for entry in (project / "Images").iterdir()) == ["#3.png", ".x.png", "F1.jpg"]
 
 
 def test_page_sections_cuts_across_sections_and_keeps_totals():

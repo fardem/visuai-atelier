@@ -82,7 +82,7 @@ def test_create_existing_folder_is_409_with_message_in_german(web):
 def test_create_folder_with_invalid_name_is_400(web):
     response = web.client.post("/projects/Film/gallery/folder", data={"path": "", "folder_name": "_hidden"})
     assert response.status_code == 400
-    assert "This folder path is not allowed." in response.text
+    assert "This folder name is not allowed: at most 64 characters" in response.text
     assert not (web.project / "_hidden").exists()
 
 
@@ -125,8 +125,30 @@ def test_upload_never_overwrites(web):
 
 
 def test_upload_with_unusable_name_gets_fallback(web):
-    web.client.post("/projects/Film/gallery/upload?path=", files=[("files", ("_x.png", png_bytes(), "image/png"))])
+    web.client.post("/projects/Film/gallery/upload?path=", files=[("files", ("CON.png", png_bytes(), "image/png"))])
     assert "image.png" in listing(web.project)
+
+
+def test_upload_names_the_files_it_renamed(web):
+    (web.project / "Images" / "a.png").write_bytes(b"old")
+    jpeg = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(jpeg, format="JPEG")
+    files = [("files", (name, content, "image/png")) for name, content in (
+        ("_MG_1.jpg", jpeg.getvalue()), ("a.png", png_bytes()), ("x.jpeg", jpeg.getvalue()),
+        ("u\u0308ber.png", png_bytes()))]
+    page = web.client.post("/projects/Film/gallery/upload?path=Images", files=files).text
+    assert listing(web.project / "Images") == ["MG_1.jpg", "a-2.png", "a.png", "x.jpg", "\u00fcber.png"]
+    notice = page[page.index('<div class="notice"'):page.index("</div>", page.index('<div class="notice"'))]
+    assert "Files uploaded: 4." in notice
+    assert "Saved under another name: _MG_1.jpg \u2192 MG_1.jpg, a.png \u2192 a-2.png" in notice
+    assert "x.jp" not in notice and "ber.png" not in notice
+
+
+def test_upload_names_at_most_twenty_renamed_files(web):
+    files = [("files", (f"_{number:02}.png", png_bytes(), "image/png")) for number in range(23)]
+    page = web.client.post("/projects/Film/gallery/upload?path=Images", files=files).text
+    assert "_19.png \u2192 19.png" in page and "_20.png \u2192" not in page
+    assert "\u2026 and 3 more" in page
 
 
 def test_upload_into_inbox_is_403_and_keeps_nothing(web):
@@ -210,7 +232,7 @@ def test_upload_takes_images_and_clips_together(web, shots, tmp_path):
                     ("S02.MOV", clip_bytes(tmp_path, container="mov"), "video/quicktime"),
                     ("sheet.png", png_bytes(), "image/png"), ("_x.mov", clip_bytes(tmp_path, container="mov"), "video/quicktime"))
     assert response.status_code == 200 and "Files uploaded: 4." in response.text
-    assert listing(shots) == ["S01.mp4", "S02.mov", "clip.mov", "sheet.png"]
+    assert listing(shots) == ["S01.mp4", "S02.mov", "sheet.png", "x.mov"]
     assert response.text.count("▶ 0:01") == 3
 
 
@@ -391,7 +413,7 @@ def test_rename_conflict_is_409(web):
 def test_rename_invalid_name_is_400_and_missing_file_is_404(web):
     image(web.project / "Images" / "a.png")
     response = rename(web, "a.png", "CON")
-    assert response.status_code == 400 and "This file name is not allowed." in response.text
+    assert response.status_code == 400 and "This file name is not allowed: no" in response.text
     assert rename(web, "gone.png", "x").status_code == 404
     assert rename(web, "../a.png", "x").status_code == 404
     assert rename(web, "a.png", "x", path="Inbox").status_code == 403

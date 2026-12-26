@@ -12,10 +12,11 @@ from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..errors import UserError
 from ..folders import folder_order
 from ..gallery import is_media_name
-from ..inbox import (NotInInbox, discard_result, file_extension, get_result, save_folders, save_form, save_result,
-                     suggest_name)
+from ..inbox import (FileGone, NotInInbox, discard_result, file_extension, get_result, save_folders, save_form,
+                     save_result, suggest_name)
 from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import UNDO_IDS
 from .pages import not_found, project_or_404
@@ -84,7 +85,8 @@ def _notice(request: Request) -> dict[str, Any] | None:
     }
 
 
-def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None) -> HTMLResponse:
+def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None,
+               error_params: dict[str, object] | None = None) -> HTMLResponse:
     project = project_or_404(request, name)
     state = request.app.state
     groups = job_groups(request, name)
@@ -102,6 +104,7 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         original_folder=state.settings.folder_original,
         trash_days=state.settings.trash_days,
         error=error,
+        error_params=error_params or {},
     )
 
 
@@ -131,7 +134,7 @@ def inbox(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/suggest")
 def suggest(request: Request, name: str, target: str = "", extension: str = "png", like: str = "") -> JSONResponse:
-    """The next free file name in the folder `target`, after the name saved last or after `like`, a taken one."""
+    """The next free file name (without extension) in the folder `target`, after the last saved or after `like`."""
     project = project_or_404(request, name)
     if not is_media_name(f"file.{extension}"):
         extension = "png"
@@ -163,11 +166,15 @@ def save(
         if htmx:
             return toast(request, 409, "inbox.error.exists", error=True)
         return inbox_page(request, project, 409, error="inbox.error.exists")
-    except ValueError as exc:
-        key = "inbox.error.gone" if isinstance(exc, NotInInbox) else "inbox.error.invalid"
+    except UserError as exc:
         if htmx:
-            return toast(request, 400, key, error=True)
-        return inbox_page(request, project, 400, error=key)
+            return toast(request, 400, exc.key, error=True, **exc.params)
+        return inbox_page(request, project, 400, error=exc.key, error_params=exc.params)
+    except NotInInbox as exc:
+        status, key = (410, "inbox.error.missing") if isinstance(exc, FileGone) else (400, "inbox.error.gone")
+        if htmx:
+            return toast(request, status, key, error=True)
+        return inbox_page(request, project, status, error=key)
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         if htmx:

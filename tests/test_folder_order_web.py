@@ -54,7 +54,7 @@ def test_order_applies_everywhere(client, film):
 def test_order_applies_to_the_keep_form(client, film, settings):
     from visuai_atelier.inbox import save_form
 
-    assert save_form(settings, client.app.state.db, film).folders == SORTED
+    assert [name for name in options(client.get("/projects/Film/inbox").text) if name in SORTED] == SORTED
     assert save_form(settings, client.app.state.db, film).target == "Referenzen"
     assert save_form(settings, client.app.state.db, film, "mp4").target == "Shots"
 

@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
+import anyio
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -157,7 +158,7 @@ def create_app(
     app.state.balance_lock = threading.Lock()
     app.state.workers = set()  # job threads, awaited briefly on shutdown
     app.state.translator = Translator()
-    app.state.thumb_slots = threading.BoundedSemaphore(settings.thumbnail_workers)
+    app.state.thumb_limiter = anyio.CapacityLimiter(settings.thumbnail_workers)  # memory on small machines
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:  # answers also while every worker thread waits for the share

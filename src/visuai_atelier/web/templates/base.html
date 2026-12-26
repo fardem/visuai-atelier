@@ -121,7 +121,7 @@
       <button type="button" class="icon lightbox-close" title="{{ t('lightbox.close') }}" aria-label="{{ t('lightbox.close') }}" autofocus>{{ icon_close() }}</button>
     </div>
     <div class="lightbox-stage">
-      <img class="lightbox-image" alt="">
+      <div class="lightbox-fit"><img class="lightbox-image" alt=""></div>
       <video class="lightbox-video" controls playsinline preload="auto" hidden></video>
       <button type="button" class="icon lightbox-step is-previous" data-step="-1" title="{{ t('lightbox.previous') }}" aria-label="{{ t('lightbox.previous') }}">{{ icon_previous() }}</button>
       <button type="button" class="icon lightbox-step is-next" data-step="1" title="{{ t('lightbox.next') }}" aria-label="{{ t('lightbox.next') }}">{{ icon_next() }}</button>

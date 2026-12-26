@@ -1,5 +1,5 @@
 // Inbox: Save and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
-// and show the next image in the lightbox; the selection bar (#discard-form) discards the ticked results.
+// and show the next image in the lightbox; the selection bar (#discard-form) saves or discards the ticked results.
 // The folder stands in the head of a job, the file name at each image; the lightbox shows and changes the same two.
 (function () {
   "use strict";
@@ -10,6 +10,7 @@
     return;
   }
   var details = document.getElementById("lightbox-details");
+  var GONE = 410; // the file of the result is missing, so Save removed its entry
 
   function each(list, action) {
     Array.prototype.forEach.call(list, action);
@@ -36,6 +37,24 @@
       badge.hidden = badge.textContent === "0";
     });
   }
+
+  // The file was deleted on the share: the tile says so, and its Save removes it.
+  function markGone(image) {
+    var tile = image.closest(".tile");
+    if (tile) {
+      tile.classList.add("is-gone");
+    }
+  }
+
+  inbox.addEventListener("error", function (event) {
+    markGone(event.target);
+  }, true);
+
+  each(inbox.querySelectorAll(".tile img"), function (image) {
+    if (image.complete && !image.naturalWidth) { // failed before this script ran
+      markGone(image);
+    }
+  });
 
   // A job without tiles loses its group; without any group the page says that the inbox is empty.
   function tidy() {
@@ -87,6 +106,26 @@
       box.checked = false;
     });
     showSelection();
+  });
+
+  // Each ticked tile is saved by its own form, so the numbers follow each other as after single clicks.
+  bar.querySelector("[data-save-selected]").addEventListener("click", function () {
+    var tiles = ticked().map(function (box) {
+      return box.closest(".tile");
+    }).filter(function (tile) {
+      return !nameField(tile).readOnly; // its Save waits or runs
+    });
+    var unnamed = tiles.map(nameField).filter(function (field) {
+      return !field.value.trim();
+    });
+    if (unnamed.length) {
+      window.atelierToast(bar.getAttribute("data-names-missing"), { error: true });
+      unnamed[0].focus();
+      return;
+    }
+    tiles.forEach(function (tile) {
+      saveForm(tile).requestSubmit();
+    });
   });
 
   showSelection(); // the browser may have kept ticks on Back
@@ -379,7 +418,7 @@
     var form = event.target;
     var tile = tileOf(form);
     var status = event.detail.xhr.status;
-    var done = status >= 200 && status <= 299;
+    var done = (status >= 200 && status <= 299) || status === GONE;
     var next = done && isShown(form);
     if (done && tile) {
       keep();
@@ -421,10 +460,10 @@
     }
   });
 
-  // A refused file operation is answered with a message too: htmx swaps no 5xx answer by itself, and isError
+  // A refused file operation is answered with a message too: htmx swaps no 410 or 5xx answer by itself, and isError
   // false keeps ui.js from adding a second one (detail.elt is the target here, the form is in requestConfig).
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (isInboxForm(event.detail.requestConfig.elt) && event.detail.xhr.status === 500) {
+    if (isInboxForm(event.detail.requestConfig.elt) && [GONE, 500].indexOf(event.detail.xhr.status) !== -1) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
     }

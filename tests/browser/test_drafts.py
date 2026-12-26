@@ -11,6 +11,7 @@ from playwright.sync_api import Page, expect
 from visuai_atelier.web.deps import STATIC_DIR
 
 from ..conftest import TEST_PASSWORD, TEST_USER
+from ..test_inbox import JOB, add_result
 from .conftest import WAIT_MS
 from .test_layout import add_preset
 from .test_presets import GPT, apply, choose, menu, pick_service, tag
@@ -481,6 +482,37 @@ def test_a_prompt_too_long_for_the_server_stays_here(page, problems):
 
 
 # --- both changed -------------------------------------------------------------------------------
+
+
+def test_a_reference_saved_in_the_inbox_meanwhile_can_be_sent(page, studio):
+    state = studio.app.state
+    add_result(state.db, studio.project)
+    open_page(page)
+    page.locator(".library [value=recent]").check(force=True)
+    page.locator(f".tile.pick[data-path='Inbox/{JOB[:8]}_1.png']").click()
+    page.locator(".ref-tile .role").fill("red boat")
+    prompt(page).fill("Night.")
+    expect_stored(page, "Night.")
+    second = page.context.new_page()
+    second.goto("/projects/Film/inbox")
+    second.locator("input[name=filename]").fill("F1_v1")
+    second.locator(".tile").get_by_role("button", name="Save").click()
+    expect(second.locator(".inbox-empty")).to_be_visible()
+    [saved] = studio.project.rglob("F1_v1.png")
+    path = saved.relative_to(studio.project).as_posix()
+    assert stored(page)["draft"]["references"] == [path]
+
+    page.get_by_role("button", name="Generate").click()
+    expect(page.locator(".toast", has_text="Job started")).to_be_visible()
+    link = page.locator(".toast", has_text="Job started").get_by_role("link").get_attribute("href")
+    job = state.jobs.get_job(link.rsplit("/", 1)[1])
+    assert job["references"] == [path] and job["roles"] == ["red boat"]
+    page.wait_for_timeout(SAVED_MS)
+    expect(note(page)).to_be_hidden()
+    page.reload()
+    ready(page)
+    expect(page.locator(f".ref-tile [value='{path}']")).to_have_count(1)
+    expect(page.locator(".ref-tile .role")).to_have_value("red boat")
 
 
 @pytest.fixture

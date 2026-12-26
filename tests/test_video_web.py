@@ -16,6 +16,7 @@ from visuai_atelier.projects import create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
 from visuai_atelier.service_choice import set_active
 from visuai_atelier.services import TaskState
+from visuai_atelier.web.deps import frame_rate
 from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 
 from .conftest import make_clip, make_settings, save_key, signed_in
@@ -359,12 +360,12 @@ def test_clips_are_saved_to_shots(web):
     result = run(web)["results"][0]
     web.app.state.db.set_setting("ui.last_name.Film", "S01_v4.png")
     page = web.client.get("/projects/Film/inbox").text
-    assert 'name="target" value="Shots"' in page and 'value="S01_v1.mp4"' in page and "480p · 3 s" in page
-    assert 'data-extension="mp4"' in page and 'placeholder="name_v1.mp4"' in page
+    assert 'name="target" value="Shots"' in page and 'value="S01_v1"' in page and "480p · 3 s" in page
+    assert 'data-extension="mp4"' in page and 'placeholder="name_v1"' in page
     saved = web.client.post(f"/results/{result['id']}/save", data={"target": "Shots", "filename": "S01_v1.png"},
                             follow_redirects=False)
     assert saved.status_code == 303
-    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.png.mp4"
+    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.mp4"
 
 
 def test_discarded_clip_can_be_restored(web):
@@ -418,6 +419,12 @@ def test_move_and_rename_a_clip(web, clip_file):
     web.client.post("/projects/Film/gallery/move", data={
         "path": "Shots", "names": "S02.mp4", "target_project": "Film", "target_path": "Images"})
     assert (web.project / "Images" / "S02.mp4").is_file()
+
+
+@pytest.mark.parametrize("fps, en, de", [(24000 / 1001, "23.976", "23,976"), (30000 / 1001, "29.97", "29,97"),
+                                         (24.0, "24", "24"), (120.0, "120", "120")])
+def test_the_frame_rate_keeps_three_decimals(fps, en, de):
+    assert (frame_rate(fps, "en"), frame_rate(fps, "de"), frame_rate(fps, "tr")) == (en, de, de)
 
 
 # --- frames -----------------------------------------------------------------------------------

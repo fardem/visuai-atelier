@@ -1,4 +1,4 @@
-"""File operations in project folders: never overwrite, compare names case-insensitively.
+"""File operations in project folders: never overwrite, compare names by projects.name_key.
 
 The NAS is also used from Windows over SMB, where `a.png` and `A.PNG` are the same file.
 """
@@ -16,10 +16,11 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import is_media_name, natural_key
+from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
 from .meta import free_meta_path, write_meta
-from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, project_dir, read_existing,
-                       resolve_inside, validate_name)
+from .moved_files import follow_file, forget_path
+from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
+                       project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
 
 NAME_ATTEMPTS = 100
@@ -27,10 +28,10 @@ logger = logging.getLogger("visuai_atelier.files")
 
 
 def free_name(folder: Path, stem: str, extension: str) -> Path:
-    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any letter case."""
-    taken = {entry.name.casefold() for entry in folder.iterdir()}
+    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any spelling."""
+    taken = {name_key(entry.name) for entry in folder.iterdir()}
     candidate, number = f"{stem}.{extension}", 1
-    while candidate.casefold() in taken:
+    while name_key(candidate) in taken:
         number += 1
         candidate = f"{stem}-{number}.{extension}"
     return folder / candidate
@@ -115,7 +116,7 @@ def create_folder(settings: Settings, project: Path, rel: str, name: str) -> str
     except InvalidName as exc:
         raise UserError(str(exc), "folders.error.invalid_name") from exc
     exists = UserError("a folder or file with this name exists", "error.folder_exists", name=name)
-    if any(entry.name.casefold() == name.casefold() for entry in folder.iterdir()):
+    if any(name_key(entry.name) == name_key(name) for entry in folder.iterdir()):
         raise exists
     try:
         (folder / name).mkdir()
@@ -184,7 +185,7 @@ class _Companion:
 
 
 def _is_plain_image(folder: Path, name: str) -> bool:
-    if not name or "/" in name or "\\" in name or name.startswith(RESERVED_PREFIXES) or not is_media_name(name):
+    if not name or "/" in name or "\\" in name or is_hidden_file(name) or not is_media_name(name):
         return False
     path = folder / name
     return path.is_file() and not path.is_symlink()
@@ -336,7 +337,7 @@ def _meta_target(meta: Path, old_rel: str, new_rel: str) -> Path:
 
 def _follow_within(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
                    old_rel: str, new_rel: str) -> None:
-    """Same project: saved_path and role follow; the meta file is named after the new image name.
+    """Same project: saved_path, role and references follow; the meta file is named after the new image name.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -364,6 +365,7 @@ def _follow_within(settings: Settings, db: Database, project_name: str, project:
             undo.append(lambda: update_result(db, companion.result_id, saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
         undo.append(move_role(db, project_name, old_rel, project_name, new_rel))
+        undo.append(follow_file(db, project_name, old_rel, new_rel))
         if meta is not None and target is not None and not _same_name(target, meta):
             meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
@@ -422,6 +424,8 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
         undo.append(move_role(db, source_name, old_rel, target_name, new_rel))
         if copied is not None:
             _return_home(db, copied[0], target_name, new_rel, copied[1], undo)
+        with db.connect() as conn:
+            forget_path(conn, source_name, old_rel)  # last: nothing undoes it
     except BaseException:
         undo_steps(undo)
         raise
@@ -439,12 +443,12 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
     if source == target:
         raise UserError("source and target are the same folder", "error.same_folder")
     report = MoveReport()
-    taken = {entry.name.casefold() for entry in target.iterdir()}
+    taken = {name_key(entry.name) for entry in target.iterdir()}
     for name in dict.fromkeys(names):
         if not _is_plain_image(source, name):
             report.missing.append(name)
             continue
-        if name.casefold() in taken:
+        if name_key(name) in taken:
             report.skipped.append(name)
             continue
         dest = target / name
@@ -462,7 +466,7 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
         except FileNotFoundError:
             report.missing.append(name)
             continue
-        taken.add(name.casefold())
+        taken.add(name_key(name))
         try:
             if target_root == project:
                 _follow_within(settings, db, project_name, project, companion, old_rel, new_rel)
@@ -480,29 +484,37 @@ def rename_limit(name: str) -> int:
     return MAX_NAME_LENGTH - len(name.rsplit(".", 1)[-1]) - 1
 
 
-def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
-    """Rename an image in a gallery folder, keeping its extension; returns the new file name.
+def typed_stem(typed: str, extension: str) -> str:
+    """A typed file name without the extension `extension` or that of any image or clip: the file keeps its own."""
+    typed = typed.strip()
+    stem, dot, ending = typed.rpartition(".")
+    known = ending.casefold() == extension.casefold() or f".{ending.lower()}" in IMAGE_EXTS | VIDEO_EXTS
+    return stem if dot and known else typed
 
-    A typed extension equal to the file's own (`F1.png` for a PNG) is ignored.
-    """
+
+def check_file_name(name: str) -> str:
+    """Return name if a file can have it, else UserError with the reason."""
+    if len(name) > MAX_NAME_LENGTH:
+        raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
+    try:
+        validate_name(name.rpartition(".")[0])
+        return validate_name(name)
+    except InvalidName as exc:
+        raise UserError(str(exc), "error.file_name") from exc
+
+
+def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
+    """Rename an image in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
     project = project_dir(settings, project_name).resolve()
     folder = managed_folder(settings, project, rel)
     if not _is_plain_image(folder, name):
         raise NotFound(name)
-    extension = name.rsplit(".", 1)[1]
-    if new_stem.casefold().endswith(f".{extension.casefold()}"):
-        new_stem = new_stem[: -len(extension) - 1]
-    new_name = f"{new_stem}.{extension}"
-    if new_name == name:
+    stem, _, extension = name.rpartition(".")
+    new_name = f"{typed_stem(new_stem, extension)}.{extension}"
+    if new_stem == stem or new_name == name:  # typed_stem would shorten the stem of a.jpg.png
         return name
-    if len(new_name) > MAX_NAME_LENGTH:
-        raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
-    try:
-        validate_name(new_stem)
-        validate_name(new_name)
-    except InvalidName as exc:
-        raise UserError(str(exc), "error.file_name") from exc
-    if any(entry.name.casefold() == new_name.casefold() and entry.name != name for entry in folder.iterdir()):
+    check_file_name(new_name)
+    if any(name_key(entry.name) == name_key(new_name) and entry.name != name for entry in folder.iterdir()):
         raise UserError("a file with this name exists", "error.name_exists", name=new_name)
     source, dest = folder / name, folder / new_name
     old_rel = source.relative_to(project).as_posix()
@@ -536,8 +548,10 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
 
 def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
-    """The role is copied: the original path keeps it for a new file of that name."""
+    """The role is copied: the original path keeps it for a new file of that name. Former paths of the image end, else
+    they would lead to that new file."""
     with db.connect() as conn:
+        forget_path(conn, project_name, original_path)
         # An image that someone took out of the trash on the share left its row; it would claim the new file.
         conn.execute("DELETE FROM trash WHERE project = ? AND trash_path = ?", (project_name, trash_path))
         cursor = conn.execute(
@@ -853,6 +867,18 @@ def discard_trashed(settings: Settings, db: Database, project_name: str, trash_i
         meta.unlink(missing_ok=True)
     _drop_trash_row(db, trash_id)
     return PurePosixPath(found["original_path"]).name
+
+
+def discard_several(settings: Settings, db: Database, project_name: str, trash_ids: list[int]) -> int:
+    """discard_trashed for each id; returns how many were deleted. Entries that left the trash before are skipped."""
+    count = 0
+    for trash_id in dict.fromkeys(trash_ids):
+        try:
+            discard_trashed(settings, db, project_name, trash_id)
+        except NotFound:
+            continue
+        count += 1
+    return count
 
 
 def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:

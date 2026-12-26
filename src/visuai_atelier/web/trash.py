@@ -1,4 +1,4 @@
-"""The trash of a project: deleted gallery images, restore or delete for good. Changes are POSTs."""
+"""The trash of a project: deleted gallery images, restore or delete for good, one or several. Changes are POSTs."""
 
 from functools import partial
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import Settings
 from ..errors import UserError
-from ..fileops import discard_trashed, is_inbox, list_trash, restore_several, restore_trashed
+from ..fileops import discard_several, discard_trashed, is_inbox, list_trash, restore_several, restore_trashed
 from ..projects import NotFound
 from .auth import safe_next
 from .deps import decimal, json_error, render, wants_json
@@ -35,7 +35,8 @@ def trash_response(request: Request, name: str, status_code: int = 200,
     query = request.query_params
     notice = None
     if error is None and query.get("done") in NOTICES:
-        notice = {"done": query["done"], "item": query.get("item", ""), "folder": query.get("folder", "")}
+        notice = {"done": query["done"], "item": query.get("item", ""), "folder": query.get("folder", ""),
+                  "count": decimal(query.get("count"), 9) or 0}
     return render(request, "trash.html", status_code=status_code, project=name,
                   items=list_trash(state.settings, state.db, name, state.clock()),
                   trash_days=state.settings.trash_days, trash_folder=state.settings.folder_trash,
@@ -43,7 +44,7 @@ def trash_response(request: Request, name: str, status_code: int = 200,
                   place_url=partial(place_url, state.settings, name), notice=notice, error=error)
 
 
-def back_to_trash(name: str, **notice: str) -> RedirectResponse:
+def back_to_trash(name: str, **notice: object) -> RedirectResponse:
     return RedirectResponse(f"/projects/{quote(name, safe='')}/trash?{urlencode(notice, quote_via=quote)}",
                             status_code=303)
 
@@ -61,7 +62,8 @@ def _with_notice(url: str, **notice: object) -> str:
 
 @router.post("/projects/{name}/trash/restore", response_model=None)
 async def restore_ids(request: Request, name: str) -> Response:
-    """Several images back at once (Undo after deleting), then to `next` or the first one's folder, with a notice."""
+    """Several images back at once (Undo after deleting, selection in the trash), then to `next` or the first one's
+    folder, with a notice."""
     project_or_404(request, name)
     form = await request.form()
     ids = [str(value) for value in form.getlist("ids")]
@@ -74,7 +76,7 @@ async def restore_ids(request: Request, name: str) -> Response:
     except NotFound:
         if wants_json(request):
             return json_error(request, 404, "error.trash_gone")
-        raise not_found() from None
+        return trash_response(request, name, 404, UserError("no longer in the trash", "error.trash_gone"))
     except UserError as exc:  # gone from the trash between the check and the move
         if wants_json(request):
             return json_error(request, 409, exc.key)
@@ -94,6 +96,23 @@ async def restore_ids(request: Request, name: str) -> Response:
     folder = restored[0].rpartition("/")[0]
     return RedirectResponse(_with_notice(place_url(state.settings, name, folder), done="restore", count=len(restored)),
                             status_code=303)
+
+
+@router.post("/projects/{name}/trash/discard", response_model=None)
+async def discard_ids(request: Request, name: str) -> Response:
+    """The selected images are deleted for good."""
+    project_or_404(request, name)
+    ids = [decimal(str(value), 9) for value in (await request.form()).getlist("ids")]
+    if not ids:
+        return trash_response(request, name, 400, UserError("nothing selected", "error.nothing_selected"))
+    if None in ids:
+        raise not_found()
+    state = request.app.state
+    try:
+        count = await run_in_threadpool(discard_several, state.settings, state.db, name, ids)
+    except OSError as exc:
+        return trash_response(request, name, 500, file_system_error(exc))
+    return back_to_trash(name, done="discard", count=count)
 
 
 @router.post("/projects/{name}/trash/{trash_id}/restore", response_model=None)
