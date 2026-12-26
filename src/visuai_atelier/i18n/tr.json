@@ -163,6 +163,7 @@
   "status.failed": "Başarısız",
   "status.unknown": "Sonuç bilinmiyor",
   "inbox.empty": "Gelen kutusu boş.",
+  "inbox.news": "Yeni sonuçlar geldi.",
   "inbox.target": "Klasör",
   "inbox.filename": "Dosya adı",
   "inbox.filename_example": "ad_v1",

@@ -18,7 +18,7 @@
       {% endfor %}
     </ul>
     <div class="tree-foot">
-      <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count">{{ project_inbox_count }}</span></a>
+      <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count{% if project == current_project %} inbox-count{% endif %}">{{ project_inbox_count }}</span></a>
       <a href="{{ project_url }}/trash">{{ icon_trash() }}<span class="tree-name">{{ t('trash.title') }}</span><span class="tree-count trash-count">{{ trash_count }}</span></a>
     </div>
   </nav>
@@ -38,7 +38,7 @@
           {% for node in tree %}<a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" data-rel="{{ node.rel }}" style="--depth: {{ node.depth }}"{% if node.rel == view.rel %} aria-current="true"{% endif %}>{{ node.name or project }}<small>{{ node.image_count }}</small></a>
           {% endfor %}
           <hr>
-          <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small>{{ project_inbox_count }}</small></a>
+          <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small{% if project == current_project %} class="inbox-count"{% endif %}>{{ project_inbox_count }}</small></a>
           <a href="{{ project_url }}/trash">{{ t('trash.title') }}<small class="trash-count">{{ trash_count }}</small></a>
         </div>
       </div>

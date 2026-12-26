@@ -4602,6 +4602,12 @@ tr.total > th {
 
 /* ---- Inbox: a group per job with its folder in the head, file name and Save above each image ---- */
 
+.inbox-news {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
 .inbox-group {
   margin-bottom: 1.5rem;
 }

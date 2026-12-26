@@ -163,6 +163,7 @@
   "status.failed": "Failed",
   "status.unknown": "Outcome unknown",
   "inbox.empty": "The inbox is empty.",
+  "inbox.news": "New results have arrived.",
   "inbox.target": "Folder",
   "inbox.filename": "File name",
   "inbox.filename_example": "name_v1",

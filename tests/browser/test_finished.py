@@ -5,7 +5,10 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from visuai_atelier.projects import create_project
+
 from ..test_generate_web import make_job
+from ..test_inbox import add_result
 from ..test_job_time_and_service import end_job
 
 pytestmark = pytest.mark.browser
@@ -560,3 +563,73 @@ def test_a_change_in_the_browser_is_seen_on_return(tab):
     tab.goto("/settings")
     tab.evaluate("setFront(false); Notification.permission = 'denied'; setFront(true)")
     expect(card(tab).get_by_role("status")).to_contain_text("Blocked in the browser.")
+
+
+NEWS = "New results have arrived. Reload"
+
+
+def news(tab: Page):
+    """The line of the Inbox about results that its page does not show."""
+    return tab.locator(".inbox-news")
+
+
+def test_the_inbox_names_results_that_came_after_the_page(tab, studio):
+    add_result(studio.app.state.db, studio.project)
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/inbox")
+    ask(tab)
+    expect(news(tab)).to_be_hidden()
+    name = tab.locator(".tile[data-result=r1] [name=filename]")
+    name.fill("harbour")
+    add_result(studio.app.state.db, studio.project, job=job_id)
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    expect(news(tab)).to_have_text(NEWS)
+    expect(tab.locator(".tile")).to_have_count(1)
+    news(tab).get_by_role("link", name="Reload").click()
+    expect(tab.locator(".tile")).to_have_count(2)
+    expect(name).to_have_value("harbour")
+    expect(news(tab)).to_be_hidden()
+
+
+def test_an_empty_inbox_with_new_results_is_not_called_empty(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/inbox")
+    expect(tab.locator(".inbox-empty")).to_be_visible()
+    add_result(studio.app.state.db, studio.project, job=job_id)
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    expect(news(tab)).to_have_text(NEWS)
+    expect(tab.locator(".inbox-empty")).to_be_hidden()
+
+
+def test_the_inbox_names_no_other_results(tab, studio):
+    create_project(studio.app.state.settings, "Other")
+    known, elsewhere, failed = make_job(studio), make_job(studio, project="Other"), make_job(studio)
+    tab.goto("/projects")
+    settle(tab)
+    add_result(studio.app.state.db, studio.project, job=known)  # in the page, and its end is not reported yet
+    end_job(studio, known, "completed")
+    tab.goto("/projects/Film/inbox")
+    add_result(studio.app.state.db, studio.project, job=elsewhere)
+    end_job(studio, elsewhere, "completed")
+    end_job(studio, failed, "failed", "blocked")
+    ask(tab)
+    expect(toasts(tab)).to_have_count(3)
+    expect(tab.locator(".tile")).to_have_count(1)
+    expect(news(tab)).to_be_hidden()
+
+
+def test_the_inbox_in_the_folders_counts_like_the_badge(tab, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects/Film/gallery")
+    count = tab.locator(".folder-tree a", has_text="Inbox").locator(".tree-count")
+    expect(count).to_have_text("0")
+    ask(tab)
+    expect(count).to_be_visible()  # the badge is hidden without results
+    add_result(studio.app.state.db, studio.project, job=job_id)
+    end_job(studio, job_id, "completed")
+    ask(tab)
+    expect(tab.locator(".nav .inbox-count")).to_have_text("1")
+    expect(count).to_have_text("1")
+    expect(tab.locator("#tree-panel a", has_text="Inbox").locator("small")).to_have_text("1")

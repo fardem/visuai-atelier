@@ -61,10 +61,12 @@ def test_a_running_an_ended_and_an_unknown_job(web):
     running, ended = make_job(web), make_job(web, prompt="Boat at the harbour")
     web.app.state.jobs.run_job(ended)
     finished_at = web.app.state.jobs.get_job(ended)["finished_at"]
+    with web.app.state.db.connect() as conn:
+        result = conn.execute("SELECT id FROM results WHERE job_id = ?", (ended,)).fetchone()[0]
     assert state_of(web, running, ended, "nothing") == {
         running: {"running": True},
         ended: {"running": False, "failed": False, "finished_at": finished_at, "title": "Done · Film",
-                "text": "1 image · Boat at the harbour", "url": f"/jobs/{ended}"},
+                "text": "1 image · Boat at the harbour", "url": f"/jobs/{ended}", "project": "Film", "inbox": [result]},
         "nothing": None}
     assert state_of(web) == {}
 
@@ -114,6 +116,17 @@ def test_the_answer_counts_the_inbox_of_the_page(web):
               for params in ({"project": "Film"}, {"project": "Other"}, {"project": "Gone"}, {})]
     assert counts == [2, 1, 0, 0]
     assert '<body data-running-jobs="" data-project="Film"' in web.client.get("/projects").text
+
+
+def test_an_ended_job_names_its_results_in_the_inbox(web):
+    create_project(web.settings, "Other")
+    state = finished(web, results=2, project="Other")
+    job_id = state["url"].rpartition("/")[2]
+    assert state["project"] == "Other" and sorted(state["inbox"]) == [f"{job_id}-1", f"{job_id}-2"]
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE results SET status = 'saved' WHERE id = ?", (f"{job_id}-1",))
+    assert state_of(web, job_id)[job_id]["inbox"] == [f"{job_id}-2"]
+    assert finished(web, "failed", results=0)["inbox"] == []
 
 
 def test_at_most_fifty_ids(web):
