@@ -1707,7 +1707,7 @@ def test_model_fields_follow_the_model(web):
         "complexity": "high"})
     assert checked(response.text, "quality") == "max"
     assert 'type="radio" name="complexity"' not in response.text
-    assert '<input type="hidden" name="complexity" value="high">' in response.text
+    assert '<input type="hidden" name="complexity" value="high" data-kept>' in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
     assert 'name="quality"' not in page
     assert radio_values(page, "channel") == ["standard", "adobe", "official", "beta"]
@@ -1717,11 +1717,21 @@ def test_model_fields_follow_the_model(web):
 
 def test_a_quality_survives_another_provider(web):
     page = model_fields(web, provider="google", model="nano-banana-3", quality="low", colour="red")
-    assert '<input type="hidden" name="quality" value="low">' in page and "colour" not in page
+    assert '<input type="hidden" name="quality" value="low" data-kept>' in page and "colour" not in page
     assert checked(model_fields(web, provider="openai", model="gpt-image-2.6:flare", quality="low"), "quality") == "low"
     job_id = generate(web, provider="google", model="nano-banana-3", quality="low")
     assert "quality" not in web.app.state.jobs.get_job(job_id)["options"]
     assert "quality" not in web.app.state.db.get_setting("ui.last_generation")
+
+
+def test_an_untouched_default_is_not_kept_for_another_model(web):
+    openai = {"provider": "openai", "model": "gpt-image-2.6:flare"}
+    page = model_fields(web, **openai, prompt_extend="on", thinking_level="low", untouched="prompt_extend")
+    assert "prompt_extend" not in page and "untouched" not in page
+    assert '<input type="hidden" name="thinking_level" value="low" data-kept>' in page
+    # Between two models that have the setting, its value goes on as before.
+    page = model_fields(web, provider="alibaba", model="z-image-pro", prompt_extend="on", untouched="prompt_extend")
+    assert checked(page, "prompt_extend") == "on"
 
 
 def test_model_fields_keep_size_and_count(web):

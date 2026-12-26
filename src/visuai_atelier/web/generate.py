@@ -4,7 +4,7 @@ import asyncio
 import json
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -225,11 +225,13 @@ def model_warning(app, choice: Choice, service: str) -> str:
         service, get_adapter(model.family, service).model_id(model.variant, choice.channel))
 
 
-def model_fields_context(app, values: dict[str, str], images: int = 0, service: str = "") -> dict[str, Any]:
+def model_fields_context(app, values: dict[str, str], images: int = 0, service: str = "",
+                         untouched: Collection[str] = ()) -> dict[str, Any]:
     """What _model_row.html and _image_row.html or _video_row.html need; corrects `values` in place.
 
     They get a valid service, choice, size and count, and all CARD_FIELDS. `service`, if given, is shown as long as
-    it takes jobs, whatever `values` and the settings name.
+    it takes jobs, whatever `values` and the settings name. `untouched` are the settings that stand at the default
+    of the model shown before.
     """
     values.update(CARD_FIELDS | values)
     kind = "video" if is_video(values) else "image"
@@ -244,7 +246,7 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     values.update(service=service, service_for=model.group if kept else "",
                   service_from=(values["service_from"] or "hand") if kept else "")
     choice = shown_choice(values, service)
-    shown = [setting.name for setting in choice.capabilities.settings]
+    not_kept = {*untouched, *(setting.name for setting in choice.capabilities.settings)}
     context = {
         "kind": kind,
         "choice": choice,
@@ -258,8 +260,9 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "model_warning": model_warning(app, choice, service),
         "first_channel": choice.channels[0],
         "service_channels": {key: channels_at(model, key) for key in offered},
-        # Settings that only other models or services have; they come back with these.
-        "kept_settings": {name: values[name] for name in setting_names(kind) if name not in shown and values.get(name)},
+        # Chosen values of settings that only other models or services have; they come back with these.
+        "kept_settings": {name: values[name] for name in setting_names(kind)
+                          if name not in not_kept and values.get(name)},
     }
     if kind == "video":
         return context | video_context(values, choice, images)
@@ -464,14 +467,16 @@ def last_job(request: Request, name: str) -> HTMLResponse:
 def model_fields(request: Request, name: str) -> HTMLResponse:
     """Both chip rows for another provider, model, channel or aspect ratio; the output row replaces its own by id.
 
-    `images` is the number of chosen images.
+    `images` is the number of chosen images, `untouched` as in model_fields_context with spaces between the names.
     """
     project_or_404(request, name)
     query = dict(request.query_params)
+    untouched = query.pop("untouched", "").split()
     values = defaults_of("video" if is_video(query) else "image") | query
     values.pop("prompt", None)
     images = decimal(values.pop("images", ""), 3) or 0
-    row = render(request, "_model_row.html", project=name, **model_fields_context(request.app, values, images))
+    context = model_fields_context(request.app, values, images, untouched=untouched)
+    row = render(request, "_model_row.html", project=name, **context)
     template = "_video_row.html" if is_video(values) else "_image_row.html"
     output_row = TEMPLATES.get_template(template).render(row.context | {"oob": True})
     return HTMLResponse(row.body.decode() + output_row)

@@ -105,7 +105,7 @@
     </div>
   </div>
   {% endfor %}
-  {% for name, value in kept_settings.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% for name, value in kept_settings.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}" data-kept>
   {% endfor %}
   <div class="chip info-chip" data-chip>
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="limits-panel" title="{{ limits }}" aria-label="{{ t('generate.limits') }}">i</button>

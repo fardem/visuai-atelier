@@ -1252,9 +1252,22 @@
     return values.model === fields.model ? Object.assign({}, values, fields) : fields;
   }
 
+  // The settings at the default of their model, except where the chosen preset has another value.
+  function untouched() {
+    var fields = chipFields();
+    var preset = withPreset({ model: fields.model });
+    return Array.prototype.filter.call(document.querySelectorAll("#model-row [data-default]"), function (chip) {
+      var name = chip.getAttribute("data-chip");
+      return fields[name] === chip.getAttribute("data-default") && (!(name in preset) || preset[name] === fields[name]);
+    }).map(function (chip) {
+      return chip.getAttribute("data-chip");
+    });
+  }
+
   document.addEventListener("htmx:configRequest", function (event) {
     if (event.target.matches("#model-row input, #output-row input")) {
       event.detail.parameters.images = String(tiles().length);
+      event.detail.parameters.untouched = untouched().join(" ");
     }
     // The price at the other service belongs to the values that a switch to it brings.
     if (!event.target.matches('#price, #model-row input[name="service"], #model-row input[name="channel"]')) {
@@ -1373,6 +1386,13 @@
 
   /* ---- For entries.js ---- */
 
+  // Settings that the shown model does not have; their hidden fields only keep the value for another model.
+  function keptNames() {
+    return Array.prototype.map.call(document.querySelectorAll("#model-row [data-kept]"), function (input) {
+      return input.name;
+    });
+  }
+
   function valuesForPreset() {
     var defaults = {};
     var hidden = Array.prototype.map.call(document.querySelectorAll("#output-row [data-chip][hidden]"), function (chip) {
@@ -1396,6 +1416,9 @@
     if (!hasChoice("aspect")) {
       delete sent.aspect; // the hidden field only keeps the ratio for another model
     }
+    keptNames().forEach(function (name) {
+      delete sent[name];
+    });
     return {
       fields: sent,
       firstChannel: fields.getAttribute("data-first-channel"),
@@ -1455,6 +1478,7 @@
       return tiles().length;
     },
     fields: chipFields,
+    kept: keptNames,
     form: valuesForPreset,
     snapshot: snapshot,
     restore: restoreSnapshot,
