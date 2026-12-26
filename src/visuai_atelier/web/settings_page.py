@@ -370,6 +370,7 @@ def save_folder_order(request: Request, order: list[str] = Form([]), folders: li
     state.db.set_settings({ORDER_SETTING: rows,
                            LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox),
                            STORAGE_SETTING: ticked_storage(state.db, state.settings, rows, kinds)})
+    state.overview.forget_all()
     return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 

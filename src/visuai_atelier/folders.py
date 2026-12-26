@@ -8,7 +8,7 @@ from .config import Settings
 from .db import Database
 from .fileops import is_inbox
 from .gallery import list_folder, natural_key
-from .projects import (InvalidName, NotFound, folder_template, list_projects, project_dir, references_name,
+from .projects import (InvalidName, NotFound, folder_template, list_projects, name_key, project_dir, references_name,
                        validate_name)
 from .storage import file_folders, saved_storage, storage_test
 
@@ -18,14 +18,14 @@ LIBRARY_FOLDERS_SETTING = "ui.library_folders"
 
 @dataclass(frozen=True)
 class FolderOrder:
-    """Top folders by rank, those without a rank after them by name. Names compare without case, as on SMB."""
+    """Top folders by rank, those without a rank after them by name. Names compare by projects.name_key."""
 
     ranks: Mapping[str, int]
     aliases: Mapping[str, str]  # the references folder of older projects ranks like the current one
 
     def same(self, name: str) -> str:
         """Equal for two names that share a row on the Settings page."""
-        return self.aliases.get(name.casefold(), name.casefold())
+        return self.aliases.get(name_key(name), name_key(name))
 
     def key(self, name: str) -> tuple[int, Any]:
         return self.ranks.get(self.same(name), len(self.ranks)), natural_key(name)
@@ -39,12 +39,12 @@ def _names(db: Database, key: str) -> list[str]:
 def folder_order(db: Database, settings: Settings) -> FolderOrder:
     """The saved order. Until one is saved: the ticked Library folders, then references, Shots, Assets and images."""
     references = references_name(db)
-    aliases = {settings.folder_references.casefold(): references.casefold()}
+    aliases = {name_key(settings.folder_references): name_key(references)}
     names = _names(db, ORDER_SETTING) or [*_names(db, LIBRARY_FOLDERS_SETTING), references, "Shots", "Assets",
                                           settings.folder_images]
     ranks: dict[str, int] = {}
     for name in names:
-        ranks.setdefault(aliases.get(name.casefold(), name.casefold()), len(ranks))
+        ranks.setdefault(aliases.get(name_key(name), name_key(name)), len(ranks))
     return FolderOrder(ranks, aliases)
 
 
@@ -54,16 +54,16 @@ def chosen_folders(db: Database) -> list[str]:
 
 
 def clean_folder_names(names: list[str], inbox: str) -> list[str]:
-    """The folder names in their order, without repeats (SMB ignores case), the inbox and names a folder cannot have."""
-    usable: list[str] = []
+    """The folder names in their order, without repeats, the inbox and names a folder cannot have."""
+    usable: dict[str, str] = {}
     for name in names:
         try:
-            valid = validate_name(name).casefold() != inbox.casefold()
+            valid = name_key(validate_name(name)) != name_key(inbox)
         except InvalidName:
             valid = False
-        if valid and name.casefold() not in {kept.casefold() for kept in usable}:
-            usable.append(name)
-    return usable
+        if valid:
+            usable.setdefault(name_key(name), name)
+    return list(usable.values())
 
 
 @dataclass(frozen=True)

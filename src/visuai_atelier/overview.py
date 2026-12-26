@@ -44,13 +44,15 @@ def project_summary(settings: Settings, db: Database, name: str) -> ProjectSumma
 
 
 class OverviewCache:
-    """Summaries for `ttl`; forget(name) after every change to the project's images, results or jobs."""
+    """Summaries for `ttl`; forget(name) after every change to the project's images, results or jobs, forget_all()
+    after a change to the storage folders."""
 
     def __init__(self, ttl: timedelta = timedelta(seconds=60), clock: Clock = utcnow) -> None:
         self.ttl = ttl
         self.clock = clock
         self._entries: dict[str, tuple[datetime, ProjectSummary]] = {}
         self._forgotten: dict[str, int] = {}  # forget() calls per project
+        self._forgotten_all = 0  # forget_all() calls
         self._lock = threading.Lock()
 
     def summary(self, settings: Settings, db: Database, name: str) -> ProjectSummary:
@@ -60,12 +62,20 @@ class OverviewCache:
             entry = self._entries.get(key)
             if entry is not None and now - entry[0] < self.ttl:
                 return entry[1]
-            forgotten = self._forgotten.get(key, 0)
+            forgotten = self._changes(key)
         fresh = project_summary(settings, db, name)
         with self._lock:
-            if self._forgotten.get(key, 0) == forgotten:  # a change while counting makes the count stale
+            if self._changes(key) == forgotten:  # a change while counting makes the count stale
                 self._entries[key] = (now, fresh)
         return fresh
+
+    def _changes(self, key: str) -> tuple[int, int]:
+        return self._forgotten_all, self._forgotten.get(key, 0)
+
+    def forget_all(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._forgotten_all += 1
 
     def forget(self, name: str) -> None:
         key = name.casefold()

@@ -246,3 +246,14 @@ def test_storage_kinds_are_chosen_in_the_row_of_a_folder(page, width):
     assert rows.locator("label.check").all_text_contents() == names
     page.locator("#folder-order").get_by_role("button", name="Save").click()
     expect(row.locator(".chip-value")).to_have_text("Image, Video, Audio, Text files")
+
+
+def test_the_kinds_of_a_folder_are_named_after_back(page):
+    page.goto("/settings")
+    row = page.locator(".folder-order li", has=page.locator("[name=order][value=Assets]"))
+    row.locator(".chip-button").click()
+    row.get_by_text("Audio", exact=True).click()
+    page.goto("/projects")
+    page.go_back()
+    expect(row.locator("[name=kinds]:checked")).to_have_count(1)  # Chromium brings the tick back
+    expect(row.locator(".chip-value")).to_have_text("Audio")
