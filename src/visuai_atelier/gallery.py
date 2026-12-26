@@ -21,6 +21,10 @@ from .projects import (RESERVED_PREFIXES, NotFound, folder_names, is_gone, is_hi
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov"}
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aiff", ".aif"}
+TEXT_EXTS = {".txt", ".srt", ".md", ".pdf"}
+KINDS = ("image", "video", "audio", "text", "other")
+WITH_EXTENSION = re.compile(r"(.+)\.([A-Za-z0-9]{1,10})", re.DOTALL)
 THUMB_MAX_EDGE = 384
 POSTER_MAX_EDGE = 1280  # start picture of the player
 THUMBS_DIRNAME = "thumbs"
@@ -55,11 +59,32 @@ def is_media_name(name: str) -> bool:
     return is_image_name(name) or is_video_name(name)
 
 
-def list_folder(project_dir: Path, rel: str) -> FolderView:
-    """Images and clips (newest first) and visible subfolders of a folder inside a project."""
+def split_name(name: str) -> tuple[str, str]:
+    """Stem and extension without its dot; "" for a name without one, such as `README` or `Notes of 3. May`."""
+    found = WITH_EXTENSION.fullmatch(name)
+    return (found[1], found[2]) if found else (name, "")
+
+
+def file_kind(name: str) -> str:
+    """One of KINDS, by the extension."""
+    ending = f".{split_name(name)[1].lower()}"
+    kinds = zip(KINDS, (IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, TEXT_EXTS))
+    return next((kind for kind, endings in kinds if ending in endings), "other")
+
+
+def shows_media(rel: str, name: str) -> bool:
+    """Which files of the folder `rel` a list shows, unless storage.FileFolders.shows takes this place."""
+    return is_media_name(name)
+
+
+Shows = Callable[[str, str], bool]
+
+
+def list_folder(project_dir: Path, rel: str, shows: Shows = shows_media) -> FolderView:
+    """The files that `shows` lets through (newest first) and visible subfolders of a folder inside a project."""
     folder, own_rel = _folder_in(project_dir, rel)
     try:
-        subfolders, images = _contents(read_folder(folder), own_rel)
+        subfolders, images = _contents(read_folder(folder), own_rel, shows)
     except (FileNotFoundError, NotADirectoryError):
         raise NotFound(rel) from None
     images.sort(key=lambda image: image.mtime, reverse=True)
@@ -74,8 +99,8 @@ def _folder_in(project_dir: Path, rel: str) -> tuple[Path, str]:
     return folder, "" if own_rel == "." else own_rel
 
 
-def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str], list[ImageEntry]]:
-    """Visible subfolders by name, and images and clips, of the folder `rel`; links are followed."""
+def _contents(entries: Iterable[os.DirEntry[str]], rel: str, shows: Shows) -> tuple[list[str], list[ImageEntry]]:
+    """Visible subfolders by name, and the shown files, of the folder `rel`; links are followed."""
     subfolders: list[str] = []
     images: list[ImageEntry] = []
     for entry in entries:
@@ -83,7 +108,7 @@ def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str],
             if entry.is_dir():
                 if not entry.name.startswith(RESERVED_PREFIXES):
                     subfolders.append(entry.name)
-            elif is_media_name(entry.name) and not is_hidden_file(entry.name) and entry.is_file():
+            elif shows(rel, entry.name) and not is_hidden_file(entry.name) and entry.is_file():
                 stat = entry.stat()
                 images.append(ImageEntry(name=entry.name, rel_path=f"{rel}/{entry.name}" if rel else entry.name,
                                          size_bytes=stat.st_size, mtime=stat.st_mtime))
@@ -131,8 +156,9 @@ def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
 
 def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset(),
               top_key: Callable[[str], Any] = natural_key,
-              read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> TreeView:
-    """All images below a folder, one section per folder that holds images.
+              read: Callable[[str], list[os.DirEntry[str]]] = read_existing, shows: Shows = shows_media,
+              order: Callable[[list[ImageEntry], str], list[ImageEntry]] = sorted_images) -> TreeView:
+    """All files below a folder that `shows` lets through, one section per folder that holds any, sorted by `order`.
 
     Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox; without case, as
     on SMB) are left out; symbolic links to folders are not followed. `top_key` sorts the project's top folders.
@@ -144,10 +170,10 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
     sections: list[Section] = []
 
     def visit(entries: list[os.DirEntry[str]], folder: str, current: str) -> None:
-        subfolders, images = _contents([entry for entry in entries if not entry.is_symlink()], current)
+        subfolders, images = _contents([entry for entry in entries if not entry.is_symlink()], current, shows)
         if images:
             sub = current[len(top_rel) + 1:] if top_rel else current
-            sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort), total=len(images)))
+            sections.append(Section(rel=current, sub=sub, images=order(images, sort), total=len(images)))
         for name in subfolders:
             child = f"{current}/{name}" if current else name
             if child.casefold() not in skipped:
@@ -206,12 +232,13 @@ class TreeNode:
     rel: str  # folder relative to the project ("" = the project folder)
     name: str
     depth: int  # 0 for the project folder, 1 for a top folder
-    image_count: int  # images directly in the folder
+    image_count: int  # shown files directly in the folder
 
 
 def folder_tree(project_dir: Path, skip: frozenset[str],
                 top_key: Callable[[str], Any] = natural_key,
-                read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> list[TreeNode]:
+                read: Callable[[str], list[os.DirEntry[str]]] = read_existing,
+                shows: Shows = shows_media) -> list[TreeNode]:
     """The project folder, then each visible folder below it in tree order (`top_key` for the top
     folders, natural order below).
 
@@ -227,7 +254,7 @@ def folder_tree(project_dir: Path, skip: frozenset[str],
             if entry.is_dir(follow_symlinks=False):
                 if not entry.name.startswith(RESERVED_PREFIXES):
                     subfolders.append(entry)
-            elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name) and not is_hidden_file(entry.name):
+            elif entry.is_file(follow_symlinks=False) and shows(rel, entry.name) and not is_hidden_file(entry.name):
                 image_count += 1
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:

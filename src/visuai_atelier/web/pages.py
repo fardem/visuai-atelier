@@ -43,6 +43,7 @@ from ..projects import (
     resolve_inside,
 )
 from ..service_choice import pick_service
+from ..storage import file_folders
 from .auth import safe_next
 from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
 
@@ -247,7 +248,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view=view,
         crumbs=crumbs,
         subfolders=subfolders,
-        tree=folder_tree(project, inbox, top_key, read),
+        tree=folder_tree(project, inbox, top_key, read, file_folders(db, settings).shows),
         open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
         targets=target_folders(settings, project, top_key, read) if can_manage and view.sections else [],
