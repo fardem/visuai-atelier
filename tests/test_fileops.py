@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1341,3 +1342,36 @@ def test_nothing_is_removed_while_the_share_does_not_answer(tmp_path, monkeypatc
     with pytest.raises(OSError, match="Input/output error"):
         move_to_reserved(source, target)
     assert listing(tmp_path) == ["b.txt"]
+
+
+# --- trash paths where a file and a folder had the same name --------------------------------------
+
+
+def test_a_file_is_deleted_below_a_folder_whose_name_a_deleted_file_has(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "Ton", b"file")
+    first = delete_images(settings, db, "Film", "Extras", ["Ton"], NOW)
+    put(project / "Extras" / "Ton" / "x" / "a.wav", b"one")
+    put(project / "Extras" / "Ton" / "b.wav", b"two")
+    second = delete_images(settings, db, "Film", "Extras/Ton/x", ["a.wav"], NOW)
+    third = delete_images(settings, db, "Film", "Extras/Ton", ["b.wav"], NOW)
+    day = project / "_trash" / str(NOW.date()) / "Extras"
+    assert listing(day) == ["Ton", "Ton-2"] and listing(day / "Ton-2") == ["b.wav", "x"]
+    assert [item.folder for item in list_trash(settings, db, "Film", NOW)] == ["Extras/Ton", "Extras/Ton/x", "Extras"]
+    assert restore_trashed(settings, db, "Film", second.trash_ids[0]) == "Extras/Ton/x/a.wav"
+    assert restore_trashed(settings, db, "Film", third.trash_ids[0]) == "Extras/Ton/b.wav"
+    assert restore_trashed(settings, db, "Film", first.trash_ids[0]) == "Extras/Ton-2"
+
+
+@pytest.mark.parametrize("folder, blocked", [("Extras/Ton", "Extras/Ton"), ("Extras/Ton/x", "Extras/Ton")])
+def test_restoring_below_a_file_names_the_reason(settings, db, project, folder, blocked):
+    storage(db, Extras=["other"])
+    put(project / folder / "a.wav")
+    [trash_id] = delete_images(settings, db, "Film", folder, ["a.wav"], NOW).trash_ids
+    shutil.rmtree(project / "Extras" / "Ton")
+    put(project / "Extras" / "Ton", b"file")
+    with pytest.raises(UserError) as refused:
+        restore_trashed(settings, db, "Film", trash_id)
+    assert (refused.value.key, refused.value.params) == ("error.restore_blocked", {"name": blocked})
+    assert (project / "Extras" / "Ton").read_bytes() == b"file"
+    assert [item.id for item in list_trash(settings, db, "Film", NOW)] == [trash_id]

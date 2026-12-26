@@ -1,4 +1,5 @@
 import re
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -410,3 +411,14 @@ def test_the_hints_name_the_configured_folder_of_the_originals(tmp_path, clock, 
     with signed_in(create_app(settings, clock)) as client:
         text = client.get(f"/projects/Film/{page}").text
     assert "_raw" in text and "_original" not in text
+
+
+def test_restoring_below_a_file_says_which_file(web):
+    delete(web, ["a.png"], path="Shots/Day 1")
+    shutil.rmtree(web.project / "Shots" / "Day 1")
+    put(web.project, "Shots/Day 1")
+    reason = "Cannot restore: Shots/Day 1 is now a file, not a folder. Rename or move it."
+    page = web.client.post("/projects/Film/trash/1/restore")
+    assert page.status_code == 400 and reason in page.text and tile(page.text, "a.png")
+    answer = web.client.post("/projects/Film/trash/restore", data={"ids": "1"}, headers={"Accept": "application/json"})
+    assert (answer.status_code, answer.json()) == (409, {"error": reason})

@@ -277,6 +277,7 @@
   "trash.done.restore": "Restored: {name}.",
   "trash.done.discard": "Deleted for good: {name}.",
   "error.trash_gone": "This file is no longer in the trash.",
+  "error.restore_blocked": "Cannot restore: {name} is now a file, not a folder. Rename or move it.",
   "files.open_target": "Open target folder",
   "error.nothing_selected": "Select at least one file.",
   "error.same_folder": "The files are already in this folder.",

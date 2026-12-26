@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 from .config import Settings
@@ -589,6 +589,24 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
 # --- delete into the trash -------------------------------------------------------------------
 
 
+def _trash_folder(day: Path, rel: PurePath) -> Path:
+    """The folder `rel` below the day's trash, made if missing; a part named like a deleted file gets the next name
+    that no file has."""
+    folder = day
+    folder.mkdir(parents=True, exist_ok=True)
+    for part in rel.parts:
+        candidate, number = folder / part, 1
+        while True:
+            try:
+                candidate.mkdir(exist_ok=True)
+                break
+            except FileExistsError:
+                number += 1
+                candidate = folder / f"{part}-{number}"
+        folder = candidate
+    return folder
+
+
 def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
     """The role is copied: the original path keeps it for a new file of that name. Former paths of the image end, else
@@ -651,7 +669,7 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
     if not names:
         raise UserError("no images selected", "error.nothing_selected")
     day = project / settings.folder_trash / now.date().isoformat()
-    folder = day / source.relative_to(project)
+    folder = None
     report = DeleteReport()
     files = file_folders(db, settings)
     for name in dict.fromkeys(names):
@@ -660,7 +678,7 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
             continue
         old_rel = (source / name).relative_to(project).as_posix()
         companion = _find_companion(settings, db, project_name, project, old_rel)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = folder or _trash_folder(day, source.relative_to(project))
         stem, extension = split_name(name)
         try:
             trashed = place_without_overwrite(source / name, folder, stem, extension)
@@ -686,8 +704,7 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
     project = project_dir(settings, project_name).resolve()
     rel = PurePosixPath(inbox_rel)
     source = resolve_inside(project, inbox_rel)
-    folder = project / settings.folder_trash / now.date().isoformat() / rel.parent
-    folder.mkdir(parents=True, exist_ok=True)
+    folder = _trash_folder(project / settings.folder_trash / now.date().isoformat(), rel.parent)
     stem, extension = split_name(rel.name)
     try:
         trashed = place_without_overwrite(source, folder, stem, extension)
@@ -844,6 +861,10 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         if any(not part or _hidden(part) for part in parts) or is_inbox(settings, folder_rel):
             raise NotFound(folder_rel)  # checked before a missing folder is made again
         folder = resolve_inside(project, folder_rel)
+        file = next((path for path in (folder, *folder.parents) if path.is_file()), None)
+        if file is not None:
+            raise UserError("a file has the name of the folder", "error.restore_blocked",
+                            name=file.relative_to(project).as_posix())
         if not folder.exists():
             folder.mkdir(parents=True)
     folder = managed_folder(settings, project, folder_rel)  # the gallery's checks, also for a folder made above

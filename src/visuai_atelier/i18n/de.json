@@ -277,6 +277,7 @@
   "trash.done.restore": "Wiederhergestellt: {name}.",
   "trash.done.discard": "Endgültig gelöscht: {name}.",
   "error.trash_gone": "Diese Datei ist nicht mehr im Papierkorb.",
+  "error.restore_blocked": "Wiederherstellen nicht möglich: {name} ist jetzt eine Datei und kein Ordner. Benenne sie um oder verschiebe sie.",
   "files.open_target": "Zielordner öffnen",
   "error.nothing_selected": "Wähle mindestens eine Datei aus.",
   "error.same_folder": "Die Dateien liegen schon in diesem Ordner.",

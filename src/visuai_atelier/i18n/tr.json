@@ -277,6 +277,7 @@
   "trash.done.restore": "Geri yüklendi: {name}.",
   "trash.done.discard": "Kalıcı olarak silindi: {name}.",
   "error.trash_gone": "Bu dosya artık çöp kutusunda değil.",
+  "error.restore_blocked": "Geri yüklenemedi: {name} artık bir klasör değil, bir dosya. Onu yeniden adlandırın veya taşıyın.",
   "files.open_target": "Hedef klasörü aç",
   "error.nothing_selected": "En az bir dosya seçin.",
   "error.same_folder": "Dosyalar zaten bu klasörde.",
