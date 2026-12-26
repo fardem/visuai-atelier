@@ -71,6 +71,7 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - Filters find names with the Turkish letters ı and İ.
 - Generate no longer marks references as missing while the NAS share is not reachable, and a new project is refused then.
 - Leftovers of uploads that broke off are removed after a day.
+- The menu of a preset follows a change that is still being saved.
 - Menus, long names and wide tables stay in the window on a phone.
 
 ### Updating from 0.19.0
