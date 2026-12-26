@@ -2070,6 +2070,23 @@ label.check {
   font-size: 13px;
 }
 
+/* beside the heading in one line, so that a long reason does not push the job card down */
+@media (min-width: 1100px) {
+  #last-job {
+    flex: 1 1 28rem;
+    min-width: 0;
+  }
+
+  .last-job {
+    margin: -3px;
+    padding: 3px; /* room for the focus ring of its links */
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .draft-note {
   display: flex;
   flex-wrap: wrap;

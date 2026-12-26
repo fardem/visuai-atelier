@@ -469,6 +469,7 @@ def last_job(request: Request, name: str) -> HTMLResponse:
     with request.app.state.db.connect() as conn:
         job = conn.execute(
             """SELECT id, status, service, channel, family, variant, kind, model_id, created_at, finished_at,
+                      message_json, error_message,
                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id AND status = 'inbox') AS inbox
                FROM jobs WHERE project = ? ORDER BY created_at DESC LIMIT 1""",
             (name,),

@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from visuai_atelier import web
+from visuai_atelier.jobs import JobRequest
 
 from ..test_gallery import make_image
 from .conftest import open_with_draft
@@ -109,6 +110,28 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             open_with_draft(page, draft(3, kind))
             expect(page.locator(".ref-tile")).to_have_count(3)
             assert no_sideways_scrolling(page), (kind, lang)
+
+
+def test_a_long_reason_does_not_move_the_card(page, studio):
+    page.request.post("/language", form={"lang": "de"})
+    job = studio.app.state.jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Lake", references=[],
+        aspect="16:9", tier="Full HD"), "token")
+
+    def cards(reason: str | None) -> list[float]:
+        with studio.app.state.db.connect() as conn:
+            conn.execute("UPDATE jobs SET status = 'failed', error_message = ? WHERE id = ?", (reason, job))
+        page.goto("/projects/Film/generate")
+        expect(page.locator("#last-job-line")).to_contain_text("Fehlgeschlagen")
+        expect(page.locator(".last-job-reason")).to_have_count(1 if reason else 0)
+        found = []
+        for width in (1100, 1240, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert no_sideways_scrolling(page), (width, reason)
+            found.append(page.locator(".job-card").bounding_box()["y"])
+        return found
+
+    assert cards("The content filter of the service refused this prompt. " * 3) == cards(None)
 
 
 def test_the_notes_in_the_size_list_fit_a_phone(page):
