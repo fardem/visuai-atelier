@@ -121,7 +121,8 @@ class KieClient:
         for attempt in range(GET_ATTEMPTS):
             if attempt:
                 wait = error.retry_after if error and error.retry_after is not None else 2.0**attempt
-                self._sleep(min(wait, MAX_WAIT_SECONDS))
+                if self._sleep(min(wait, MAX_WAIT_SECONDS)):  # stop() was called
+                    break
             try:
                 response = self._api.get("/api/v1/jobs/recordInfo", params={"taskId": task_id})
             except httpx.TransportError as exc:

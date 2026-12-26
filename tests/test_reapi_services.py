@@ -1,14 +1,21 @@
 import json
 import re
+import threading
+import time
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
+from visuai_atelier.beatapi.client import BeatClient
 from visuai_atelier.db import Database
 from visuai_atelier.jobs import JobService
+from visuai_atelier.kie.client import KieClient
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
-from visuai_atelier.services import TaskState
+from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.connections import apply_config, build_reapi
+from visuai_atelier.reapi.client import ReapiClient
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig
 
 from .conftest import make_settings, save_key, signed_in
@@ -100,6 +107,54 @@ def test_retired_clients_closed_on_shutdown(tmp_path, clock):
         apply_config(app, "reapi", config())
         assert not old.closed
     assert old.closed
+
+
+def test_the_app_stops_the_waits_of_current_and_replaced_clients(tmp_path, clock):
+    def make():
+        return ReapiClient("https://api.test", SecretStr("sk-test"), transport=httpx.MockTransport(answer))
+
+    answer = lambda request: httpx.Response(429, headers={"retry-after": "30"})  # noqa: E731
+    old, new = make(), make()
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (old, FakeMcp())},
+                     factories={"reapi": lambda cfg: (new, FakeMcp())})
+    with signed_in(app):
+        apply_config(app, "reapi", config())
+        waiting = [threading.Thread(target=lambda client=client: pytest.raises(ServiceError, client.get_task, "t"), daemon=True)
+                   for client in (old, new)]
+        for thread in waiting:
+            thread.start()
+        time.sleep(0.1)
+    for thread in waiting:
+        thread.join(2)
+    assert not any(thread.is_alive() for thread in waiting)
+
+
+@pytest.mark.parametrize("client_class", [ReapiClient, KieClient, BeatClient])
+def test_stop_ends_the_wait_for_a_status_and_a_download(tmp_path, client_class):
+    requests, asked, caught = [], threading.Semaphore(0), []
+
+    def answer(request):
+        requests.append(request)
+        asked.release()
+        return httpx.Response(429, headers={"retry-after": "30"})
+
+    client = client_class("https://api.test", SecretStr("sk-test"), transport=httpx.MockTransport(answer))
+    calls = (lambda: client.get_task("t"), lambda: client.download("https://files.test/1.png", tmp_path / "1.png"))
+
+    def run(call):
+        with pytest.raises(ServiceError) as error:
+            call()
+        caught.append(error.value.http_status)
+
+    threads = [threading.Thread(target=run, args=(call,), daemon=True) for call in calls]
+    for thread in threads:
+        thread.start()
+        assert asked.acquire(timeout=5)
+    time.sleep(0.05)
+    client.stop()
+    for thread in threads:
+        thread.join(2)
+    assert caught == [429, 429] and len(requests) == 2  # no further try
 
 
 def test_running_job_polls_with_the_new_client(settings, db, project, clock):

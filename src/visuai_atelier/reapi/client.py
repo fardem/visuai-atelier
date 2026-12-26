@@ -6,7 +6,7 @@ unknown (SubmitOutcomeUnknown) and the caller must not resubmit blindly.
 Reading task status is safe and is retried on 429 and gateway errors.
 """
 
-import time
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -65,19 +65,24 @@ class ReapiClient:
         api_key: SecretStr,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 60.0,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], object] | None = None,
     ) -> None:
+        self._stopping = threading.Event()
+        self._sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self._api = httpx.Client(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
             transport=transport,
             timeout=timeout,
         )
-        self._downloader = FileDownloader(transport, timeout, sleep)
-        self._sleep = sleep
+        self._downloader = FileDownloader(transport, timeout, self._sleep)
 
     def __repr__(self) -> str:
         return f"ReapiClient({self._api.base_url})"
+
+    def stop(self) -> None:
+        """End the waits; reading a status or a file is not tried again."""
+        self._stopping.set()
 
     def close(self) -> None:
         self._api.close()
@@ -118,7 +123,8 @@ class ReapiClient:
         for attempt in range(GET_ATTEMPTS):
             if attempt:
                 wait = error.retry_after if error and error.retry_after is not None else 2.0**attempt
-                self._sleep(min(wait, MAX_WAIT_SECONDS))
+                if self._sleep(min(wait, MAX_WAIT_SECONDS)):  # stop() was called
+                    break
             try:
                 response = self._api.get(f"/tasks/{task_id}")
             except httpx.TransportError as exc:
