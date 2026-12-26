@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from zlib import crc32
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -30,7 +30,7 @@ from ..projects import NotFound, is_hidden_file, project_dir
 from ..storage import FileFolders, file_folders
 from .deps import current_language, json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
-from .uploads import length_refusal, media_extension, sent_name, stage_uploads, upload_stem
+from .uploads import length_refusal, media_extension, remove_staged, sent_name, stage_uploads, upload_stem
 
 router = APIRouter()
 logger = logging.getLogger("visuai_atelier.files")
@@ -225,17 +225,17 @@ def back_to_gallery(name: str, path: str, view: dict[str, str] | None = None, **
 
 
 @router.post("/projects/{name}/gallery/folder", response_model=None)
-async def new_folder(request: Request, name: str, path: str = Form(""), folder_name: str = Form("")) -> Response:
-    project = project_or_404(request, name)
+async def new_folder(request: Request, name: str, path: str = Form(""), folder_name: str = Form(""),
+                     project: Path = Depends(project_or_404)) -> Response:
     rel, folder_name = path.strip("/"), folder_name.strip()
     try:
         created = await run_in_threadpool(create_folder, request.app.state.settings, project, rel, folder_name)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refusal(request, name, rel, _status(exc), exc)
+        return await _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refusal(request, name, rel, 500, file_system_error(exc))
+        return await _refusal(request, name, rel, 500, file_system_error(exc))
     if wants_json(request):
         return JSONResponse({"path": created}, status_code=201)
     return back_to_gallery(name, rel, done="folder", item=folder_name)
@@ -283,29 +283,28 @@ def _extension_rule(request: Request, rel: str) -> Callable[[Path, str], str]:
 
 
 @router.post("/projects/{name}/gallery/upload", response_model=None)
-async def upload(request: Request, name: str, path: str = "") -> Response:
+async def upload(request: Request, name: str, path: str = "", project: Path = Depends(project_or_404)) -> Response:
     settings = request.app.state.settings
-    project = project_or_404(request, name)
     rel = path.strip("/")
     try:
         folder = await run_in_threadpool(managed_folder, settings, project, rel)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return await _refused(request, name, rel, _status(exc), exc)
     limit = settings.upload_max_mb * 1024 * 1024
     refusal = length_refusal(request, limit)
     if refusal is not None:
         status, error = refusal
-        return _refused(request, name, rel, status, error)
+        return await _refused(request, name, rel, status, error)
     rule = cache(partial(_extension_rule, request, rel))  # asked with the first file: the body can take minutes
     try:
         staged = await stage_uploads(request, folder, limit, lambda temp, filename: rule()(temp, filename),
                                      "error.upload_not_media")
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return await _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        return await _refused(request, name, rel, 500, file_system_error(exc))
     renamed: list[str] = []
     try:
         for index, (temp, filename, extension) in enumerate(staged):
@@ -315,17 +314,15 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
             if split_name(placed.name)[0] != split_name(sent)[0]:
                 renamed.append(f"{sent} → {placed.name}")
     except OSError as exc:
-        for temp, _, _ in staged[index:]:
-            temp.unlink(missing_ok=True)
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        await remove_staged([temp for temp, _, _ in staged[index:]])
+        return await _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         request.app.state.overview.forget(name)
     return back_to_gallery(name, rel, done="upload", count=len(staged), **short_lists(renamed=renamed))
 
 
-@router.post("/projects/{name}/gallery/move", response_model=None)
+@router.post("/projects/{name}/gallery/move", response_model=None, dependencies=[Depends(project_or_404)])
 async def move(request: Request, name: str) -> Response:
-    project_or_404(request, name)
     form = await request.form()
     rel = str(form.get("path", "")).strip("/")
     names = [str(item) for item in form.getlist("names")]
@@ -340,9 +337,9 @@ async def move(request: Request, name: str) -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return await _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        return await _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
         state.overview.forget(target_project)
@@ -352,10 +349,9 @@ async def move(request: Request, name: str) -> Response:
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
-@router.post("/projects/{name}/gallery/move/undo", response_model=None)
+@router.post("/projects/{name}/gallery/move/undo", response_model=None, dependencies=[Depends(project_or_404)])
 async def move_back(request: Request, name: str) -> Response:
     """Undo in the notice of `move`."""
-    project_or_404(request, name)
     form = await request.form()
     marks = read_undo_list([str(item) for item in form.getlist("moved")])
     rel = next(iter(marks), "").rpartition("/")[0]
@@ -368,9 +364,9 @@ async def move_back(request: Request, name: str) -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return await _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        return await _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
         state.overview.forget(from_project)
@@ -378,10 +374,9 @@ async def move_back(request: Request, name: str) -> Response:
                            **short_lists(skipped=report.skipped, missing=report.missing))
 
 
-@router.post("/projects/{name}/gallery/delete", response_model=None)
+@router.post("/projects/{name}/gallery/delete", response_model=None, dependencies=[Depends(project_or_404)])
 async def delete(request: Request, name: str) -> Response:
     """Selected images go into the project's trash, which the housekeeping empties after TRASH_DAYS."""
-    project_or_404(request, name)
     form = await request.form()
     rel = str(form.get("path", "")).strip("/")
     names = [str(item) for item in form.getlist("names")]
@@ -391,9 +386,9 @@ async def delete(request: Request, name: str) -> Response:
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return await _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        return await _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
     undo = report.trash_ids if len(report.trash_ids) <= UNDO_IDS else []
@@ -402,10 +397,9 @@ async def delete(request: Request, name: str) -> Response:
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
-@router.post("/projects/{name}/images/delete", response_model=None)
+@router.post("/projects/{name}/images/delete", response_model=None, dependencies=[Depends(project_or_404)])
 async def delete_image(request: Request, name: str, path: str = Form("")) -> Response:
     """One image into the project's trash, from the lightbox; the answer names its trash id for Undo."""
-    project_or_404(request, name)
     folder, _, file_name = path.strip("/").rpartition("/")
     state = request.app.state
     try:
@@ -414,9 +408,9 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
     except NotFound:
         return _image_gone(request)
     except UserError as exc:
-        return _refusal(request, name, folder, _status(exc), exc)
+        return await _refusal(request, name, folder, _status(exc), exc)
     except OSError as exc:
-        return _refusal(request, name, folder, 500, file_system_error(exc))
+        return await _refusal(request, name, folder, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
     if not report.deleted:
@@ -433,23 +427,22 @@ def _image_gone(request: Request) -> JSONResponse:
     raise not_found()
 
 
-def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
+async def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
     if wants_json(request):
         return json_error(request, status, error.key, **error.params)
-    return _refused(request, name, folder, status, error)
+    return await _refused(request, name, folder, status, error)
 
 
-def _refused(request: Request, name: str, folder: str, status: int, error: UserError) -> HTMLResponse:
-    """The gallery page with the error, in the folder, filter and page the form was sent from."""
+async def _refused(request: Request, name: str, folder: str, status: int, error: UserError) -> HTMLResponse:
+    """The gallery page with the error, in the folder, filter and page the form was sent from; it reads the share."""
     view = gallery_view(request, name, folder)
-    return gallery_response(request, name, view.get("path", folder), status, error, query=view.get("q", ""),
-                            number=view.get("page", 1))
+    return await run_in_threadpool(gallery_response, request, name, view.get("path", folder), status, error,
+                                   query=view.get("q", ""), number=view.get("page", 1))
 
 
-@router.post("/projects/{name}/gallery/rename", response_model=None)
+@router.post("/projects/{name}/gallery/rename", response_model=None, dependencies=[Depends(project_or_404)])
 async def rename(request: Request, name: str, path: str = Form(""), file_name: str = Form("", alias="name"),
                  new_name: str = Form("")) -> Response:
-    project_or_404(request, name)
     rel = path.strip("/")
     state = request.app.state
     try:
@@ -458,9 +451,9 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
     except NotFound:
         return _image_gone(request)
     except UserError as exc:
-        return _refusal(request, name, rel, _status(exc), exc)
+        return await _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refusal(request, name, rel, 500, file_system_error(exc))
+        return await _refusal(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
     if wants_json(request):

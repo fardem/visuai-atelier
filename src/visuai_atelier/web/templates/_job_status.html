@@ -22,8 +22,9 @@
   {% endif %}
   {% if can_recheck %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck">
-    <button type="submit" class="btn">{{ t('job.recheck') }}</button>
-    <span class="muted">{{ t('job.recheck_hint', service=job.service | service_label) }}</span>
+    <button type="submit" class="btn"{% if not has_key %} disabled{% endif %}>{{ t('job.recheck') }}</button>
+    {% if has_key %}<span class="muted">{{ t('job.recheck_hint', service=job.service | service_label) }}</span>
+    {% else %}<span class="muted">{{ t('job.recheck_no_key', service=job.service | service_label) }} <a href="/settings#service-{{ job.service }}">{{ t('nav.settings') }}</a></span>{% endif %}
   </form>
   {% endif %}
   {% if job.results %}

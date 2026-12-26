@@ -187,7 +187,7 @@
   {% else %}
   <p class="muted">{{ t('settings.test.no_project') }}</p>
   {% endif %}
-  {% if test_error %}<p class="error">{{ t('settings.test.error') }}</p>{% endif %}
+  {% if test_error %}<p class="error">{{ t(test_error) }}</p>{% endif %}
   {% if test_link %}
   <p>{{ t('settings.test.link') }}: <a href="{{ test_link }}" target="_blank" rel="noopener noreferrer">{{ test_link }}</a></p>
   <p class="muted">{{ t('settings.test.expires') }}: {{ test_expires }}</p>

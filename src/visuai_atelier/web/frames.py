@@ -1,8 +1,8 @@
 """The lightbox saves a frame of a clip as PNG."""
 
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -19,12 +19,11 @@ router = APIRouter()
 
 @router.post("/projects/{name}/frames", response_model=None)
 async def save_clip_frame(request: Request, name: str, path: str = Form(...), seconds: str = Form(""),
-                          use: str = Form("keep")) -> Response:
+                          use: str = Form("keep"), project: Path = Depends(project_or_404)) -> Response:
     """`seconds` empty: the last frame. `use=start` saves into the references folder, else into the images folder."""
-    project = project_or_404(request, name)
     if not is_video_name(path) or any(part.startswith(".") for part in PurePosixPath(path).parts):
         raise not_found()
-    media_or_404(request, name, path)
+    await run_in_threadpool(media_or_404, request, name, path)
     state = request.app.state
     try:
         at = float(seconds) if seconds else None
@@ -32,7 +31,9 @@ async def save_clip_frame(request: Request, name: str, path: str = Form(...), se
             raise ValueError(seconds)
     except ValueError:
         return json_error(request, 400, "error.frame_failed")
-    folder = (references_folder(state.db, state.settings, project) if use == "start" else state.settings.folder_images)
+    folder = state.settings.folder_images
+    if use == "start":
+        folder = await run_in_threadpool(references_folder, state.db, state.settings, project)
     try:
         saved = await run_in_threadpool(save_frame, state.settings, project, path, at, folder, state.clock())
     except (ClipError, InvalidName, NotFound):  # before UserError, which InvalidName is too

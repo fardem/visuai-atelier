@@ -4,10 +4,11 @@ import re
 import shutil
 import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import BinaryIO
 
+import anyio
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -74,6 +75,16 @@ def _store(source: BinaryIO, target: Path) -> None:
         shutil.copyfileobj(source, out, UPLOAD_CHUNK)
 
 
+async def remove_staged(files: Iterable[Path]) -> None:
+    """Delete temp files of stage_uploads, also while the request is being cancelled."""
+    def remove() -> None:
+        for file in files:
+            file.unlink(missing_ok=True)
+
+    with anyio.CancelScope(shield=True):
+        await run_in_threadpool(remove)
+
+
 async def stage_uploads(request: Request, folder: Path, limit: int, extension_of: Callable[[Path, str], str],
                         refusal: str) -> list[tuple[Path, str, str]]:
     """Write all uploaded files to hidden temp files and check them; UserError leaves nothing behind.
@@ -102,7 +113,6 @@ async def stage_uploads(request: Request, folder: Path, limit: int, extension_of
         if not staged:
             raise UserError("no files", "error.upload_none")
     except BaseException:
-        for temp, _, _ in staged:
-            temp.unlink(missing_ok=True)
+        await remove_staged([temp for temp, _, _ in staged])
         raise
     return staged

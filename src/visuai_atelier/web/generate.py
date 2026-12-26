@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -46,7 +46,7 @@ from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
 from .pages import not_found, project_or_404
-from .uploads import length_refusal, stage_uploads, upload_stem
+from .uploads import length_refusal, remove_staged, stage_uploads, upload_stem
 
 router = APIRouter()
 logger = logging.getLogger("visuai_atelier.jobs")
@@ -588,10 +588,9 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
     return SERVICES[service].micros(total), size, None
 
 
-@router.post("/projects/{name}/estimate", response_class=HTMLResponse)
+@router.post("/projects/{name}/estimate", response_class=HTMLResponse, dependencies=[Depends(project_or_404)])
 async def estimate(request: Request, name: str) -> HTMLResponse:
     """The price at the chosen service, and at each usable one for the service chip."""
-    project_or_404(request, name)
     app = request.app
     form = await read_generation_form(request)
     values, references = form.values, form.references
@@ -620,28 +619,27 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
 
 
 @router.post("/projects/{name}/generate", response_model=None)
-async def submit_generation(request: Request, name: str) -> Response:
-    project = project_or_404(request, name)
+async def submit_generation(request: Request, name: str, project: Path = Depends(project_or_404)) -> Response:
     if not usable_services(request.app):
         raise HTTPException(status_code=503, detail="no service with a key is switched on")
     form = await read_generation_form(request)
     moved = await run_in_threadpool(current_paths, request.app.state.db, project, form.references)
     form.references = [moved.get(path, path) for path in form.references]  # the page may be older than a rename
     values = form.values
-    refuse = partial(generate_page, request, name, form=form, service=values["service"])
+    refuse = partial(run_in_threadpool, generate_page, request, name, form=form, service=values["service"])
     try:
         if not values["client_token"] or not values["service"]:
             raise UserError("the form is incomplete; reload the page", "error.form_incomplete")
         req = job_request(name, form)
         created = await run_in_threadpool(create_job_with_key, request.app, req, values["client_token"])
     except FormAlreadySent:
-        return refuse(409, error_key="generate.already_sent")
+        return await refuse(409, error_key="generate.already_sent")
     except UserError as exc:
-        return refuse(400, error_key=exc.key, error_params=exc.params)
+        return await refuse(400, error_key=exc.key, error_params=exc.params)
     except ValueError as exc:
-        return refuse(400, error=str(exc))
+        return await refuse(400, error=str(exc))
     if created is None:
-        return refuse(409, error_key="error.service")
+        return await refuse(409, error_key="error.service")
     job_id, is_new = created
     request.app.state.overview.forget(name)  # the project card shows the newest job as the last activity
     start_job(request.app, job_id)  # a second start of the same job is a no-op
@@ -679,23 +677,28 @@ def _placing_refused(request: Request, name: str, exc: OSError, paths: list[str]
     return render(request, "upload_error.html", status_code=500, project=name, error=error, placed=bool(paths))
 
 
+def _upload_folder(request: Request, project: Path) -> Path:
+    """The references folder, created if it is missing."""
+    folder = project / references_folder(request.app.state.db, request.app.state.settings, project)
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 @router.post("/projects/{name}/references", response_model=None)
-async def upload_references(request: Request, name: str) -> Response:
-    project = project_or_404(request, name)
+async def upload_references(request: Request, name: str, project: Path = Depends(project_or_404)) -> Response:
     limit = request.app.state.settings.upload_max_mb * 1024 * 1024
     refusal = length_refusal(request, limit)
     if refusal is not None:
-        return _upload_refusal(request, name, *refusal)
-    folder = project / references_folder(request.app.state.db, request.app.state.settings, project)
-    folder.mkdir(exist_ok=True)
+        return await run_in_threadpool(_upload_refusal, request, name, *refusal)
+    folder = await run_in_threadpool(_upload_folder, request, project)
     try:
         staged = await stage_uploads(request, folder, limit, lambda temp, _: image_extension(temp),
                                      "error.upload_not_image")
     except UserError as exc:
         status = 413 if exc.key == "error.upload_too_large" else 400
-        return _upload_refusal(request, name, status, exc)
+        return await run_in_threadpool(_upload_refusal, request, name, status, exc)
     except OSError as exc:
-        return _upload_refusal(request, name, 500, file_system_error(exc))
+        return await run_in_threadpool(_upload_refusal, request, name, 500, file_system_error(exc))
     paths: list[str] = []
     try:
         for temp, filename, extension in staged:
@@ -703,9 +706,8 @@ async def upload_references(request: Request, name: str) -> Response:
                                              upload_stem(filename, "reference"), extension)
             paths.append(placed.relative_to(project).as_posix())
     except OSError as exc:
-        for temp, _, _ in staged[len(paths):]:
-            temp.unlink(missing_ok=True)
-        return _placing_refused(request, name, exc, paths, len(staged))
+        await remove_staged([temp for temp, _, _ in staged[len(paths):]])
+        return await run_in_threadpool(_placing_refused, request, name, exc, paths, len(staged))
     finally:
         request.app.state.overview.forget(name)
     if wants_json(request):
@@ -727,7 +729,7 @@ def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
     with request.app.state.db.connect() as conn:
         estimate = conn.execute(f"SELECT {ESTIMATE} FROM jobs WHERE id = ?", (job["id"],)).fetchone()[0]
     return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
-            "estimate": estimate}
+            "has_key": request.app.state.jobs.clients.get(job["service"]) is not None, "estimate": estimate}
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:

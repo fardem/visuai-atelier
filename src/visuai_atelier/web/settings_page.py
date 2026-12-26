@@ -1,5 +1,6 @@
 """Settings page: services, account, two-factor sign-in, folder template, hand-over test, server values, access log."""
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Form, Request, Response
@@ -28,6 +29,7 @@ from .generate import resume_jobs, run_in_worker, service_balance
 from .pages import image_or_404, not_found
 
 router = APIRouter()
+logger = logging.getLogger("visuai_atelier")
 
 # The keys that web/auth.py change_password puts into ?account_error=.
 ACCOUNT_ERRORS = frozenset({
@@ -266,16 +268,18 @@ async def save_service(
     new_key = "" if removing else api_key.strip() or None
     errors = _field_errors(stored.api_key if new_key is None else new_key, form)
     if errors:
-        return settings_page_response(request, 400, services={service: {"form": form, "errors": errors}})
+        return await run_in_threadpool(settings_page_response, request, 400,
+                                       services={service: {"form": form, "errors": errors}})
     config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)
     if config is None:
         errors = {"remove_key": "settings.service.error.jobs_running"}
-        return settings_page_response(request, 409, services={service: {"errors": errors}})
+        return await run_in_threadpool(settings_page_response, request, 409, services={service: {"errors": errors}})
     if first_client:
         run_in_worker(app, resume_jobs, app, service)
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
-        return settings_page_response(request, services={service: {"test": result | {"saved": True}}})
+        return await run_in_threadpool(settings_page_response, request,
+                                       services={service: {"test": result | {"saved": True}}})
     notice = "key_removed" if removing else "saved"
     return RedirectResponse(f"/settings?{service}={notice}#service-{service}", status_code=303)
 
@@ -383,7 +387,10 @@ def webtemp_test_link(request: Request, path: str = Form(...)) -> HTMLResponse:
     try:
         publication = request.app.state.handover.publish([file])
     except ValueError:
-        return settings_page_response(request, 400, test_error=True, selected_path=path)
+        return settings_page_response(request, 400, test_error="settings.test.error", selected_path=path)
+    except OSError as exc:
+        logger.warning("publishing %s failed: %s", file, exc)
+        return settings_page_response(request, 500, test_error="error.file_system", selected_path=path)
     return settings_page_response(
         request,
         selected_path=path,

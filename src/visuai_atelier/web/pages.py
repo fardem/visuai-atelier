@@ -1,10 +1,11 @@
 """User interface pages (behind the login, see web/auth.py)."""
 
+import logging
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
 import anyio
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response
@@ -33,6 +34,7 @@ from ..projects import (
     RESERVED_PREFIXES,
     InvalidName,
     NotFound,
+    check_share,
     create_project,
     ensure_structure,
     folder_template,
@@ -52,6 +54,7 @@ from .auth import open_page, safe_next
 from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
 
 router = APIRouter()
+logger = logging.getLogger("visuai_atelier")
 
 
 def not_found() -> HTTPException:
@@ -59,6 +62,7 @@ def not_found() -> HTTPException:
 
 
 def project_or_404(request: Request, name: str) -> Path:
+    """Async routes take it with Depends, which calls it in a thread: a hanging share would stop the event loop."""
     try:
         return project_dir(request.app.state.settings, name)
     except NotFound:
@@ -132,6 +136,13 @@ def safe_back_url(request: Request) -> str:
     return "/"
 
 
+def with_query(url: str, **values: object) -> str:
+    """The address of a page on this site with more values in its query."""
+    parts = urlsplit(url)
+    query = "&".join(part for part in (parts.query, urlencode(values, quote_via=quote)) if part)
+    return urlunsplit(("", "", parts.path, query, parts.fragment))
+
+
 def _projects_page(request: Request, status_code: int = 200, new_error: str | None = None,
                    new_name: str = "", use_template: bool = True) -> HTMLResponse:
     """The project cards; with `new_error`, the "New project" dialog opens again with what was sent."""
@@ -193,6 +204,10 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
                               use_template=use_template)
     except FileExistsError:
         return _projects_page(request, 409, new_error="projects.error.exists", new_name=name, use_template=use_template)
+    except OSError as exc:
+        check_share(request.app.state.settings)
+        logger.warning("creating project %s failed: %s", name, exc)
+        return _projects_page(request, 500, new_error="error.file_system", new_name=name, use_template=use_template)
     request.app.state.overview.forget(name)  # the cache may hold a removed project of the same name
     request.app.state.db.set_setting("ui.current_project", name)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
@@ -200,16 +215,22 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
 
 @router.post("/projects/{name}/select")
 def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    """To `next_url` if it is a path on this site, else back to the page the form was on."""
+    """To `next_url` if it is a path on this site, else back to the page the form was on; `folders=refused` there tells
+    base.html that a standard folder is missing and cannot be created."""
+    refused = False
     try:
         ensure_structure(request.app.state.settings, name)
     except NotFound:
         raise not_found() from None
+    except OSError as exc:
+        check_share(request.app.state.settings)
+        logger.warning("creating the folders of project %s failed: %s", name, exc)
+        refused = True
     request.app.state.db.set_setting("ui.current_project", name)
     target = safe_next(next_url)
     if target != next_url:
         target = safe_back_url(request)
-    return RedirectResponse(target, status_code=303)
+    return RedirectResponse(with_query(target, folders="refused") if refused else target, status_code=303)
 
 
 NOTICES = frozenset({"folder", "upload", "move", "move_back", "rename", "delete", "restore"})
