@@ -330,23 +330,30 @@ def test_details_from_the_trash_only_show_listed_trash_images(web, path):
 
 def test_details_name_the_format_from_the_content_and_the_file_size(web):
     photo = web.project / "References" / "photo.png"
-    Image.new("RGB", (40, 30), "green").save(photo, format="JPEG")
+    Image.new("RGB", (400, 300), "green").save(photo, format="JPEG")
     kilobytes = f"{photo.stat().st_size / 1024:.1f}"
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
+    assert f"<dt>File</dt><dd>400 × 300 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
     web.client.post("/language", data={"lang": "de"})
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
+    assert f"<dt>Datei</dt><dd>400 × 300 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
 
 
 @pytest.mark.parametrize("size,lang,text", [
-    (512, "en", "0.5 KB"),
+    (0, "en", "0 B"),
+    (36, "de", "36 B"),
+    (1023, "tr", "1023 B"),
+    (1024, "tr", "1,0 KB"),
     (1536, "de", "1,5 KB"),
     (1_048_524, "en", "1023.9 KB"),  # the largest size shown in KB
     (1_048_525, "tr", "1,0 MB"),  # 1023.95 KB would round to 1024.0 KB
     (1_048_576, "en", "1.0 MB"),
     (1_258_291, "de", "1,2 MB"),
     (52_428_800, "en", "50.0 MB"),
+    (1_073_689_395, "en", "1023.9 MB"),
+    (1_073_689_396, "de", "1,0 GB"),  # 1023.95 MB
+    (51_539_607_552, "tr", "48,0 GB"),
+    (5 * 1024 ** 4, "en", "5120.0 GB"),
 ])
 def test_file_size_counts_like_windows_explorer(size, lang, text):
     assert file_size(size, lang) == text.replace(" ", "\u00a0")  # number and unit stay in one line

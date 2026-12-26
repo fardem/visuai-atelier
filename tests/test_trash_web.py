@@ -92,7 +92,7 @@ def test_a_deleted_text_opens_from_the_trash(web):
     details = web.client.get(re.search(r'data-details="([^"]+)"', link).group(1).replace("&amp;", "&"))
     assert details.status_code == 200
     assert '<span class="details-name-text">notes.txt</span>' in details.text and "<dd>Extras</dd>" in details.text
-    assert "TXT · 0.0" in details.text and "data-rename-open" not in details.text
+    assert "TXT · 17\u00a0B" in details.text and "data-rename-open" not in details.text
     assert 'data-kind="audio"' in tile(page, "Take.wav")
     put(web.project, f"{DAY}/Extras/stray.txt")
     for params in ({"path": path}, {"path": f"{DAY}/Extras/stray.txt", "from": "trash"},
