@@ -157,6 +157,16 @@ def _inbox_result(settings: Settings, db: Database, result_id: str) -> tuple[dic
         raise LookupError(f"project folder is missing: {result['project']}") from exc
 
 
+def _discard_missing(db: Database, result_id: str) -> None:
+    """The file of an inbox result is gone: the result is discarded, or NotInInbox if another request saved or
+    discarded it meanwhile."""
+    with db.connect() as conn:
+        changed = conn.execute("UPDATE results SET status = 'discarded', inbox_path = NULL "
+                               "WHERE id = ? AND status = 'inbox'", (result_id,)).rowcount
+    if not changed:
+        raise NotInInbox("result left the inbox meanwhile")
+
+
 def file_extension(path: str) -> str:
     return PurePosixPath(path).suffix.lstrip(".").lower()
 
@@ -181,13 +191,13 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     result, project = _inbox_result(settings, db, result_id)
     source = project / result["inbox_path"]
     if not source.is_file():
-        update_result(db, result_id, status="discarded", inbox_path=None)
+        _discard_missing(db, result_id)
         raise FileGone(f"{result['inbox_path']} is gone")
     extension = file_extension(result["inbox_path"])
     filename = check_file_name(f"{typed_stem(filename, extension)}.{extension}")
     target_rel = target_rel.strip()
     bad_folder = UserError(f"invalid target folder: {target_rel}", "folders.error.invalid_name")
-    if Path(target_rel).is_absolute() or "\\" in target_rel:
+    if Path(target_rel).is_absolute() or "\\" in target_rel or "\0" in target_rel:
         raise bad_folder
     target_rel = target_rel.strip("/")
     if is_inbox(settings, target_rel):  # neither the Inbox page nor the gallery would show the image
@@ -235,4 +245,7 @@ def discard_result(settings: Settings, db: Database, result_id: str, now: dateti
     The original and the meta file stay. Restoring it from the trash puts the result back into the inbox.
     """
     result, _ = _inbox_result(settings, db, result_id)
-    return trash_inbox_result(settings, db, result["project"], result_id, result["inbox_path"], now)
+    trash_id = trash_inbox_result(settings, db, result["project"], result_id, result["inbox_path"], now)
+    if trash_id is None:
+        _discard_missing(db, result_id)
+    return trash_id

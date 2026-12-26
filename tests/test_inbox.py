@@ -339,6 +339,29 @@ def test_save_of_a_missing_image_leaves_no_empty_file(settings, db, project):
     assert not isinstance(again.value, FileGone)
 
 
+@pytest.mark.parametrize("action", ["save", "discard"])
+def test_a_result_saved_in_another_tab_meanwhile_stays_saved(settings, db, project, monkeypatch, action):
+    result_id = add_result(db, project)
+    find_project, waiting = inbox.project_dir, [True]
+
+    def slow(*args):  # the other tab saves while this one waits for the share
+        if waiting:
+            waiting.clear()
+            save_result(settings, db, result_id, "Images", "boat_v1")
+        return find_project(*args)
+
+    monkeypatch.setattr(inbox, "project_dir", slow)
+    with pytest.raises(NotInInbox) as refused:
+        if action == "save":
+            save_result(settings, db, result_id, "Images", "boat_v2")
+        else:
+            discard_result(settings, db, result_id, NOW)
+    assert not isinstance(refused.value, FileGone)
+    row = get_result(db, result_id)
+    assert (row["status"], row["saved_path"]) == ("saved", "Images/boat_v1.png")
+    assert [path.name for path in (project / "Images").iterdir()] == ["boat_v1.png"]
+
+
 def test_save_into_a_folder_that_went_is_no_missing_image(settings, db, project, monkeypatch):
     result_id = add_result(db, project)
     iterdir = Path.iterdir
@@ -514,6 +537,8 @@ def test_the_field_shows_the_name_without_its_extension(client, db, project):
     ("Images", "szene 3: hafen", "This file name is not allowed: no < > : "),
     ("Images", "x" * 80, "The name may have at most 60 characters."),
     ("Images/_x", "F1_v1", "This folder name is not allowed: at most 64 characters"),
+    ("Images/a\0b/c", "F1_v1", "This folder name is not allowed: at most 64 characters"),
+    ("Images", "a\0b", "This file name is not allowed: no < > : "),
     ("Inbox", "F1_v1", "Choose a folder other than the Inbox."),
 ])
 def test_save_names_what_is_wrong(client, db, project, target, filename, text):
