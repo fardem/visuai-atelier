@@ -4,7 +4,7 @@ import os
 import shutil
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pytest
@@ -13,8 +13,9 @@ from visuai_atelier import fileops, project_rename, project_use
 from visuai_atelier.db import Database
 from visuai_atelier.drafts import Drafts
 from visuai_atelier.errors import UserError
-from visuai_atelier.fileops import (create_folder, delete_images, discard_trashed, list_trash, move_images,
-                                    place_without_overwrite, purge_trash_rows, rename_image, restore_trashed)
+from visuai_atelier.fileops import (create_folder, delete_images, discard_several, discard_trashed, list_trash,
+                                    move_images, place_without_overwrite, purge_trash_rows, rename_image,
+                                    restore_several, restore_trashed)
 from visuai_atelier.frames import save_frame
 from visuai_atelier.inbox import count_inbox, discard_result, last_name_key, save_result
 from visuai_atelier.jobs import ACTIVE
@@ -22,11 +23,14 @@ from visuai_atelier.main import create_app
 from visuai_atelier.maintenance import housekeeping
 from visuai_atelier.moved_files import current_paths
 from visuai_atelier.presets import Presets, Snippets
-from visuai_atelier.project_rename import PENDING, PROJECT_TABLES, finish_rename, rename_project, renamed_to
-from visuai_atelier.projects import InvalidName, NotFound, create_project, list_projects, name_key
+from visuai_atelier.project_rename import PENDING, PROJECT_TABLES, finish_rename, rename_project
+from visuai_atelier.project_use import ProjectRenamed, renamed_to
+from visuai_atelier.projects import InvalidName, NotFound, ShareMissing, create_project, list_projects, name_key
 from visuai_atelier.reference_roles import remember_roles, roles_of
+from visuai_atelier.web import gallery_actions
+from visuai_atelier.web.gallery_actions import delete_selection, move_back_selection, move_selection
 
-from .conftest import MARKER, make_settings, signed_in
+from .conftest import MARKER, find_in_any_case, make_settings, signed_in
 from .test_fileops import NOW, db, image, other, project, row, saved_result  # noqa: F401
 from .test_inbox import JOB, add_result
 from .test_moved_files import add_user
@@ -81,6 +85,12 @@ def share_without_case(monkeypatch):
     monkeypatch.setattr(os, "rename", skipping)
 
 
+def make_clips(db) -> None:
+    """The results as those of clips, which have no file in the folder of the originals."""
+    with db.connect() as conn:
+        conn.execute("UPDATE results SET original_path = 'Inbox/' || id || '.mp4'")
+
+
 @pytest.fixture
 def power_cut(monkeypatch):
     """power_cut(n): the app ends right after its n-th rename of a folder, so that nothing after it runs."""
@@ -117,6 +127,81 @@ def unmounted(settings, tmp_path):
         (tmp_path / "away").rename(settings.base_dir)
 
     return away
+
+
+NAMED = {
+    "move": lambda s, db: move_images(s, db, "Film", "Images", ["F1_v1.png"], "Film", "References"),
+    "move here": lambda s, db: move_images(s, db, "Other", "Images", ["x.png"], "Film", "References"),
+    "rename": lambda s, db: rename_image(s, db, "Film", "Images", "F1_v1.png", "x"),
+    "delete": lambda s, db: delete_images(s, db, "Film", "Images", ["F1_v1.png"], NOW),
+    "list trash": lambda s, db: list_trash(s, db, "Film", NOW),
+    "restore": lambda s, db: restore_trashed(s, db, "Film", 1),
+    "restore several": lambda s, db: restore_several(s, db, "Film", [1]),
+    "discard": lambda s, db: discard_trashed(s, db, "Film", 1),
+    "discard several": lambda s, db: discard_several(s, db, "Film", [1]),
+    "move selection": lambda s, db: move_selection(s, db, "Film", "Images", ["F1_v1.png"], "Other", "Images"),
+    "move back": lambda s, db: move_back_selection(s, db, "Film", {"Images/x.png": ""}, "Other", "Images"),
+    "move back from here": lambda s, db: move_back_selection(s, db, "Other", {"Images/a.png": "0"}, "Film", "Images"),
+    "delete selection": lambda s, db: delete_selection(s, db, "Film", "Images", ["F1_v1.png"], NOW),
+}
+
+
+@pytest.mark.parametrize("operation", NAMED.values(), ids=NAMED)
+def test_an_operation_that_waited_for_a_rename_does_nothing_under_the_old_name(settings, db, filled, other, monkeypatch,
+                                                                              operation):
+    """A share without letter case finds the folder by the old name too, and the rows would get that name."""
+    find_in_any_case(monkeypatch, fileops, gallery_actions)
+    image(other / "Images" / "x.png")
+    errors = []
+
+    def run():
+        try:
+            operation(settings, db)
+        except Exception as exc:
+            errors.append(exc)
+
+    late = threading.Thread(target=run)
+    with project_use.all_projects_idle():
+        late.start()
+        late.join(0.1)
+        assert late.is_alive()
+        rename_project(settings, db, "Film", "film")
+        before = sorted(settings.base_dir.rglob("*"))
+    late.join(10)
+    assert [type(error) for error in errors] == [ProjectRenamed]
+    assert sorted(settings.base_dir.rglob("*")) == before
+    assert_all_name(db, "film")
+
+
+@pytest.mark.parametrize("operation", ["restore several", "discard several", "move selection", "move back",
+                                       "delete selection"])
+def test_no_rename_comes_between_the_files_of_a_selection(settings, db, filled, other, monkeypatch, operation):
+    held = []
+    for module, name in ((fileops, "restore_trashed"), (fileops, "discard_trashed"), (gallery_actions, "move_images"),
+                         (gallery_actions, "delete_images"), (gallery_actions, "split_selection")):
+        def watched(*args, _real=getattr(module, name)):
+            held.append(project_use._running)
+            return _real(*args)
+
+        monkeypatch.setattr(module, name, watched)
+    image(other / "Images" / "x.png")
+    NAMED[operation](settings, db)
+    assert held and 0 not in held
+
+
+def test_a_page_asked_for_during_a_rename_does_not_wait_for_the_changes_after_it(settings, db, project):
+    finished = []
+    page = threading.Thread(target=lambda: finished.append(finish_rename(settings, db)))
+    with ExitStack() as change:
+        with project_use.all_projects_idle():
+            db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])
+            page.start()
+            page.join(0.1)
+            assert page.is_alive()
+            rename_project(settings, db, "Film", "Kino")
+            change.enter_context(project_use.project_in_use())
+        page.join(5)  # less than WAIT_SECONDS
+        assert finished == [True]
 
 
 def assert_files_and_rows_agree(settings, db) -> None:
@@ -204,6 +289,32 @@ def test_a_running_job_in_another_spelling_refuses(settings, db, project):
     with pytest.raises(UserError):
         rename_project(settings, db, "Film", "Kino")
     assert list_projects(settings) == ["Film"]
+
+
+@pytest.mark.parametrize("clip", [False, True])
+def test_a_refusal_moves_no_rows_to_a_copy_and_searches_no_project(settings, db, filled, monkeypatch, clip):
+    """The copy has the originals, which the project no longer has."""
+    if clip:
+        make_clips(db)
+    shutil.copytree(filled, settings.base_dir / "Backup")
+    shutil.rmtree(filled / "_original")
+    shutil.rmtree(filled / "_meta")
+    for number in range(20):
+        (settings.base_dir / f"Project {number}").mkdir()
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'processing'")
+    listed, scandir = [], os.scandir
+
+    def counted(path):
+        listed.append(path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", counted)
+    with pytest.raises(UserError):
+        rename_project(settings, db, "Film", "Kino")
+    assert set(listed) == {settings.base_dir} and len(listed) <= 4
+    assert_all_name(db, "Film")
+    assert db.get_setting(PENDING) is None
 
 
 def test_no_job_starts_between_the_check_and_the_rows(settings, db, filled, monkeypatch):
@@ -444,7 +555,12 @@ def test_without_contents_the_order_of_the_names_decides(settings, db, folders, 
     assert finish_rename(settings, db) and db.get_setting("ui.current_project") == found
 
 
-def test_a_new_project_gets_no_rows_of_a_folder_renamed_by_hand(settings, db, filled, clock):
+@pytest.mark.parametrize("clip", [False, True])
+def test_a_new_project_gets_no_rows_of_a_folder_renamed_by_hand(settings, db, filled, clock, clip):
+    if clip:
+        make_clips(db)
+        meta = create_project(settings, "Dune") / "_meta" / "F1_v1.json"  # one file name in common
+        meta.touch()
     db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])  # the share failed before it renamed the folder
     filled.rename(settings.base_dir / "Film 2026")
     create_project(settings, "Kino")
@@ -471,6 +587,18 @@ def test_the_trash_is_emptied_only_after_the_rename_has_ended(settings, db, fill
     assert (settings.base_dir / "Kino" / original).is_file()
     housekeeping(settings, db, clock)
     assert rows_of(db, "trash") == [] and not (settings.base_dir / "Kino" / original).exists()
+
+
+def test_the_trash_of_a_project_made_and_removed_on_the_share_under_a_former_name_is_emptied(settings, db, project,
+                                                                                            clock):
+    rename_project(settings, db, "Film", "Kino")
+    folder = settings.base_dir / "Film" / "Images"
+    folder.mkdir(parents=True)
+    image(folder / "a.png")
+    delete_images(settings, db, "Film", "Images", ["a.png"], NOW)
+    shutil.rmtree(folder.parent)
+    clock.advance(days=100)
+    assert housekeeping(settings, db, clock)["trash"] == 1 and rows_of(db, "trash") == []
 
 
 def rows_of(db, table: str) -> list[dict]:
@@ -511,7 +639,7 @@ def test_a_former_name_given_to_another_project_leads_nowhere(settings, db, proj
     assert renamed_to(settings, db, "Film") is None and renamed_to(settings, db, "Other") is None
 
 
-def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, project):
+def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, project, other):
     rename_project(settings, db, "Film", "Kino")
     create_project(settings, "Film")
     assert renamed_to(settings, db, "Film") is None
@@ -519,6 +647,13 @@ def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, proje
     assert renamed_to(settings, db, "Film") == "Kino"
     shutil.rmtree(settings.base_dir / "Kino")
     assert renamed_to(settings, db, "Film") is None
+
+
+def test_an_empty_mount_point_says_nothing_about_a_former_name(settings, db, project, unmounted):
+    rename_project(settings, db, "Film", "Kino")
+    with unmounted(), pytest.raises(ShareMissing):
+        renamed_to(settings, db, "Film")
+    assert renamed_to(settings, db, "Film") == "Kino"
 
 
 # --- file operations at the same time -----------------------------------------------------

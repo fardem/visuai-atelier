@@ -26,7 +26,7 @@ from ..fileops import (
 )
 from ..folders import folder_order
 from ..gallery import KINDS, file_kind, split_name
-from ..project_rename import renamed_to
+from ..project_use import changes_project, name_today, refuse_former_name
 from ..projects import NotFound, is_hidden_file, project_dir
 from ..storage import FileFolders, file_folders
 from .deps import current_language, json_error, render, wants_json
@@ -105,11 +105,10 @@ def _shown(rel: str, folder: str, name: str) -> str:
     return f"{sub}/{name}" if sub and folder != rel else name
 
 
+@changes_project
 def move_selection(settings, db, project: str, rel: str, names: list[str], target_project: str,
                    target_rel: str) -> MoveReport:
     """move_images for a selection across folders; images already in the target folder count as skipped."""
-    if renamed_to(settings, db, target_project) is not None:  # a share without letter case would still find its folder
-        raise NotFound(target_project)
     groups, bad = split_selection(rel, names)
     if len(groups) <= 1 and not bad:
         folder, files = next(iter(groups.items()), (rel, []))
@@ -165,6 +164,7 @@ def read_undo_list(values: list[str]) -> dict[str, str]:
     return marks
 
 
+@changes_project
 def move_back_selection(settings, db, project: str, marks: dict[str, str], from_project: str,
                         from_rel: str) -> MoveReport:
     """Undo of a move: the files at `from_rel` go back to their former paths, the keys of `marks`, which the report
@@ -174,8 +174,7 @@ def move_back_selection(settings, db, project: str, marks: dict[str, str], from_
     """
     if not marks:
         raise UserError("no images selected", "error.nothing_selected")
-    if renamed_to(settings, db, from_project) is not None:
-        raise NotFound(from_project)
+    refuse_former_name(settings, db, from_project)
     groups, bad = split_selection("", list(marks))
     root = project_dir(settings, project)
     for folder in groups:
@@ -194,6 +193,7 @@ def move_back_selection(settings, db, project: str, marks: dict[str, str], from_
     return total
 
 
+@changes_project
 def delete_selection(settings, db, project: str, rel: str, names: list[str], now) -> DeleteReport:
     """delete_images for a selection across folders."""
     groups, bad = split_selection(rel, names)
@@ -337,9 +337,9 @@ async def move(request: Request, name: str) -> Response:
     form = await request.form()
     rel = str(form.get("path", "")).strip("/")
     names = [str(item) for item in form.getlist("names")]
-    target_project = str(form.get("target_project", ""))
     target_rel = str(form.get("target_path", "")).strip("/")
     state = request.app.state
+    target_project = await run_in_threadpool(name_today, state.settings, state.db, str(form.get("target_project", "")))
     try:
         report = await run_in_threadpool(move_selection, state.settings, state.db, name, rel, names, target_project,
                                          target_rel)
@@ -366,9 +366,9 @@ async def move_back(request: Request, name: str) -> Response:
     form = await request.form()
     marks = read_undo_list([str(item) for item in form.getlist("moved")])
     rel = next(iter(marks), "").rpartition("/")[0]
-    from_project = str(form.get("from_project", ""))
     from_rel = str(form.get("from_path", "")).strip("/")
     state = request.app.state
+    from_project = await run_in_threadpool(name_today, state.settings, state.db, str(form.get("from_project", "")))
     try:
         report = await run_in_threadpool(move_back_selection, state.settings, state.db, name, marks, from_project,
                                          from_rel)

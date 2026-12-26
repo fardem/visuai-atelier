@@ -210,6 +210,14 @@ def test_a_deleted_entry_answers_with_its_list(web, both):  # noqa: F811
     assert fields_of(web, clip, 404, kind="video")["entries"] == [kept]
 
 
+def test_an_old_tab_goes_on_after_the_project_was_renamed(web):
+    entry = add_preset(web, project="Film")
+    web.post("/projects/Film/rename", data={"new_name": "Kino"})
+    changed = post(web, f"{PRESETS}/{entry['id']}", version=1, project="Film", before="Ink.")
+    assert (changed["entry"]["project"], changed["entry"]["before"]) == ("Kino", "Ink.")
+    assert add_snippet(web, project="Film")["project"] == "Kino"
+
+
 def test_an_unknown_project_is_not_found(web):
     assert web.get("/projects/Nowhere/presets").status_code == 404
     assert web.post("/projects/Nowhere/snippets", json={"name": "A", "text": "B"}).status_code == 404

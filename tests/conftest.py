@@ -18,6 +18,7 @@ from visuai_atelier import users
 from visuai_atelier.config import Settings
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
+from visuai_atelier.projects import list_projects, name_key, project_dir
 from visuai_atelier.service_check import ServiceCheck
 
 
@@ -53,6 +54,15 @@ def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Set
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def find_in_any_case(monkeypatch, *modules) -> None:
+    """These modules also find the folder of a project by another spelling, as on a share without letter case."""
+    def any_case(settings: Settings, name: str) -> Path:
+        return project_dir(settings, next((p for p in list_projects(settings) if name_key(p) == name_key(name)), name))
+
+    for module in modules:
+        monkeypatch.setattr(module, "project_dir", any_case)
 
 
 def save_key(settings: Settings, service: str, key: str) -> None:

@@ -12,7 +12,12 @@
     if (one.open) {
       one.close(); // open without JavaScript is not modal
     }
+    sending(one, false);
     one.showModal();
+  }
+
+  function sending(one, sent) {
+    one.querySelector("[type=submit]").disabled = sent;
   }
 
   function showIfAsked() {
@@ -33,6 +38,12 @@
       if (event.target.closest("[data-close]")) {
         one.close();
       }
+    });
+    one.addEventListener("submit", function () {
+      sending(one, true); // a second click would send the name again
+    });
+    window.addEventListener("pageshow", function () { // after Back
+      sending(one, false);
     });
   });
 

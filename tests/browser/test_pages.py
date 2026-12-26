@@ -10,7 +10,7 @@ from playwright.sync_api import Page, expect
 from visuai_atelier import totp
 from visuai_atelier.projects import create_project, list_projects
 from visuai_atelier.service_choice import group_services
-from visuai_atelier.web import settings_page
+from visuai_atelier.web import pages, settings_page
 
 from ..conftest import TEST_PASSWORD, TEST_USER, make_clip
 from ..test_generate_web import png_bytes
@@ -329,6 +329,57 @@ def test_an_open_gallery_goes_on_after_the_project_was_renamed(page, studio):
     expect(page).to_have_url(re.compile("/projects/Kino/gallery"))
     assert sorted(file.name for file in (studio.app.state.settings.base_dir / "Kino" / "References").iterdir()) == [
         "0.png", "1.png", "a.png", "b.png", "c.png"]
+
+
+def test_a_second_click_on_save_name_sends_nothing(page, monkeypatch):
+    real, sent = pages.rename_project, []
+
+    def slow(*args):
+        time.sleep(0.4)
+        return real(*args)
+
+    monkeypatch.setattr(pages, "rename_project", slow)
+    page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
+    page.goto("/projects")
+    page.locator(".project-card").hover()
+    page.locator(".project-rename").click()
+    page.locator("#rename-project-name").fill("Kino")
+    button = page.get_by_role("button", name="Save name").bounding_box()
+    for _ in range(2):
+        page.mouse.click(button["x"] + 20, button["y"] + 10)
+        page.wait_for_timeout(100)
+    expect(page.get_by_text("Renamed to Kino.")).to_be_visible()
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("dialog,button", [("new", "Create"), ("rename", "Save name")])
+def test_the_dialogs_of_projects_can_be_sent_again_after_back(page, dialog, button):
+    """An answer without content leaves the page as the browser keeps it for Back."""
+    page.route(re.compile("/projects(/Film/rename)?$"),
+               lambda route: route.fulfill(status=204) if route.request.method == "POST" else route.fallback())
+    page.goto("/projects")
+
+    def open_dialog():
+        if dialog == "new":
+            page.locator(".btn[href='#new']").click()
+        else:
+            page.locator(".project-card").hover()
+            page.locator(".project-rename").click()
+        page.locator(f"#{dialog}-project-name").fill("Kino")
+
+    send = page.locator(f"#{dialog}-project").get_by_role("button", name=button)
+    open_dialog()
+    with page.expect_response(lambda answer: answer.status == 204):
+        send.click()
+    expect(send).to_be_disabled()
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    expect(send).to_be_enabled()
+    with page.expect_response(lambda answer: answer.status == 204):
+        send.click()
+    expect(send).to_be_disabled()
+    page.keyboard.press("Escape")  # stops the sending too
+    open_dialog()
+    expect(send).to_be_enabled()
 
 
 @pytest.mark.parametrize("mobile", [False, True])

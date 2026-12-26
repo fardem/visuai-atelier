@@ -15,6 +15,7 @@ from .errors import UserError
 from .models import get_adapter, services_with
 from .models.catalog import CatalogModel, channels_at, model_by_key
 from .models.video import FRAMES
+from .project_use import project_in_use, renamed_to
 from .projects import list_projects
 from .prompt_text import MAX_TEXT_CHARS, clean_text
 from .services import SERVICES
@@ -170,9 +171,12 @@ class _Store:
         if any(name not in self.empty or type(value) is not type(self.empty[name]) for name, value in fields.items()):
             raise not_from_the_page()
         fields = ({name: getattr(stored, name) for name in self.empty} if stored else self.empty) | fields
-        if fields["project"] not in ("", stored.project if stored else "", *projects):
-            raise not_from_the_page()
-        return {"name": _checked_name(fields["name"]), "project": fields["project"],
+        project = fields["project"]
+        if project not in ("", stored.project if stored else "", *projects):
+            project = renamed_to(self.settings, self.db, project)  # the page is older than the rename
+            if project is None:
+                raise not_from_the_page()
+        return {"name": _checked_name(fields["name"]), "project": project,
                 **self._columns(kind, fields, stored)}
 
     def _refuse_taken(self, conn: sqlite3.Connection, kind: str, name: str, project: str, projects: Collection[str],
@@ -186,6 +190,7 @@ class _Store:
                     raise EntryError("name_taken", "error.entry_name_taken", name=row["name"])
                 raise EntryError("name_taken", "error.entry_name_taken_in", name=row["name"], project=row["project"])
 
+    @project_in_use()
     def create(self, kind: str, fields: Mapping[str, Any]) -> Any:
         kind = self.checked_kind(kind)
         projects = set(list_projects(self.settings))
@@ -199,6 +204,7 @@ class _Store:
                                     tuple(columns.values())).lastrowid
             return self._entry(self._row(conn, entry_id), projects)
 
+    @project_in_use()
     def update(self, entry_id: int, version: int | None, fields: Mapping[str, Any]) -> Any:
         """Refused if the entry no longer has this version; None overwrites it all the same."""
         projects = set(list_projects(self.settings))

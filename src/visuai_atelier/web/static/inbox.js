@@ -288,8 +288,11 @@
     }
   });
 
-  // Folders and typed names outlast Undo, Open job and Back in this tab.
+  // Folders and typed names outlast Undo, Open job, Back and a new name of the project in this tab.
   var KEPT = "atelier.inbox." + inbox.getAttribute("data-suggest");
+  var FORMER = inbox.getAttribute("data-former").split(" ").filter(Boolean).map(function (address) {
+    return "atelier.inbox." + address;
+  });
   var kept = {}; // also of tiles that are gone: Undo brings them back
 
   function keep() {
@@ -310,7 +313,9 @@
 
   function putBack() {
     try {
-      kept = JSON.parse(window.sessionStorage.getItem(KEPT)) || {};
+      each(FORMER.concat(KEPT), function (key) { // the newest last
+        Object.assign(kept, JSON.parse(window.sessionStorage.getItem(key)));
+      });
     } catch (error) {
       // private mode
     }
@@ -335,6 +340,9 @@
     keep();
     try {
       window.sessionStorage.setItem(KEPT, JSON.stringify(kept));
+      each(FORMER, function (key) { // else a name taken back would come again
+        window.sessionStorage.removeItem(key);
+      });
     } catch (error) {
       // private mode
     }

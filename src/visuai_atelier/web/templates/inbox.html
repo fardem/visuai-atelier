@@ -23,7 +23,7 @@
 </div>
 {% endif %}
 <datalist id="folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
-<div class="inbox" data-suggest="{{ project_url }}/suggest">
+<div class="inbox" data-suggest="{{ project_url }}/suggest" data-former="{% for name in former %}/projects/{{ name | urlencode }}/suggest {% endfor %}">
   {% for group in groups %}
   <section class="inbox-group">
     <header class="inbox-group-head">

@@ -11,9 +11,9 @@ from .db import Database
 from .errors import UserError
 from .inbox import last_name_key
 from .jobs import ACTIVE
-from .project_use import all_projects_idle
-from .projects import (MAX_NAME_LENGTH, NotFound, ShareMissing, check_share, list_projects, name_key, read_existing,
-                       read_folder, validate_name)
+from .project_use import all_projects_idle, gate
+from .projects import (MAX_NAME_LENGTH, NotFound, check_share, list_projects, name_key, projects_on_share,
+                       read_existing, read_folder, validate_name)
 
 logger = logging.getLogger("visuai_atelier")
 
@@ -50,25 +50,14 @@ def finish_rename(settings: Settings, db: Database) -> bool:
     """End a rename that a crash cut off; False if that is left to the next call, as while the share is missing."""
     if db.get_setting(PENDING) is None:
         return True
-    _settle_quietly(settings, db)
-    return db.get_setting(PENDING) is None
-
-
-def renamed_to(settings: Settings, db: Database, name: str) -> str | None:
-    """The project of today that had this name; None if there is none or `name` is a project itself.
-
-    The share is only read if a project had this name.
-    """
-    with db.connect() as conn:
-        found = conn.execute("SELECT new_name FROM project_renames WHERE old_name = ?", (name,)).fetchone()
-    if found is None:
-        return None
-    projects = list_projects(settings)
-    return found["new_name"] if name not in projects and found["new_name"] in projects else None
+    with gate:  # a rename under way ends here; the changes that begin after it are not waited for
+        if db.get_setting(PENDING) is not None:
+            _settle_quietly(settings, db)
+        return db.get_setting(PENDING) is None
 
 
 def former_names(settings: Settings, db: Database, name: str) -> list[str]:
-    """The names that renamed_to leads to the project `name`; the share is only read if there are any."""
+    """The names that project_use.renamed_to leads to the project `name`; the share is only read if there are any."""
     with db.connect() as conn:
         rows = conn.execute("SELECT old_name FROM project_renames WHERE new_name = ? ORDER BY old_name", (name,))
         names = [row["old_name"] for row in rows]
@@ -147,22 +136,31 @@ def _rename_folder(settings: Settings, old: str, new: str, between: str) -> None
 
 
 def _folder_now(settings: Settings, db: Database, old: str, new: str, between: str) -> str:
-    """The name that the folder of `old` has now, `old` if it is gone; its originals tell it from a new project."""
-    projects = list_projects(settings)
-    if not projects:  # check_share knows an empty mount point only by the marker file
-        raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
+    """The name that the folder of `old` has now, `old` if it is gone; the files of its results tell it from a new
+    project."""
+    projects = projects_on_share(settings)
+    noted = [name for name in (old, between, new) if name in projects]
+    if noted == [old]:  # not renamed; a copy of it may have the files too
+        return old
+    with db.connect() as conn:
+        rows = conn.execute("SELECT original_path, meta_path FROM results JOIN jobs ON jobs.id = job_id"
+                            " WHERE project = ?", (old,)).fetchall()
+    # The original_path of a clip is its file in the inbox, which leaves it when it is saved.
+    marks = {(original if original.startswith(f"{settings.folder_original}/") else meta).rpartition("/")[2]
+             for original, meta in rows}
 
     def names_in(project: str, folder: str = "") -> set[str]:
         return {entry.name for entry in read_existing(settings.base_dir / project / folder)}
 
-    with db.connect() as conn:
-        rows = conn.execute("SELECT original_path FROM results JOIN jobs ON jobs.id = job_id WHERE project = ?", (old,))
-        originals = {path.rpartition("/")[2] for (path,) in rows}
-    noted = [name for name in (old, between, new) if name in projects]
-    if originals:
-        for name in dict.fromkeys(noted + projects):  # also under a name given on the share since then
-            if originals & names_in(name, settings.folder_original):
-                return name
+    def matches(project: str) -> int:
+        return len(marks & (names_in(project, settings.folder_original) | names_in(project, settings.folder_meta)))
+
+    others = [name for name in projects if name not in noted]  # a name given on the share since then
+    for names in (noted, others) if marks else ():
+        # The most, as the meta file of a saved clip has the name the user gave it, which another project can have too.
+        found = {name: matches(name) for name in names}
+        if any(found.values()):
+            return max(found, key=found.__getitem__)
     return next((name for name in noted if settings.folder_meta in names_in(name)), noted[0] if noted else old)
 
 

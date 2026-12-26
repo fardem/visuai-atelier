@@ -128,6 +128,14 @@ def list_projects(settings: Settings) -> list[str]:
     return sorted(filter(_is_valid, folder_names(read_folder(settings.base_dir))), key=str.casefold)
 
 
+def projects_on_share(settings: Settings) -> list[str]:
+    """list_projects; ShareMissing if there is none: check_share knows an empty mount point only by the marker file."""
+    projects = list_projects(settings)
+    if not projects:
+        raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
+    return projects
+
+
 def list_unusable_folders(settings: Settings) -> list[tuple[str, InvalidName]]:
     """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB, with the reason.
 

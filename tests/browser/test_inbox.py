@@ -12,7 +12,7 @@ from playwright.sync_api import Page, expect
 from visuai_atelier.web import inbox as inbox_routes
 
 from ..test_inbox import JOB, OTHER_JOB, add_result
-from .test_pages import toast
+from .test_pages import rename, toast
 
 pytestmark = pytest.mark.browser
 
@@ -449,6 +449,23 @@ def test_folder_and_typed_names_stay_after_undo_and_back(page, film):
         page.get_by_role("link", name="Open job").first.click()
         page.wait_for_url("**/jobs/**")
         page.go_back()
+
+
+def test_folder_and_typed_names_stay_after_the_project_was_renamed(page, film):
+    page.goto("/projects/Film/inbox")
+    folder(page).fill("Images")
+    name_of(page, "r2").fill("pier_v1")
+    rename(page, "Film", "Kinö #1")
+    page.reload()
+    expect(folder(page)).to_have_value("Images")
+    expect(name_of(page, "r2")).to_have_value("pier_v1")
+    name_of(page, "r2").fill("pier_v7")
+    page.reload()
+    expect(name_of(page, "r2")).to_have_value("pier_v7")  # not the earlier one again
+    rename(page, "Kinö #1", "Drama")
+    page.reload()
+    expect(folder(page)).to_have_value("Images")
+    expect(name_of(page, "r2")).to_have_value("pier_v7")
 
 
 def test_the_large_view_shares_folder_and_name_with_the_tile(page, film):

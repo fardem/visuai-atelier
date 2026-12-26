@@ -31,8 +31,8 @@ from ..models import offers_resolution
 from ..models.catalog import model_by_key, model_key_for
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
-from ..project_rename import finish_rename, rename_project, renamed_to, reuse_name
-from ..project_use import project_in_use
+from ..project_rename import finish_rename, rename_project, reuse_name
+from ..project_use import ProjectRenamed, name_today, project_in_use, renamed_to
 from ..projects import (
     RESERVED_PREFIXES,
     InvalidName,
@@ -78,6 +78,19 @@ async def same_page_today(request: Request, exc: ProjectMoved) -> RedirectRespon
     return RedirectResponse(exc.url, status_code=307)
 
 
+def _same_address(request: Request, name: str) -> str:
+    """The address of the request with `name` as its project."""
+    _, area, _, *rest = request.scope["path"].split("/", 3)  # /projects, /files or /thumbs, then the name
+    url = "/".join(["", area, quote(name, safe=""), *map(quote, rest)])
+    return url + (f"?{request.url.query}" if request.url.query else "")
+
+
+def repeat_change(request: Request, exc: ProjectRenamed) -> RedirectResponse:
+    """The browser sends the change again: to the name of today, and a route replaces a former name in the form."""
+    now = name_today(request.app.state.settings, request.app.state.db, request.path_params["name"])
+    return RedirectResponse(_same_address(request, now), status_code=307)
+
+
 def follow_rename(request: Request, name: str) -> None:
     """ProjectMoved for a former name in the address, 404 for one that a form or the query names."""
     now = renamed_to(request.app.state.settings, request.app.state.db, name)
@@ -85,9 +98,7 @@ def follow_rename(request: Request, name: str) -> None:
         return
     if request.path_params.get("name") != name:
         raise not_found()
-    _, area, _, *rest = request.scope["path"].split("/", 3)  # /projects, /files or /thumbs, then the name
-    url = "/".join(["", area, quote(now, safe=""), *map(quote, rest)])
-    raise ProjectMoved(now, url + (f"?{request.url.query}" if request.url.query else ""))
+    raise ProjectMoved(now, _same_address(request, now))
 
 
 def project_or_404(request: Request, name: str) -> Path:
@@ -255,11 +266,15 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
 @router.post("/projects/{name}/rename", response_model=None)
 def rename_project_route(request: Request, name: str, new_name: str = Form("")) -> HTMLResponse | RedirectResponse:
     state = request.app.state
-    project_or_404(request, name)
     new_name = new_name.strip()
+    error = ""
     try:
         with state.service_lock:
+            project_or_404(request, name)
             rename_project(state.settings, state.db, name, new_name)
+    except ProjectMoved as moved:
+        if moved.name != new_name:  # else a second click, which waited for the first
+            raise
     except NotFound:
         raise not_found() from None
     except InvalidName:
@@ -275,13 +290,13 @@ def rename_project_route(request: Request, name: str, new_name: str = Form("")) 
         check_share(state.settings)
         logger.warning("renaming project %s failed: %s", name, exc)
         status, error = 500, "projects.error.rename_refused"
-    else:
-        state.overview.forget(name)
-        state.overview.forget(new_name)
-        done = "" if new_name == name else f"?renamed={quote(new_name)}"
-        return RedirectResponse(f"/projects{done}", status_code=303)
-    return _projects_page(request, status, rename_error=error, rename_of=name, rename_to=new_name,
-                          active_nav="projects")
+    if error:
+        return _projects_page(request, status, rename_error=error, rename_of=name, rename_to=new_name,
+                              active_nav="projects")
+    state.overview.forget(name)
+    state.overview.forget(new_name)
+    done = "" if new_name == name else f"?renamed={quote(new_name)}"
+    return RedirectResponse(f"/projects{done}", status_code=303)
 
 
 @router.post("/projects/{name}/select")

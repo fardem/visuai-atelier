@@ -181,6 +181,20 @@ def test_a_draft_is_saved_before_or_after_a_rename(web, monkeypatch):
     assert post(web).json() == {"version": 1} and held == [1]
 
 
+def test_an_empty_mount_point_takes_no_draft_under_the_old_name(web, tmp_path):
+    """The page keeps its copy in the browser until a save succeeds."""
+    web.client.post("/projects/Film/rename", data={"new_name": "Kino"})
+    base = web.settings.base_dir
+    base.rename(tmp_path / "away")
+    base.mkdir()
+    assert post(web).status_code == 503
+    base.rmdir()
+    (tmp_path / "away").rename(base)
+    with web.app.state.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] == 0
+    assert post(web).json() == {"version": 1}
+
+
 def test_no_draft_is_saved_while_a_rename_is_not_finished(web, monkeypatch):
     """The draft that the rename brings along would take its place."""
     db = web.app.state.db

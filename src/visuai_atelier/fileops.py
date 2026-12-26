@@ -19,7 +19,7 @@ from .errors import UserError
 from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
 from .meta import free_meta_path, write_meta
 from .moved_files import follow_file, forget_path
-from .project_use import project_in_use
+from .project_use import ProjectRenamed, changes_project, project_in_use, refuse_former_name
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
                        project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
@@ -435,10 +435,11 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
         raise
 
 
-@project_in_use()
+@changes_project
 def move_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
                 target_project: str, target_rel: str) -> MoveReport:
     """Move images from one gallery folder to another, also into another project. Never overwrites."""
+    refuse_former_name(settings, db, target_project)
     project = project_dir(settings, project_name).resolve()
     source = managed_folder(settings, project, rel)
     target_root = project_dir(settings, target_project).resolve()
@@ -508,7 +509,7 @@ def check_file_name(name: str) -> str:
         raise UserError(str(exc), "error.file_name") from exc
 
 
-@project_in_use()
+@changes_project
 def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
     """Rename an image in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
     project = project_dir(settings, project_name).resolve()
@@ -601,7 +602,7 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
         raise
 
 
-@project_in_use()
+@changes_project
 def delete_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
                   now: datetime) -> DeleteReport:
     """Move images from a gallery folder into the project's trash. Never overwrites.
@@ -710,7 +711,7 @@ def _leave_trash(db: Database, found: Any, new_rel: str) -> None:
         conn.execute("DELETE FROM trash WHERE id = ?", (found["id"],))
 
 
-@project_in_use()
+@changes_project
 def list_trash(settings: Settings, db: Database, project_name: str, now: datetime) -> list[TrashItem]:
     """Deleted images of a project, newest first. Rows whose file is gone (removed over the share) are dropped."""
     project = project_dir(settings, project_name).resolve()
@@ -779,7 +780,7 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
     return new_rel
 
 
-@project_in_use()
+@changes_project
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Put a deleted image back where it was (the folder is made again if missing); returns its path.
 
@@ -842,6 +843,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
     return new_rel
 
 
+@changes_project
 def restore_several(settings: Settings, db: Database, project_name: str, trash_ids: list[int]) -> list[str]:
     """restore_trashed for each id; returns the paths. NotFound before anything moves if one id names no image in
     this project's trash.
@@ -855,7 +857,7 @@ def restore_several(settings: Settings, db: Database, project_name: str, trash_i
     return [restore_trashed(settings, db, project_name, trash_id) for trash_id in dict.fromkeys(trash_ids)]
 
 
-@project_in_use()
+@changes_project
 def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Delete an image in the trash for good, with its meta file and its original; returns the name it had.
 
@@ -878,6 +880,7 @@ def discard_trashed(settings: Settings, db: Database, project_name: str, trash_i
     return PurePosixPath(found["original_path"]).name
 
 
+@changes_project
 def discard_several(settings: Settings, db: Database, project_name: str, trash_ids: list[int]) -> int:
     """discard_trashed for each id; returns how many were deleted. Entries that left the trash before are skipped."""
     count = 0
@@ -900,7 +903,7 @@ def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:
     for found in rows:
         try:
             discard_trashed(settings, db, found["project"], found["id"])
-        except (NotFound, InvalidName):
+        except (NotFound, InvalidName, ProjectRenamed):
             _drop_trash_row(db, found["id"])  # project or path gone: nothing on disk to remove
         except OSError as exc:
             logger.warning("could not empty trash entry %s: %s", found["id"], exc)

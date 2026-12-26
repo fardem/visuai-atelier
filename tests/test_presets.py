@@ -6,8 +6,11 @@ from datetime import timedelta
 
 import pytest
 
+from visuai_atelier import presets as presets_module
+from visuai_atelier import project_use
 from visuai_atelier.db import Database
 from visuai_atelier.presets import EntryError, Presets, Snippets, purge_deleted
+from visuai_atelier.project_rename import rename_project
 from visuai_atelier.projects import create_project
 
 GPT = {"model": "gpt-image-2.6:sunburst", "channel": "standard", "aspect": "16:9", "tier": "Full HD", "count": "1",
@@ -277,6 +280,28 @@ def test_sorting_skips_ids_that_are_not_in_the_list(presets):
     assert names(presets, kind="image") == ["B", "A"]
     presets.restore(deleted.id)
     assert names(presets, kind="image") == ["B", "A", "Deleted"] and names(presets, kind="video") == ["Clip"]
+
+
+def test_an_entry_is_stored_before_or_after_a_rename(snippets, monkeypatch):
+    """Else the rename could come after the names of the projects are read, and miss the entry."""
+    held, real = [], presets_module.list_projects
+
+    def watched(settings):
+        held.append(project_use._running)
+        return real(settings)
+
+    monkeypatch.setattr(presets_module, "list_projects", watched)
+    entry = snippet(snippets, project="Film")
+    snippets.update(entry.id, 1, {"project": "Other"})
+    assert held == [1, 1]
+
+
+def test_a_former_name_stands_for_the_project_of_today(settings, db, snippets):
+    rename_project(settings, db, "Film", "Kino")
+    entry = snippet(snippets, project="Film")
+    assert entry.project == "Kino"
+    assert refused(snippets.create, "", {"name": "anchor", "project": "Film", "text": "Ink."}).reason == "name_taken"
+    assert snippets.update(entry.id, 1, {"project": "Film", "text": "Ink."}).project == "Kino"
 
 
 def test_entries_of_a_removed_project_are_listed_everywhere(presets, settings):

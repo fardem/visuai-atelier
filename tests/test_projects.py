@@ -1,6 +1,7 @@
 import re
 import shutil
 import sqlite3
+import threading
 import os
 from html import escape, unescape
 from urllib.parse import quote
@@ -8,10 +9,11 @@ from urllib.parse import quote
 import pytest
 from PIL import Image
 
-from visuai_atelier import fileops, project_use
+from visuai_atelier import fileops, jobs, project_use
 from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.i18n import Translator
+from visuai_atelier.inbox import count_inbox
 from visuai_atelier.main import create_app
 from visuai_atelier.project_rename import PENDING, rename_project
 from visuai_atelier.projects import (
@@ -23,15 +25,14 @@ from visuai_atelier.projects import (
     folder_template,
     list_projects,
     list_unusable_folders,
-    name_key,
     parse_folder_template,
-    project_dir,
     resolve_inside,
     validate_name,
 )
-from visuai_atelier.web import gallery_actions, generate, pages
+from visuai_atelier.reference_roles import remember_roles, roles_of
+from visuai_atelier.web import gallery_actions, generate, inbox, pages
 
-from .conftest import MARKER, TEST_USER, make_settings, signed_in
+from .conftest import MARKER, TEST_USER, find_in_any_case, make_settings, signed_in
 from .test_generate_web import form, make_job, png_bytes, wait_until, web  # noqa: F401
 from .test_inbox import JOB, add_result
 
@@ -541,6 +542,28 @@ def test_a_rename_that_waited_too_long_blames_neither_files_nor_rights(lang):
     assert not re.search("open|permission|geöffnet|rechte|açık|izn", text, re.I)
 
 
+def test_a_second_click_on_save_name_ends_like_the_first(web):
+    """Both requests come before the rename; the second one waits and then finds the project renamed."""
+    answers = []
+
+    def click():
+        answers.append(rename(web.client, "Film", "Kino"))
+
+    clicks = [threading.Thread(target=click) for _ in range(2)]
+    with web.app.state.service_lock:
+        for one in clicks:
+            one.start()
+            one.join(0.3)
+        assert answers == []
+    for one in clicks:
+        one.join(10)
+    assert [(answer.status_code, answer.headers["location"]) for answer in answers] == [
+        (303, "/projects?renamed=Kino")] * 2
+    assert rename(web.client, "Film", " Kino ").headers["location"] == "/projects?renamed=Kino"
+    assert rename(web.client, "Film", "Drama").headers["location"] == "/projects/Kino/rename"
+    assert list_projects(web.settings) == ["Kino"]
+
+
 def test_no_job_starts_during_a_rename(web, monkeypatch):
     lock, held = web.app.state.service_lock, []
     monkeypatch.setattr(pages, "rename_project", lambda *args: held.append(lock._is_owned()))
@@ -615,20 +638,28 @@ def test_a_form_of_the_old_name_does_its_work_once(web):
 
 def test_the_old_name_is_followed_on_a_share_without_letter_case(web, monkeypatch):
     """There the folder is found under the old spelling too, but no row."""
-    def any_case(settings, name):
-        return project_dir(settings, next((p for p in list_projects(settings) if name_key(p) == name_key(name)), name))
-
     rename(web.client, "Film", "FILM")
-    for module in (pages, gallery_actions, fileops):
-        monkeypatch.setattr(module, "project_dir", any_case)
+    find_in_any_case(monkeypatch, pages, gallery_actions, fileops)
     assert location(web.client, "/projects/Film/jobs") == (307, "/projects/FILM/jobs")
     assert web.client.get("/gallery/targets?target_project=Film").status_code == 404
+
+
+@pytest.mark.parametrize("new", ["Kino", "FILM"])
+def test_a_move_within_a_renamed_project_goes_on_in_an_old_tab(web, monkeypatch, new):
+    remember_roles(web.app.state.db, "Film", {"References/sheet.png": "red boat"}, ())
+    rename(web.client, "Film", new)
+    find_in_any_case(monkeypatch, pages, gallery_actions, fileops)
+    folder = web.settings.base_dir / new
     move = {"path": "References", "names": "sheet.png", "target_project": "Film", "target_path": "Images"}
-    assert web.client.post("/projects/FILM/gallery/move", data=move).status_code == 404
-    mark = gallery_actions.file_mark(web.settings.base_dir / "FILM" / "References" / "sheet.png")
-    back = {"moved": ["Images/", f"{mark}sheet.png"], "from_project": "Film", "from_path": "References"}
-    assert web.client.post("/projects/FILM/gallery/move/undo", data=back).status_code == 404
-    assert (web.settings.base_dir / "FILM" / "References" / "sheet.png").is_file()
+    done = web.client.post("/projects/Film/gallery/move", data=move)
+    assert done.status_code == 200 and done.url.params["to_project"] == new
+    assert (folder / "Images" / "sheet.png").is_file()
+    assert roles_of(web.app.state.db, new) == {"Images/sheet.png": "red boat"}
+    mark = gallery_actions.file_mark(folder / "Images" / "sheet.png")
+    back = {"moved": ["References/", f"{mark}sheet.png"], "from_project": "Film", "from_path": "Images"}
+    assert web.client.post("/projects/Film/gallery/move/undo", data=back).status_code == 200
+    assert (folder / "References" / "sheet.png").is_file()
+    assert roles_of(web.app.state.db, new) == {"References/sheet.png": "red boat"}
 
 
 def test_the_old_name_used_again_opens_the_new_project(client, settings):
@@ -644,9 +675,8 @@ def test_unknown_projects_stay_404(web):
     rename(web.client, "Film", "Kino")
     for url in ("/projects/Nope/gallery", "/files/Nope/a.png", "/thumbs/Nope/a.png", "/projects/_meta/gallery"):
         assert location(web.client, url) == (404, "")
-    # the old name is followed in the address only
     assert location(web.client, "/gallery/targets?target_project=Film") == (404, "")
-    move = {"path": "References", "names": "sheet.png", "target_project": "Film", "target_path": "Images"}
+    move = {"path": "References", "names": "sheet.png", "target_project": "Nope", "target_path": "Images"}
     assert location(web.client, "/projects/Kino/gallery/move", "POST", data=move) == (404, "")
     assert (web.settings.base_dir / "Kino" / "References" / "sheet.png").is_file()
     assert rename(web.client, "Nope", "Other").status_code == 404
@@ -659,14 +689,14 @@ def test_the_inbox_count_of_an_open_page_goes_on(web):
         1, 1, 0, 0]
 
 
-def overtake(web, monkeypatch, module, name: str, number: int = 1) -> None:
-    """The project Film gets the name Kino just before the function `name` is called for the n-th time."""
+def overtake(web, monkeypatch, module, name: str, number: int = 1, new: str = "Kino") -> None:
+    """The project Film gets the name `new` just before the function `name` is called for the n-th time."""
     real, calls = getattr(module, name), []
 
     def overtaken(*args):
         calls.append(args)
         if len(calls) == number:
-            rename_project(web.settings, web.app.state.db, "Film", "Kino")
+            rename_project(web.settings, web.app.state.db, "Film", new)
         return real(*args)
 
     monkeypatch.setattr(module, name, overtaken)
@@ -702,14 +732,56 @@ def test_references_overtaken_by_a_rename_are_placed_once(web, monkeypatch, step
     assert kino_images(web, "References") == [*names, "sheet.png"]
 
 
-def test_a_job_overtaken_by_a_rename_starts_once_under_the_new_name(web, monkeypatch):
-    overtake(web, monkeypatch, generate, "create_job_with_key")
+@pytest.mark.parametrize("new", ["Kino", "FILM"])
+def test_a_job_overtaken_by_a_rename_starts_once_under_the_new_name(web, monkeypatch, new):
+    """On a share without letter case, the old name still finds the folder if only the case has changed."""
+    find_in_any_case(monkeypatch, pages, generate, jobs, fileops)
+    overtake(web, monkeypatch, generate, "create_job_with_key", new=new)
     response = web.client.post("/projects/Film/generate", data=form(), headers={"hx-request": "true"})
     assert response.status_code == 204
     wait_until(lambda: not web.app.state.jobs.running_ids())
     with web.app.state.db.connect() as conn:
-        assert [tuple(row) for row in conn.execute("SELECT project, status FROM jobs")] == [("Kino", "completed")]
-    assert len(web.reapi.submits) == 1
+        assert [tuple(row) for row in conn.execute("SELECT project, status FROM jobs")] == [(new, "completed")]
+    assert len(web.reapi.submits) == 1 and count_inbox(web.app.state.db, new) == 1
+
+
+@pytest.mark.parametrize("step,url,data", [
+    ("delete_selection", "/projects/Film/gallery/delete", {"path": "References", "names": "sheet.png"}),
+    ("delete_images", "/projects/Film/images/delete", {"path": "References/sheet.png"}),
+    ("rename_image", "/projects/Film/gallery/rename", {"path": "References", "name": "sheet.png", "new_name": "x"}),
+    ("move_selection", "/projects/Film/gallery/move",
+     {"path": "References", "names": "sheet.png", "target_project": "Film", "target_path": "Images"}),
+    ("move_selection", "/projects/Other/gallery/move",
+     {"path": "Images", "names": "b.png", "target_project": "Film", "target_path": "Images"})])
+def test_a_change_overtaken_by_a_rename_is_done_once_under_the_new_name(web, monkeypatch, step, url, data):
+    add_image(create_project(web.settings, "Other") / "Images" / "b.png")
+    remember_roles(web.app.state.db, "Film", {"References/sheet.png": "red boat"}, ())
+    find_in_any_case(monkeypatch, pages, gallery_actions, fileops)
+    overtake(web, monkeypatch, gallery_actions, step, new="FILM")
+    assert web.client.post(url, data=data).status_code == 200
+    with web.app.state.db.connect() as conn:
+        named = {row[0] for table in ("trash", "reference_roles", "moved_files")
+                 for row in conn.execute(f"SELECT project FROM {table}")}
+    assert named == {"FILM"} or named == {"FILM", "Other"} and "Other" in url
+    left = {file.name for file in (web.settings.base_dir / "FILM" / "References").iterdir()}
+    assert left == ({"sheet.png"} if "Other" in url else {"x.png"} if step == "rename_image" else set())
+
+
+def test_discarded_results_of_a_project_renamed_meanwhile(web, monkeypatch):
+    """No further rename comes between two results."""
+    for number in (1, 2):
+        add_result(web.app.state.db, web.project, number)
+    discard, held = inbox.discard_result, []
+
+    def watched(*args):
+        held.append(project_use._running)
+        return discard(*args)
+
+    monkeypatch.setattr(inbox, "discard_result", watched)
+    overtake(web, monkeypatch, inbox, "_discard_several")
+    done = web.client.post("/projects/Film/inbox/discard", data={"ids": ["r1", "r2"]})
+    assert done.status_code == 200 and done.url.path == "/projects/Kino/inbox"
+    assert count_inbox(web.app.state.db, "Kino") == 0 and held == [1, 1]
 
 
 @pytest.fixture

@@ -17,6 +17,8 @@ from ..folders import folder_order
 from ..gallery import is_media_name
 from ..inbox import (FileGone, NotInInbox, discard_result, file_extension, get_result, save_folders, save_form,
                      save_result, suggest_name)
+from ..project_rename import former_names
+from ..project_use import project_in_use, refuse_former_name
 from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import SELECTION_FIELDS, UNDO_IDS
 from .pages import not_found, project_or_404
@@ -96,6 +98,7 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         "inbox.html",
         status_code=status_code,
         project=name,
+        former=former_names(state.settings, state.db, name),
         groups=groups,
         folders=save_folders(state.settings, project, folder_order(state.db, state.settings).key),
         keeps={extension: save_form(state.settings, state.db, project, extension) for extension in extensions},
@@ -222,12 +225,14 @@ def discard(request: Request, result_id: str) -> Response:
     return back_to_inbox(project, done="discard", count=1, undo=undo)
 
 
+@project_in_use()
 def _discard_several(request: Request, name: str, result_ids: list[str]) -> tuple[int, list[int]]:
     """discard_result for each result; returns how many were discarded and their trash ids.
 
     LookupError before anything moves if an id names no result of this project.
     """
     state = request.app.state
+    refuse_former_name(state.settings, state.db, name)
     results = [get_result(state.db, result_id) for result_id in dict.fromkeys(result_ids)]
     if any(result is None or result["project"] != name for result in results):
         raise LookupError(",".join(result_ids))

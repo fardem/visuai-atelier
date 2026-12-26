@@ -35,7 +35,8 @@ from ..models.sizes import aspects, closest_ratio, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
-from ..project_rename import former_names, renamed_to
+from ..project_rename import former_names
+from ..project_use import name_today, refuse_former_name
 from ..projects import NotFound, project_dir, references_folder
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
 from ..reference_roles import remember_roles
@@ -120,10 +121,13 @@ def start_job(app, job_id: str) -> None:
 
 
 def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, bool] | None:
-    """The job id and whether the job is new; None, and no job stored, when the job's service takes no jobs."""
+    """The job id and whether the job is new; None, and no job stored, when the job's service takes no jobs.
+
+    ProjectRenamed if the project was renamed since the page asked for the job."""
     # The lock that web/settings_page.py _save_and_apply holds: removing the key either sees this job as
     # running or happens before it, never in between.
     with app.state.service_lock:
+        refuse_former_name(app.state.settings, app.state.db, req.project)
         if req.service not in usable_services(app):
             return None
         known = app.state.jobs.job_id_for_token(client_token)
@@ -793,7 +797,7 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
             ids,
         ).fetchall()
     t = partial(request.app.state.translator.t, current_language(request))
-    shown = renamed_to(request.app.state.settings, request.app.state.db, project) or project
+    shown = name_today(request.app.state.settings, request.app.state.db, project)
     return {"inbox": count_inbox(request.app.state.db, shown),
             "jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
 
