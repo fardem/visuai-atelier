@@ -212,7 +212,7 @@
   "error.form_incomplete": "The form is incomplete. Reload the page.",
   "error.upload_none": "Choose at least one file.",
   "error.upload_too_large": "The upload is larger than {mb} MB.",
-  "error.upload_not_image": "{name} is not a PNG, JPEG or WebP image.",
+  "error.upload_not_image": "{name} is not a readable image (PNG, JPEG, WebP).",
   "error.upload_kind": "{name} does not fit into this folder. It takes: {kinds}.",
   "error.upload_system": "{name} is a system file of Windows and is not uploaded.",
   "nav.jobs": "Jobs",

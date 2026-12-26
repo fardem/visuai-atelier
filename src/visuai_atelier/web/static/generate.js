@@ -1051,11 +1051,13 @@
 
   // A 413 without an answer of the app comes from the proxy in front of it: the size is checked before sending.
   function uploadFailed(result) {
-    var text = result.body.error || (result.status === 413 ? texts.uploadProxyLimit : texts.uploadFailed);
+    var some = Array.isArray(result.body.paths) && result.body.paths.length > 0;
+    var text = result.body.error ? (some ? "" : texts.uploadFailed + ": ") + result.body.error
+      : result.status === 413 ? texts.uploadProxyLimit : texts.uploadFailed;
     Promise.resolve(result.status ? text : window.atelierNoAnswer()).then(function (shown) {
       toast(shown, { error: true });
     });
-    if (Array.isArray(result.body.paths) && result.body.paths.length) {
+    if (some) {
       loadLibrary(1); // the files placed before the refusal stay
     }
   }

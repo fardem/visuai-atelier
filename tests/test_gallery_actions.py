@@ -13,6 +13,7 @@ from visuai_atelier import __version__, clips
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.storage import STORAGE_SETTING
+from visuai_atelier.web import gallery_actions
 
 from .conftest import make_clip, make_settings, signed_in
 from .test_fileops import row, saved_result
@@ -249,7 +250,7 @@ def test_upload_not_image_keeps_nothing(web):
     files = [("files", ("ok.png", png_bytes(), "image/png")), ("files", ("evil.png", b"<script>", "image/png"))]
     response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
     assert response.status_code == 400
-    assert "evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
+    assert "Nothing was uploaded: evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
     assert listing(web.project / "Images") == []
 
 
@@ -726,6 +727,24 @@ def test_file_system_error_when_renaming_creating_or_uploading_is_explained(web,
         assert response.status_code == 500
         assert "The file system refused the change" in response.text
     assert listing(web.project / "Images") == ["a.png"]
+
+
+def test_an_upload_refused_while_placing_says_how_many_files_came(web, monkeypatch):
+    place, placed = gallery_actions.place_without_overwrite, []
+
+    def flaky(*args):
+        if len(placed) == 2:
+            raise PermissionError(13, "Permission denied")
+        placed.append(place(*args))
+        return placed[-1]
+
+    monkeypatch.setattr(gallery_actions, "place_without_overwrite", flaky)
+    files = [("files", (f"{name}.png", png_bytes(), "image/png")) for name in "abc"]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
+    assert response.status_code == 500
+    assert "Files uploaded: 2 of 3. The file system refused the rest" in response.text
+    assert "Nothing was uploaded" not in response.text
+    assert listing(web.project / "Images") == ["a.png", "b.png"]
 
 
 def test_missing_length_has_its_own_message(web):

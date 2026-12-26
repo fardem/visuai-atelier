@@ -44,7 +44,7 @@
       </div>
     </div>
 
-    {% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{% if nothing_uploaded %}{{ t('generate.upload_error') }}: {% endif %}{{ t(error.key, **error.params) }}</p>{% endif %}
     {% if notice %}
     <div class="notice" role="status">
       <p>

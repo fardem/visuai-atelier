@@ -616,7 +616,7 @@ def test_json_upload_refuses_non_image(web):
 def test_the_library_takes_no_clips(web, tmp_path):
     clip = make_clip(tmp_path / "S01.mp4").read_bytes()
     response = web.client.post("/projects/Film/references", files=[("files", ("S01.mp4", clip, "video/mp4"))], headers=JSON)
-    assert response.status_code == 400 and "S01.mp4 is not a PNG, JPEG or WebP image." in response.json()["error"]
+    assert response.status_code == 400 and "S01.mp4 is not a readable image (PNG, JPEG, WebP)." in response.json()["error"]
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
 
 
@@ -624,7 +624,7 @@ def test_json_upload_error_is_translated(web):
     web.client.post("/language", data={"lang": "de"})
     files = [("files", ("evil.png", b"<script>", "image/png"))]
     error = web.client.post("/projects/Film/references", files=files, headers=JSON).json()["error"]
-    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in error
+    assert "evil.png ist kein lesbares Bild (PNG, JPEG, WebP)." in error
 
 
 def test_json_upload_too_large(tmp_path, clock):
@@ -1135,7 +1135,7 @@ def test_generate_too_many_references_translated(web):
 def test_upload_errors_translated(web):
     web.client.post("/language", data={"lang": "de"})
     files = [("files", ("evil.png", b"<script>", "image/png"))]
-    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in web.client.post("/projects/Film/references", files=files).text
+    assert "evil.png ist kein lesbares Bild (PNG, JPEG, WebP)." in web.client.post("/projects/Film/references", files=files).text
 
 
 def test_upload_too_large_refused_before_reading(tmp_path, clock):
