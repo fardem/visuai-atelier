@@ -1910,6 +1910,7 @@ form.inline select {
 }
 
 .project-card-form {
+  position: relative; /* for .project-rename */
   display: flex;
   margin: 0;
 }
@@ -1933,7 +1934,7 @@ form.inline select {
   border-radius: var(--radius-lg);
 }
 
-.project-card:hover {
+:where(.project-card-form):hover .project-card {
   background: var(--bg-elevated);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-lift);
@@ -1942,6 +1943,25 @@ form.inline select {
 
 .project-card:focus-visible {
   box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+/* The pencil on a card shows like .tile-tools. */
+.project-rename {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+}
+
+.project-card-form:hover .project-rename,
+.project-rename:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .project-rename {
+    opacity: 1;
+  }
 }
 
 /* 1 image fills the area, 2 side by side, 3 with the newest large on the left, 4 in a square */
@@ -6491,7 +6511,7 @@ body.row-dragging * {
   }
 
   .tile:hover,
-  .project-card:hover,
+  :where(.project-card-form):hover .project-card,
   .toast.is-leaving {
     transform: none;
   }

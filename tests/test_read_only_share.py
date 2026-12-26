@@ -216,9 +216,10 @@ def answers_meanwhile(client, monkeypatch, module, name: str, path: str, data: d
     return answered
 
 
-def test_the_app_answers_while_a_request_waits_for_the_share(film, monkeypatch):
+@pytest.mark.parametrize("name", ["project_dir", "finish_rename"])
+def test_the_app_answers_while_a_request_waits_for_the_share(film, monkeypatch, name):
     for path in async_addresses(film.app):
-        assert answers_meanwhile(film, monkeypatch, pages, "project_dir", path, FORM), path
+        assert answers_meanwhile(film, monkeypatch, pages, name, path, FORM), path
 
 
 @pytest.mark.parametrize("path,data", [

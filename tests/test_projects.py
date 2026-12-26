@@ -1,14 +1,19 @@
 import re
 import shutil
+import sqlite3
 import os
-from html import unescape
+from html import escape, unescape
+from urllib.parse import quote
 
 import pytest
 from PIL import Image
 
+from visuai_atelier import fileops, project_use
 from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
+from visuai_atelier.i18n import Translator
 from visuai_atelier.main import create_app
+from visuai_atelier.project_rename import PENDING, rename_project
 from visuai_atelier.projects import (
     InvalidName,
     NotFound,
@@ -18,12 +23,17 @@ from visuai_atelier.projects import (
     folder_template,
     list_projects,
     list_unusable_folders,
+    name_key,
     parse_folder_template,
+    project_dir,
     resolve_inside,
     validate_name,
 )
+from visuai_atelier.web import gallery_actions, generate, pages
 
-from .conftest import make_settings, signed_in
+from .conftest import MARKER, TEST_USER, make_settings, signed_in
+from .test_generate_web import form, make_job, png_bytes, wait_until, web  # noqa: F401
+from .test_inbox import JOB, add_result
 
 STANDARD = ("Inbox", "References", "Images", "_original", "_meta")
 
@@ -454,3 +464,290 @@ def test_new_project_uses_the_configured_folders(tmp_path, clock):
     project = settings.base_dir / "Film"
     assert (project / "Bilder").is_dir()
     assert not (project / "Images").exists()
+
+
+# --- rename a project -------------------------------------------------------------------
+
+
+def rename(client, old: str, new: str):
+    return client.post(f"/projects/{quote(old)}/rename", data={"new_name": new}, follow_redirects=False)
+
+
+def location(client, url: str, method: str = "GET", **kwargs) -> tuple[int, str]:
+    response = client.request(method, url, follow_redirects=False, **kwargs)
+    return response.status_code, response.headers.get("location", "")
+
+
+def test_rename_from_the_card(web):
+    add_result(web.app.state.db, web.project)
+    page = web.client.get("/projects").text
+    assert 'data-action="/projects/Film/rename"' in cards(page)["Film"] and 'title="Rename project"' in page
+    assert re.search(r'<dialog id="rename-project"[^>]*>', page).group(0).endswith('title">')  # closed
+    response = rename(web.client, "Film", " Für #2 100% ")
+    assert response.status_code == 303
+    page = web.client.get(response.headers["location"]).text
+    assert list(cards(page)) == [quote("Für #2 100%")] and "Renamed to Für #2 100%." in page
+    assert "1 file · 1 in inbox" in cards(page)[quote("Für #2 100%")]
+    assert JOB in web.client.get(f"/projects/{quote('Für #2 100%')}/jobs").text
+    assert "Renamed to" not in web.client.get("/projects?renamed=Film").text
+    assert rename(web.client, "Für #2 100%", "Für #2 100%").headers["location"] == "/projects"
+
+
+REFUSALS = {
+    "invalid": ("a:b", 400, "projects.error.invalid_name"),
+    "taken": ("second", 409, "projects.error.exists"),
+    "running": ("Kino", 409, "projects.error.running"),
+    "refused": ("Kino", 500, "projects.error.rename_refused"),
+    "waiting": ("Kino", 503, "projects.error.rename_later"),
+    "locked": ("Kino", 503, "projects.error.rename_later"),
+}
+
+
+@pytest.mark.parametrize("reason", REFUSALS)
+def test_a_refused_rename_opens_the_dialog_again(web, monkeypatch, reason):
+    new, status, key = REFUSALS[reason]
+    create_project(web.settings, "Second")
+    if reason == "running":
+        make_job(web)
+    elif reason == "refused":
+        def refuse(*args):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(os, "rename", refuse)
+    elif reason == "waiting":
+        monkeypatch.setattr(project_use, "WAIT_SECONDS", 0.05)
+    elif reason == "locked":
+        def locked(*args):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr("visuai_atelier.project_rename._rename_rows", locked)
+    if reason == "waiting":
+        with project_use.project_in_use():
+            response = rename(web.client, "Film", new)
+    else:
+        response = rename(web.client, "Film", new)
+    dialog = re.search(r'<dialog id="rename-project".*?</dialog>', response.text, re.S).group(0)
+    assert response.status_code == status and re.match(r'<dialog id="rename-project"[^>]* open>', dialog)
+    assert escape(Translator().t("en", key)) in dialog and f'value="{new}"' in dialog
+    assert 'action="/projects/Film/rename"' in dialog and 'aria-invalid="true"' in dialog
+    assert not re.search(r'<dialog id="new-project"[^>]* open', response.text)
+    assert re.search(r'<a href="/projects" aria-current="page">', response.text)
+    assert list_projects(web.settings) == ["Film", "Second"] and list(cards(response.text)) == ["Film", "Second"]
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_a_rename_that_waited_too_long_blames_neither_files_nor_rights(lang):
+    text = Translator().t(lang, "projects.error.rename_later")
+    assert not re.search("open|permission|geöffnet|rechte|açık|izn", text, re.I)
+
+
+def test_no_job_starts_during_a_rename(web, monkeypatch):
+    lock, held = web.app.state.service_lock, []
+    monkeypatch.setattr(pages, "rename_project", lambda *args: held.append(lock._is_owned()))
+    assert rename(web.client, "Film", "Kino").status_code == 303 and held == [True]
+
+
+def test_a_missing_share_is_named_and_not_the_rename(web, monkeypatch):
+    def unplug(*args):
+        (web.settings.base_dir / MARKER).unlink()
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(os, "rename", unplug)
+    assert rename(web.client, "Film", "Kino").status_code == 503
+    assert web.app.state.db.get_setting(PENDING) is not None  # ended when the share is back
+
+
+def test_the_renamed_project_stays_selected(client, settings):
+    for name in ("Film", "Second"):
+        create_project(settings, name)
+    client.post("/projects/Film/select")
+    rename(client, "Second", "Third")
+    assert client.app.state.db.get_setting("ui.current_project") == "Film"
+    rename(client, "Film", "Kino")
+    assert location(client, "/") == (303, "/projects/Kino/generate")
+    assert 'class="badge"' in cards(client.get("/projects").text)["Kino"]
+
+
+def test_the_cards_of_both_names_are_counted_anew(client, settings):
+    kino = create_project(settings, "Kino")
+    for number in range(3):
+        add_image(kino / "Images" / f"{number}.png")
+    create_project(settings, "Film")
+    client.get("/projects")  # both counts are kept for a minute
+    shutil.rmtree(kino)
+    rename(client, "Film", "Kino")
+    add_image(create_project(settings, "Film") / "Images" / "a.png")
+    found = cards(client.get("/projects").text)
+    assert "0 files" in found["Kino"] and "1 file " in found["Film"]
+
+
+def test_old_addresses_lead_to_the_new_name(client, settings):
+    add_image(create_project(settings, "Grün & Co") / "Images" / "Bär #1.png")
+    old, new = quote("Grün & Co"), quote("Kinö #1")
+    rename(client, "Grün & Co", "Kino")
+    rename(client, "Kino", "Kinö #1")
+    for rest in ("gallery?path=Images&q=B%C3%A4r%26", "generate", "library?view=all"):
+        assert location(client, f"/projects/{old}/{rest}") == (307, f"/projects/{new}/{rest}")
+        assert client.get(f"/projects/{old}/{rest}").status_code == 200
+    for place in ("files", "thumbs"):
+        url = f"/{place}/{old}/Images/B%C3%A4r%20%231.png?x=1"
+        assert location(client, url) == (307, url.replace(old, new))
+        assert client.get(url).content == client.get(url.replace(old, new)).content
+    assert location(client, "/projects/Kino/inbox") == (307, f"/projects/{new}/inbox")
+    data = {"next": f"/projects/{old}/gallery"}
+    assert location(client, f"/projects/{old}/select", "POST", data=data) == (307, f"/projects/{new}/select")
+    client.app.state.db.set_setting("ui.current_project", "")
+    assert client.post(f"/projects/{old}/select", data=data).url.path == "/projects/Kinö #1/gallery"
+    assert client.app.state.db.get_setting("ui.current_project") == "Kinö #1"
+
+
+def test_a_form_of_the_old_name_does_its_work_once(web):
+    rename(web.client, "Film", "Kino")
+    response = web.client.post("/projects/Film/gallery/rename",
+                               data={"path": "References", "name": "sheet.png", "new_name": "harbour"})
+    assert response.status_code == 200 and "Renamed to harbour.png." in response.text
+    assert web.client.post("/projects/Film/references", files={"files": ("a.png", png_bytes(), "image/png")},
+                           headers={"accept": "application/json"}).json() == {"paths": ["References/a.png"]}
+    folder = web.settings.base_dir / "Kino" / "References"
+    assert sorted(file.name for file in folder.iterdir()) == ["a.png", "harbour.png"]
+    assert rename(web.client, "Film", "Drama").status_code == 307
+
+
+def test_the_old_name_is_followed_on_a_share_without_letter_case(web, monkeypatch):
+    """There the folder is found under the old spelling too, but no row."""
+    def any_case(settings, name):
+        return project_dir(settings, next((p for p in list_projects(settings) if name_key(p) == name_key(name)), name))
+
+    rename(web.client, "Film", "FILM")
+    for module in (pages, gallery_actions, fileops):
+        monkeypatch.setattr(module, "project_dir", any_case)
+    assert location(web.client, "/projects/Film/jobs") == (307, "/projects/FILM/jobs")
+    assert web.client.get("/gallery/targets?target_project=Film").status_code == 404
+    move = {"path": "References", "names": "sheet.png", "target_project": "Film", "target_path": "Images"}
+    assert web.client.post("/projects/FILM/gallery/move", data=move).status_code == 404
+    mark = gallery_actions.file_mark(web.settings.base_dir / "FILM" / "References" / "sheet.png")
+    back = {"moved": ["Images/", f"{mark}sheet.png"], "from_project": "Film", "from_path": "References"}
+    assert web.client.post("/projects/FILM/gallery/move/undo", data=back).status_code == 404
+    assert (web.settings.base_dir / "FILM" / "References" / "sheet.png").is_file()
+
+
+def test_the_old_name_used_again_opens_the_new_project(client, settings):
+    create_project(settings, "Film")
+    rename(client, "Film", "Kino")
+    assert client.post("/projects", data={"name": "Film"}).url.path == "/projects/Film/generate"
+    assert location(client, "/projects/Film/gallery") == (200, "")
+    shutil.rmtree(settings.base_dir / "Film")
+    assert location(client, "/projects/Film/gallery") == (404, "")
+
+
+def test_unknown_projects_stay_404(web):
+    rename(web.client, "Film", "Kino")
+    for url in ("/projects/Nope/gallery", "/files/Nope/a.png", "/thumbs/Nope/a.png", "/projects/_meta/gallery"):
+        assert location(web.client, url) == (404, "")
+    # the old name is followed in the address only
+    assert location(web.client, "/gallery/targets?target_project=Film") == (404, "")
+    move = {"path": "References", "names": "sheet.png", "target_project": "Film", "target_path": "Images"}
+    assert location(web.client, "/projects/Kino/gallery/move", "POST", data=move) == (404, "")
+    assert (web.settings.base_dir / "Kino" / "References" / "sheet.png").is_file()
+    assert rename(web.client, "Nope", "Other").status_code == 404
+
+
+def test_the_inbox_count_of_an_open_page_goes_on(web):
+    add_result(web.app.state.db, web.project)
+    rename(web.client, "Film", "Kino")
+    assert [web.client.get(f"/jobs/state?project={name}").json()["inbox"] for name in ("Film", "Kino", "Nope", "")] == [
+        1, 1, 0, 0]
+
+
+def overtake(web, monkeypatch, module, name: str, number: int = 1) -> None:
+    """The project Film gets the name Kino just before the function `name` is called for the n-th time."""
+    real, calls = getattr(module, name), []
+
+    def overtaken(*args):
+        calls.append(args)
+        if len(calls) == number:
+            rename_project(web.settings, web.app.state.db, "Film", "Kino")
+        return real(*args)
+
+    monkeypatch.setattr(module, name, overtaken)
+
+
+THREE = [("files", (f"{number}.png", png_bytes(), "image/png")) for number in range(3)]
+
+
+def kino_images(web, folder: str) -> list[str]:
+    assert list_projects(web.settings) == ["Kino"]
+    return sorted(file.name for file in (web.settings.base_dir / "Kino" / folder).iterdir() if file.suffix == ".png")
+
+
+@pytest.mark.parametrize("step,number,status,placed", [
+    ("stage_uploads", 1, 200, ["0.png", "1.png", "2.png"]),
+    ("place_without_overwrite", 1, 200, ["0.png", "1.png", "2.png"]),
+    ("place_without_overwrite", 3, 500, ["0.png", "1.png"])])
+def test_an_upload_overtaken_by_a_rename_places_no_file_twice(web, monkeypatch, step, number, status, placed):
+    overtake(web, monkeypatch, gallery_actions, step, number)
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=THREE)
+    assert response.status_code == status and kino_images(web, "Images") == placed
+    assert 'src="/thumbs/Kino/Images/0.png' in response.text
+    assert (escape(Translator().t("en", "error.file_system")) in response.text) == (status == 500)
+
+
+@pytest.mark.parametrize("step,number,status,placed", [
+    ("stage_uploads", 1, 201, 3), ("place_without_overwrite", 1, 201, 3), ("place_without_overwrite", 3, 500, 2)])
+def test_references_overtaken_by_a_rename_are_placed_once(web, monkeypatch, step, number, status, placed):
+    overtake(web, monkeypatch, generate, step, number)
+    response = web.client.post("/projects/Film/references", files=THREE, headers={"accept": "application/json"})
+    names = [f"{number}.png" for number in range(placed)]
+    assert response.status_code == status and response.json()["paths"] == [f"References/{name}" for name in names]
+    assert kino_images(web, "References") == [*names, "sheet.png"]
+
+
+def test_a_job_overtaken_by_a_rename_starts_once_under_the_new_name(web, monkeypatch):
+    overtake(web, monkeypatch, generate, "create_job_with_key")
+    response = web.client.post("/projects/Film/generate", data=form(), headers={"hx-request": "true"})
+    assert response.status_code == 204
+    wait_until(lambda: not web.app.state.jobs.running_ids())
+    with web.app.state.db.connect() as conn:
+        assert [tuple(row) for row in conn.execute("SELECT project, status FROM jobs")] == [("Kino", "completed")]
+    assert len(web.reapi.submits) == 1
+
+
+@pytest.fixture
+def cut_off(web):
+    """The app ended after the folder had its new name Kino and before the rows had it."""
+    user = web.app.state.users.find_user(TEST_USER).id
+    web.app.state.drafts.save(user, "Film", "image", 0, "pc", {"pc": 1}, {"prompt": "Night."})
+    web.app.state.db.set_setting(PENDING, ["Film", "Kino", "Kino-12345678"])
+    web.project.rename(web.settings.base_dir / "Kino")
+    return lambda name: web.app.state.drafts.get(user, name, "image")
+
+
+@pytest.mark.parametrize("method,url,data", [
+    ("GET", "/", None), ("GET", "/projects", None), ("GET", "/projects/Kino/generate", None),
+    ("GET", "/files/Kino/References/sheet.png", None), ("POST", "/projects", {"name": "Film"}),
+    ("POST", "/projects/Kino/select", {}), ("POST", "/projects/Kino/estimate", {}),
+    ("POST", "/projects/Kino/rename", {"new_name": "Drama"})])
+def test_a_rename_cut_off_is_finished_first(web, cut_off, method, url, data):
+    assert web.client.request(method, url, data=data, follow_redirects=False).status_code in (200, 303)
+    assert web.app.state.db.get_setting(PENDING) is None
+    assert cut_off("Drama" if "rename" in url else "Kino").content == {"prompt": "Night."}
+
+
+def test_a_project_is_created_and_chosen_before_or_after_a_rename(web, monkeypatch):
+    """Else the rename could take the folder of the new project, or a folder come back under the old name."""
+    held = []
+
+    def watch(name: str) -> None:
+        real = getattr(pages, name)
+
+        def watched(*args):
+            held.append(project_use._running)
+            return real(*args)
+
+        monkeypatch.setattr(pages, name, watched)
+
+    watch("create_project")
+    watch("ensure_structure")
+    web.client.post("/projects", data={"name": "Second"})
+    web.client.post("/projects/Film/select")
+    assert held == [1, 1]

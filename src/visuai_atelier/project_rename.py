@@ -67,6 +67,21 @@ def renamed_to(settings: Settings, db: Database, name: str) -> str | None:
     return found["new_name"] if name not in projects and found["new_name"] in projects else None
 
 
+def former_names(settings: Settings, db: Database, name: str) -> list[str]:
+    """The names that renamed_to leads to the project `name`; the share is only read if there are any."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT old_name FROM project_renames WHERE new_name = ? ORDER BY old_name", (name,))
+        names = [row["old_name"] for row in rows]
+    projects = list_projects(settings) if names else []
+    return [old for old in names if old not in projects]
+
+
+def reuse_name(db: Database, name: str) -> None:
+    """`name` belongs to a new project: it no longer leads to the one that had it before."""
+    with db.connect() as conn:
+        conn.execute("DELETE FROM project_renames WHERE old_name = ?", (name,))
+
+
 def _rename(settings: Settings, db: Database, old: str, new: str, between: str) -> None:
     moved = False
     try:

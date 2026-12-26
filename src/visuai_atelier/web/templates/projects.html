@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon_plus, icon_projects %}
+{% from "_icons.html" import icon_plus, icon_projects, icon_rename %}
 {% block title %}{{ t('nav.projects') }} – {{ t('app.name') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -7,6 +7,7 @@
   {% if cards %}<a class="btn btn-primary" href="#new">{{ icon_plus() }}{{ t('projects.new') }}</a>{% endif %}
 </div>
 
+{% if renamed in cards | map(attribute='0.name') %}<p class="notice" role="status">{{ t('files.done.rename', name=renamed) }}</p>{% endif %}
 {% if cards %}
 <div class="project-grid">
   {% for card, age in cards %}
@@ -26,6 +27,7 @@
         </span>
       </span>
     </button>
+    <button type="button" class="icon project-rename" data-action="/projects/{{ url_name }}/rename" data-name="{{ card.name }}" title="{{ t('projects.rename') }}" aria-label="{{ t('projects.rename') }}: {{ card.name }}">{{ icon_rename() }}</button>
   </form>
   {% endfor %}
 </div>
@@ -65,6 +67,20 @@
     <div class="dialog-buttons">
       <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
       <button type="submit" class="btn btn-primary">{{ t('projects.create') }}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rename-project" class="form-dialog" aria-labelledby="rename-project-title"{% if rename_error %} open{% endif %}>
+  <form method="post"{% if rename_error %} action="/projects/{{ rename_of | urlencode }}/rename"{% endif %}>
+    <h2 id="rename-project-title">{{ t('projects.rename') }}</h2>
+    {% if rename_error %}<p class="error" id="rename-project-error" role="alert">{{ t(rename_error) }}</p>{% endif %}
+    <label class="form-label" for="rename-project-name">{{ t('projects.name') }}</label>
+    <input id="rename-project-name" name="new_name" value="{{ rename_to }}" required maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="{% if rename_error %}rename-project-error {% endif %}rename-project-hint"{% if rename_error %} aria-invalid="true"{% endif %} autofocus>
+    <p class="muted dialog-hint" id="rename-project-hint">{{ t('projects.name_hint') }}</p>
+    <div class="dialog-buttons">
+      <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
     </div>
   </form>
 </dialog>
