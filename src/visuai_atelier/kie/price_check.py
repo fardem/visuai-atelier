@@ -5,6 +5,7 @@
 
 import math
 import sys
+from collections import Counter
 from collections.abc import Mapping
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
@@ -48,8 +49,6 @@ VIDEO_ROWS = {
     "pixverse-v7": "pixverse-v7, * to Video, {}",
     "happywan/video": "HappyWan, video generation, {}",
     "happywan/video-prime": "HappyWan Prime, video generation, {} output video",
-    "bytedance/seedance-2-5": "bytedance/seedance-2-5, {} no video",
-    "bytedance/seedance-2-6": "bytedance/seedance-2-6, {} no video",
     "muse/video-2-0": "Muse Video 2.0, video generation, {}",
     "vidu-q4": "Vidu Q4, *-to-video, {}",
     "grok-imagine-video-1-5-preview": "grok-imagine-video-1-5-preview, {}",
@@ -61,6 +60,7 @@ class Row(NamedTuple):
     pattern: str  # of `modelDescription` in the list
     credits: float  # as in prices.py
     key: str = ""  # in prices.LISTED; "" for a price that other values were calculated from
+    model: str = ""  # as prices.base_name() gives it
 
 
 class Difference(NamedTuple):
@@ -70,6 +70,7 @@ class Difference(NamedTuple):
     listed: bool
     used: float  # what the estimates count with from now on
     key: str = ""  # as in Row
+    model: str = ""  # as in Row; always "" for a row of BeatAPI
 
     @property
     def taken_over(self) -> bool:
@@ -103,8 +104,8 @@ def _patterns() -> dict[str, str]:
 def expected_rows() -> list[Row]:
     """The rows of the list that prices.py was read from."""
     patterns = _patterns()
-    return [Row(patterns[key], credits, key) for key, credits in prices.LISTED.items()] + [
-        Row(f"gpt-image-2-6-{variant}, text-to-image / image-to-image, {kind}", credits)
+    return [Row(patterns[key], credits, key, key.partition(" ")[0]) for key, credits in prices.LISTED.items()] + [
+        Row(f"gpt-image-2-6-{variant}, text-to-image / image-to-image, {kind}", credits, "", f"gpt-image-2-6/{variant}")
         for variant in ("sunburst", "flare") for kind, credits in GPT26_TOKENS.items()]
 
 
@@ -129,15 +130,23 @@ def differences(rows: list[dict[str, Any]], changed: Mapping[str, float] | None 
     """
     named = [(str(row.get("modelDescription", "")).strip(), _credits(row)) for row in rows]
     result = []
-    for pattern, ours, key in expected_rows():
+    for pattern, ours, key, model in expected_rows():
         found = [(name, credits) for name, credits in named if fnmatchcase(name.casefold(), pattern.casefold())]
         used = (changed or {}).get(key, ours)
         if key:
             used = _next_price({credits for _, credits in found}, used)
         if not found:
-            result.append(Difference(pattern, ours, None, False, used, key))
-        result += [Difference(name, ours, credits, True, used, key) for name, credits in found if credits != ours]
+            result.append(Difference(pattern, ours, None, False, used, key, model))
+        result += [Difference(name, ours, credits, True, used, key, model)
+                   for name, credits in found if credits != ours]
     return result
+
+
+def gone_models(found: list[Difference]) -> set[str]:
+    """The models without any row left in the list."""
+    rows = Counter(row.model for row in expected_rows())
+    missing = Counter(difference.model for difference in found if not difference.listed)
+    return {model for model, count in rows.items() if missing[model] == count}
 
 
 def compare(rows: list[dict[str, Any]]) -> list[str]:

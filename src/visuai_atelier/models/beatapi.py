@@ -1,11 +1,12 @@
-"""The image models on BeatAPI; fields and limits follow the schemas and docs read on 22.12.2026, image sizes the test
-jobs of 23.12.2026."""
+"""The image models on BeatAPI; fields and limits follow the schemas and docs read on 25.12.2026, image sizes the test
+jobs of 23.12. and 25.12.2026."""
 
 from typing import Any
 
 from ..errors import UserError
 from . import MENTION, Capabilities, GenerationSpec, Setting, checked_options
 from .gpt_image import gpt_render_size
+from .kie import gpt26_resolution
 from .minimax import MINIMAX_MAX_PIXELS, MINIMAX_MENTION, MINIMAX_MIN_PIXELS
 from .qwen import PROMPT_EXTEND_ON
 from .sizes import closest_ratio, fit_pixel_range, smallest_tier
@@ -29,6 +30,7 @@ class _BeatAdapter:
     max_prompt_chars = 5_000
     max_count = 10
     max_pixels: int | None = None
+    ratios: tuple[str, ...] | None = None
     settings: tuple[Setting, ...] = ()
     mention = MENTION
 
@@ -49,15 +51,18 @@ class _BeatAdapter:
 
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
-        return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
+        return Capabilities(max_references=self._references(channel), max_prompt_chars=self.max_prompt_chars,
                             max_count=self.max_count, settings=self._settings(channel), max_pixels=self._limit(channel),
-                            mention=self.mention)
+                            mention=self.mention, ratios=self.ratios)
 
     def _settings(self, channel: str) -> tuple[Setting, ...]:
         return self.settings
 
     def _limit(self, channel: str) -> int | None:
         return self.max_pixels
+
+    def _references(self, channel: str) -> int:
+        return self.max_references
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         """The fields besides model, prompt and references."""
@@ -73,13 +78,14 @@ class _BeatAdapter:
 
 
 class BeatGpt25Adapter(_BeatAdapter):
+    """Fixed price per level: 1K gives 1672x941 in 16:9, 2K costs as much as 4K."""
+
     family = "gpt-image-2.5"
     models = {"standard": {variant: f"gpt-image-2.5-{variant}" for variant in ("sunburst", "flare")}}
-    max_references = 16
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        width, height = gpt_render_size(spec.target.width, spec.target.height)
-        return {"size": f"{width}x{height}", **options}
+        return {"aspect_ratio": spec.target.aspect,
+                "resolution": "1K" if gpt26_resolution(spec.target) == "1K" else "4K"}
 
 
 class BeatGpt26Adapter(BeatGpt25Adapter):
@@ -91,6 +97,15 @@ class BeatGpt26Adapter(BeatGpt25Adapter):
 
     def _settings(self, channel: str) -> tuple[Setting, ...]:
         return (QUALITY,) if channel == "official" else ()
+
+    def _references(self, channel: str) -> int:
+        return 16 if channel == "official" else super()._references(channel)
+
+    def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
+        if spec.channel != "official":
+            return super()._fields(spec, options)
+        width, height = gpt_render_size(spec.target.width, spec.target.height)
+        return {"size": f"{width}x{height}", **options}
 
 
 class BeatGpt2Adapter(BeatGpt25Adapter):
@@ -163,9 +178,10 @@ class BeatSeedream50LiteAdapter(_BeatAdapter):
     max_reference_pixels = 36_000_000
     max_references = 6
     max_pixels = K2
+    ratios = SEEDREAM_LITE_RATIOS
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, SEEDREAM_LITE_RATIOS), "resolution": "2K"}
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios), "resolution": "2K"}
 
 
 class BeatMiniMaxH3Adapter(_BeatAdapter):
@@ -212,9 +228,10 @@ class BeatMuseImage2Adapter(_BeatAdapter):
     models = {"standard": {"": "muse-image-2"}}
     max_reference_bytes = 40 * MB
     max_pixels = 2048 * 1152  # the size cannot be chosen: 2048x1152 in 16:9, 1792x1344 in 4:3
+    ratios = MUSE_RATIOS
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, MUSE_RATIOS)}
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios)}
 
 
 BEATAPI_ADAPTER_CLASSES = (

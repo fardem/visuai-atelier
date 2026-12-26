@@ -25,6 +25,7 @@ class _ZImageAdapter:
     max_prompt_chars = 0
     max_count = 10
     max_pixels = 0
+    ratios: tuple[str, ...] | None = None
     settings: tuple[Setting, ...] = ()
     family = ""
 
@@ -38,13 +39,15 @@ class _ZImageAdapter:
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
-                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels)
+                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels,
+                            ratios=self.ratios)
 
 
 class ZImageAdapter(_ZImageAdapter):
     family = "z-image"
     max_prompt_chars = 1_000
     max_pixels = 921_600
+    ratios = Z_IMAGE_RATIOS
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
@@ -52,7 +55,7 @@ class ZImageAdapter(_ZImageAdapter):
         payload: dict[str, Any] = {
             "model": model,
             "prompt": spec.prompt,
-            "aspect_ratio": closest_ratio(spec.target.aspect, Z_IMAGE_RATIOS),
+            "aspect_ratio": closest_ratio(spec.target.aspect, self.ratios),
         }
         return [dict(payload) for _ in range(spec.count)]
 

@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from visuai_atelier.inbox import get_result
-from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
+from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS, JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
@@ -21,7 +21,7 @@ from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 from .conftest import make_clip, make_settings, save_key, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
 from .test_jobs import CDN
-from .test_services_web import both  # noqa: F401
+from .test_services_web import both, three  # noqa: F401
 
 
 class VideoClient:
@@ -125,6 +125,16 @@ def test_input_kinds(web):
     omni = web.client.get("/projects/Film/model-fields", params=form(
         provider="google", model="gemini-omni-1.2-flash", inputs="references")).text
     assert 'data-max-references="6"' in omni and "are called reference image 1, reference image 2" in omni
+
+
+def test_gemini_omni_marks_upscaled_resolutions_at_reapi_only(three):  # noqa: F811
+    def marked(service: str) -> list[str]:
+        page = three.client.get("/projects/Film/model-fields", params=form(
+            provider="google", model="gemini-omni-1.2-flash", service=service, service_for="gemini-omni")).text
+        return re.findall(r'data-label="(\w+)"[^>]*>\w+ <span class="tier-note">upscaled</span>', page)
+
+    assert marked("reapi") == ["1080p", "4K"]
+    assert marked("kie") == marked("beatapi") == []
 
 
 def test_references_are_named_as_the_model_knows_them(both):  # noqa: F811
@@ -330,6 +340,16 @@ def test_repeat_and_repeat_in_1080p(web):
     assert checked(page, "tier") == "1080p"
     details = web.client.get("/projects/Film/details", params={"path": job["results"][0]["inbox_path"], "from": "job"}).text
     assert f"from={job['id']}&amp;tier=1080p" in details and "data-frame-save" not in details
+
+
+def test_a_seedance_job_of_kie_repeats_at_another_service(both):  # noqa: F811
+    job_id = both.app.state.jobs.create_job(JobRequest(
+        project="Film", family="seedance-2.6", variant="", channel="standard", prompt="Waves", references=[],
+        aspect="16:9", tier="1080p", options={"inputs": "frames"}, kind="video", duration=5), "tok-1")
+    with both.db.connect() as conn:
+        conn.execute("UPDATE jobs SET service = 'kie', model_id = 'bytedance/seedance-2-6', status = 'completed'")
+    page = both.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert [checked(page, name) for name in ("model", "tier", "service")] == ["seedance-2.6", "1080p", "reapi"]
 
 
 # --- inbox and lists ------------------------------------------------------------------------

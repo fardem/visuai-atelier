@@ -7,12 +7,13 @@ import pytest
 
 from visuai_atelier.kie import prices
 from visuai_atelier.kie.price_check import Difference, compare, differences, expected_rows, fetch_rows, main
+from visuai_atelier.service_check import built_in_ids
 
 
 def listed(**changed: float) -> list[dict]:
     """A price list that agrees with the tables; `changed` sets the price of rows by the start of their name."""
     rows = []
-    for pattern, credits, _ in expected_rows():
+    for pattern, credits, *_ in expected_rows():
         name = pattern.replace("*", "x")
         rows.append({"modelDescription": name, "creditPrice": str(credits)})
     for start, credits in changed.items():
@@ -61,7 +62,8 @@ def test_a_difference_holds_both_prices_and_whether_the_row_is_listed():
     rows = [row for row in listed(**{"kling 4.5 preview": 1}) if not row["modelDescription"].startswith("nano-banana-2-lite")]
     found = differences(rows)
     credits = prices.FLAT["nano-banana-2-lite"]
-    assert Difference("nano-banana-2-lite, 1k", credits, None, False, credits, "nano-banana-2-lite") in found
+    assert Difference("nano-banana-2-lite, 1k", credits, None, False, credits, "nano-banana-2-lite",
+                      "nano-banana-2-lite") in found
     assert {(d.theirs, d.listed) for d in found if d.name.startswith("kling 4.5 preview")} == {(1.0, True)}
 
 
@@ -75,6 +77,11 @@ def test_every_table_is_covered():
     wanted |= {value for pair in prices.PIXVERSE_6_SECOND.values() for value in pair}
     wanted |= set(prices.VEO_LITE_CLIP.values())
     assert wanted <= values
+
+
+def test_every_model_on_kie_has_a_row():
+    models = {row.model for row in expected_rows()}
+    assert {prices.base_name(name) for name in built_in_ids("kie")} == models
 
 
 @pytest.mark.parametrize("row,key", [

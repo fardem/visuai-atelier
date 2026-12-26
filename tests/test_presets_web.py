@@ -94,7 +94,7 @@ def test_a_video_preset_names_input_and_length(web):
 def test_the_first_channel_shows_its_name_at_the_service(web, both):  # noqa: F811
     entry = add_preset(web, kind="video")
     assert entry["labels"]["channel"][1] == "pr" and entry["values"]["channel"] == ""
-    choose(both, "kie")
+    choose(both, seedance="beatapi")
     listed = web.get(PRESETS, params={"kind": "video"}).json()["entries"]
     assert listed[0]["labels"]["channel"][1] == "standard"
     assert add_preset(web, "Fixed", "video", service="reapi")["labels"]["channel"][1] == "pr"

@@ -111,6 +111,20 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+def test_the_notes_in_the_size_list_fit_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    entry = draft(0, "image")
+    entry["fields"] |= {"provider": "alibaba", "model": "qwen-image-2", "aspect": "21:9", "tier": "Full HD"}
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        open_with_draft(page, entry)
+        page.locator('[data-chip="tier"] > .chip-button').click()
+        expect(page.locator("#tier-panel .tier-note")).to_have_count(2)
+        assert no_sideways_scrolling(page), lang
+        size = page.locator("#tier-panel label")
+        assert size.evaluate("one => one.scrollWidth <= one.clientWidth"), lang
+
+
 @pytest.mark.parametrize("width, height", [(800, 900), (1024, 768)])
 def test_many_references_scroll_in_one_column_too(page, many, width, height):
     page.set_viewport_size({"width": width, "height": height})

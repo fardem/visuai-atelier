@@ -301,6 +301,19 @@ def test_from_job_with_a_model_that_is_gone_shows_a_valid_choice(web):
     assert checked(page.text, "model") == "gpt-image-2.6:sunburst"
 
 
+def test_a_job_of_flux_3_image_repeats_with_its_successor(web):
+    job_id = make_job(web)
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET family = 'flux-3-image', variant = '', model_id = 'flux-3-image'")
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert (checked(page, "provider"), checked(page, "model")) == ("bfl", "flux-3.1-image")
+
+
+def test_a_draft_of_flux_3_image_opens_the_successor(web):
+    page = web.client.get("/projects/Film/model-fields", params={"provider": "bfl", "model": "flux-3-image"}).text
+    assert checked(page, "model") == "flux-3.1-image"
+
+
 def test_from_job_of_another_project_is_404(web):
     create_project(web.settings, "Other")
     job_id = web.app.state.jobs.create_job(JobRequest(**{**make_job_kwargs(), "project": "Other"}), "tok-other")
@@ -1693,12 +1706,22 @@ def test_model_fields_follow_the_model(web):
         "provider": "openai", "model": "gpt-image-2.5:flare", "channel": "standard", "quality": "max",
         "complexity": "high"})
     assert checked(response.text, "quality") == "max"
-    assert 'name="complexity"' not in response.text
+    assert 'type="radio" name="complexity"' not in response.text
+    assert '<input type="hidden" name="complexity" value="high">' in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
     assert 'name="quality"' not in page
     assert radio_values(page, "channel") == ["standard", "adobe", "official", "beta"]
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="adobe", quality="max")
     assert checked(page, "quality") == "high"
+
+
+def test_a_quality_survives_another_provider(web):
+    page = model_fields(web, provider="google", model="nano-banana-3", quality="low", colour="red")
+    assert '<input type="hidden" name="quality" value="low">' in page and "colour" not in page
+    assert checked(model_fields(web, provider="openai", model="gpt-image-2.6:flare", quality="low"), "quality") == "low"
+    job_id = generate(web, provider="google", model="nano-banana-3", quality="low")
+    assert "quality" not in web.app.state.jobs.get_job(job_id)["options"]
+    assert "quality" not in web.app.state.db.get_setting("ui.last_generation")
 
 
 def test_model_fields_keep_size_and_count(web):
@@ -2029,13 +2052,26 @@ def test_aspect_radios_send_the_model(web):
 
 
 def test_gpt_sizes_not_marked(web):
-    assert "upscaled" not in web.client.get("/projects/Film/generate").text
+    page = web.client.get("/projects/Film/generate").text
+    assert page.count("upscaled") == 1 and tier_labels(page)["4K UHD"] == "4K UHD upscaled 3840 × 2160"
     web.app.state.db.set_setting("ui.last_generation", {
-        "provider": "openai", "model": "gpt-image-2", "channel": "standard", "aspect": "16:9", "tier": "4K UHD",
+        "provider": "openai", "model": "gpt-image-2", "channel": "official", "aspect": "16:9", "tier": "4K UHD",
         "count": "1"})
     page = web.client.get("/projects/Film/generate").text
     assert checked(page, "model") == "gpt-image-2"
     assert "upscaled" not in page
+
+
+def test_the_size_list_names_a_crop(with_kie):
+    def labels(**values: str) -> dict[str, str]:
+        return tier_labels(model_fields(with_kie, tier="Full HD", **values))
+
+    flux = {"provider": "bfl", "model": "flux-2-pro", "service": "kie", "service_for": "flux"}
+    assert labels(**flux, aspect="21:9")["Full HD"] == "Full HD cropped from 16:9 2560 × 1080"
+    assert labels(**flux, aspect="16:9")["Full HD"] == "Full HD 1920 × 1080"
+    qwen = labels(provider="alibaba", model="qwen-image-2", aspect="21:9")
+    assert "cropped from 16:9 without a reference" in qwen["Full HD"]
+    assert "cropped" not in str(labels(provider="alibaba", model="qwen-image-2", aspect="16:9"))
 
 
 def test_nb3_count_two_sends_two_tasks(web):

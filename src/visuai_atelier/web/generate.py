@@ -23,10 +23,10 @@ from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
-from ..models import GenerationSpec, get_adapter, services_with
-from ..models.catalog import (DEFAULT_MODEL, Choice, channels_at, model_by_key, model_key_for, model_label,
-                              providers_of, resolve_choice, resolve_model)
-from ..models.sizes import aspects, find_size, pick_tier, tiers
+from ..models import Capabilities, GenerationSpec, get_adapter, services_with
+from ..models.catalog import (DEFAULT_MODEL, REPLACED, Choice, channels_at, model_by_key, model_key_for, model_label,
+                              providers_of, resolve_choice, resolve_model, setting_names)
+from ..models.sizes import aspects, closest_ratio, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
@@ -242,6 +242,7 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     values.update(service=service, service_for=model.group if kept else "",
                   service_from=(values["service_from"] or "hand") if kept else "")
     choice = shown_choice(values, service)
+    shown = [setting.name for setting in choice.capabilities.settings]
     context = {
         "kind": kind,
         "choice": choice,
@@ -255,6 +256,8 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         "model_warning": model_warning(app, choice, service),
         "first_channel": choice.channels[0],
         "service_channels": {key: channels_at(model, key) for key in offered},
+        # Settings that only other models or services have; they come back with these.
+        "kept_settings": {name: values[name] for name in setting_names(kind) if name not in shown and values.get(name)},
     }
     if kind == "video":
         return context | video_context(values, choice, images)
@@ -264,7 +267,17 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
     count = decimal(values["count"], 3) or 1
     values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
-    return context | {"aspects": aspects(), "tiers": tiers(values["aspect"])}
+    return context | {"aspects": aspects(), "tiers": tiers(values["aspect"]),
+                      "cropped": crop_note(choice.capabilities, values["aspect"])}
+
+
+def crop_note(caps: Capabilities, aspect: str) -> tuple[str, str] | None:
+    """The key of the note on a ratio that the model does not take, and the ratio it is cropped from."""
+    if not caps.ratios or aspect in caps.ratios:
+        return None
+    with_reference = aspect in (caps.reference_ratios or caps.ratios)
+    key = "generate.cropped_without_reference" if with_reference else "generate.cropped"
+    return key, closest_ratio(aspect, caps.ratios)
 
 
 LIBRARY_VIEWS = ("refs", "recent", "selected")  # first = default
@@ -360,7 +373,8 @@ def generate_page(
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
-    provider, model = model_key_for(job["family"], job["variant"], job["kind"]) or ("", "")
+    family = REPLACED.get(job["family"], job["family"])
+    provider, model = model_key_for(family, job["variant"], job["kind"]) or ("", "")
     values = defaults_of(job["kind"]) | {"provider": provider, "model": model, "service": job["service"],
                          "service_for": model_by_key(model, job["kind"]).group if model else "",
                          "service_from": "job",

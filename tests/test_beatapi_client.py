@@ -216,6 +216,29 @@ def test_the_price_list_is_read_without_the_key():
     assert ["authorization" in request.headers for request in sent] == [True, False]
 
 
+def test_the_schemas_are_read_without_the_key():
+    sent, schema = [], {"properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
+    listed = [{"id": f"some-{kind}", "media_type": kind, "input_schema": schema} for kind in ("image", "video", "audio")]
+
+    def reader(*answers):
+        script = iter(answers)
+
+        def answer(request):
+            sent.append(request)
+            return next(script)
+
+        return BeatAccount(BASE, KEY, transport=httpx.MockTransport(answer))
+
+    found = reader(httpx.Response(200, json={"data": {"object": "list", "data": listed}})).model_schemas()
+    assert found == {"some-image": schema, "some-video": schema}
+    assert [request.url.path for request in sent] == ["/v1/media/models"] and "authorization" not in sent[0].headers
+    for wrong in (httpx.Response(200, text="<html>"), httpx.Response(503, text="x"), httpx.Response(200, json={"data": listed}),
+                  httpx.Response(200, json={"data": {"data": [{"id": "a", "media_type": "image", "input_schema": {}}]}}),
+                  httpx.Response(200, json={"data": {"data": []}})):
+        with pytest.raises(AccountError, match="model list not readable"):
+            reader(wrong).model_schemas()
+
+
 def test_the_key_stands_in_no_description():
     client, _, _ = make()
     assert KEY.get_secret_value() not in repr(client) + repr(account(None))

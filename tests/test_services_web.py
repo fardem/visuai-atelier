@@ -82,10 +82,16 @@ def test_first_start_uses_reapi_and_the_preselected_services(both):
     services = group_services(both.db)
     assert len(services) == len(GROUPS)
     assert {key: service for key, service in services.items() if service != "reapi"} == {
-        "vidu": "kie", "grok": "kie", "gemini-omni": "kie",
-        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
+        "vidu": "kie", "grok": "kie",
+        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi", "gemini-omni": "beatapi"}
     page = both.client.get("/projects/Film/generate").text
-    assert radio_values(page, "service") == ["reapi", "kie", "beatapi"] and checked(page, "service") == "reapi"
+    assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
+
+
+def test_a_stored_choice_goes_before_the_preselection(both):
+    assert group_services(both.db)["gemini-omni"] == "beatapi"
+    both.db.set_setting(GROUPS_SETTING, {"gemini-omni": "kie"})
+    assert group_services(both.db)["gemini-omni"] == "kie"
 
 
 def test_each_group_has_its_own_service(both):
@@ -125,7 +131,7 @@ def test_switched_off_service_is_not_offered(both):
     set_active(both.db, "kie", False)
     text = fields(both, **nano())
     assert checked(text, "service") == "reapi"
-    assert re.search(r'name="service" value="kie"[^>]* disabled', text) and "no key or off" in text
+    assert radio_values(text, "service") == ["reapi"] and 'data-offered="reapi kie beatapi"' in text
     response = both.client.post("/projects/Film/generate", data=form(service="kie"))
     assert response.status_code == 409 and "This service does not take the job" in response.text
     assert both.kie.submits == [] and both.reapi.submits == []
@@ -134,7 +140,7 @@ def test_switched_off_service_is_not_offered(both):
 def test_model_missing_at_the_assigned_service_uses_the_other(both):
     choose(both, "kie")
     text = fields(both, provider="minimax", model="minimax-h3-image:highspeed")
-    assert radio_values(text, "service") == ["reapi", "beatapi"] and checked(text, "service") == "reapi"
+    assert radio_values(text, "service") == ["reapi"] and checked(text, "service") == "reapi"
     response = both.client.post("/projects/Film/generate", data=form(
         provider="minimax", model="minimax-h3-image:highspeed", service="kie"))
     assert response.status_code == 400 and both.kie.submits == []
@@ -146,6 +152,14 @@ def test_model_without_a_usable_service_cannot_be_sent(both):
     assert re.search(r'Z-Image Pro is offered by reAPI only\.[^<]*<a href="/settings#service-reapi">', text)
     assert re.search(r'<button type="submit"[^>]*\bdisabled\b', text)
     assert "is offered by" not in fields(both, provider="alibaba", model="z-image")
+
+
+def test_a_model_without_a_usable_service_has_no_service_menu(both):
+    set_active(both.db, "reapi", False)
+    text = fields(both, provider="alibaba", model="z-image-pro")
+    assert 'id="service-panel"' not in text and 'type="radio" name="service"' not in text
+    assert '<input type="hidden" name="service" value="reapi"' in text and 'data-offered="reapi"' in text
+    assert "Z-Image Pro is offered by reAPI only." in text
 
 
 def test_form_without_a_service_is_refused(both):
@@ -308,18 +322,18 @@ def test_running_job_blocks_only_its_own_service(both):
 def test_choice_card_shows_every_group_at_each_service(both):
     choose(both, seedream="kie", wan="kie")
     card = choice_card(both)
-    # kie.ai has no model of Muse Image, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
-    assert card.count('type="radio"') == 3 * len(GROUPS) - 5 and "<select" not in card
+    # kie.ai has no model of Muse Image and Seedance, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
+    assert card.count('type="radio"') == 3 * len(GROUPS) - 6 and "<select" not in card
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
     assert {key for key, service in services.items() if service == "kie"} == {
-        "seedream", "wan", "vidu", "grok", "gemini-omni"}
+        "seedream", "wan", "vidu", "grok"}
     counts = dict(re.findall(r'data-count-of="(\w+)">(\d+) groups<', card))
-    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "5", "beatapi": "3"}
+    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "4", "beatapi": "4"}
 
 
 def test_a_single_group_is_named_in_the_singular(both):
-    choose(both, vidu="reapi", grok="reapi")
+    choose(both, vidu="reapi")
     count = re.search(r'data-one="([^"]+)" data-many="([^"]+)" data-count-of="kie">([^<]+)<', choice_card(both))
     assert count.groups() == ("1 group", "{n} groups", "1 group")
 
@@ -341,7 +355,8 @@ def test_choice_changes_only_what_it_names(both):
 def test_settings_from_before_the_cards_change_keep_their_effect(both):
     both.db.set_setting(DEFAULT_SETTING, "kie")
     both.db.set_setting(GROUPS_SETTING, {"gpt-image": "reapi", "wan": "gone"})
-    at_reapi = {"gpt-image", "muse-image", "muse-video"}  # the Muse groups are preselected there
+    # the Muse groups are preselected there, and kie.ai has no Seedance
+    at_reapi = {"gpt-image", "muse-image", "muse-video", "seedance"}
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi
     choose(both, veo="reapi")
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi | {"veo"}
@@ -372,7 +387,8 @@ def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeyp
     assert services_by_group()["seedream"] == ["reapi", "beatapi"]
     assert services_by_group()["vidu"] == ["reapi", "kie"] and services_by_group()["veo"] == list(SERVICES)
     choose(both, "kie")
-    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream", "muse-image"}
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {
+        "seedream", "muse-image", "seedance"}
     assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi", "beatapi"]
 
 
@@ -390,7 +406,7 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
         "Not at reAPI: Veo 3.1 Fast": "veo",
         "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
         "Not at kie.ai: Z-Image Pro": "z-image",
-        "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
+        "Not at kie.ai: FLUX 3.1 Image, FLUX 3 Video": "flux",
         "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
         "Not at BeatAPI: Seedream 5.0 Flash": "seedream",
         "Not at BeatAPI: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2": "qwen",
@@ -432,6 +448,17 @@ def test_channels_of_beatapi(three):
     assert radio_values(page, "channel") == ["standard", "official"] and checked(page, "quality") == "max"
     page = fields(three, provider="openai", model="gpt-image-2.6:flare", service="beatapi", service_for="gpt-image")
     assert checked(page, "channel") == "standard" and 'name="quality"' not in page
+
+
+def test_a_quality_chosen_by_hand_survives_a_service_without_it(three):
+    model = {"provider": "openai", "model": "gpt-image-2.6:flare", "service_for": "gpt-image", "quality": "low"}
+    page = fields(three, **model, service="beatapi")
+    assert '<input type="hidden" name="quality" value="low">' in page and 'type="radio" name="quality"' not in page
+    page = fields(three, **model, service="kie")
+    assert checked(page, "quality") == "low" and 'type="hidden" name="quality"' not in page
+    three.client.post("/projects/Film/estimate", data=form(**model, service="beatapi"))
+    assert three.accounts.kie.estimates[-1][1]["input"]["quality"] == "low"
+    assert "quality" not in three.accounts.beatapi.estimates[-1][1]
 
 
 def test_the_balance_of_beatapi_is_in_dollars(three):

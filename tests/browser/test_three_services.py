@@ -1,5 +1,7 @@
 """Balances, the card Services and the costs with three services and long texts, at every width and language."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -109,6 +111,32 @@ def test_a_refusal_shows_on_the_open_page_and_a_success_ends_it(page, studio, pr
     page.locator("textarea[name=prompt]").press("Control+Enter")
     expect(page.locator("#last-job-line")).to_contain_text("Done")
     expect(warning).to_have_count(0)
+
+
+def test_low_stays_low_over_beatapi_and_google(page, three):
+    def pick(chip: str, label: str) -> None:
+        page.locator(f'[data-chip="{chip}"] > .chip-button').click()
+        with page.expect_response(re.compile("/model-fields")):
+            page.locator(f'[data-chip="{chip}"] .chip-panel label', has_text=label).click()
+        page.keyboard.press("Escape")
+
+    quality = page.locator('[data-chip="quality"] .chip-value')
+    go(page, f"/projects/{LONG_NAME}/generate")
+    page.locator('[data-chip="quality"] > .chip-button').click()
+    page.locator('[data-chip="quality"] .chip-panel label').get_by_text("low", exact=True).click()
+    page.keyboard.press("Escape")
+    for chip, there, back in (("service", "BeatAPI", "kie.ai"), ("model", "Google", "OpenAI")):
+        pick(chip, there)
+        expect(quality).to_have_count(0)
+        pick(chip, back)
+        expect(quality).to_have_text("low")
+    pick("model", "Google")
+    page.wait_for_timeout(600)  # the draft is written every 300 ms
+    page.reload()
+    page.wait_for_function("window.atelierCard && !atelierCard.loading")
+    expect(quality).to_have_count(0)
+    pick("model", "OpenAI")
+    expect(quality).to_have_text("low")
 
 
 def test_the_header_does_not_jump_while_the_balances_load(page, three):

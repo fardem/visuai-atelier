@@ -1,13 +1,12 @@
-"""FLUX.2 Pro and FLUX 3 Image on reAPI, one image per task. Limits follow the docs read on 21.12.2026."""
+"""FLUX.2 Pro and FLUX 3.1 Image on reAPI, one image per task. Limits follow the docs read on 21.12. and 25.12.2026."""
 
 from typing import Any
 
 from ..errors import UserError
 from . import Capabilities, GenerationSpec, checked_options
-from .sizes import fit_pixel_range, smallest_tier
+from .sizes import fit_pixel_range
 
 FLUX2_MIN_PIXELS, FLUX2_MAX_PIXELS = 512 * 512, 4_000_000
-FLUX3_LEVEL_PIXELS = {"1k": 1024 * 1024, "1.5k": 1536 * 1536, "2k": 2048 * 2048, "4k": 4096 * 4096}
 
 
 class _FluxAdapter:
@@ -55,11 +54,9 @@ class Flux2ProAdapter(_FluxAdapter):
         return {"width": -(-width // 16) * 16, "height": -(-height // 16) * 16, "output_format": "png"}
 
 
-class Flux3ImageAdapter(_FluxAdapter):
-    family = "flux-3-image"
+class Flux31ImageAdapter(_FluxAdapter):
+    family = "flux-3.1-image"
     max_references = 10
 
     def _fields(self, spec: GenerationSpec) -> dict[str, Any]:
-        # grounding lets the model search the web and is on by default
-        return {"aspect_ratio": spec.target.aspect, "resolution": smallest_tier(spec.target, FLUX3_LEVEL_PIXELS),
-                "grounding": False}
+        return {"size": f"{spec.target.width}x{spec.target.height}", "output_format": "png"}

@@ -1325,9 +1325,7 @@
       group: fields.getAttribute("data-group"),
       usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
       channels: JSON.parse(fields.getAttribute("data-channels")),
-      offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
-        return radio.value;
-      }),
+      offered: fields.getAttribute("data-offered").split(" "),
     };
   }
 

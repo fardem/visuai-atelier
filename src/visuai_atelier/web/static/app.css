@@ -2992,7 +2992,13 @@ body.ref-dragging * {
 }
 
 .tier-panel {
+  width: max-content;
   min-width: 15rem;
+}
+
+.tier-panel label {
+  flex-wrap: wrap;
+  row-gap: 0.2rem;
 }
 
 .tier-note {
@@ -5969,6 +5975,7 @@ body.row-dragging * {
   .job-card .chip-panel {
     right: 0.5rem;
     left: 0.5rem;
+    width: auto;
     min-width: 0;
   }
 
