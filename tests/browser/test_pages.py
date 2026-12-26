@@ -259,7 +259,7 @@ def test_the_kinds_of_a_folder_are_named_after_back(page):
     expect(row.locator(".chip-value")).to_have_text("Audio")
 
 
-def is_in_view(page: Page, selector: str) -> None:
+def expect_in_view(page: Page, selector: str) -> None:
     """The whole element lies in the window, above the tab bar of a phone."""
     page.wait_for_function("""selector => {
       const box = document.querySelector(selector).getBoundingClientRect();
@@ -274,4 +274,4 @@ def test_a_test_link_is_in_view_after_sending(page, width):
     page.goto("/settings")
     page.locator("#handover-test").get_by_role("button", name="Create test link").click()
     expect(page.locator("#handover-test a")).to_have_attribute("href", re.compile("/webtemp/"))
-    is_in_view(page, "#handover-test a")
+    expect_in_view(page, "#handover-test a")
