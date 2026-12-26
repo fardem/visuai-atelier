@@ -50,6 +50,8 @@
       <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }} <span class="badge inbox-count"{% if not inbox_count %} hidden{% endif %}>{{ inbox_count }}</span></a>
       <a href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ t('nav.gallery') }}</a>
       <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
+      {% else %}
+      <a href="/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
       {% endif %}
     </nav>
     {% include "_balance_loading.html" %}
@@ -90,6 +92,8 @@
         <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' and leaf == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
         <a href="{{ project_url }}/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
         <a href="{{ project_url }}/trash"{% if active_nav == 'gallery' and leaf == 'trash' %} aria-current="page"{% endif %}>{{ t('trash.title') }}</a>
+        {% else %}
+        <a href="/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
         {% endif %}
         <a href="/settings"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ t('nav.settings') }}{% include "_check_dot.html" %}</a>
         <hr>

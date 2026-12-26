@@ -109,6 +109,10 @@ def test_project_chip_keeps_the_page_kind(web_film, page):
     assert chip_next(web_film.get(f"/projects/Film/{page}").text, "Other") == f"/projects/Other/{page}"
 
 
+def test_project_chip_opens_the_costs_from_the_costs_of_all_projects(web_film):
+    assert chip_next(web_film.get("/costs").text, "Other") == "/projects/Other/costs"
+
+
 def test_project_chip_opens_the_gallery_top_level(web_film):
     html = web_film.get("/projects/Film/gallery?path=Images").text
     assert chip_next(html, "Other") == "/projects/Other/gallery"
@@ -184,6 +188,16 @@ def test_phone_tab_bar_without_project(client):
     bar = block(client.get("/projects").text, r'<nav class="tabbar".*?</nav>')
     assert re.findall(r'<a class="tab" href="([^"]+)"', bar) == ["/projects"]
     assert "/trash" not in bar and 'href="/settings"' in bar
+
+
+def test_the_costs_of_all_projects_are_linked_without_a_project(client):
+    page = client.get("/costs").text
+    nav, bar = block(page, r'<nav class="nav".*?</nav>'), block(page, r'<nav class="tabbar".*?</nav>')
+    assert re.findall(r'<a href="([^"]+)"', nav) == ["/projects", "/costs"]
+    assert re.findall(r'<a href="([^"]+)"', bar) == ["/costs", "/settings"]
+    assert nav.count('href="/costs" aria-current="page"') == bar.count('href="/costs" aria-current="page"') == 1
+    other = client.get("/projects").text
+    assert other.count('<a href="/costs">') == 2
 
 
 def test_frame_is_ready_for_phones_and_messages(web_film):
