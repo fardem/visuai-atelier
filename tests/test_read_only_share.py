@@ -5,8 +5,10 @@ import builtins
 import io
 import os
 import re
+import shutil
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from markupsafe import escape
@@ -64,13 +66,34 @@ def test_a_project_without_write_access_still_opens(film, settings, read_only, c
     response = film.post("/projects/Second/select", data={"next": target}, follow_redirects=False)
     location = response.headers["location"]
     assert response.status_code == 303
-    assert location == f"{target}{'&' if '?' in target else '?'}folders=refused"
+    assert location == f"{target}{'&' if '?' in target else '?'}folders=Second"
     assert film.app.state.db.get_setting("ui.current_project") == "Second"
     assert "Second" in caplog.text and "Permission denied" in caplog.text
     page = film.get(location)
     note = shown("projects.folders_refused", project="Second")
     assert page.status_code == 200 and note in page.text
     assert note not in film.get(target).text
+
+
+def test_the_note_on_missing_folders_is_only_for_its_project(film, settings, request):
+    create_project(settings, "Çay & Kaffee")
+    (settings.base_dir / "Çay & Kaffee" / "Inbox").rmdir()
+    request.getfixturevalue("read_only")  # after the project was created
+    old = film.post(f"/projects/{quote('Çay & Kaffee')}/select", data={"next": "/projects"}, follow_redirects=False)
+    address = old.headers["location"]
+    assert address == "/projects?folders=%C3%87ay%20%26%20Kaffee"
+    assert shown("projects.folders_refused", project="Çay & Kaffee") in film.get(address).text
+    film.post("/projects/Film/select")
+    assert 'role="alert"' not in film.get(address).text  # "Back" in the browser after another project was chosen
+
+
+def test_an_upload_without_a_references_folder_names_the_reason(film, settings, read_only, caplog):
+    shutil.rmtree(settings.base_dir / "Film" / "References")
+    page = film.post("/projects/Film/references", files=FILE)
+    assert page.status_code == 500 and shown("error.file_system") in page.text
+    answer = film.post("/projects/Film/references", files=FILE, headers={"accept": "application/json"})
+    assert (answer.status_code, answer.json()) == (500, {"error": Translator().t("en", "error.file_system")})
+    assert caplog.text.count("Permission denied") == 2
 
 
 def test_a_project_that_misses_no_folder_opens_without_a_note(film, read_only):
@@ -216,9 +239,10 @@ def answers_meanwhile(client, monkeypatch, module, name: str, path: str, data: d
     return answered
 
 
-def test_the_app_answers_while_a_request_waits_for_the_share(film, monkeypatch):
+@pytest.mark.parametrize("name", ["project_dir", "finish_rename"])
+def test_the_app_answers_while_a_request_waits_for_the_share(film, monkeypatch, name):
     for path in async_addresses(film.app):
-        assert answers_meanwhile(film, monkeypatch, pages, "project_dir", path, FORM), path
+        assert answers_meanwhile(film, monkeypatch, pages, name, path, FORM), path
 
 
 @pytest.mark.parametrize("path,data", [

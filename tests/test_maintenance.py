@@ -6,6 +6,7 @@ import pytest
 
 from visuai_atelier import main
 from visuai_atelier.db import Database
+from visuai_atelier.handover.webtemp import WebtempHandover
 from visuai_atelier.main import create_app
 from visuai_atelier.maintenance import housekeeping, prune_access_log, prune_partials, purge_trash
 from visuai_atelier.projects import create_project
@@ -67,6 +68,20 @@ def test_app_start_runs_housekeeping(settings, clock):
     with signed_in(create_app(settings, clock)):
         pass
     with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM webtemp_access").fetchone()[0] == 0
+
+
+def test_the_app_starts_although_the_share_goes_away(settings, clock, monkeypatch, caplog):
+    def gone(self):
+        raise OSError(112, "Host is down")
+
+    monkeypatch.setattr(WebtempHandover, "purge_expired", gone)
+    db = make_db(settings)
+    add_access(db, (clock() - timedelta(days=60)).isoformat())
+    with signed_in(create_app(settings, clock)) as client:
+        assert client.get("/healthz").status_code == 200
+    assert "Host is down" in caplog.text
+    with db.connect() as conn:  # housekeeping ran all the same
         assert conn.execute("SELECT COUNT(*) FROM webtemp_access").fetchone()[0] == 0
 
 

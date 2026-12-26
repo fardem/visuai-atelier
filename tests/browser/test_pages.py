@@ -8,10 +8,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from visuai_atelier import totp
+from visuai_atelier.projects import create_project, list_projects
 from visuai_atelier.service_choice import group_services
 from visuai_atelier.web import settings_page
 
 from ..conftest import TEST_PASSWORD, TEST_USER, make_clip
+from ..test_generate_web import png_bytes
 from ..test_inbox import add_result
 
 pytestmark = pytest.mark.browser
@@ -275,3 +277,96 @@ def test_a_test_link_is_in_view_after_sending(page, width):
     page.locator("#handover-test").get_by_role("button", name="Create test link").click()
     expect(page.locator("#handover-test a")).to_have_attribute("href", re.compile("/webtemp/"))
     expect_in_view(page, "#handover-test a")
+
+
+# --- a renamed project --------------------------------------------------------------------------
+
+
+def rename(page: Page, old: str, new: str) -> None:
+    """In a second tab, on the page Projects."""
+    tab = page.context.new_page()
+    tab.goto("/projects")
+    tab.get_by_role("button", name=f"Rename project: {old}").click()
+    tab.get_by_label("Project name").last.fill(new)
+    tab.keyboard.press("Enter")
+    expect(tab.get_by_text(f"Renamed to {new}.")).to_be_visible()
+    tab.close()
+
+
+def test_generate_stays_usable_after_the_project_was_renamed(page, studio):
+    page.goto("/projects/Film/generate")
+    expect(page.locator("#price > span").first).to_contain_text("≈ $0.010")
+    page.locator("#prompt").fill("Night")
+    rename(page, "Film", "Kinö #1")
+    page.locator("#prompt").press_sequentially(" at the harbour")
+    page.locator(".tile.pick[data-path='References/a.png']").click()
+    page.get_by_role("button", name="Generate").click()
+    expect(toast(page, "Job started at")).to_be_visible()
+    expect(page.locator("#last-job-line")).to_contain_text("1 in the inbox")
+    with page.expect_response(re.compile("/drafts/")):
+        page.locator("#prompt").fill("Day at the harbour")
+    page.reload()
+    expect(page).to_have_url(re.compile("/projects/Kin%C3%B6%20%231/generate"))
+    expect(page.locator("#prompt")).to_have_value("Day at the harbour")
+    expect(page.locator(".ref-tile")).to_have_count(1)
+    with studio.app.state.db.connect() as conn:
+        assert [tuple(row) for row in conn.execute("SELECT project, prompt FROM jobs")] == [
+            ("Kinö #1", "Night at the harbour")]
+
+
+def test_an_open_gallery_goes_on_after_the_project_was_renamed(page, studio):
+    page.goto("/projects/Film/gallery?path=References")
+    rename(page, "Film", "Kino")
+    page.locator(".tile[data-path='References/a.png'] a[data-lightbox]").first.click()
+    expect(page.locator(".details-name-text")).to_have_text("a.png")
+    page.locator(".lightbox-delete").click()
+    toast(page, "Deleted: a.png").get_by_role("button", name="Undo").click()
+    expect(toast(page, "Restored")).to_be_visible()
+    page.keyboard.press("Escape")
+    small = [{"name": f"{number}.png", "mimeType": "image/png", "buffer": png_bytes()} for number in range(2)]
+    page.locator("#upload-form input[type=file]").set_input_files(small)
+    expect(page.locator(".notice")).to_contain_text("2")
+    expect(page).to_have_url(re.compile("/projects/Kino/gallery"))
+    assert sorted(file.name for file in (studio.app.state.settings.base_dir / "Kino" / "References").iterdir()) == [
+        "0.png", "1.png", "a.png", "b.png", "c.png"]
+
+
+@pytest.mark.parametrize("mobile", [False, True])
+def test_a_project_is_renamed_on_its_card(page, studio, chromium, problems, mobile):
+    create_project(studio.app.state.settings, "Second")
+    context = chromium.new_context(base_url=studio.url, storage_state=page.context.storage_state(), locale="en-US",
+                                   viewport={"width": 390 if mobile else 1440, "height": 844}, has_touch=mobile,
+                                   is_mobile=mobile)
+    tab = context.new_page()
+    tab.goto("/projects")
+    pencil = tab.get_by_role("button", name="Rename project: Film")
+    expect(pencil).to_have_css("opacity", "1" if mobile else "0")
+    if not mobile:
+        tab.locator(".project-card", has_text="Film").hover()
+        expect(pencil).to_have_css("opacity", "1")
+    pencil.click()
+    dialog = tab.locator("#rename-project")
+    field = dialog.get_by_label("Project name")
+    expect(field).to_have_value("Film")
+    field.fill("Kino")
+    tab.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    pencil.click()
+    expect(field).to_have_value("Film")
+    assert field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [0, 4]
+    field.fill("second")
+    dialog.get_by_role("button", name="Save name").click()
+    expect(dialog.locator(".error")).to_have_text("A project with this name already exists.")
+    expect(field).to_have_value("second")
+    assert dialog.evaluate("dialog => dialog.matches(':modal')")
+    dialog.get_by_role("button", name="Cancel").click()
+    tab.get_by_role("button", name="Rename project: Second").click()
+    expect(dialog.locator(".error")).to_have_count(0)
+    expect(field).to_have_value("Second")
+    assert field.get_attribute("aria-invalid") is None
+    field.fill("Kino")
+    tab.keyboard.press("Enter")
+    expect(tab.get_by_text("Renamed to Kino.")).to_be_visible()
+    expect(tab.locator(".project-name")).to_have_text(["Film", "Kino"])
+    assert list_projects(studio.app.state.settings) == ["Film", "Kino"]
+    context.close()

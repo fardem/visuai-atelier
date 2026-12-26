@@ -202,8 +202,10 @@ INTERRUPTED = "interrupted by a restart while sending; check reAPI before retryi
 NO_ANSWER = "no answer from kie.ai after sending: timed out; check kie.ai before retrying"
 FAILED_SENDING = "error while sending: closed; check BeatAPI before retrying"
 NO_KEY = "reAPI key removed while sending; check reAPI before retrying"
-# Job, service, status and message as earlier releases left them, then the messages of its images without a task number
-LOST_JOBS = [("interrupted", "reapi", "completed", "3 of 4 images failed: " + INTERRUPTED, [INTERRUPTED] * 3),
+# Job, service, status and message as earlier releases left them, then the messages of its images without a task number;
+# None: the first image was lost, and the job has no row at all
+LOST_JOBS = [("first", "kie", "unknown", NO_ANSWER, None),
+             ("interrupted", "reapi", "completed", "3 of 4 images failed: " + INTERRUPTED, [INTERRUPTED] * 3),
              ("no-answer", "kie", "unknown", NO_ANSWER, [NO_ANSWER] * 2),
              ("error", "beatapi", "failed", "blocked", [FAILED_SENDING]),
              ("no-key", "reapi", "unknown", NO_KEY, [NO_KEY] * 2),
@@ -222,6 +224,8 @@ def with_lost_images(path) -> Database:
                        error_message, created_at)
                    VALUES (?, ?, 'Film', 'nano-banana-3', '', ?, 'nano-banana-3', 'standard', 'p', '[]', '{}', '16:9',
                        'Full HD', 1920, 1080, 4, ?, ?, 'then')""", (job_id, job_id, service, status, message))
+            if lost is None:
+                continue
             conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status, cost) "
                          "VALUES (?, ?, ?, '{}', 'completed', 10000)", (job_id, service, job_id))
             conn.executemany("INSERT INTO job_tasks (job_id, service, payload_json, status, error_message) "
@@ -242,6 +246,7 @@ def test_the_lost_images_of_earlier_releases_get_their_message(tmp_path):
     unsent = {"key": "job.error.interrupted_before"}
     hint = {"key": "job.unknown_hint"}
     after = {
+        "first": [(hint | {"service": "kie.ai"}, NO_ANSWER)],
         "interrupted": [({"key": "job.error.interrupted", "service": "reAPI"}, None), (unsent, None), (unsent, None)],
         "no-answer": [(hint | {"service": "kie.ai"}, NO_ANSWER), (unsent, None)],
         "error": [(hint | {"service": "BeatAPI"}, FAILED_SENDING)],
@@ -261,11 +266,11 @@ def test_a_migration_of_the_lost_images_that_breaks_changes_nothing(tmp_path, mo
         with pytest.raises(sqlite3.OperationalError):
             db.migrate()
     with db.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM job_tasks").fetchone()[0] == len(LOST_JOBS) + 9
+        assert conn.execute("SELECT COUNT(*) FROM job_tasks").fetchone()[0] == 16  # 7 with a number, 9 without
         assert "message_json" not in conn.execute("SELECT * FROM job_tasks").fetchone().keys()
     assert version_of(db) == 10
     db.migrate()
-    assert [len(images) for images in lost_images(db).values()] == [3, 2, 1, 2, 1, 1, 0]
+    assert [len(images) for images in lost_images(db).values()] == [1, 3, 2, 1, 2, 1, 1, 0]
 
 
 def test_presets_of_flux_3_image_name_the_successor(tmp_path):

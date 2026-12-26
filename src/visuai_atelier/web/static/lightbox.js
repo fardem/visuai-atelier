@@ -437,16 +437,16 @@
     }
   }
 
-  // The JSON answer of a POST, {} for 204; a refusal, a failed request and an answer that is no JSON or
-  // comes after a redirect (the login page) give {error}.
+  // The JSON answer of a POST, {} for 204; a refusal, a failed request and an answer that is no JSON (a login
+  // page) give {error}. It can come after a redirect, to the new name of the project.
   function post(url, body, failed) {
     return fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
-        if (response.status === 204 && !response.redirected) {
+        if (response.status === 204) {
           return {};
         }
         return response.json().then(function (answer) {
-          return response.ok && !response.redirected ? answer || {} : { error: (answer && answer.error) || failed };
+          return response.ok ? answer || {} : { error: (answer && answer.error) || failed };
         }, function () {
           return { error: failed };
         });

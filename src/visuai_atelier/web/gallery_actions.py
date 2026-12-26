@@ -26,10 +26,11 @@ from ..fileops import (
 )
 from ..folders import folder_order
 from ..gallery import KINDS, file_kind, split_name
+from ..project_rename import renamed_to
 from ..projects import NotFound, is_hidden_file, project_dir
 from ..storage import FileFolders, file_folders
 from .deps import current_language, json_error, render, wants_json
-from .pages import gallery_response, not_found, project_or_404
+from .pages import ProjectMoved, gallery_response, not_found, project_or_404
 from .uploads import length_refusal, media_extension, remove_staged, sent_name, stage_uploads, upload_stem
 
 router = APIRouter()
@@ -107,6 +108,8 @@ def _shown(rel: str, folder: str, name: str) -> str:
 def move_selection(settings, db, project: str, rel: str, names: list[str], target_project: str,
                    target_rel: str) -> MoveReport:
     """move_images for a selection across folders; files already in the target folder count as skipped."""
+    if renamed_to(settings, db, target_project) is not None:  # a share without letter case would still find its folder
+        raise NotFound(target_project)
     groups, bad = split_selection(rel, names)
     if len(groups) <= 1 and not bad:
         folder, files = next(iter(groups.items()), (rel, []))
@@ -173,6 +176,8 @@ def move_back_selection(settings, db, project: str, marks: dict[str, str], from_
     """
     if not marks:
         raise UserError("no images selected", "error.nothing_selected")
+    if renamed_to(settings, db, from_project) is not None:
+        raise NotFound(from_project)
     groups, bad = split_selection("", list(marks))
     root = project_dir(settings, project)
     for folder in groups:
@@ -317,7 +322,13 @@ async def upload(request: Request, name: str, path: str = "", project: Path = De
                 renamed.append(f"{sent} → {placed.name}")
     except OSError as exc:
         await remove_staged([temp for temp, _, _ in staged[index:]])
-        return await _refused(request, name, rel, 500, file_system_error(exc))
+        try:
+            return await _refused(request, name, rel, 500, file_system_error(exc))
+        except ProjectMoved as moved:
+            if index == 0:
+                raise
+            # sent again, the files placed before the project was renamed would be placed twice
+            return await _refused(request, moved.name, rel, 500, file_system_error(exc))
     finally:
         request.app.state.overview.forget(name)
     return back_to_gallery(name, rel, done="upload", count=len(staged), **short_lists(renamed=renamed))

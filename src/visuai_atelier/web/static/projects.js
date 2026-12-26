@@ -1,22 +1,23 @@
 // "New project": #new in the address opens the dialog (the main button, the empty state and the project chip
-// link there); a dialog sent back open after a refused name becomes modal.
+// link there). "Rename project": the pencil on a card. A dialog sent back open after a refused name becomes modal.
 (function () {
   "use strict";
   var dialog = document.getElementById("new-project");
+  var renaming = document.getElementById("rename-project");
   if (!dialog || typeof dialog.showModal !== "function") {
     return;
   }
 
-  function show() {
-    if (dialog.open) {
-      dialog.close(); // open without JavaScript is not modal
+  function show(one) {
+    if (one.open) {
+      one.close(); // open without JavaScript is not modal
     }
-    dialog.showModal();
+    one.showModal();
   }
 
   function showIfAsked() {
     if (window.location.hash === "#new" && !dialog.open) {
-      show();
+      show(dialog);
     }
   }
 
@@ -27,15 +28,37 @@
     }
   });
 
-  dialog.addEventListener("click", function (event) {
-    if (event.target.closest("[data-close]")) {
-      dialog.close();
+  [dialog, renaming].forEach(function (one) {
+    one.addEventListener("click", function (event) {
+      if (event.target.closest("[data-close]")) {
+        one.close();
+      }
+    });
+  });
+
+  document.addEventListener("click", function (event) {
+    var pencil = event.target.closest(".project-rename");
+    if (!pencil) {
+      return;
     }
+    var field = renaming.querySelector("[name=new_name]");
+    var error = renaming.querySelector(".error"); // about the name sent before
+    if (error) {
+      error.remove();
+      field.removeAttribute("aria-invalid");
+      field.setAttribute("aria-describedby", "rename-project-hint");
+    }
+    renaming.querySelector("form").action = pencil.getAttribute("data-action");
+    field.value = pencil.getAttribute("data-name");
+    show(renaming);
+    field.select();
   });
 
   window.addEventListener("hashchange", showIfAsked);
-  if (dialog.open) {
-    show();
+  if (renaming.open) {
+    show(renaming);
+  } else if (dialog.open) {
+    show(dialog);
   } else {
     showIfAsked();
   }
