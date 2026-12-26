@@ -176,7 +176,7 @@ def test_one_day_left_is_singular(web, clock):
 @pytest.mark.parametrize("lang,texts", [
     ("de", ["Papierkorb", "aus References", "noch 30 Tage", "gelöscht am 2026-12-17", "Wiederherstellen",
             "a.png endgültig löschen? Das lässt sich nicht rückgängig machen."]),
-    ("tr", ["Çöp kutusu", "References klasöründen", "30 gün kaldı", "Geri yükle",
+    ("tr", ["Çöp kutusu", "önceki yer: References", "30 gün kaldı", "Geri yükle",
             "a.png kalıcı olarak silinsin mi? Bu geri alınamaz."]),
 ])
 def test_trash_texts_translated(web, lang, texts):

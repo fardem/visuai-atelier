@@ -522,7 +522,7 @@
   "lightbox.renamed": "Umbenannt: {name}.",
   "lightbox.rename_failed": "Die Datei konnte nicht umbenannt werden.",
   "lightbox.audio_unplayable": "Dieser Browser spielt die Datei nicht ab. Lade sie herunter.",
-  "lightbox.text_shortened": "Gezeigt werden die ersten 200 KB. Herunterladen liefert die ganze Datei.",
+  "lightbox.text_shortened": "Nur die ersten 200 KB werden gezeigt.",
   "lightbox.text_empty": "Die Datei ist leer.",
   "lightbox.text_failed": "Der Text konnte nicht geladen werden.",
   "error.session_ended": "Du bist abgemeldet. Es wurde nichts geändert. Melde dich neu an.",

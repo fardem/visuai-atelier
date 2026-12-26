@@ -548,7 +548,7 @@ def test_a_long_text_is_shortened_and_an_empty_one_named(page, extras):
     show(page)
     large(page, "c.txt")
     text, note = page.locator(".lightbox-text"), page.locator(".lightbox-note")
-    expect(note).to_have_text("The first 200 KB are shown. The download has the whole file.")
+    expect(note).to_have_text("Only the first 200 KB are shown.")
     expect(note).to_be_in_viewport(ratio=1)
     assert text.evaluate("text => text.textContent.length") == 200 * 1024
     page.keyboard.press("PageDown")
