@@ -33,3 +33,21 @@ Offene Fragen:
 - Was zeigt der Knopf nach Ablauf der Frist: ausgeblendet oder grau mit Grund?
 - Soll er auch an einem Clip in der Galerie stehen, der schon umbenannt oder verschoben ist?
 - Ein Testauftrag vor dem Bauen kostet rund 0,76 $ bei reAPI (3 s) oder 0,83 $ bei BeatAPI (4 s, kürzer geht dort nicht).
+
+### 2. Projekt samt Dateien löschen
+
+- Heute: Ein Projekt lässt sich anlegen und umbenennen, aber nicht löschen. Es geht nur auf der NAS. Die Kosten bleiben danach
+  unter „Alle Projekte“ stehen.
+- Gewünscht: Ein Projekt lässt sich in der App löschen, mit allen Dateien.
+- Vorschlag: Papierkorb-Symbol neben dem Stift auf der Projektkarte. Der Dialog nennt Anzahl und Größe der Dateien und verlangt
+  den Projektnamen als Eingabe. Läuft im Projekt ein Auftrag, ist das Löschen gesperrt, wie beim Umbenennen.
+- Vorschlag: Der Ordner wird zuerst nach `_trash/` in `BASE_DIR` verschoben und nach `TRASH_DAYS` Tagen endgültig gelöscht. So
+  lässt sich ein versehentlich gelöschtes Projekt zurückholen.
+- Betroffen: der Ordner auf der NAS samt Eingang, `_original/`, `_meta/` und Papierkorb des Projekts, die Tabellen mit dem
+  Projektnamen, das ausgewählte Projekt in der Kopfzeile und offene Seiten in anderen Tabs.
+
+Offene Fragen:
+
+- Erst in den Papierkorb oder sofort endgültig? Empfehlung: Papierkorb.
+- Bleiben die Kosten des Projekts in „Alle Projekte“? Empfehlung: ja, das Geld ist ausgegeben.
+- Was geschieht mit Dateien, die nicht aus der App stammen? Sie liegen im selben Ordner und gehen mit. Der Dialog sollte das sagen.
