@@ -17,6 +17,8 @@ from pydantic import SecretStr
 from ..services import (GET_ATTEMPTS, MAX_DOWNLOAD_BYTES, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader,
                         ServiceError, SubmitOutcomeUnknown, TaskState)
 
+FIRST_OWN_CODE = 10000  # reAPI's error codes have five digits; a gateway gives the HTTP status, a text or none
+
 
 def _retry_after(response: httpx.Response) -> float | None:
     try:
@@ -96,11 +98,12 @@ class ReapiClient:
             raise ServiceError(http_status=0, message=f"connection failed: {exc}") from exc
         except httpx.TransportError as exc:
             raise SubmitOutcomeUnknown(f"no answer from reAPI: {exc}") from exc
-        if response.status_code >= 500 and not _body(response).get("error"):
-            # A gateway between the Atelier and reAPI answered: the task may exist.
-            raise SubmitOutcomeUnknown(f"unreadable answer from reAPI (HTTP {response.status_code})")
         if not response.is_success:
-            raise _error_from_response(response)
+            error = _error_from_response(response)
+            if response.status_code >= 500 and (error.code or 0) < FIRST_OWN_CODE:
+                # A gateway between the Atelier and reAPI answered: the task may exist.
+                raise SubmitOutcomeUnknown(f"unclear answer from reAPI (HTTP {response.status_code}): {error.message}")
+            raise error
         try:
             task_id = response.json()["id"]
         except (ValueError, KeyError, TypeError) as exc:

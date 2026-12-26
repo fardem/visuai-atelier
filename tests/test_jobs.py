@@ -21,6 +21,9 @@ from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskStat
 from .conftest import make_settings, save_key, signed_in
 
 CDN = "https://cdn.reapi.test/media"
+LOST = {"key": "job.unknown_hint", "service": "reAPI"}
+INTERRUPTED = {"key": "job.error.interrupted", "service": "reAPI"}
+BLOCKED = TaskState("failed", [], 0, ServiceError(200, 80006, "content blocked", "req_1"))
 
 
 class FakeClient:
@@ -130,6 +133,14 @@ def restart(service: JobService) -> None:
     """What the app does for the open jobs when it starts, one after the other."""
     for job_id in service.resume_pending("reapi"):
         service.continue_job(job_id)
+
+
+def cut_off(db: Database, job_id: str) -> None:
+    """The app was killed after the first task number was stored."""
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
+        conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) "
+                     "VALUES (?, 'reapi', 'task_1', '{}', 'processing')", (job_id,))
 
 
 def wait_final(app, job_id: str) -> dict:
@@ -350,6 +361,18 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
     assert len(job["results"]) == 1 and job["error_message"] is None
     assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3,
                          "cause": {"key": "job.error.interrupted", "service": "reAPI"}}
+
+
+def test_images_of_a_removed_model_are_named_after_a_restart(settings, db, project, handover, clock, monkeypatch):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    job_id = service.create_job(request(**FOUR), "tok")
+    cut_off(db, job_id)
+    monkeypatch.setattr(jobs_module, "get_adapter", lambda *args: (_ for _ in ()).throw(ValueError("unknown model")))
+    restart(make_service(settings, db, handover, ByTask(task_1=done(1)), clock))
+    job = service.get_job(job_id)
+    assert [(task["task_id"], task["payload_json"]) for task in job["tasks"][1:]] == [(None, "{}")] * 3
+    assert (job["status"], numbers(job)) == ("completed", [1])
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4, "cause": INTERRUPTED}
 
 
 @pytest.mark.parametrize("error,refused", [
@@ -692,14 +715,115 @@ def test_a_second_start_never_ends_a_running_job(settings, db, project, handover
 
     def second_start(payload):
         disk.left = 20
-        with pytest.raises(sqlite3.OperationalError):
-            service.run_job(job_id)
+        service.run_job(job_id)
         disk.left = 0
         return "task_1"
 
     client.submit_image = second_start
     service.run_job(job_id)
     assert service.get_job(job_id)["status"] == "completed"
+
+
+def paused(client, name: str) -> tuple[threading.Event, threading.Event]:
+    """`name` of the client waits: the first event says that it was called, the second lets it go on."""
+    called, go_on, answer = threading.Event(), threading.Event(), getattr(client, name)
+
+    def wait(*args):
+        called.set()
+        go_on.wait(10)
+        return answer(*args)
+
+    setattr(client, name, wait)
+    return called, go_on
+
+
+@pytest.mark.parametrize("step", ["get_task", "download"])
+def test_two_workers_never_have_the_same_job(settings, db, project, handover, clock, step):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(), "tok")
+    cut_off(db, job_id)
+    called, go_on = paused(client, step)
+    first = threading.Thread(target=service.continue_job, args=(job_id,), daemon=True)
+    first.start()
+    assert called.wait(5)
+    second = threading.Thread(target=service.continue_job, args=(job_id,), daemon=True)
+    second.start()
+    second.join(1)
+    waits = second.is_alive()
+    go_on.set()
+    first.join(10)
+    second.join(10)
+    job = service.get_job(job_id)
+    assert not waits and (client.polls, client.downloads) == (["task_1"], [f"{CDN}/1.png"])
+    assert (job["status"], said(job), numbers(job)) == ("completed", None, [1])
+
+
+def test_a_worker_that_comes_late_leaves_the_ended_job(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    client.states = [ServiceError(401, None, "invalid api key")]
+    service.continue_job(job["id"])
+    assert service.get_job(job["id"]) == job and client.polls == ["task_1"]
+
+
+def test_a_job_ended_while_the_app_starts_stays_ended(settings, db, project, handover, clock, monkeypatch):
+    service = make_service(settings, db, handover, FakeClient(states=[done(1)]), clock)
+    job_id = service.create_job(request(), "tok")
+    cut_off(db, job_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (job_id,))
+    transition = service._transition
+    monkeypatch.setattr(service, "_transition", lambda *args: (service.continue_job(job_id), transition(*args))[1])
+    assert service.resume_pending("reapi") == [] and service.get_job(job_id)["status"] == "completed"
+
+
+def test_check_again_waits_for_the_end_of_the_worker(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1))
+    client.gone = {f"{CDN}/1.png"}
+    service = make_service(settings, db, handover, client, clock)
+    release, claims = handover.release, []
+    handover.release = lambda handle: (claims.append(service.claim_recheck(job_id)), release(handle))
+    job_id = service.create_job(request(references=["References/jacket.png"]), "tok")
+    service.run_job(job_id)
+    assert claims == [False] and service.get_job(job_id)["status"] == "failed"
+    client.gone.clear()
+    assert service.recheck(job_id) and numbers(service.get_job(job_id)) == [1]
+
+
+def test_a_picture_that_waited_for_a_slot_is_left_to_the_next_start(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    fetched, go_on = paused(client, "download")
+    job_id = service.create_job(request(), "tok")
+    worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
+    with service._picture_slots, service._picture_slots:
+        worker.start()
+        assert fetched.wait(5)
+        go_on.set()
+        real_time.sleep(0.1)
+        service.stop()
+    worker.join(5)
+    job = service.get_job(job_id)
+    assert not worker.is_alive() and (job["status"], job["results"]) == ("downloading", [])
+    assert list((project / "Inbox").iterdir()) == []
+    restart(make_service(settings, db, handover, client, clock))
+    assert numbers(service.get_job(job_id)) == [1] and len(client.submits) == 1
+
+
+def test_references_that_waited_for_a_slot_are_not_published(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(references=["References/jacket.png"]), "tok")
+    worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
+    with service._picture_slots, service._picture_slots:
+        worker.start()
+        real_time.sleep(0.1)
+        service.stop()
+    worker.join(5)
+    assert not worker.is_alive() and (handover.published, client.submits) == ([], [])
+    assert service.get_job(job_id)["status"] == "publishing"
 
 
 def test_an_error_during_the_shutdown_leaves_the_job(settings, db, project, handover, clock):
@@ -737,6 +861,38 @@ def test_nothing_is_sent_once_the_app_stops(settings, db, project, handover, clo
     assert (job["status"], client.submits) == ("publishing", [])
     make_service(settings, db, handover, client, clock).resume_pending("reapi")
     assert said(service.get_job(job["id"])) == {"key": "job.error.interrupted_before"}
+
+
+def test_stop_between_two_images_sends_no_more(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1))
+    service = make_service(settings, db, handover, client, clock)
+    submit = client.submit_image
+    client.submit_image = lambda payload: (service.stop(), submit(payload))[1]
+    job = run(service, request(**FOUR))
+    assert (job["status"], job["message_json"], len(client.submits)) == ("processing", None, 1)
+    restart(make_service(settings, db, handover, client, clock))
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), len(client.submits)) == ("completed", [1], 1)
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4,
+                         "cause": {"key": "job.error.interrupted_before"}}
+
+
+def test_stop_right_before_the_first_image_sends_nothing(settings, db, project, handover, clock, monkeypatch):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    update = service._update
+
+    def stop_after(job_id, **values):
+        update(job_id, **values)
+        if values == {"status": "submitting"}:
+            service.stop()
+
+    monkeypatch.setattr(service, "_update", stop_after)
+    job = run(service, request(**FOUR))
+    assert (job["status"], client.submits, job["tasks"]) == ("publishing", [], [])
+    restart(make_service(settings, db, handover, client, clock))
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.interrupted_before"})
 
 
 def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
@@ -1032,6 +1188,74 @@ def test_a_task_without_a_file_among_others_is_named(settings, db, project, hand
     job = run(make_service(settings, db, handover, client, clock), request(**FOUR | {"count": 2}))
     assert (job["status"], numbers(job), job["cost"]) == ("completed", [1], 20_000)
     assert said(job)["cause"] == {"key": "job.error.no_file", "service": "reAPI"}
+
+
+class Loses(ByTask):
+    """The answer to one submit is lost."""
+
+    def __init__(self, number: int, **states):
+        super().__init__(**states)
+        self.number = number
+
+    def submit_image(self, payload):
+        task_id = super().submit_image(payload)
+        if len(self.submits) == self.number:
+            raise SubmitOutcomeUnknown("read timeout")
+        return task_id
+
+
+@pytest.mark.parametrize("blocked,behind", [
+    (BLOCKED, {}),
+    (TaskState("failed", [], 0, ServiceError(200)), {"cause": {"key": "job.error.no_reason", "service": "reAPI"}})])
+@pytest.mark.parametrize("killed", [False, True])
+def test_a_lost_image_is_never_a_failure(settings, db, project, handover, clock, killed, blocked, behind):
+    client = Loses(2, task_1=blocked)
+    service = make_service(settings, db, handover, client, clock)
+    req = request(**FOUR | {"count": 2}, references=["References/jacket.png"])
+    if killed:
+        job_id = service.create_job(req, "tok")
+        cut_off(db, job_id)
+        restart(make_service(settings, db, handover, client, clock))
+    else:
+        job_id = run(service, req)["id"]
+        assert service.recheck(job_id)
+    job = service.get_job(job_id)
+    assert (job["status"], said(job)) == ("unknown", (INTERRUPTED if killed else LOST) | behind)
+    assert (job["error_code"], job["error_message"]) == (blocked.error.code, blocked.error.message or None)
+    assert handover.released == [] and not service.can_recheck(job)  # the lost task may still read them
+
+
+def test_a_lost_image_is_named_beside_a_blocked_one(settings, db, project, handover, clock):
+    client = Loses(3, task_1=BLOCKED, task_2=done(2))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 3}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), job["error_code"]) == ("completed", [2], 80006)
+    assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3, "cause": LOST}
+
+
+def test_a_lost_image_is_named_beside_a_missing_file(settings, db, project, handover, clock):
+    client = Loses(2, task_1=done(1))
+    client.gone = {f"{CDN}/1.png"}
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == (
+        "failed", {"key": "job.error.download", "failed": 1, "total": 1, "cause": LOST})
+
+
+def test_a_task_number_that_was_not_stored_is_named_again(settings, db, project, handover, clock):
+    with db.connect() as conn:
+        conn.execute("""CREATE TRIGGER refuse BEFORE INSERT ON job_tasks WHEN NEW.task_id = 'task_2'
+                        BEGIN SELECT RAISE(ABORT, 'no'); END""")
+    service = make_service(settings, db, handover, ByTask(task_1=BLOCKED), clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == (
+        "unknown", {"key": "job.error.not_stored", "service": "reAPI", "task": "task_2"})
 
 
 def test_a_second_check_keeps_the_known_cost(settings, db, project, handover, clock):

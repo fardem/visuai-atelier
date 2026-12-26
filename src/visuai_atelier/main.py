@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from collections.abc import AsyncIterator, Mapping
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -136,7 +136,8 @@ def create_app(
                 stop_waiting(replaced)
             app.state.service_check.stop()
             app.state.job_pool.shutdown(wait=False, cancel_futures=True)
-            await asyncio.to_thread(wait, list(app.state.workers), WORKER_WAIT_SECONDS)
+            if workers := [asyncio.wrap_future(future) for future in list(app.state.workers)]:
+                await asyncio.wait(workers, timeout=WORKER_WAIT_SECONDS)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
             for obj in (*app.state.retired_clients, *(o for o in current if o is not None and o not in injected)):
                 close_quietly(obj)

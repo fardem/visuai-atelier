@@ -101,12 +101,13 @@ class BeatClient:
                 if isinstance(task_id, str) and task_id:
                     return task_id
                 refused = answer_error(response)
-                if (response.is_success or refused.code == "idempotency_conflict"
-                        or (refused.code is None and response.status_code >= 500)):
-                    lost = f"unreadable answer from BeatAPI ({refused})"
-                elif refused.http_status == 500:
+                own = refused.code and refused.request_id  # in every error of BeatAPI, not in those of a gateway
+                if refused.http_status == 500:
                     # Only 2xx answers are stored under the key: if a task exists, a repeat would create a second one.
                     raise SubmitOutcomeUnknown(f"{refused} (request_id {refused.request_id})")
+                elif (response.is_success or refused.code == "idempotency_conflict"
+                        or (refused.http_status > 500 and not own)):
+                    lost = f"unclear answer from BeatAPI ({refused})"
                 elif refused.http_status == 429:
                     if wait is not None and refused.retry_after is not None:
                         wait = min(refused.retry_after, MAX_RATE_WAIT_SECONDS)

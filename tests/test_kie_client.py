@@ -52,8 +52,16 @@ def test_refusal_in_the_envelope_is_an_error(status):
     assert len(requests) == 1
 
 
+def test_error_500_in_the_envelope_is_a_refusal():
+    client, requests = client_for(envelope(None, 500, "server exception"))
+    with pytest.raises(ServiceError):
+        client.submit_image(PAYLOAD)
+    assert len(requests) == 1
+
+
 @pytest.mark.parametrize("answer", [
     httpx.Response(502, text="<html>bad gateway</html>"), httpx.Response(200, text="<html></html>"),
+    envelope(None, 504, "gateway timeout", 504), envelope(None, 500, "server exception", 500),
     httpx.ReadTimeout("timeout"), envelope({}), envelope(None)])
 def test_lost_answer_is_unknown_and_never_resent(answer):
     client, requests = client_for(answer)

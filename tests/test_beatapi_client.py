@@ -62,6 +62,8 @@ def make(*script):
 @pytest.mark.parametrize("script, waits", [
     (["ok"], []), (["lost"], [2]), (["gone"], [2]), (["lost", "gone"], [2, 5]),
     ([httpx.Response(502, text="<html>")], [2]), ([httpx.Response(524, text="x")], [2]),
+    ([httpx.Response(504, json={"error": {"code": "timeout", "message": "x"}})], [2]),
+    ([httpx.Response(502, json={"error": {"code": 502, "message": "x"}})], [2]),
     (["lost", error(409, "idempotency_conflict"), error(409, "idempotency_conflict")], [2, 5, 10]),
     ([error(429, "rate_limit_exceeded", retry_after_seconds=45)], [45]),
     (["lost", error(429, "rate_limit_exceeded", retry_after_seconds=90)], [2, 60]),
@@ -92,8 +94,9 @@ def test_refusal_is_an_error_and_not_repeated(answer, status, code):
 
 
 @pytest.mark.parametrize("script, tries", [
-    ([error(500, "internal_error")], 1), (["lost", error(402, "insufficient_credits")], 2), (["gone"] * 5, 5),
-    ([httpx.Response(201, text="x")] * 5, 5)])
+    ([error(500, "internal_error")], 1), ([httpx.Response(500, text="<html>")], 1),
+    ([httpx.Response(500, json={"error": {"code": "internal", "message": "x"}})], 1),
+    (["lost", error(402, "insufficient_credits")], 2), (["gone"] * 5, 5), ([httpx.Response(201, text="x")] * 5, 5)])
 def test_unknown(script, tries):
     client, fake, _ = make(*script)
     with pytest.raises(SubmitOutcomeUnknown):

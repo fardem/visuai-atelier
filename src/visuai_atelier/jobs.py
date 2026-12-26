@@ -46,6 +46,8 @@ MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
 MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 PICTURE_SLOTS = 2  # pictures converted at the same time: one in 4K takes about 190 MB
+# Own messages of an image without a task number that the service may have made and charged all the same
+MAYBE_SENT = ("job.unknown_hint", "job.error.interrupted", "job.error.not_stored")
 # How a service says that a model is gone: the code of BeatAPI, the wording of both
 MODEL_GONE_CODE = "model_retired"
 MODEL_GONE_RE = re.compile(
@@ -62,6 +64,12 @@ def own_message(key: str, cause: str | None = None, **values: Any) -> str:
     """What the app says about a job, for message_json: translation key, its values and the own_message behind it."""
     reason = {"cause": json.loads(cause)} if cause else {}
     return json.dumps({"key": key, **values, **reason}, ensure_ascii=False, default=str)
+
+
+def _maybe_sent(job: Mapping[str, Any]) -> str | None:
+    """The message of the job's first image that may have been charged although its task number is not known."""
+    messages = [task["message_json"] for task in job["tasks"] if not task["task_id"] and task["message_json"]]
+    return next((message for message in messages if json.loads(message)["key"] in MAYBE_SENT), None)
 
 
 def takes_roles(job: Mapping[str, Any]) -> bool:
@@ -154,6 +162,8 @@ class JobService:
         self.poll_interval = poll_interval  # for clients without a poll_interval of their own
         self._picture_slots = threading.BoundedSemaphore(PICTURE_SLOTS)
         self._stopping = threading.Event()
+        self._running: set[str] = set()  # the jobs that have a worker
+        self._running_lock = threading.Lock()
         self.sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self.max_poll_seconds = max_poll_seconds
         self.on_result = on_result  # called with the project name after each stored result
@@ -263,17 +273,39 @@ class JobService:
 
     def run_job(self, job_id: str) -> None:
         """Publish references, submit once, poll, download. Runs in a worker thread."""
+        with self._only_worker(job_id) as alone:
+            try:
+                claimed = (alone and not self._stopping.is_set()
+                           and self._transition(job_id, "queued", "publishing"))
+            except _Stopped:
+                return
+            if not claimed:  # already running or done: never a second submit
+                return
+            with self._ending(job_id):
+                job = self.get_job(job_id)
+                payloads = self._prepare(job)
+                if payloads is not None and self._submit(job, payloads):
+                    self._fetch(job_id)
+
+    @contextmanager
+    def _only_worker(self, job_id: str) -> Iterator[bool]:
+        """False while another worker has the job: two would write the same files."""
+        with self._running_lock:
+            alone = job_id not in self._running
+            self._running.add(job_id)
         try:
-            claimed = not self._stopping.is_set() and self._transition(job_id, "queued", "publishing")
-        except _Stopped:
-            return
-        if not claimed:  # already running or done: never a second submit
-            return
-        with self._ending(job_id):
-            job = self.get_job(job_id)
-            payloads = self._prepare(job)
-            if payloads is not None and self._submit(job, payloads):
-                self._fetch(job_id)
+            yield alone
+        finally:
+            if alone:
+                with self._running_lock:
+                    self._running.remove(job_id)
+
+    @contextmanager
+    def _picture_slot(self) -> Iterator[None]:
+        with self._picture_slots:
+            if self._stopping.is_set():  # many pictures may be waiting, and each takes seconds
+                raise _Stopped
+            yield
 
     @contextmanager
     def _ending(self, job_id: str) -> Iterator[None]:
@@ -303,7 +335,7 @@ class JobService:
                 max_bytes = adapter.max_reference_bytes
                 if together is not None:
                     max_bytes = min(max_bytes, share_of([path.stat().st_size for path in files], together))
-                with self._picture_slots:
+                with self._picture_slot():
                     publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
                                                         formats=adapter.reference_formats,
                                                         max_pixels=adapter.max_reference_pixels)
@@ -323,7 +355,7 @@ class JobService:
             return None
 
     def resume_pending(self, service: str) -> list[str]:
-        """After a restart: end the service's jobs without a task; the others, to be polled again with continue_job."""
+        """After a restart: end the service's open jobs without a task, and return the ids of those to poll again."""
         with self.db.connect() as conn:
             rows = conn.execute(
                 f"""SELECT jobs.id, jobs.status, COUNT(job_tasks.task_id) AS task_count
@@ -346,8 +378,8 @@ class JobService:
                     logger.info("job %s: resuming after restart", job_id)
                     if status == "submitting":
                         self._store_unsent(job_id)
-                    self._update(job_id, status="processing")
-                    resumed.append(job_id)
+                    if self._transition(job_id, status, "processing"):  # False: ended since, after "Check again"
+                        resumed.append(job_id)
         return resumed
 
     def _store_unsent(self, job_id: str) -> None:
@@ -359,18 +391,21 @@ class JobService:
             payloads = get_adapter(job["family"], job["service"]).build_payloads(self._spec(
                 job["kind"], job["family"], job["variant"], job["channel"], job["prompt"], urls, target, job["duration"],
                 job["options"], job["count"]))
-        except ValueError:  # no longer offered
-            return
+        except ValueError:  # the model is no longer offered
+            payloads = [{}] * job["count"]
         self._store_refused(job, payloads[len(job["tasks"]):],
                             own_message("job.error.interrupted", service=service_label(job["service"])))
 
     def _submit(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]]) -> bool:
         job_id, service, label = job["id"], job["service"], service_label(job["service"])
-        if self._stopping.is_set():
-            raise _Stopped  # before "submitting": the next start then knows that nothing was sent
         self._update(job_id, status="submitting")
         lost = own_message("job.unknown_hint", service=label)
         for sent, payload in enumerate(payloads):
+            if self._stopping.is_set():  # the next start must see that the rest was not sent
+                if sent:
+                    self._store_refused(job, payloads[sent:], own_message("job.error.interrupted_before"))
+                self._update(job_id, status="processing" if sent else "publishing")
+                raise _Stopped
             client = self.clients.get(service)  # the key may be removed at any time: read once
             if client is None:
                 message = own_message("job.error.no_key", service=label)
@@ -450,7 +485,9 @@ class JobService:
     def claim_recheck(self, job_id: str) -> bool:
         """Mark the job as processing again if it may be checked; never sends anything."""
         job = self.get_job(job_id)
-        if job is None or not self.can_recheck(job):
+        with self._running_lock:
+            running = job_id in self._running  # the worker that ended the job is still releasing the references
+        if job is None or running or not self.can_recheck(job):
             return False
         with self.db.connect() as conn:
             claimed = conn.execute(
@@ -471,8 +508,9 @@ class JobService:
         return True
 
     def continue_job(self, job_id: str) -> None:
-        with self._ending(job_id):
-            self._fetch(job_id)
+        with self._only_worker(job_id) as alone, self._ending(job_id):
+            if alone and self.get_job(job_id)["status"] in ACTIVE:
+                self._fetch(job_id)
 
     def _fetch(self, job_id: str) -> None:
         """Poll the job's tasks to the end, then store the results; the finished ones also when a task stays open."""
@@ -482,6 +520,7 @@ class JobService:
         finished = [(number, task["task_id"], states[task["task_id"]]) for number, task in enumerate(job["tasks"], 1)
                     if task["task_id"] in states and states[task["task_id"]].status == "completed"]
         delivered = sum(len(state.result_urls) for _, _, state in finished)
+        maybe_sent = _maybe_sent(job)
         lost: list[Exception] = []
         if delivered:
             self._update(job_id, status="downloading")
@@ -492,10 +531,10 @@ class JobService:
             return  # the open task may still read the references
         if lost:
             self._finish(job_id, "failed", detail=str(lost[0]),
-                         message=own_message("job.error.download", failed=len(lost), total=delivered))
+                         message=own_message("job.error.download", maybe_sent, failed=len(lost), total=delivered))
         elif not delivered:
             message, error = self._reason(job, states)
-            self._finish(job_id, "failed", message=message, error=error)
+            self._finish(job_id, "unknown" if maybe_sent else "failed", message=message, error=error)
         elif delivered < job["count"]:
             # Some images came, some did not (e.g. a content block): keep them and say how many are missing.
             message, error = self._reason(job, states)
@@ -503,9 +542,19 @@ class JobService:
                 "job.partly_failed", message, failed=job["count"] - delivered, total=job["count"]))
         else:
             self._finish(job_id, "completed")
-        self._release(job_id)
+        if not maybe_sent:  # a task without a number may still read the references
+            self._release(job_id)
 
     def _reason(self, job: dict[str, Any], states: Mapping[str, TaskState]) -> tuple[str | None, ServiceError | None]:
+        """Message and error for the missing images; one that may have been charged is named first."""
+        message, error = self._first_failure(job, states)
+        maybe_sent = _maybe_sent(job)
+        if maybe_sent and message != maybe_sent:
+            message = own_message(cause=message, **json.loads(maybe_sent))
+        return message, error
+
+    def _first_failure(self, job: dict[str, Any],
+                       states: Mapping[str, TaskState]) -> tuple[str | None, ServiceError | None]:
         """Message and error of the first task without a file; every task has ended."""
         label = service_label(job["service"])
         for task in job["tasks"]:
@@ -646,7 +695,7 @@ class JobService:
         folder = project / self.settings.folder_original
         download = folder / f".{base}.download"
         self._client_for_download(job["service"]).download(url, download)
-        with self._picture_slots:
+        with self._picture_slot():
             try:
                 extension = image_extension(download)
             except ValueError:
