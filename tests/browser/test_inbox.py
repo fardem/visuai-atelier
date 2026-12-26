@@ -314,12 +314,13 @@ def test_an_image_without_a_thumbnail_is_not_marked(page, film, problems):
     problems.clear()  # the browser logs the refused thumbnail
 
 
-def test_an_image_further_down_is_not_marked(page, film):
+def test_an_image_that_is_not_there_yet_is_not_marked(page, film):
     for number in range(4, 40):
         add_result(film.app.state.db, film.project, number)
+    page.route("**/thumbs/**", lambda route: None)  # no answer; Chrome does not even ask for those further down
     page.goto("/projects/Film/inbox")
-    page.wait_for_load_state("networkidle")
-    assert page.locator(".tile img").evaluate_all("images => images.some(image => !image.naturalWidth)")
+    page.wait_for_timeout(300)
+    assert page.locator(".tile img").evaluate_all("images => images.every(image => !image.naturalWidth)")
     expect(page.locator(".tile.is-gone")).to_have_count(0)
 
 

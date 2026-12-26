@@ -93,10 +93,14 @@ def test_a_click_opens_or_shows_the_menu_and_never_downloads(page, extras, view)
             expect(file.locator(".chip-panel")).to_be_hidden()
             expect(file.locator(".chip-button")).to_be_focused()
     expect(lightbox).to_be_hidden()
-    with page.context.expect_page() as opened:
+    assert downloads == []
+    # The headless shell of Chromium has no PDF viewer: it saves the file and leaves the new tab empty.
+    with page.context.expect_page(), page.context.expect_event("response") as answer:
         file_of(page, "d.pdf").locator(".file-title").click()
-    assert opened.value.url.endswith("/files/Film/Extras/d.pdf")
-    assert downloads == [] and page.url.endswith(f"path=Extras&view={view}")
+    headers = answer.value.headers
+    assert answer.value.url.endswith("/files/Film/Extras/d.pdf") and headers["content-type"] == "application/pdf"
+    assert not headers.get("content-disposition", "").startswith("attachment")
+    assert page.url.endswith(f"path=Extras&view={view}")
 
 
 def test_the_menu_opens_and_downloads(page, extras):
