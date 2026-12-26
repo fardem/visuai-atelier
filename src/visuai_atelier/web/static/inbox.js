@@ -38,21 +38,24 @@
     });
   }
 
-  // The file was deleted on the share: the tile says so, and its Save removes it.
-  function markGone(image) {
-    var tile = image.closest(".tile");
-    if (tile) {
-      tile.classList.add("is-gone");
-    }
+  // Without a thumbnail: the tile says that the file was deleted on the share, and its Save removes it. An unreadable
+  // image has no thumbnail either, so the first byte of the file is asked for (HEAD answers 405).
+  function markIfGone(image) {
+    var url = image.closest("[data-src]").getAttribute("data-src");
+    fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then(function (response) {
+      image.closest(".tile").classList.toggle("is-gone", response.status === 404);
+    }).catch(function () {}); // without a connection nothing is known
   }
 
   inbox.addEventListener("error", function (event) {
-    markGone(event.target);
+    if (event.target.matches(".tile img")) {
+      markIfGone(event.target);
+    }
   }, true);
 
   each(inbox.querySelectorAll(".tile img"), function (image) {
     if (image.complete && !image.naturalWidth) { // failed before this script ran
-      markGone(image);
+      markIfGone(image);
     }
   });
 

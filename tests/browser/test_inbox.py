@@ -270,6 +270,16 @@ def test_an_image_gone_from_the_share_is_marked_and_leaves_on_save(page, film, p
     problems.clear()  # the browser logs the missing image and the refusal
 
 
+def test_an_image_without_a_thumbnail_is_not_marked(page, film, problems):
+    (film.project / "Inbox" / f"{JOB[:8]}_1.png").write_bytes(b"not readable")
+    with page.expect_response(lambda answer: "/files/" in answer.url) as asked:
+        page.goto("/projects/Film/inbox")
+    assert asked.value.status == 206 and asked.value.request.headers["range"] == "bytes=0-0"
+    page.wait_for_load_state("networkidle")
+    expect(page.locator(".tile.is-gone")).to_have_count(0)
+    problems.clear()  # the browser logs the refused thumbnail
+
+
 def test_an_image_further_down_is_not_marked(page, film):
     for number in range(4, 40):
         add_result(film.app.state.db, film.project, number)

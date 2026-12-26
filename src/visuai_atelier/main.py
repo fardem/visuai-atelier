@@ -23,7 +23,7 @@ from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
 from .logs import start_logging
-from .maintenance import housekeeping
+from .maintenance import housekeeping, prune_partials
 from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .service_check import ServiceCheck
@@ -38,6 +38,7 @@ from .web.generate import run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
+LEFTOVERS_INTERVAL_SECONDS = 24 * 3600  # it reads every folder on the share
 # With --timeout-graceful-shutdown in the Dockerfile below the 10 s after which Docker kills the app.
 WORKER_WAIT_SECONDS = 4
 logger = logging.getLogger("visuai_atelier")
@@ -61,6 +62,17 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
             logger.exception("housekeeping failed")
+
+
+async def leftovers_loop(settings: Settings, clock: Clock) -> None:
+    """Run maintenance.prune_partials once a day until cancelled, first an hour after the start."""
+    await asyncio.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.to_thread(prune_partials, settings, clock())
+        except Exception:
+            logger.exception("removing leftover uploads failed")
+        await asyncio.sleep(LEFTOVERS_INTERVAL_SECONDS)
 
 
 def create_app(
@@ -104,6 +116,7 @@ def create_app(
             logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
+        sweeper = asyncio.create_task(leftovers_loop(settings, clock))
         workers: set[asyncio.Future] = app.state.workers
         for key, client in jobs.clients.items():
             if client is not None:
@@ -111,7 +124,7 @@ def create_app(
         try:
             yield
         finally:
-            for task in (purger, keeper):
+            for task in (purger, keeper, sweeper):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task

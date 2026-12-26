@@ -13,7 +13,7 @@ from ..fileops import discard_several, discard_trashed, is_inbox, list_trash, re
 from ..projects import NotFound
 from .auth import safe_next
 from .deps import decimal, json_error, render, wants_json
-from .gallery_actions import file_system_error
+from .gallery_actions import SELECTION_FIELDS, file_system_error
 from .pages import not_found, project_or_404
 
 router = APIRouter()
@@ -65,7 +65,7 @@ async def restore_ids(request: Request, name: str) -> Response:
     """Several images back at once (Undo after deleting, selection in the trash), then to `next` or the first one's
     folder, with a notice."""
     project_or_404(request, name)
-    form = await request.form()
+    form = await request.form(max_fields=SELECTION_FIELDS)
     ids = [str(value) for value in form.getlist("ids")]
     next_url = form.get("next")
     state = request.app.state
@@ -102,7 +102,7 @@ async def restore_ids(request: Request, name: str) -> Response:
 async def discard_ids(request: Request, name: str) -> Response:
     """The selected images are deleted for good."""
     project_or_404(request, name)
-    ids = [decimal(str(value), 9) for value in (await request.form()).getlist("ids")]
+    ids = [decimal(str(value), 9) for value in (await request.form(max_fields=SELECTION_FIELDS)).getlist("ids")]
     if not ids:
         return trash_response(request, name, 400, UserError("nothing selected", "error.nothing_selected"))
     if None in ids:
