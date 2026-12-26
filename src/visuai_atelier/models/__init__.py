@@ -44,6 +44,8 @@ class Capabilities:
     max_pixels: int | None = None  # largest image the model delivers; larger sizes are upscaled
     mention: str = MENTION
     role_separator: str = ROLE_SEPARATOR
+    ratios: tuple[str, ...] | None = None  # accepted aspect ratios, others are cropped from the closest; None: all
+    reference_ratios: tuple[str, ...] | None = None  # with references, where they differ from ratios
 
 
 def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:

@@ -17,6 +17,7 @@ MAX_REFERENCE_BYTES = 50 * 1024 * 1024
 MAX_EDGE = 3840
 MIN_PIXELS = 655_360
 MAX_PIXELS = 8_294_400
+STANDARD_PIXELS = 2048 * 2048  # largest image of the channel standard before it is scaled up
 
 QUALITY_FULL = Setting("quality", ("auto", "low", "medium", "high", "xhigh", "max"), "max")
 COMPLEXITY = Setting("complexity", ("low", "medium", "high"), "high")
@@ -70,9 +71,9 @@ class _GptAdapter:
         name = f"{self.family}-{variant}" if variant else self.family
         return f"{name}{suffix}"
 
-    def _caps(self, *settings: Setting) -> Capabilities:
+    def _caps(self, channel: str, *settings: Setting) -> Capabilities:
         return Capabilities(max_references=MAX_REFERENCES, max_prompt_chars=MAX_PROMPT_CHARS, max_count=MAX_COUNT,
-                            settings=settings)
+                            settings=settings, max_pixels=STANDARD_PIXELS if channel == "standard" else None)
 
 
 class _PixelSizeAdapter(_GptAdapter):
@@ -103,7 +104,7 @@ class Gpt26Adapter(_PixelSizeAdapter):
 
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
-        return self._caps(QUALITY_FULL, COMPLEXITY)
+        return self._caps(channel, QUALITY_FULL, COMPLEXITY)
 
 
 class Gpt25Adapter(_PixelSizeAdapter):
@@ -111,7 +112,7 @@ class Gpt25Adapter(_PixelSizeAdapter):
 
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
-        return self._caps(QUALITY_FULL)
+        return self._caps(channel, QUALITY_FULL)
 
 
 class Gpt2Adapter(_GptAdapter):
@@ -126,7 +127,7 @@ class Gpt2Adapter(_GptAdapter):
 
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
-        return self._caps(QUALITY_GPT2) if channel in ("adobe", "official") else self._caps()
+        return self._caps(channel, *((QUALITY_GPT2,) if channel in ("adobe", "official") else ()))
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)

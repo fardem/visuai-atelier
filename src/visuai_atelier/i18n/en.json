@@ -83,6 +83,8 @@
   "generate.aspect": "Aspect ratio",
   "generate.size": "Size",
   "generate.upscaled": "upscaled",
+  "generate.cropped": "cropped from {ratio}",
+  "generate.cropped_without_reference": "cropped from {ratio} without a reference",
   "generate.quality": "Quality",
   "generate.complexity": "Complexity",
   "generate.thinking_level": "Thinking",

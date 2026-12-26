@@ -23,10 +23,10 @@ from ..gallery import SORTS
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
-from ..models import GenerationSpec, get_adapter, services_with
+from ..models import Capabilities, GenerationSpec, get_adapter, services_with
 from ..models.catalog import (DEFAULT_MODEL, REPLACED, Choice, channels_at, model_by_key, model_key_for, model_label,
                               providers_of, resolve_choice, resolve_model, setting_names)
-from ..models.sizes import aspects, find_size, pick_tier, tiers
+from ..models.sizes import aspects, closest_ratio, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
@@ -267,7 +267,17 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
         values["aspect"], values["tier"] = DEFAULTS["aspect"], DEFAULTS["tier"]
     count = decimal(values["count"], 3) or 1
     values["count"] = str(min(max(count, 1), choice.capabilities.max_count))
-    return context | {"aspects": aspects(), "tiers": tiers(values["aspect"])}
+    return context | {"aspects": aspects(), "tiers": tiers(values["aspect"]),
+                      "cropped": crop_note(choice.capabilities, values["aspect"])}
+
+
+def crop_note(caps: Capabilities, aspect: str) -> tuple[str, str] | None:
+    """The key of the note on a ratio that the model does not take, and the ratio it is cropped from."""
+    if not caps.ratios or aspect in caps.ratios:
+        return None
+    with_reference = aspect in (caps.reference_ratios or caps.ratios)
+    key = "generate.cropped_without_reference" if with_reference else "generate.cropped"
+    return key, closest_ratio(aspect, caps.ratios)
 
 
 LIBRARY_VIEWS = ("refs", "recent", "selected")  # first = default

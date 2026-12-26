@@ -18,7 +18,7 @@
       <span class="chip-value">{{ values.tier }}</span>
     </button>
     <div class="chip-panel tier-panel" id="tier-panel" hidden>
-      {% for option in tiers %}<label><input type="radio" name="tier" value="{{ option.tier }}" data-label="{{ option.tier }}"{% if option.tier == values.tier %} checked{% endif %}>{{ option.tier }}{% if caps.max_pixels and option.width * option.height > caps.max_pixels %} <span class="tier-note">{{ t('generate.upscaled') }}</span>{% endif %}<small>{{ option.width }} × {{ option.height }}</small></label>
+      {% for option in tiers %}<label><input type="radio" name="tier" value="{{ option.tier }}" data-label="{{ option.tier }}"{% if option.tier == values.tier %} checked{% endif %}>{{ option.tier }}{% if caps.max_pixels and option.width * option.height > caps.max_pixels %} <span class="tier-note">{{ t('generate.upscaled') }}</span>{% endif %}{% if cropped %} <span class="tier-note">{{ t(cropped[0], ratio=cropped[1]) }}</span>{% endif %}<small>{{ option.width }} × {{ option.height }}</small></label>
       {% endfor %}
     </div>
   </div>

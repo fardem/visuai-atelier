@@ -67,6 +67,7 @@ class VideoCapabilities:
     role_separator: str = ROLE_SEPARATOR
     settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the sound cannot be chosen
     hevc: tuple[str, ...] = ()  # resolutions delivered as H.265
+    upscaled: tuple[str, ...] = ()  # resolutions that the service scales up
     pair_lengths: Lengths | None = None  # with start and end frame
     reference_lengths: Lengths | None = None
     aspect_with_frame: bool = False  # the ratio also applies with a start frame

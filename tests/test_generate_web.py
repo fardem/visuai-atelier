@@ -2051,13 +2051,26 @@ def test_aspect_radios_send_the_model(web):
 
 
 def test_gpt_sizes_not_marked(web):
-    assert "upscaled" not in web.client.get("/projects/Film/generate").text
+    page = web.client.get("/projects/Film/generate").text
+    assert page.count("upscaled") == 1 and tier_labels(page)["4K UHD"] == "4K UHD upscaled 3840 × 2160"
     web.app.state.db.set_setting("ui.last_generation", {
-        "provider": "openai", "model": "gpt-image-2", "channel": "standard", "aspect": "16:9", "tier": "4K UHD",
+        "provider": "openai", "model": "gpt-image-2", "channel": "official", "aspect": "16:9", "tier": "4K UHD",
         "count": "1"})
     page = web.client.get("/projects/Film/generate").text
     assert checked(page, "model") == "gpt-image-2"
     assert "upscaled" not in page
+
+
+def test_the_size_list_names_a_crop(with_kie):
+    def labels(**values: str) -> dict[str, str]:
+        return tier_labels(model_fields(with_kie, tier="Full HD", **values))
+
+    flux = {"provider": "bfl", "model": "flux-2-pro", "service": "kie", "service_for": "flux"}
+    assert labels(**flux, aspect="21:9")["Full HD"] == "Full HD cropped from 16:9 2560 × 1080"
+    assert labels(**flux, aspect="16:9")["Full HD"] == "Full HD 1920 × 1080"
+    qwen = labels(provider="alibaba", model="qwen-image-2", aspect="21:9")
+    assert "cropped from 16:9 without a reference" in qwen["Full HD"]
+    assert "cropped" not in str(labels(provider="alibaba", model="qwen-image-2", aspect="16:9"))
 
 
 def test_nb3_count_two_sends_two_tasks(web):

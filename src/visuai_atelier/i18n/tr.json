@@ -83,6 +83,8 @@
   "generate.aspect": "En-boy oranı",
   "generate.size": "Boyut",
   "generate.upscaled": "büyütülmüş",
+  "generate.cropped": "{ratio} görüntüden kırpılmış",
+  "generate.cropped_without_reference": "referanssız {ratio} görüntüden kırpılmış",
   "generate.quality": "Kalite",
   "generate.complexity": "Karmaşıklık",
   "generate.thinking_level": "Düşünme düzeyi",

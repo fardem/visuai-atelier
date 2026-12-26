@@ -59,6 +59,8 @@ class _KieAdapter:
     max_prompt_chars = 5_000
     max_count = MAX_COUNT
     max_pixels: int | None = None
+    ratios: tuple[str, ...] | None = None
+    reference_ratios: tuple[str, ...] | None = None
     settings: tuple[Setting, ...] = ()
     mention = MENTION
     reference_field = "image_urls"
@@ -79,7 +81,7 @@ class _KieAdapter:
         self.model_id(variant, channel)
         return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
                             max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels,
-                            mention=self.mention)
+                            mention=self.mention, ratios=self.ratios, reference_ratios=self.reference_ratios)
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
         """The input fields besides prompt, references and count."""
@@ -248,10 +250,12 @@ class KieQwen2Adapter(_KieAdapter):
     max_references = 3
     max_prompt_chars = 800  # the limit with references; 5000 without
     max_pixels = 2688 * 1536
+    ratios = QWEN2_RATIOS_WITHOUT_REFERENCE
+    reference_ratios = QWEN2_RATIOS_WITH_REFERENCE
     reference_field = "image_url"
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        ratios = QWEN2_RATIOS_WITH_REFERENCE if spec.reference_urls else QWEN2_RATIOS_WITHOUT_REFERENCE
+        ratios = self.reference_ratios if spec.reference_urls else self.ratios
         return {"image_size": closest_ratio(spec.target.aspect, ratios), "output_format": "png"}
 
 
@@ -282,9 +286,10 @@ class KieZImageAdapter(_KieAdapter):
     models = {"": ("z-image", "z-image")}
     max_prompt_chars = 1_000
     max_pixels = 1280 * 720
+    ratios = Z_IMAGE_RATIOS
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, Z_IMAGE_RATIOS)}
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios)}
 
 
 class KieKlingImage4Adapter(_KieAdapter):
@@ -308,10 +313,11 @@ class KieFlux2ProAdapter(_KieAdapter):
     max_reference_bytes = 10 * MB
     max_references = 8
     max_pixels = K2
+    ratios = FLUX2_RATIOS
     reference_field = "input_urls"
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, FLUX2_RATIOS),
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios),
                 "resolution": smallest_tier(spec.target, {"1K": K1, "2K": K2})}
 
 

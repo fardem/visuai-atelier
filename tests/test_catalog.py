@@ -2,8 +2,9 @@ import pytest
 
 from tests.fake_models import use_small_model
 from visuai_atelier.errors import UserError
-from visuai_atelier.models import get_adapter, kind_of, services_with
+from visuai_atelier.models import GenerationSpec, get_adapter, kind_of, services_with
 from visuai_atelier.models.catalog import DEFAULT_MODEL, PROVIDERS, VIDEO_PROVIDERS, model_by_key, resolve_choice
+from visuai_atelier.models.sizes import SIZE_OPTIONS
 
 
 def test_openai_models_in_order():
@@ -171,3 +172,34 @@ def test_how_the_prompt_names_a_reference(family, variant, service, mention, sep
     adapter = get_adapter(family, service)
     caps = adapter.capabilities(variant, adapter.channels[0])
     assert (caps.mention, caps.role_separator) == (mention, separator)
+
+
+def sent_ratio(payload: dict) -> str | float:
+    """The ratio of a job's fields: as text, else width through height of its pixel size."""
+    fields = payload.get("input") or payload.get("settings") or payload
+    if "width" in fields:
+        return fields["width"] / fields["height"]
+    value = next(fields[name] for name in ("aspect_ratio", "image_size", "size", "resolution") if name in fields)
+    if ":" in value:
+        return value
+    width, height = value.replace("*", "x").split("x")
+    return int(width) / int(height)
+
+
+CHOICES = [(model.family, model.variant, service, channel) for provider in PROVIDERS for model in provider.models
+           for service in services_with(model.family, model.variant)
+           for channel in get_adapter(model.family, service).channels]
+
+
+@pytest.mark.parametrize("family,variant,service,channel", CHOICES)
+def test_the_note_on_cropping_agrees_with_the_payload(family, variant, service, channel):
+    adapter = get_adapter(family, service)
+    caps = adapter.capabilities(variant, channel)
+    for size in SIZE_OPTIONS:
+        for references in [(), ("https://example.com/a.png",)][:1 + bool(caps.max_references)]:
+            sent = sent_ratio(adapter.build_payloads(GenerationSpec(
+                family=family, variant=variant, channel=channel, prompt="Night", reference_urls=references, target=size,
+                options={}, count=1))[0])
+            ratios = caps.reference_ratios or caps.ratios if references else caps.ratios
+            wanted = size.aspect if isinstance(sent, str) else pytest.approx(size.width / size.height, 0.02)
+            assert (sent == wanted) == (ratios is None or size.aspect in ratios), (size, references, sent)

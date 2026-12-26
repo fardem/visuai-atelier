@@ -30,6 +30,7 @@ class _BeatAdapter:
     max_prompt_chars = 5_000
     max_count = 10
     max_pixels: int | None = None
+    ratios: tuple[str, ...] | None = None
     settings: tuple[Setting, ...] = ()
     mention = MENTION
 
@@ -52,7 +53,7 @@ class _BeatAdapter:
         self.model_id(variant, channel)
         return Capabilities(max_references=self._references(channel), max_prompt_chars=self.max_prompt_chars,
                             max_count=self.max_count, settings=self._settings(channel), max_pixels=self._limit(channel),
-                            mention=self.mention)
+                            mention=self.mention, ratios=self.ratios)
 
     def _settings(self, channel: str) -> tuple[Setting, ...]:
         return self.settings
@@ -177,9 +178,10 @@ class BeatSeedream50LiteAdapter(_BeatAdapter):
     max_reference_pixels = 36_000_000
     max_references = 6
     max_pixels = K2
+    ratios = SEEDREAM_LITE_RATIOS
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, SEEDREAM_LITE_RATIOS), "resolution": "2K"}
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios), "resolution": "2K"}
 
 
 class BeatMiniMaxH3Adapter(_BeatAdapter):
@@ -226,9 +228,10 @@ class BeatMuseImage2Adapter(_BeatAdapter):
     models = {"standard": {"": "muse-image-2"}}
     max_reference_bytes = 40 * MB
     max_pixels = 2048 * 1152  # the size cannot be chosen: 2048x1152 in 16:9, 1792x1344 in 4:3
+    ratios = MUSE_RATIOS
 
     def _fields(self, spec: GenerationSpec, options: dict[str, str]) -> dict[str, Any]:
-        return {"aspect_ratio": closest_ratio(spec.target.aspect, MUSE_RATIOS)}
+        return {"aspect_ratio": closest_ratio(spec.target.aspect, self.ratios)}
 
 
 BEATAPI_ADAPTER_CLASSES = (

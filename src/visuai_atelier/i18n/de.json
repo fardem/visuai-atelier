@@ -83,6 +83,8 @@
   "generate.aspect": "Seitenverhältnis",
   "generate.size": "Größe",
   "generate.upscaled": "hochgerechnet",
+  "generate.cropped": "aus {ratio} beschnitten",
+  "generate.cropped_without_reference": "ohne Referenz aus {ratio} beschnitten",
   "generate.quality": "Qualität",
   "generate.complexity": "Komplexität",
   "generate.thinking_level": "Denkstufe",

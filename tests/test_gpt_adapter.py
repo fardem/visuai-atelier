@@ -202,6 +202,15 @@ def test_capabilities_per_family_and_channel(family, variant, channel, expected)
     assert (caps.max_references, caps.max_prompt_chars, caps.max_count) == (16, 32000, 10)
 
 
+@pytest.mark.parametrize("family", ["gpt-image-2.6", "gpt-image-2.5", "gpt-image-2"])
+def test_only_4k_of_standard_is_upscaled(family):
+    adapter = get_adapter(family)
+    for channel in adapter.channels:
+        limit = adapter.capabilities(adapter.variants[0], channel).max_pixels
+        above = {size.tier for size in SIZE_OPTIONS if limit and size.width * size.height > limit}
+        assert above == ({"4K UHD"} if channel == "standard" else set())
+
+
 def test_gpt25_payload_has_no_complexity():
     [payload] = Gpt25Adapter().build_payloads(spec(family="gpt-image-2.5", variant="flare"))
     assert set(payload) == {"model", "prompt", "size", "n", "quality", "output_format"}

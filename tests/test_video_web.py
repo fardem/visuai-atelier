@@ -22,7 +22,7 @@ from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 from .conftest import make_clip, make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
 from .test_jobs import CDN
-from .test_services_web import both  # noqa: F401
+from .test_services_web import both, three  # noqa: F401
 
 
 class VideoClient:
@@ -125,6 +125,16 @@ def test_input_kinds(web):
     omni = web.client.get("/projects/Film/model-fields", params=form(
         provider="google", model="gemini-omni-1.2-flash", inputs="references")).text
     assert 'data-max-references="6"' in omni and "are called reference image 1, reference image 2" in omni
+
+
+def test_gemini_omni_marks_upscaled_resolutions_at_reapi_only(three):  # noqa: F811
+    def marked(service: str) -> list[str]:
+        page = three.client.get("/projects/Film/model-fields", params=form(
+            provider="google", model="gemini-omni-1.2-flash", service=service, service_for="gemini-omni")).text
+        return re.findall(r'data-label="(\w+)"[^>]*>\w+ <span class="tier-note">upscaled</span>', page)
+
+    assert marked("reapi") == ["1080p", "4K"]
+    assert marked("kie") == marked("beatapi") == []
 
 
 def test_references_are_named_as_the_model_knows_them(both):  # noqa: F811

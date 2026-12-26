@@ -34,6 +34,8 @@ class _QwenAdapter:
     max_prompt_chars = 0
     max_count = 0
     max_pixels = 0
+    ratios: tuple[str, ...] | None = None
+    reference_ratios: tuple[str, ...] | None = None
     settings: tuple[Setting, ...] = ()
     family = ""
 
@@ -47,7 +49,8 @@ class _QwenAdapter:
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return Capabilities(max_references=self.max_references, max_prompt_chars=self.max_prompt_chars,
-                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels)
+                            max_count=self.max_count, settings=self.settings, max_pixels=self.max_pixels,
+                            ratios=self.ratios, reference_ratios=self.reference_ratios)
 
 
 class Qwen3Adapter(_QwenAdapter):
@@ -108,11 +111,13 @@ class Qwen2Adapter(_QwenAdapter):
     max_prompt_chars = 800
     max_count = 10
     max_pixels = 2_073_600
+    ratios = QWEN2_RATIOS_WITHOUT_REFERENCE
+    reference_ratios = QWEN2_RATIOS_WITH_REFERENCE
 
     def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
         model = self.model_id(spec.variant, spec.channel)
         checked_options(self.capabilities(spec.variant, spec.channel), spec)
-        ratios = QWEN2_RATIOS_WITH_REFERENCE if spec.reference_urls else QWEN2_RATIOS_WITHOUT_REFERENCE
+        ratios = self.reference_ratios if spec.reference_urls else self.ratios
         payload: dict[str, Any] = {
             "model": model,
             "prompt": spec.prompt,
