@@ -14,6 +14,9 @@ from visuai_atelier.projects import create_project
 from .conftest import make_clip, make_settings, signed_in
 
 
+JSON = {"Accept": "application/json"}
+
+
 def png_bytes(color="red") -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (16, 16), color).save(buffer, format="PNG")
@@ -97,6 +100,19 @@ def test_create_folder_in_bad_folder_is_404(web, path):
     response = web.client.post("/projects/Film/gallery/folder", data={"path": path, "folder_name": "x"})
     assert response.status_code == 404
     assert not (web.other / "x").exists()
+
+
+def test_new_folder_answers_json(web):
+    def create(name, path="References"):
+        response = web.client.post("/projects/Film/gallery/folder", data={"path": path, "folder_name": name}, headers=JSON)
+        return response.status_code, response.json()
+
+    assert create(" Faces ") == (201, {"path": "References/Faces"})
+    assert create("Cars", path="") == (201, {"path": "Cars"})
+    assert create("faces") == (409, {"error": "faces already exists here."})
+    status, answer = create("a:b")
+    assert status == 400 and answer["error"].startswith("This folder name is not allowed: at most 64 characters")
+    assert listing(web.project / "References") == ["Faces"]
 
 
 def test_create_folder_in_unknown_project_is_404(web):

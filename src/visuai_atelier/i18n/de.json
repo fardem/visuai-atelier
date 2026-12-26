@@ -186,6 +186,7 @@
   "files.drop_hint": "Dateien ablegen, um sie in diesen Ordner hochzuladen. Vorhandene Dateien werden nie überschrieben.",
   "files.inbox_hint": "Neue Ergebnisse speicherst oder verwirfst du auf der Eingangsseite.",
   "files.done.folder": "Ordner {name} angelegt.",
+  "files.folder_failed": "Der Ordner konnte nicht angelegt werden.",
   "files.done.upload": "Hochgeladene Dateien: {count}.",
   "files.done.upload_renamed": "Unter anderem Namen gespeichert: {names}",
   "error.folder_exists": "{name} gibt es hier schon.",

@@ -135,13 +135,15 @@ async def new_folder(request: Request, name: str, path: str = Form(""), folder_n
     project = project_or_404(request, name)
     rel, folder_name = path.strip("/"), folder_name.strip()
     try:
-        await run_in_threadpool(create_folder, request.app.state.settings, project, rel, folder_name)
+        created = await run_in_threadpool(create_folder, request.app.state.settings, project, rel, folder_name)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return _refused(request, name, rel, _status(exc), exc)
+        return _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:
-        return _refused(request, name, rel, 500, file_system_error(exc))
+        return _refusal(request, name, rel, 500, file_system_error(exc))
+    if wants_json(request):
+        return JSONResponse({"path": created}, status_code=201)
     return back_to_gallery(name, rel, done="folder", item=folder_name)
 
 
@@ -258,7 +260,7 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
         report = await run_in_threadpool(delete_images, state.settings, state.db, name, folder, [file_name],
                                          state.clock())
     except NotFound:
-        raise not_found() from None
+        return _image_gone(request)
     except UserError as exc:
         return _refusal(request, name, folder, _status(exc), exc)
     except OSError as exc:
@@ -266,11 +268,17 @@ async def delete_image(request: Request, name: str, path: str = Form("")) -> Res
     finally:
         state.overview.forget(name)
     if not report.deleted:
-        raise not_found()
+        return _image_gone(request)
     if wants_json(request):
         return JSONResponse({"undo": report.trash_ids})
     return back_to_gallery(name, folder, gallery_view(request, name, folder), done="delete", count=len(report.deleted),
                            undo=report.trash_ids)
+
+
+def _image_gone(request: Request) -> JSONResponse:
+    if wants_json(request):
+        return json_error(request, 404, "error.image_gone")
+    raise not_found()
 
 
 def _refusal(request: Request, name: str, folder: str, status: int, error: UserError) -> Response:
@@ -296,9 +304,7 @@ async def rename(request: Request, name: str, path: str = Form(""), file_name: s
         renamed = await run_in_threadpool(rename_image, state.settings, state.db, name, rel, file_name,
                                           new_name.strip())
     except NotFound:
-        if wants_json(request):
-            return json_error(request, 404, "error.image_gone")
-        raise not_found() from None
+        return _image_gone(request)
     except UserError as exc:
         return _refusal(request, name, rel, _status(exc), exc)
     except OSError as exc:

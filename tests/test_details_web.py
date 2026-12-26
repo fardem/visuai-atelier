@@ -140,6 +140,13 @@ def test_delete_route_unknown_project_or_path_is_404(web, project, path):
     assert (web.project / "References" / "sheet.png").exists()
 
 
+@pytest.mark.parametrize("path", ["References/missing.png", "Gone/sheet.png"])
+def test_deleting_an_image_that_is_gone_answers_with_a_text(web, path):
+    response = web.client.post("/projects/Film/images/delete", data={"path": path}, headers=JSON)
+    assert response.status_code == 404
+    assert response.json() == {"error": "This file is no longer in the folder."}
+
+
 def test_delete_route_refuses_the_inbox_with_a_text(web):
     inbox = wait_final(web.app, generate(web))["results"][0]["inbox_path"]
     response = web.client.post("/projects/Film/images/delete", data={"path": inbox},

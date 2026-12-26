@@ -186,6 +186,7 @@
   "files.drop_hint": "Drop the files to upload them into this folder. Existing files are never overwritten.",
   "files.inbox_hint": "New results are saved or discarded on the Inbox page.",
   "files.done.folder": "Folder {name} created.",
+  "files.folder_failed": "The folder could not be created.",
   "files.done.upload": "Files uploaded: {count}.",
   "files.done.upload_renamed": "Saved under another name: {names}",
   "error.folder_exists": "{name} already exists here.",

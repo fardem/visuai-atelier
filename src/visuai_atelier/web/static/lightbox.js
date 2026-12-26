@@ -1,10 +1,11 @@
 // Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
 // data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
 // Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
-// lightbox:renamed (old, path, src).
+// lightbox:renamed (old, path, src). window.atelierLightbox: post and remove for the tiles of the gallery.
 (function () {
   "use strict";
 
+  var ACTION_MS = 10000; // a message with a button stays this long
   var dialog = document.getElementById("lightbox");
   if (!dialog || typeof dialog.showModal !== "function") {
     return; // the triggers stay links to the image
@@ -31,7 +32,7 @@
   var index = 0;
   var detailsUrl = "";
   var pressedBackground = false;
-  var deleting = false;
+  var deleting = {}; // data-src of the files on their way into the trash
   var unplayable = false; // the browser cannot show the clip
 
   /* ---- Group ---- */
@@ -351,7 +352,7 @@
 
   function toast(text, error, action) {
     if (window.atelierToast) {
-      window.atelierToast(text, { error: !!error, action: action });
+      window.atelierToast(text, { error: !!error, action: action, ms: action ? ACTION_MS : 0 });
     }
   }
 
@@ -389,41 +390,52 @@
     });
   }
 
-  function deleteShown() {
-    var member = current;
-    var url = member ? member.getAttribute("data-delete") : null;
-    if (!url || deleting) {
-      return;
+  // Resolves to whether the file is in the trash and its tile gone.
+  function removeMember(member) {
+    var url = member.getAttribute("data-delete");
+    var shown = member.getAttribute("data-src");
+    if (!url || deleting[shown]) {
+      return Promise.resolve(false);
     }
-    var shown = src;
-    var shownGroup = group;
     var path = new URL(member.getAttribute("data-details"), window.location.href).searchParams.get("path") || "";
     var restoreUrl = member.getAttribute("data-restore");
     var body = new FormData();
     body.append("path", path);
-    deleting = true;
-    post(url, body, dialog.getAttribute("data-delete-failed"))
+    deleting[shown] = true;
+    return post(url, body, dialog.getAttribute("data-delete-failed"))
       .then(function (answer) {
-        deleting = false;
+        delete deleting[shown];
         if (answer.error) {
           toast(answer.error, true);
-          return;
+          return false;
         }
         var ids = Array.isArray(answer.undo) ? answer.undo : [];
         toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)), false,
           restoreUrl && ids.length ? { label: dialog.getAttribute("data-undo"), onClick: function () {
             restore(restoreUrl, ids, shown, path);
           } } : null);
-        var gone = member.isConnected ? member : memberFor(shownGroup, shown);
+        var gone = member.isConnected ? member : memberFor(member.getAttribute("data-lightbox"), shown);
         if (gone) {
           (gone.closest(".tile") || gone).remove();
         }
         document.dispatchEvent(new CustomEvent("lightbox:deleted", { detail: { src: shown, path: path } }));
-        if (dialog.open && src === shown && !step(1) && !step(-1)) {
-          dialog.close();
-        }
+        return true;
       });
   }
+
+  function deleteShown() {
+    var shown = src;
+    if (!current) {
+      return;
+    }
+    removeMember(current).then(function (removed) {
+      if (removed && dialog.open && src === shown && !step(1) && !step(-1)) {
+        dialog.close();
+      }
+    });
+  }
+
+  window.atelierLightbox = { post: post, remove: removeMember };
 
   /* ---- Rename (form.rename-inline in the details) ---- */
 

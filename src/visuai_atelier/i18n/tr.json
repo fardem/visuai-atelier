@@ -186,6 +186,7 @@
   "files.drop_hint": "Dosyaları bu klasöre yüklemek için bırakın. Mevcut dosyaların üzerine asla yazılmaz.",
   "files.inbox_hint": "Yeni sonuçları Gelen sayfasında kaydedin veya silin.",
   "files.done.folder": "{name} klasörü oluşturuldu.",
+  "files.folder_failed": "Klasör oluşturulamadı.",
   "files.done.upload": "Yüklenen dosya: {count}.",
   "files.done.upload_renamed": "Başka bir adla kaydedildi: {names}",
   "error.folder_exists": "{name} burada zaten var.",

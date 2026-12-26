@@ -202,11 +202,12 @@
 </form>
 {% endif %}
 <dialog id="folder-dialog" class="form-dialog" aria-labelledby="folder-dialog-title">
-  <form method="post" action="{{ gallery_url }}/folder">
+  <form method="post" action="{{ gallery_url }}/folder" data-failed="{{ t('files.folder_failed') }}">
     <h2 id="folder-dialog-title">{{ t('files.new_folder') }}</h2>
     <input type="hidden" name="path" value="{{ view.rel }}">
     <label class="form-label" for="folder-name">{{ t('files.folder_name') }}</label>
     <input id="folder-name" name="folder_name" required maxlength="64" autocomplete="off" spellcheck="false">
+    <p class="error" role="alert" hidden></p>
     <div class="dialog-buttons">
       <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
       <button type="submit" class="btn btn-primary">{{ t('files.create_folder') }}</button>
@@ -214,12 +215,13 @@
   </form>
 </dialog>
 <dialog id="rename-dialog" class="form-dialog" aria-labelledby="rename-dialog-title">
-  <form method="post" action="{{ gallery_url }}/rename">
+  <form method="post" action="{{ gallery_url }}/rename" data-failed="{{ t('lightbox.rename_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}">
     <h2 id="rename-dialog-title">{{ t('files.rename') }}</h2>
     <input type="hidden" name="path" value="">
     <input type="hidden" name="name" value="">
     <label class="form-label" for="rename-name">{{ t('files.new_name') }}</label>
     <input id="rename-name" name="new_name" required maxlength="64" autocomplete="off" spellcheck="false">
+    <p class="error" role="alert" hidden></p>
     <div class="dialog-buttons">
       <button type="button" class="btn" data-close>{{ t('dialog.cancel') }}</button>
       <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
