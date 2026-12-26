@@ -24,7 +24,7 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - Generate: the line Last job links to the images in the Inbox and gives the reason of a failed job.
 - Size list: "cropped from 16:9" marks 21:9 on models that do not have this ratio. "upscaled" now also marks 4K UHD on GPT Image standard at reAPI, and for clips 1080p and 4K on Gemini Omni at reAPI.
 - Daily check: at BeatAPI it compares the models and their fields as well. A model of kie.ai counts as no longer offered when its price list has no row for it.
-- A page of its own for a missing NAS share, an unknown address and an error of the app.
+- A page of its own for a missing NAS share, an unknown address and an error of the app. Actions on an open page name the missing share as well.
 
 ### Changed
 
@@ -39,7 +39,7 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - Gallery and Library also show files whose name starts with `_`, `@` or `#`. An uploaded file keeps more of its name: `_MG_1234.jpg` becomes `MG_1234.jpg` instead of `image.jpg`, and the notice names the changed names.
 - Gallery: after Rename and Delete at a tile the page keeps its place.
 - Costs: the line below the table counts every job whose cost is not fully known, and its amount is only the missing part. The balances load after the page.
-- The message when a job ends is left out only if the job is visible in the window. The number at the Inbox and the tab Recent follow without a new page.
+- The message when a job ends is left out only if the job is visible in the window. The numbers at the Inbox and the tab Recent follow without a new page, and an open Inbox names new results with a link to reload.
 - Settings: the card Server shows every setting from `.env`. Projects names the reason why a folder cannot be used.
 - A project in which the app may not create folders opens with a note instead of an error page.
 - Texts of the interface are shorter. The limits of a model stand only under `i`.

@@ -140,6 +140,7 @@ The actions depend on the page:
 - Discard (trash icon) moves an image into the project's trash and offers Undo. The JSON stays, the file in `_original/` until the image is removed for good ([Trash](#trash)).
 - Ticked images open the selection bar with Save and Discard. Save takes each image with its own name and folder.
 - If a file was deleted on the NAS, its tile shows "missing". Save then removes the entry.
+- If a job ends while the page is open, a line with Reload announces its results. Typed names stay.
 
 ### Gallery and files
 
@@ -165,6 +166,8 @@ The app does not delete folders and renames only project folders; use SMB for th
 ### Storage folders
 
 A storage folder also holds other files than images and clips, for example music, subtitles and PDFs. On the [Settings](#settings) page, the chip Storage folder sets for each top folder which kinds of files it takes:
+
+![Storage folder](docs/screenshots/storage.webp)
 
 | Kind | Files | A click opens |
 |---|---|---|
