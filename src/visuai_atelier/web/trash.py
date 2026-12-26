@@ -39,8 +39,7 @@ def trash_response(request: Request, name: str, status_code: int = 200,
                   "count": decimal(query.get("count"), 9) or 0}
     return render(request, "trash.html", status_code=status_code, project=name,
                   items=list_trash(state.settings, state.db, name, state.clock()),
-                  trash_days=state.settings.trash_days, trash_folder=state.settings.folder_trash,
-                  original_folder=state.settings.folder_original,
+                  trash_days=state.settings.trash_days,
                   place_url=partial(place_url, state.settings, name), notice=notice, error=error)
 
 

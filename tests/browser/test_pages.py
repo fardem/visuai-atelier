@@ -149,7 +149,7 @@ def test_the_counter_stands_centred_above_the_buttons_that_save_a_frame(page, wi
     page.goto("/projects/Film/gallery")
     page.locator(".folder-section[data-rel=Shots] a[data-lightbox]").click()
     page.wait_for_function("document.querySelector('.lightbox-video').duration > 0")
-    expect(page.locator(".clip-time")).to_have_text(re.compile(r"^0[.,]00 s$"))
+    expect(page.locator(".clip-time")).to_have_text(re.compile(r"^0[.,]00 sn?$"))
 
     def box(selector):
         at = page.locator(selector).bounding_box()
@@ -166,7 +166,7 @@ def test_the_counter_stands_centred_above_the_buttons_that_save_a_frame(page, wi
     assert time_text.x + time_text.width / 2 == pytest.approx(centre, abs=1)
     assert label.height < 30 and last.right <= box(".details").right
     page.locator("[data-frame-step='1']").click()
-    expect(page.locator(".clip-time")).not_to_have_text(re.compile(r"^0[.,]00 s$"))
+    expect(page.locator(".clip-time")).not_to_have_text(re.compile(r"^0[.,]00 sn?$"))
     assert (box("[data-frame-step='-1']"), box(".clip-time"), box("[data-frame-step='1']")) == (back, time_text, forward)
 
 

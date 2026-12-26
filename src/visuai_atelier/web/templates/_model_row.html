@@ -43,7 +43,7 @@
      data-over-references-text="{{ over_references_text }}"
      data-mention="{{ caps.mention }}" data-role-separator="{{ caps.role_separator }}"
      data-group="{{ choice.model.group }}" data-first-channel="{{ first_channel }}" data-offered="{{ offered_services | join(' ') }}" data-usable="{{ usable_services | join(' ') }}" data-channels='{{ service_channels | tojson }}'
-     data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}{% else %}{{ t('generate.video_placeholder') }}{% if values.inputs == 'references' and max_references %} {{ mention_hint }}{% endif %}{% endif %}"
+     data-prompt-placeholder="{% if kind != 'video' %}{{ t('generate.prompt_placeholder') }}{% else %}{{ t('generate.video_placeholder') }}{% endif %}"
      data-over-prompt-text="{{ t('generate.over_prompt', length='{length}', max='{max}') }}">
   <input type="hidden" name="kind" value="{{ kind }}">
   <div class="chip model-chip" id="model-chip" data-chip="model">
@@ -73,7 +73,6 @@
         </fieldset>
         {% endif %}
       </div>
-      <p class="chip-note mono">{{ limits }}</p>
     </div>
   </div>
   {% if choice.channels | length <= 1 %}<input type="hidden" name="channel" value="{{ choice.channel }}">{% endif %}

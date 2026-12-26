@@ -58,10 +58,10 @@
       {% endif %}
     </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.file') }}</dt><dd>{% if info.width %}{{ info.width }} × {{ info.height }} · {% endif %}{{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %}{% if info.file_format %} · {% endif %}{{ info.size_bytes | file_size(lang) }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{% if info.width %}{{ info.width }} × {{ info.height }} · {% endif %}{{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} {{ t('unit.seconds') }} · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %}{% if info.file_format %} · {% endif %}{{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
     {% if meta and meta.source_clip %}
-    <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} s</dd>
+    <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} {{ t('unit.seconds') }}</dd>
     {% elif meta %}
     <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
     <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
@@ -69,7 +69,7 @@
     <dt>{{ t('generate.service') }}</dt><dd>{{ (meta.service or 'reapi') | service_label }}</dd>
     {% if has_channels(meta.service or 'reapi') %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
     {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ option_text(t, key, value) }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
-    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} s{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
+    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} {{ t('unit.seconds') }}{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
     {% if processing_time %}<dt>{{ t('details.processing_time') }}</dt><dd>{{ processing_time }}</dd>{% endif %}
     {% set cost = meta.cost_usd * 1000000 if meta.cost_usd is number else meta.credits * 1000 if not meta.service and meta.credits is number else none %}
     {% if cost is not none %}<dt>{{ t('job.cost') }}</dt><dd>{{ cost | usd(3) }}</dd>{% endif %}

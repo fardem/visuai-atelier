@@ -849,7 +849,7 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
     context = {"project": name, "jobs": rows, "running": any(row["status"] in ACTIVE for row in rows)}
     if part == "list":
         return render(request, "_job_list.html", **context)
-    return render(request, "jobs.html", limit=JOB_HISTORY_LIMIT, **context)
+    return render(request, "jobs.html", **context)
 
 
 # --- costs and balance ------------------------------------------------------------------

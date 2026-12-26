@@ -275,6 +275,7 @@ h1 {
   margin: 0 0 1rem;
   font-size: 24px;
   line-height: 1.2;
+  overflow-wrap: anywhere; /* a project name can be 64 characters without a space */
 }
 
 h2 {
@@ -1739,7 +1740,7 @@ a.brand:hover {
   gap: 4px;
   min-width: 0;
   min-height: 0;
-  padding: 0 0.2rem;
+  padding: 0 0.1rem;
   font: 600 10.5px/1.2 var(--font-sans);
   color: var(--text-muted);
   text-decoration: none;
@@ -1922,7 +1923,6 @@ body.auth {
 
 h1 .muted {
   font-weight: 600;
-  overflow-wrap: break-word; /* a project name can be 64 characters without a space */
 }
 
 form.inline {
@@ -2086,6 +2086,10 @@ form.inline select {
   color: var(--text-muted);
 }
 
+.project-foot .badge {
+  flex: none;
+}
+
 /* New project: the folder template under its box, dimmed while the box is not ticked */
 .template-choice {
   margin-top: 0.6rem;
@@ -2098,6 +2102,10 @@ label.check {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+}
+
+.unusable-folders {
+  overflow-wrap: anywhere;
 }
 
 .template-list {
@@ -4906,7 +4914,11 @@ tr.total > th {
 .gallery-head h1 {
   min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+}
+
+.tree-chip,
+.tree-chip > .chip-button {
+  max-width: 100%;
 }
 
 .subfolders {
@@ -5695,6 +5707,10 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 }
 
+#handover-test a {
+  overflow-wrap: anywhere;
+}
+
 form.inline.is-wide > label {
   flex: 1 1 20rem;
   flex-wrap: nowrap;
@@ -6167,6 +6183,13 @@ body.row-dragging * {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.frame-choices .btn {
+  flex-wrap: wrap; /* the name of the folder may be long */
+  row-gap: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .details-actions {

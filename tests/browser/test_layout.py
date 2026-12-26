@@ -113,6 +113,43 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+def cut_texts(elements):
+    """The texts that are wider than the room inside the padding of their element; scrollWidth is rounded."""
+    return elements.evaluate_all("""all => all.filter(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const style = getComputedStyle(element);
+      const room = element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+      return text.getBoundingClientRect().width > room + 0.05;
+    }).map(element => element.textContent)""")
+
+
+def test_the_tab_bar_fits_in_turkish(page):
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.request.post("/language", form={"lang": "tr"})
+    page.goto("/projects/Film/inbox")
+    labels = page.locator(".tabbar .tab > span:not(.badge):not(.dot)")
+    expect(labels).to_have_text(["Projeler", "Oluştur", "Gelen kutusu", "Galeri", "Diğer"])
+    assert cut_texts(labels) == []
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_words_stay_inside_badge_and_button_on_a_phone(page, lang):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.request.post("/language", form={"lang": lang})
+    page.goto("/projects")
+    badge = page.locator(".project-foot .badge")
+    expect(badge).to_be_visible()
+    assert cut_texts(badge) == []
+    page.goto("/projects/Film/gallery?path=Shots")
+    page.locator("a[data-lightbox]").first.click()
+    page.locator("[data-frame-save=last]").click()
+    choices = page.locator(".frame-choices .btn")
+    expect(choices).to_have_count(3)
+    assert cut_texts(choices) == []
+
+
 def test_a_long_reason_does_not_move_the_card(page, studio):
     page.request.post("/language", form={"lang": "de"})
     job = studio.app.state.jobs.create_job(JobRequest(
@@ -239,19 +276,50 @@ def test_a_long_name_in_the_access_log_keeps_the_page_narrow(page, studio):
 
 
 @pytest.mark.parametrize("width", [360, 390])
-def test_the_rows_of_the_jobs_fit_a_phone(page, studio, width):
+def test_the_link_of_the_handover_test_stays_in_its_card(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/settings")
+    page.locator("#handover-test form button").click()
+    link = page.locator("#handover-test a[target=_blank]")
+    expect(link).to_contain_text("/webtemp/")
+    card, text = page.locator("#handover-test").bounding_box(), link.bounding_box()
+    assert text["x"] + text["width"] <= card["x"] + card["width"]
+    assert no_sideways_scrolling(page)
+
+
+@pytest.mark.parametrize("width", [360, 1440])
+def test_a_long_project_name_keeps_every_page_narrow(page, studio, width):
+    name = "n" * 64
+    project = create_project(studio.app.state.settings, name)
+    make_image(project / "References" / "a.png")
+    (project.parent / ("u" * 80)).mkdir()
+    page.set_viewport_size({"width": width, "height": 844})
+    base = f"/projects/{name}"
+    assert page.request.post(f"{base}/select").ok
+    data = {"path": "References", "names": "a.png"}
+    assert page.request.post(f"{base}/gallery/delete", form=data).ok
+    for url in ("/projects", f"{base}/generate", f"{base}/generate?mode=video", f"{base}/inbox", f"{base}/gallery",
+                f"{base}/trash", f"{base}/jobs", f"{base}/costs", "/costs", "/settings"):
+        page.goto(url)
+        assert no_sideways_scrolling(page), url
+
+
+STATUSES = ("queued", "publishing", "submitting", "processing", "downloading", "completed", "failed", "unknown")
+
+
+@pytest.mark.parametrize("width", [360, 390, 1200, 1440])
+def test_the_rows_of_the_jobs_fit_the_window(page, studio, width):
     page.set_viewport_size({"width": width, "height": 844})
     jobs = [studio.app.state.jobs.create_job(JobRequest(
         project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Night at the lake " * 9,
         references=[], aspect="16:9", tier="Full HD", count=4, estimated_cost=40_000), f"token-{number}")
-        for number in range(2)]
+        for number in range(len(STATUSES))]
     with studio.app.state.db.connect() as conn:
-        conn.execute("UPDATE jobs SET status = 'publishing' WHERE id = ?", (jobs[0],))
-        conn.execute("UPDATE jobs SET status = 'unknown', finished_at = created_at WHERE id = ?", (jobs[1],))
+        conn.executemany("UPDATE jobs SET status = ?, finished_at = created_at WHERE id = ?", zip(STATUSES, jobs))
     for lang in ("en", "de", "tr"):
         page.request.post("/language", form={"lang": lang})
         page.goto("/projects/Film/jobs")
-        expect(page.locator(".job-row")).to_have_count(2)
+        expect(page.locator(".job-row")).to_have_count(len(STATUSES))
         cut = page.locator(".job-row > .status-chip").evaluate_all("all => all.filter(e => e.scrollWidth > e.clientWidth).length")
         assert cut == 0, lang
         for row in page.locator(".job-row").all():
@@ -689,7 +757,6 @@ def test_the_names_of_the_references_are_shown(page, many, kind):
     open_with_draft(page, draft(1, kind) | {"prompt": ""})
     mention = page.locator("#model-row").get_attribute("data-mention").format(n=1)
     expect(page.locator(".ref-hint .if-filled")).to_contain_text(mention)
-    expect(page.locator("#prompt")).to_have_attribute("placeholder", re.compile(re.escape(mention)))
 
 
 @pytest.mark.parametrize("height", [650, 800])

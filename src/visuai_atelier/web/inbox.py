@@ -19,7 +19,7 @@ from ..inbox import (FileGone, NotInInbox, discard_result, file_extension, get_r
                      save_result, suggest_name)
 from ..project_rename import former_names
 from ..project_use import project_in_use, refuse_former_name
-from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
+from .deps import age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
 from .gallery_actions import SELECTION_FIELDS, UNDO_IDS
 from .pages import not_found, project_or_404
 
@@ -42,9 +42,12 @@ class JobGroup:
     results: list[dict[str, Any]]
 
 
-def format_text(job: dict[str, Any]) -> str:
-    """`16:9 · 2K`, for a clip `16:9 · 480p · 5 s`; without a ratio if the clip follows its start frame."""
-    return " · ".join(filter(None, (job["aspect"], job["tier"], job["duration"] and f"{job['duration']} s")))
+def format_text(job: dict[str, Any], second: str) -> str:
+    """`16:9 · 2K`, for a clip `16:9 · 480p · 5 s`; without a ratio if the clip follows its start frame.
+
+    `second`: the unit in the language of the page.
+    """
+    return " · ".join(filter(None, (job["aspect"], job["tier"], job["duration"] and f"{job['duration']} {second}")))
 
 
 def job_groups(request: Request, name: str) -> list[JobGroup]:
@@ -63,12 +66,13 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
             )
         ]
     now = request.app.state.clock()
+    second = request.app.state.translator.t(current_language(request), "unit.seconds")
     groups = []
     for job_id, members in groupby(rows, key=lambda row: row["job_id"]):
         results = list(members)
         job = results[0]
         groups.append(JobGroup(job_id, job["model_id"], service_and_channel(job["service"], job["channel"]),
-                               format_text(job), job["prompt"],
+                               format_text(job, second), job["prompt"],
                                age_parts(now, datetime.fromisoformat(job["job_created_at"])), results))
     return groups
 
@@ -103,9 +107,6 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         folders=save_folders(state.settings, project, folder_order(state.db, state.settings).key),
         keeps={extension: save_form(state.settings, state.db, project, extension) for extension in extensions},
         notice=_notice(request) if error is None else None,
-        trash_folder=state.settings.folder_trash,
-        original_folder=state.settings.folder_original,
-        trash_days=state.settings.trash_days,
         error=error,
         error_params=error_params or {},
     )

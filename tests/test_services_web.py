@@ -283,7 +283,7 @@ def test_settings_show_what_is_left_at_each_service(both):
 def test_settings_say_when_the_balance_is_not_available(both):
     both.accounts.kie.error = AccountError("down")
     text = both.client.get("/settings/services/kie/balance").text
-    assert "Balance not readable" in text and "Test connection shows the reason" in text
+    assert "Balance not readable" in text and "“Test connection” shows the reason" in text
 
 
 def test_settings_show_no_balance_without_a_key(client):

@@ -404,7 +404,7 @@ class JobService:
         for sent, payload in enumerate(payloads):
             if self._stopping.is_set():  # the next start must see that the rest was not sent
                 if sent:
-                    self._store_refused(job, payloads[sent:], own_message("job.error.interrupted_before"))
+                    self._store_refused(job, payloads[sent:], own_message("job.error.interrupted_rest"))
                 self._update(job_id, status="processing" if sent else "publishing")
                 raise _Stopped
             client = self.clients.get(service)  # the key may be removed at any time: read once
@@ -422,7 +422,7 @@ class JobService:
                 self._lose(job, payloads[sent:], lost, str(exc))
                 return False  # the task may exist: keep the references, never resubmit
             except ServiceError as exc:
-                message = self._message_of(label, exc)
+                message = self._message_of(label, exc, rest=sent > 0)
                 if sent:
                     logger.warning("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
                     # The images sent before are paid: fetch them and report the rest as failed.
@@ -451,8 +451,13 @@ class JobService:
         return True
 
     @staticmethod
-    def _message_of(label: str, error: ServiceError | None) -> str | None:
-        """What the app says about an error of the service; None where the service gives the reason itself."""
+    def _message_of(label: str, error: ServiceError | None, rest: bool = False) -> str | None:
+        """What the app says about an error of the service; None where the service gives the reason itself.
+
+        `rest`: images of the job were sent before the error.
+        """
+        if error is not None and error.http_status == 0 and rest:
+            return own_message("job.error.not_sent_rest", service=label)
         if error is not None and error.http_status == 0:
             return own_message("job.error.not_sent", service=label)
         return None if error is not None and error.message else own_message("job.error.no_reason", service=label)

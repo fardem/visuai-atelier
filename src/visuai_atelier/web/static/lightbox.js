@@ -357,7 +357,7 @@
   function showTime() {
     var place = details.querySelector(".clip-time");
     if (place) {
-      place.textContent = unplayable ? "" : secondsText(video.currentTime) + " s";
+      place.textContent = unplayable ? "" : secondsText(video.currentTime) + " " + document.body.getAttribute("data-seconds");
     }
   }
 

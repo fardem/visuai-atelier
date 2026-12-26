@@ -910,7 +910,7 @@ def test_stop_between_two_images_sends_no_more(settings, db, project, handover, 
     job = service.get_job(job["id"])
     assert (job["status"], numbers(job), len(client.submits)) == ("completed", [1], 1)
     assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4,
-                         "cause": {"key": "job.error.interrupted_before"}}
+                         "cause": {"key": "job.error.interrupted_rest"}}
 
 
 def test_stop_right_before_the_first_image_sends_nothing(settings, db, project, handover, clock, monkeypatch):
@@ -1356,10 +1356,12 @@ def test_job_without_a_key_for_its_service_is_not_sent_elsewhere(settings, db, p
 
 
 class RefusesSecond(FakeClient):
+    refusal = ServiceError(402, 402, "insufficient credits")
+
     def submit_image(self, payload):
         if self.submits:
             self.submits.append(payload)
-            raise ServiceError(402, 402, "insufficient credits")
+            raise self.refusal
         return super().submit_image(payload)
 
 
@@ -1373,6 +1375,15 @@ def test_refusal_after_the_first_image_keeps_the_first(settings, db, project, ha
     assert (job["error_code"], job["error_message"]) == (402, "insufficient credits")
     assert job["cost"] == 30_000
     assert client.polls == ["task_1"]
+
+
+def test_a_service_out_of_reach_after_the_first_image_got_that_one(settings, db, project, handover, clock):
+    client = RefusesSecond(states=[TaskState("completed", [f"{CDN}/0.png"], 6)])
+    client.refusal = ServiceError(0, message="connection failed: refused")
+    job = run(make_service(settings, db, handover, client, clock), request(**FOUR))
+    assert (job["status"], len(client.submits), len(job["results"])) == ("completed", 2, 1)
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4,
+                         "cause": {"key": "job.error.not_sent_rest", "service": "reAPI"}}
 
 
 def test_poll_interval_of_the_client_counts(settings, db, project, handover, clock):
