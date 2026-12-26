@@ -240,7 +240,7 @@ def _from_script(request: Request) -> bool:
     )
 
 
-def _open_page(request: Request) -> str:
+def open_page(request: Request) -> str:
     """Path and query of the page that sent an htmx request; never its host, because anyone can write the header."""
     try:
         parts = urlsplit(request.headers.get("hx-current-url", ""))
@@ -253,7 +253,7 @@ def _refuse(request: Request, target: str) -> Response:
     """Answer a request without a valid session: htmx and scripts get 401, a page or a form goes to `target`."""
     if request.headers.get("hx-request") == "true":
         if target == "/login":
-            target = f"/login?next={quote(_open_page(request), safe='/')}&code=ended"
+            target = f"/login?next={quote(open_page(request), safe='/')}&code=ended"
         return Response(status_code=401, headers={"HX-Redirect": target})  # htmx follows it, no fragment
     if _from_script(request):
         return json_error(request, 401, "error.session_ended")  # a script would follow a redirect to the login

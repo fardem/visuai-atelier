@@ -6,6 +6,7 @@
   "use strict";
 
   var TOAST_MS = 4000;
+  var EDGE_PX = 8; // between an open panel and the side of the window
   var LEAVE_MS = 200; // longer than --dur in app.css, so the fade ends before the removal
   var openChip = null;
   var lastInput = ""; // "arrow": a radio changed by an arrow key keeps its panel open
@@ -51,7 +52,16 @@
     }
     chipButton(chip).setAttribute("aria-expanded", "true");
     chipPanel(chip).hidden = false;
+    moveIntoWindow(chipPanel(chip));
     openChip = chip;
+  }
+
+  function moveIntoWindow(panel) {
+    panel.style.translate = "";
+    var box = panel.getBoundingClientRect();
+    var right = document.documentElement.clientWidth - EDGE_PX;
+    var shift = Math.max(Math.min(right - box.right, 0), EDGE_PX - box.left);
+    panel.style.translate = shift ? shift + "px" : "";
   }
 
   function close(chip, focusButton) {

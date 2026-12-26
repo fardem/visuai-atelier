@@ -100,6 +100,27 @@ def test_the_first_key_is_tested_and_saved(page, studio, connect):
     assert posts == []
 
 
+def test_the_focus_stays_on_test_connection(page, studio, connect, monkeypatch):
+    asked = []
+    answer = threading.Event()
+
+    def balance(self):
+        asked.append(self)
+        answer.wait(5)
+        return 1000
+
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    monkeypatch.setattr(Account, "get_balance", balance)
+    button = dialog(page).get_by_role("button", name="Test connection")
+    button.click()
+    button.click()  # dropped while the first one runs
+    answer.set()
+    expect(dialog(page).locator(".notice")).to_contain_text("Connected")
+    assert button.evaluate("button => button === document.activeElement")
+    assert len(asked) == 1
+
+
 def test_a_new_address_closes_the_dialog(page, studio, connect):
     page.goto("/settings")
     page.locator("[data-dialog=setup-kie]").click()

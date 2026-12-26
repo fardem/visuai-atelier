@@ -59,9 +59,10 @@ DECIMAL_COMMA_LANGUAGES = frozenset({"de", "tr"})
 
 
 def file_size(size: int, lang: str) -> str:
-    """Bytes as KB below 1 MB, else MB, 1024-based with one decimal as Windows Explorer shows them."""
+    """Bytes as KB below 1 MB, else MB, 1024-based with one decimal as Windows Explorer shows them;
+    a no-break space keeps number and unit in one line."""
     kilobytes = size / 1024
-    text = f"{kilobytes:.1f} KB" if round(kilobytes, 1) < 1024 else f"{kilobytes / 1024:.1f} MB"
+    text = f"{kilobytes:.1f}\u00a0KB" if round(kilobytes, 1) < 1024 else f"{kilobytes / 1024:.1f}\u00a0MB"
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
 
 

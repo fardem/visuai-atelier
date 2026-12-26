@@ -246,6 +246,11 @@
     var count = document.getElementById("prompt-count");
     count.textContent = values.length + " / " + values.max;
     count.classList.toggle("is-over", tooLong);
+    var counter = count.closest(".chip-button");
+    if (!length.sent && counter.getAttribute("aria-expanded") === "true") {
+      counter.click(); // ui.js closes the panel; a disabled button takes no click
+    }
+    counter.disabled = !length.sent;
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }

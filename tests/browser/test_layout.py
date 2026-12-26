@@ -8,6 +8,7 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier import web
 from visuai_atelier.jobs import JobRequest
+from visuai_atelier.projects import create_project
 
 from ..test_gallery import make_image
 from .conftest import open_with_draft
@@ -132,6 +133,114 @@ def test_a_long_reason_does_not_move_the_card(page, studio):
         return found
 
     assert cards("The content filter of the service refused this prompt. " * 3) == cards(None)
+
+
+# Opens each menu of the page and names those that are cut off by the window or squeezed.
+BAD_MENUS = """() => {
+  const bad = [], seen = [];
+  for (const button of document.querySelectorAll("[data-chip] > .chip-button")) {
+    if (!button.checkVisibility()) continue;
+    button.click();
+    const id = button.getAttribute("aria-controls");
+    const box = document.getElementById(id).getBoundingClientRect();
+    seen.push(id);
+    if (box.left < 0 || box.right > document.documentElement.clientWidth || box.width < 100) {
+      bad.push([id, box.left, box.right]);
+    }
+    button.click();
+  }
+  return { bad, seen };
+}"""
+
+
+@pytest.mark.parametrize("width", [360, 390, 768])
+def test_every_menu_stays_in_the_window(page, many, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        for kind in ("image", "video"):
+            open_with_draft(page, draft(2, kind))
+            found = page.evaluate(BAD_MENUS)
+            assert found["bad"] == [], (lang, kind)
+            assert {"model-panel", "limits-panel", "sent-panel", "library-sort-panel", "tier-panel"} <= set(found["seen"])
+        page.goto("/projects/Film/gallery")
+        page.locator(".tile.managed > input[type=checkbox]").first.check(force=True)
+        found = page.evaluate(BAD_MENUS)
+        assert found["bad"] == [], lang
+        assert {"sort-panel", "density-panel", "size-panel", "move-panel"} <= set(found["seen"])
+
+
+def test_an_empty_prompt_has_no_menu_with_the_text_sent(page):
+    open_with_draft(page, {"prompt": "Lake", "references": [], "fields": {"kind": "image"}})
+    counter = page.locator(".count-chip > .chip-button")
+    counter.click()
+    expect(page.locator("#sent-panel")).to_be_visible()
+    page.locator("#prompt").evaluate("""field => {
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    expect(page.locator("#sent-panel")).to_be_hidden()
+    expect(counter).to_be_disabled()
+    page.locator("#prompt").fill("Boat")
+    expect(counter).to_be_enabled()
+
+
+def test_the_tabs_of_the_library_fit_a_narrow_phone(page):
+    page.set_viewport_size({"width": 320, "height": 700})
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        page.goto("/projects/Film/generate?mode=video")
+        assert no_sideways_scrolling(page), lang
+
+
+def test_a_portrait_image_keeps_the_height_of_a_project_card(page, studio):
+    for count in (1, 3, 4):
+        project = create_project(studio.app.state.settings, f"Tall {count}")
+        for number in range(count):
+            make_image(project / "References" / f"{number}.png", size=(90, 1600))
+    page.goto("/projects")
+    page.wait_for_function("""[...document.querySelectorAll(".project-mosaic img")].every(image => image.naturalWidth)""")
+    ratios = page.locator(".project-mosaic").evaluate_all(
+        "all => all.map(one => one.getBoundingClientRect()).map(box => box.width / box.height)")
+    assert ratios == [pytest.approx(1.6, abs=0.02)] * 4
+
+
+def test_a_long_name_in_the_access_log_keeps_the_page_narrow(page, studio):
+    with studio.app.state.db.connect() as conn:
+        conn.execute("""INSERT INTO webtemp_access (ts, ip, filename, status, user_agent)
+                        VALUES ('2026-12-19T10:00:00', '203.0.113.9', ?, 200, 'Agent')""", ("n" * 200 + ".png",))
+    for width in (1440, 768, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto("/settings")
+        expect(page.locator(".access-log")).to_contain_text("nnn")
+        assert no_sideways_scrolling(page), width
+        assert page.locator(".access-log td").nth(1).evaluate("""cell => {
+          const text = document.createRange();
+          text.selectNodeContents(cell);
+          return text.getClientRects().length;
+        }""") == 1, width  # the address stays in one line
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_the_rows_of_the_jobs_fit_a_phone(page, studio, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    jobs = [studio.app.state.jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Night at the lake " * 9,
+        references=[], aspect="16:9", tier="Full HD", count=4, estimated_cost=40_000), f"token-{number}")
+        for number in range(2)]
+    with studio.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'publishing' WHERE id = ?", (jobs[0],))
+        conn.execute("UPDATE jobs SET status = 'unknown', finished_at = created_at WHERE id = ?", (jobs[1],))
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        page.goto("/projects/Film/jobs")
+        expect(page.locator(".job-row")).to_have_count(2)
+        cut = page.locator(".job-row > .status-chip").evaluate_all("all => all.filter(e => e.scrollWidth > e.clientWidth).length")
+        assert cut == 0, lang
+        for row in page.locator(".job-row").all():
+            assert row.locator(".job-time").bounding_box()["height"] < 24, lang
+            assert row.evaluate("row => row.scrollWidth <= row.clientWidth"), lang
+        assert no_sideways_scrolling(page), lang
 
 
 def test_the_notes_in_the_size_list_fit_a_phone(page):

@@ -1348,7 +1348,7 @@ def test_job_rows_show_status_time_model_count_prompt_and_cost(web):
     row = job_row(page, done)
     assert '<span class="status-chip status-completed">Done</span>' in row
     assert '<time class="job-time mono" datetime="2026-12-17T12:00:00+00:00">2026-12-17 12:00</time>' in row
-    assert '<span class="job-model mono">gpt-image-2.6-sunburst</span>' in row
+    assert '<span class="job-model mono" title="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</span>' in row
     assert '<span class="job-count">1 image</span>' in row
     assert "F1 at the harbour, long" in row and len(text_of(row)) < 250  # only the start of the prompt
     assert '<span class="job-cost">$0.010</span>' in row

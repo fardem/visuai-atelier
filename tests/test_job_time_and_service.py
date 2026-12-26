@@ -72,6 +72,12 @@ def test_job_list_translates_the_message_of_a_partly_failed_job(web, message, er
     assert f'title="{title}"' in job_row(web.client.get("/projects/Film/jobs").text, job_id)
 
 
+def test_the_row_names_the_whole_model(web):
+    job_id = make_job(web)
+    row = job_row(web.client.get("/projects/Film/jobs").text, job_id)
+    assert '<span class="job-model mono" title="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</span>' in row
+
+
 def test_a_running_job_shows_the_time_so_far(web):
     job_id = make_job(web)
     web.clock.advance(seconds=42)

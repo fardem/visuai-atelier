@@ -5,7 +5,7 @@
   <a class="job-row" href="/jobs/{{ job.id }}">
     <span class="status-chip status-{{ job.status }}"{% if message %} title="{{ message }}"{% endif %}>{{ t(status_key) }}</span>
     <time class="job-time mono" datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }}</time>
-    <span class="job-model mono">{{ job.model_id }}</span>
+    <span class="job-model mono" title="{{ job.model_id }}">{{ job.model_id }}</span>
     <span class="job-service">{{ service_and_channel(job.service, job.channel) }}</span>
     <span class="job-count">{% if job.kind == 'video' %}{{ t('jobs.clip', seconds=job.duration) }}{% elif job.count == 1 %}{{ t('jobs.image') }}{% else %}{{ t('jobs.images', count=job.count) }}{% endif %}</span>
     {% set took = job_time(job) %}<span class="job-took mono"{% if took %} title="{{ job_time_text(job) }}"{% endif %}>{{ took }}</span>

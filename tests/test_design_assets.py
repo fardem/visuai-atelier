@@ -4,6 +4,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from visuai_atelier import __version__
 
 ROOT = Path(__file__).parent.parent
@@ -46,6 +48,52 @@ def css_outside_the_token_block() -> str:
     css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text("utf-8"), flags=re.S)
     start = css.index(":root")
     return css[:start] + css[css.index("}", start) + 1:]
+
+
+def token(name: str) -> tuple[float, ...]:
+    """Red, green, blue and opacity of a colour token."""
+    value = re.search(rf"{name}:\s*([^;]+);", APP_CSS.read_text("utf-8"))[1]
+    if value.startswith("#"):
+        return (*bytes.fromhex(value[1:]), 1.0)
+    return tuple(float(part) for part in re.findall(r"[\d.]+", value))
+
+
+def contrast(text: str, tint: str, ground: str) -> float:
+    """WCAG contrast of a text on a see-through tint over a ground."""
+    opacity = token(tint)[3]
+    mixed = [over * opacity + under * (1 - opacity) for over, under in zip(token(tint)[:3], token(ground)[:3])]
+
+    def luminance(colour) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (c / 255 for c in colour)]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    light, dark = sorted((luminance(token(text)[:3]), luminance(mixed)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def rule(selector: str) -> str:
+    """The declarations of the last rule with this selector."""
+    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text("utf-8"), flags=re.S)
+    return [body for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+            if selector in [one.strip() for one in re.split(r",\n", selectors)]][-1]
+
+
+@pytest.mark.parametrize("text, tint, grounds, selectors", [
+    ("--status-danger-text", "--status-danger-soft", ("--bg-panel", "--bg-elevated", "--bg-canvas", "--surface-media"),
+     (".btn-danger", "button.danger:not(.icon)", ".status-failed", ".status-unknown", ".ref-tile.is-missing .ref-missing")),
+    ("--text-secondary", "--accent-soft", ("--bg-panel", "--bg-elevated"),
+     (".chip-panel label:has(> input:checked) small", '.tree-item > a[aria-current="page"] .tree-count')),
+])
+def test_small_text_on_tinted_ground_is_readable(text, tint, grounds, selectors):
+    for ground in grounds:
+        assert contrast(text, tint, ground) >= 4.5, ground
+    for selector in selectors:
+        assert f"color: var({text});" in rule(selector), selector
+
+
+def test_no_rule_without_a_use():
+    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text("utf-8"), flags=re.S)
+    assert re.findall(r"^(?:kbd|samp|pre)\b|\.spinner\b|\.is-selected\b", css, re.M) == []
 
 
 def test_colours_and_radii_come_from_the_token_block():

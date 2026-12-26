@@ -626,10 +626,15 @@
     }
   });
 
-  // Focus goes back to the opener, or to the element that replaced it.
+  // The element itself, or the one that replaced it; null when its file is no longer on the page.
+  function onPage(member) {
+    return member && (member.isConnected ? member :
+      memberFor(member.getAttribute("data-lightbox"), member.getAttribute("data-src")));
+  }
+
+  // Focus goes to the file shown last, else back to the opener.
   dialog.addEventListener("close", function () {
-    var back = opener && (opener.isConnected ? opener :
-      memberFor(opener.getAttribute("data-lightbox"), opener.getAttribute("data-src")));
+    var back = onPage(current) || onPage(opener);
     if (toasts) {
       toastsHome.insertBefore(toasts, toastsPlace);
     }
