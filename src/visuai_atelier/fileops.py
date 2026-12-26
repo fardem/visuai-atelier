@@ -834,13 +834,10 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
 
 @changes_project
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
-    """Put a deleted file back where it was, whatever kinds the folder takes now (it is made again if missing);
-    returns its path.
+    """Put a deleted file back where it was, whatever kinds the folder takes now; returns its path.
 
-    Never overwrites: a taken name gets -2, -3 ... Its meta file goes back to the meta folder with
-    saved_path set, and its result counts as saved again if its status is "deleted". The role it was deleted with
-    goes to the new path. A discarded inbox result goes back into the inbox (_restore_into_inbox).
-    On any failure every step done so far is undone before the error goes on.
+    Never overwrites: a taken name gets -2, -3 ... On any failure every step done so far is undone before the error
+    goes on.
     """
     project = project_dir(settings, project_name).resolve()
     found = _trash_row(db, project_name, trash_id)
