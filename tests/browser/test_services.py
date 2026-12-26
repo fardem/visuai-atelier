@@ -35,7 +35,6 @@ class Account(Prices):
 def connect(studio, vp9_clip):
     """connect(kie=…) stores the keys and gives each service with one a client and an account; reAPI has all groups."""
     app = studio.app
-    app.state.settings.model_fields_set.discard("reapi_api_key")  # no notice about .env
     app.state.db.set_setting(GROUPS_SETTING, {key: "reapi" for key, _, _ in GROUPS})
 
     def build(config):
@@ -101,6 +100,27 @@ def test_the_first_key_is_tested_and_saved(page, studio, connect):
     assert posts == []
 
 
+def test_the_focus_stays_on_test_connection(page, studio, connect, monkeypatch):
+    asked = []
+    answer = threading.Event()
+
+    def balance(self):
+        asked.append(self)
+        answer.wait(5)
+        return 1000
+
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    monkeypatch.setattr(Account, "get_balance", balance)
+    button = dialog(page).get_by_role("button", name="Test connection")
+    button.click()
+    button.click()  # dropped while the first one runs
+    answer.set()
+    expect(dialog(page).locator(".notice")).to_contain_text("Connected")
+    assert button.evaluate("button => button === document.activeElement")
+    assert len(asked) == 1
+
+
 def test_a_new_address_closes_the_dialog(page, studio, connect):
     page.goto("/settings")
     page.locator("[data-dialog=setup-kie]").click()
@@ -127,6 +147,29 @@ def test_a_refused_address_opens_the_dialog_at_its_field(page, connect, problems
     assert page.evaluate("document.querySelector('#setup-kie').matches(':modal')")
     expect(page).to_have_url(re.compile(r"/settings$"))
     problems.clear()  # the console names the answer 400
+
+
+def test_a_reason_at_a_field_goes_when_the_field_changes(page, connect, problems):
+    connect(kie="")
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    page.keyboard.press("Enter")
+    reason, key = dialog(page).locator(".field-error"), dialog(page).get_by_label("Key", exact=True)
+    expect(reason).to_have_text("Enter the key.")
+    expect(key).to_have_attribute("aria-invalid", "true")
+    key.press_sequentially("s")
+    expect(reason).to_have_count(0)
+    expect(key).not_to_have_attribute("aria-invalid", "true")
+    address = dialog(page).get_by_label("Base address")
+    address.fill("http://proxy.example.com")
+    page.keyboard.press("Enter")
+    expect(reason).to_contain_text("must start with https://")
+    dialog(page).get_by_label("Key", exact=True).fill("sk")
+    expect(reason).to_have_count(1)  # about the other field
+    dialog(page).get_by_role("button", name="Default").click()
+    expect(reason).to_have_count(0)
+    expect(address).not_to_have_attribute("aria-invalid", "true")
+    problems.clear()  # the console names the answers 400
 
 
 def test_a_key_is_removed_after_a_question(page, studio, connect):

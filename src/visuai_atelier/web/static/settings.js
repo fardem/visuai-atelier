@@ -1,6 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id, one with data-copy
 // copies the text of the element with that id, one with data-dialog opens the dialog with that id. The form sends the
-// ticked folders of .folder-order in row order.
+// ticked folders of .folder-order in row order. The chip .folder-kinds of a row names its ticks.
 (function () {
   "use strict";
 
@@ -8,11 +8,26 @@
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
 
+  // The reason at a field is about the value sent before.
+  function dropReason(field) {
+    var reason = document.getElementById(field.getAttribute("aria-describedby"));
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    reason.remove();
+  }
+
+  document.addEventListener("input", function (event) {
+    if (event.target.matches(".service-dialog [aria-invalid]")) {
+      dropReason(event.target);
+    }
+  });
+
   document.addEventListener("click", function (event) {
     var button = event.target.closest("button[data-default-for]");
     var field = button ? document.getElementById(button.getAttribute("data-default-for")) : null;
     if (field) {
       field.value = button.getAttribute("data-default");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
       field.focus();
     }
   });
@@ -214,6 +229,25 @@
     showEnds(list);
   });
 
+  function showKinds(chip) {
+    var names = Array.prototype.map.call(chip.querySelectorAll("input:checked"), function (input) {
+      return input.getAttribute("data-label");
+    });
+    chip.querySelector(".chip-value").textContent = names.join(", ") || chip.getAttribute("data-off");
+  }
+
+  document.addEventListener("change", function (event) {
+    var chip = event.target.closest(".folder-kinds");
+    if (chip) {
+      showKinds(chip);
+    }
+  });
+
+  // After Back the browser brings the ticks back, but not the texts of the chips.
+  window.addEventListener("pageshow", function () {
+    Array.prototype.forEach.call(document.querySelectorAll(".folder-kinds"), showKinds);
+  });
+
   var drag = null;
   var dropped = false; // the click that follows the end of a drag does not tick the checkbox
 
@@ -261,7 +295,7 @@
 
   document.addEventListener("pointerdown", function (event) {
     var row = event.target.closest(".folder-order li");
-    if (drag || !row || event.button !== 0 || event.target.closest("input, button")) {
+    if (drag || !row || event.button !== 0 || event.target.closest("input, button, .chip-panel")) {
       return;
     }
     drag = { row: row, pointerId: event.pointerId, touch: event.pointerType !== "mouse", startY: event.clientY,

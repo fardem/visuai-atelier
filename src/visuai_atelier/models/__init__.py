@@ -44,6 +44,8 @@ class Capabilities:
     max_pixels: int | None = None  # largest image the model delivers; larger sizes are upscaled
     mention: str = MENTION
     role_separator: str = ROLE_SEPARATOR
+    ratios: tuple[str, ...] | None = None  # accepted aspect ratios, others are cropped from the closest; None: all
+    reference_ratios: tuple[str, ...] | None = None  # with references, where they differ from ratios
 
 
 def checked_options(caps: Capabilities, spec: GenerationSpec) -> dict[str, str]:
@@ -134,7 +136,7 @@ from .nano_banana import NanoBanana2LiteAdapter, NanoBanana3Adapter, NanoBanana2
 from .minimax import MiniMaxH3Adapter  # noqa: E402
 from .qwen import Qwen2Adapter, Qwen3Adapter, Qwen21Adapter  # noqa: E402
 from .kling import KlingImage4Adapter  # noqa: E402
-from .flux import Flux2ProAdapter, Flux3ImageAdapter  # noqa: E402
+from .flux import Flux2ProAdapter, Flux31ImageAdapter  # noqa: E402
 from .muse_image import MuseImage2Adapter  # noqa: E402
 from .wan import WanAdapter  # noqa: E402
 from .z_image import ZImageAdapter, ZImageProAdapter  # noqa: E402
@@ -146,7 +148,7 @@ ADAPTERS.update({adapter.family: adapter for adapter in (
     Gpt26Adapter, Gpt25Adapter, Gpt2Adapter, NanoBanana3Adapter, NanoBanana21Adapter, NanoBanana2LiteAdapter,
     Seedream55Adapter, Seedream50ProAdapter, Seedream50FlashAdapter, Seedream50LiteAdapter, MiniMaxH3Adapter,
     Qwen3Adapter, Qwen21Adapter, Qwen2Adapter, WanAdapter, ZImageProAdapter, ZImageAdapter,
-    KlingImage4Adapter, Flux3ImageAdapter, Flux2ProAdapter, MuseImage2Adapter, *REAPI_VIDEO_ADAPTERS)})
+    KlingImage4Adapter, Flux31ImageAdapter, Flux2ProAdapter, MuseImage2Adapter, *REAPI_VIDEO_ADAPTERS)})
 
 from .kie import KIE_ADAPTER_CLASSES  # noqa: E402
 from .kie_video import KIE_VIDEO_ADAPTERS  # noqa: E402

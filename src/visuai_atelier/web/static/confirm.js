@@ -23,7 +23,9 @@
     var question = form.getAttribute("data-confirm");
     var yesLabel = form.getAttribute("data-confirm-yes");
     if (button && button.hasAttribute("data-confirm-selected")) {
-      var ticked = form.id ? document.querySelectorAll('input[name="names"][form="' + form.id + '"]:checked').length : 0;
+      var ticked = Array.prototype.filter.call(form.elements, function (field) {
+        return field.type === "checkbox" && field.checked;
+      }).length;
       question = ticked ? button.getAttribute("data-confirm-selected").replace("{count}", ticked) : null;
       yesLabel = button.getAttribute("data-confirm-yes");
     }

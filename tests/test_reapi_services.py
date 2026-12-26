@@ -1,17 +1,24 @@
+import json
 import re
+import threading
+import time
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
+from visuai_atelier.beatapi.client import BeatClient
 from visuai_atelier.db import Database
 from visuai_atelier.jobs import JobService
+from visuai_atelier.kie.client import KieClient
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
-from visuai_atelier.reapi import mcp as mcp_module
-from visuai_atelier.services import TaskState
+from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.connections import apply_config, build_reapi
-from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig, save_reapi_config
+from visuai_atelier.reapi.client import ReapiClient
+from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, ReapiConfig
 
-from .conftest import make_settings, signed_in
+from .conftest import make_settings, save_key, signed_in
 from .test_generate_web import FakeMcp
 from .test_jobs import CDN, FakeClient, FakeHandover, request
 
@@ -54,24 +61,14 @@ def test_build_reapi_without_key():
     assert build_reapi(config("")) == (None, None)
 
 
-def test_key_from_env_reaches_the_factory(tmp_path, clock):
-    seen = []
-    factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    settings = make_settings(tmp_path, reapi_api_key="sk-test12345")
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
-        assert seen[0].api_key == "sk-test12345"
-        assert isinstance(client.app.state.jobs.clients["reapi"], FakeClient)
-
-
 def test_key_in_database_reaches_the_factory(tmp_path, clock):
     settings = make_settings(tmp_path)
-    database = Database(settings.data_dir / "atelier.db")
-    database.migrate()
-    save_reapi_config(database, "sk-stored-1234", DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+    save_key(settings, "reapi", "sk-stored-1234")
     seen = []
     factory = lambda cfg: (seen.append(cfg), (FakeClient(), FakeMcp()))[1]  # noqa: E731
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})):
+    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
         assert seen[0].api_key == "sk-stored-1234"
+        assert isinstance(client.app.state.jobs.clients["reapi"], FakeClient)
 
 
 def test_apply_swaps_clients_and_resets_balance(tmp_path, clock):
@@ -112,6 +109,54 @@ def test_retired_clients_closed_on_shutdown(tmp_path, clock):
     assert old.closed
 
 
+def test_the_app_stops_the_waits_of_current_and_replaced_clients(tmp_path, clock):
+    def make():
+        return ReapiClient("https://api.test", SecretStr("sk-test"), transport=httpx.MockTransport(answer))
+
+    answer = lambda request: httpx.Response(429, headers={"retry-after": "30"})  # noqa: E731
+    old, new = make(), make()
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (old, FakeMcp())},
+                     factories={"reapi": lambda cfg: (new, FakeMcp())})
+    with signed_in(app):
+        apply_config(app, "reapi", config())
+        waiting = [threading.Thread(target=lambda client=client: pytest.raises(ServiceError, client.get_task, "t"), daemon=True)
+                   for client in (old, new)]
+        for thread in waiting:
+            thread.start()
+        time.sleep(0.1)
+    for thread in waiting:
+        thread.join(2)
+    assert not any(thread.is_alive() for thread in waiting)
+
+
+@pytest.mark.parametrize("client_class", [ReapiClient, KieClient, BeatClient])
+def test_stop_ends_the_wait_for_a_status_and_a_download(tmp_path, client_class):
+    requests, asked, caught = [], threading.Semaphore(0), []
+
+    def answer(request):
+        requests.append(request)
+        asked.release()
+        return httpx.Response(429, headers={"retry-after": "30"})
+
+    client = client_class("https://api.test", SecretStr("sk-test"), transport=httpx.MockTransport(answer))
+    calls = (lambda: client.get_task("t"), lambda: client.download("https://files.test/1.png", tmp_path / "1.png"))
+
+    def run(call):
+        with pytest.raises(ServiceError) as error:
+            call()
+        caught.append(error.value.http_status)
+
+    threads = [threading.Thread(target=run, args=(call,), daemon=True) for call in calls]
+    for thread in threads:
+        thread.start()
+        assert asked.acquire(timeout=5)
+    time.sleep(0.05)
+    client.stop()
+    for thread in threads:
+        thread.join(2)
+    assert caught == [429, 429] and len(requests) == 2  # no further try
+
+
 def test_running_job_polls_with_the_new_client(settings, db, project, clock):
     a = FakeClient(states=[TaskState("processing", [], 0)])
     b = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
@@ -136,40 +181,33 @@ def test_recheck_without_key_is_503(client, db, project):
     assert client.post(f"/jobs/{job_id}/recheck").status_code == 503
 
 
+def test_the_job_page_says_why_check_again_is_off(client, db, project):
+    jobs = client.app.state.jobs
+    job_id = jobs.create_job(request(), "tok")
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (job_id,))
+        conn.execute("""INSERT INTO job_tasks (job_id, service, task_id, payload_json, status)
+                        VALUES (?, 'reapi', 'task_1', '{}', 'completed')""", (job_id,))
+
+    def button_and_note() -> tuple[bool, str]:
+        page = client.get(f"/jobs/{job_id}").text
+        found = re.search(r'/recheck">\s*<button type="submit" class="btn"( disabled)?>Check again</button>(.*?)</form>',
+                          page, re.S)
+        return bool(found[1]), found[2]
+
+    off, note = button_and_note()
+    assert off and "No key is entered for reAPI." in note and 'href="/settings#service-reapi"' in note
+    jobs.clients["reapi"] = FakeClient()
+    off, note = button_and_note()
+    assert not off and "Asks reAPI for the status again" in note and "No key" not in note
+
+
 def test_job_pages_work_without_key(client, project):
     job_id = client.app.state.jobs.create_job(request(), "tok")
     assert client.get(f"/jobs/{job_id}").status_code == 200
     assert client.get(f"/jobs/{job_id}/status").status_code == 200
     assert client.get("/projects/Film/jobs").status_code == 200
     assert client.get("/balance").status_code == 200
-
-
-def test_mcp_command_reads_key_from_database(monkeypatch, tmp_path, capsys):
-    settings = make_settings(tmp_path)
-    database = Database(settings.data_dir / "atelier.db")
-    database.migrate()
-    save_reapi_config(database, "sk-cli-1234", DEFAULT_BASE_URL, "https://mcp.example.com/mcp")
-    seen = {}
-
-    class Fake(FakeMcp):
-        last_format = "json"
-        initialized = True
-
-        def __init__(self, url, key):
-            super().__init__()
-            seen.update(url=url, key=key.get_secret_value())
-
-    monkeypatch.setattr(mcp_module, "load_settings", lambda: settings)
-    monkeypatch.setattr(mcp_module, "ReapiMcp", Fake)
-    mcp_module.main()
-    assert seen == {"url": "https://mcp.example.com/mcp", "key": "sk-cli-1234"}
-    assert "balance" in capsys.readouterr().out
-
-
-def test_mcp_command_without_key(monkeypatch, tmp_path):
-    monkeypatch.setattr(mcp_module, "load_settings", lambda: make_settings(tmp_path))
-    with pytest.raises(SystemExit, match="no reAPI key: set it in the Atelier settings"):
-        mcp_module.main()
 
 
 def test_factory_built_objects_closed_on_shutdown_but_injected_not(tmp_path, clock):
@@ -191,7 +229,8 @@ def test_key_removed_before_sending_fails_the_job_unsent(settings, db, project, 
     job_id = service.create_job(request(), "tok")
     service.run_job(job_id)
     job = service.get_job(job_id)
-    assert job["status"] == "failed" and "no reAPI key" in job["error_message"] and "nothing was sent" in job["error_message"]
+    assert (job["status"], job["error_message"]) == ("failed", None)
+    assert json.loads(job["message_json"]) == {"key": "job.error.no_key", "service": "reAPI"}
 
 
 def test_key_removed_while_polling_waits_for_a_client(settings, db, project, handover, clock):

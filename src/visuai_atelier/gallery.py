@@ -3,11 +3,10 @@
 import hashlib
 import os
 import re
-import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,15 +16,19 @@ from PIL import Image, ImageOps
 
 from . import clips
 from .paging import Page
-from .projects import RESERVED_PREFIXES, NotFound, folder_names, is_gone, read_existing, read_folder, resolve_inside
+from .projects import (RESERVED_PREFIXES, NotFound, folder_names, is_gone, is_hidden_file, read_existing, read_folder,
+                       resolve_inside)
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov"}
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aiff", ".aif"}
+TEXT_EXTS = {".txt", ".srt", ".md", ".pdf"}
+KINDS = ("image", "video", "audio", "text", "other")
+WITH_EXTENSION = re.compile(r"(.+)\.([A-Za-z0-9]{1,10})", re.DOTALL)
 THUMB_MAX_EDGE = 384
 POSTER_MAX_EDGE = 1280  # start picture of the player
 THUMBS_DIRNAME = "thumbs"
 USED_MARK_SECONDS = 24 * 3600
-SUBFOLDER_DEPTH = 3  # levels below a top folder that listings descend
 
 
 @dataclass(frozen=True)
@@ -56,11 +59,32 @@ def is_media_name(name: str) -> bool:
     return is_image_name(name) or is_video_name(name)
 
 
-def list_folder(project_dir: Path, rel: str) -> FolderView:
-    """Images and clips (newest first) and visible subfolders of a folder inside a project."""
+def split_name(name: str) -> tuple[str, str]:
+    """Stem and extension without its dot; "" for a name without one, such as `README` or `Notes of 3. May`."""
+    found = WITH_EXTENSION.fullmatch(name)
+    return (found[1], found[2]) if found else (name, "")
+
+
+def file_kind(name: str) -> str:
+    """One of KINDS, by the extension."""
+    ending = f".{split_name(name)[1].lower()}"
+    kinds = zip(KINDS, (IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, TEXT_EXTS))
+    return next((kind for kind, endings in kinds if ending in endings), "other")
+
+
+def shows_media(rel: str, name: str) -> bool:
+    """Which files of the folder `rel` a list shows, unless storage.FileFolders.shows takes this place."""
+    return is_media_name(name)
+
+
+Shows = Callable[[str, str], bool]
+
+
+def list_folder(project_dir: Path, rel: str, shows: Shows = shows_media) -> FolderView:
+    """The files that `shows` lets through (newest first) and visible subfolders of a folder inside a project."""
     folder, own_rel = _folder_in(project_dir, rel)
     try:
-        subfolders, images = _contents(read_folder(folder), own_rel)
+        subfolders, images = _contents(read_folder(folder), own_rel, shows)
     except (FileNotFoundError, NotADirectoryError):
         raise NotFound(rel) from None
     images.sort(key=lambda image: image.mtime, reverse=True)
@@ -75,17 +99,16 @@ def _folder_in(project_dir: Path, rel: str) -> tuple[Path, str]:
     return folder, "" if own_rel == "." else own_rel
 
 
-def _contents(entries: Iterable[os.DirEntry[str]], rel: str) -> tuple[list[str], list[ImageEntry]]:
-    """Visible subfolders by name, and images and clips, of the folder `rel`; links are followed."""
+def _contents(entries: Iterable[os.DirEntry[str]], rel: str, shows: Shows) -> tuple[list[str], list[ImageEntry]]:
+    """Visible subfolders by name, and the shown files, of the folder `rel`; links are followed."""
     subfolders: list[str] = []
     images: list[ImageEntry] = []
     for entry in entries:
-        if entry.name.startswith(RESERVED_PREFIXES):
-            continue
         try:
             if entry.is_dir():
-                subfolders.append(entry.name)
-            elif is_media_name(entry.name) and entry.is_file():
+                if not entry.name.startswith(RESERVED_PREFIXES):
+                    subfolders.append(entry.name)
+            elif shows(rel, entry.name) and not is_hidden_file(entry.name) and entry.is_file():
                 stat = entry.stat()
                 images.append(ImageEntry(name=entry.name, rel_path=f"{rel}/{entry.name}" if rel else entry.name,
                                          size_bytes=stat.st_size, mtime=stat.st_mtime))
@@ -133,8 +156,9 @@ def sorted_images[T: Sortable](images: Iterable[T], sort: str) -> list[T]:
 
 def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = frozenset(),
               top_key: Callable[[str], Any] = natural_key,
-              read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> TreeView:
-    """All images below a folder, one section per folder that holds images.
+              read: Callable[[str], list[os.DirEntry[str]]] = read_existing, shows: Shows = shows_media,
+              order: Callable[[list[ImageEntry], str], list[ImageEntry]] = sorted_images) -> TreeView:
+    """All files below a folder that `shows` lets through, one section per folder that holds any, sorted by `order`.
 
     Hidden folders (RESERVED_PREFIXES) and the project-relative folders in `skip` (the inbox; without case, as
     on SMB) are left out; symbolic links to folders are not followed. `top_key` sorts the project's top folders.
@@ -146,10 +170,10 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
     sections: list[Section] = []
 
     def visit(entries: list[os.DirEntry[str]], folder: str, current: str) -> None:
-        subfolders, images = _contents([entry for entry in entries if not entry.is_symlink()], current)
+        subfolders, images = _contents([entry for entry in entries if not entry.is_symlink()], current, shows)
         if images:
             sub = current[len(top_rel) + 1:] if top_rel else current
-            sections.append(Section(rel=current, sub=sub, images=sorted_images(images, sort), total=len(images)))
+            sections.append(Section(rel=current, sub=sub, images=order(images, sort), total=len(images)))
         for name in subfolders:
             child = f"{current}/{name}" if current else name
             if child.casefold() not in skipped:
@@ -170,14 +194,19 @@ def list_tree(project_dir: Path, rel: str, sort: str, skip: frozenset[str] = fro
                     sections=sections)
 
 
+def search_key(text: str) -> str:
+    """What a search compares: like projects.name_key, but the Turkish İ and ı count as i."""
+    return unicodedata.normalize("NFC", text).replace("İ", "i").replace("ı", "i").casefold()
+
+
 def filter_sections(sections: list[Section], query: str) -> list[Section]:
-    """Images whose name contains the query, without case; sections without such images are left out."""
-    needle = query.strip().casefold()
+    """Images whose name contains the query, compared by search_key; sections without such images are left out."""
+    needle = search_key(query.strip())
     if not needle:
         return sections
     found = []
     for section in sections:
-        images = [image for image in section.images if needle in image.name.casefold()]
+        images = [image for image in section.images if needle in search_key(image.name)]
         if images:
             found.append(Section(rel=section.rel, sub=section.sub, images=images, total=len(images)))
     return found
@@ -203,12 +232,13 @@ class TreeNode:
     rel: str  # folder relative to the project ("" = the project folder)
     name: str
     depth: int  # 0 for the project folder, 1 for a top folder
-    image_count: int  # images directly in the folder
+    image_count: int  # shown files directly in the folder
 
 
 def folder_tree(project_dir: Path, skip: frozenset[str],
                 top_key: Callable[[str], Any] = natural_key,
-                read: Callable[[str], list[os.DirEntry[str]]] = read_existing) -> list[TreeNode]:
+                read: Callable[[str], list[os.DirEntry[str]]] = read_existing,
+                shows: Shows = shows_media) -> list[TreeNode]:
     """The project folder, then each visible folder below it in tree order (`top_key` for the top
     folders, natural order below).
 
@@ -221,11 +251,10 @@ def folder_tree(project_dir: Path, skip: frozenset[str],
         subfolders: list[os.DirEntry[str]] = []
         image_count = 0
         for entry in read(str(folder)):
-            if entry.name.startswith(RESERVED_PREFIXES):
-                continue
             if entry.is_dir(follow_symlinks=False):
-                subfolders.append(entry)
-            elif entry.is_file(follow_symlinks=False) and is_media_name(entry.name):
+                if not entry.name.startswith(RESERVED_PREFIXES):
+                    subfolders.append(entry)
+            elif entry.is_file(follow_symlinks=False) and shows(rel, entry.name) and not is_hidden_file(entry.name):
                 image_count += 1
         nodes.append(TreeNode(rel=rel, name=folder.name if rel else "", depth=depth, image_count=image_count))
         if depth == TREE_DEPTH:
@@ -251,38 +280,37 @@ def _cached(target: Path) -> bool:
     return True
 
 
-def thumbnail(
-    data_dir: Path,
-    file: Path,
-    max_edge: int = THUMB_MAX_EDGE,
-    slots: threading.BoundedSemaphore | None = None,
-) -> Path:
-    """WebP thumbnail of an image or a clip's first frame, cached by path, modification time and size of the source.
-
-    slots limits how many thumbnails are rendered at once (memory on small machines).
-    """
+def _thumbnail_path(data_dir: Path, file: Path, max_edge: int) -> Path:
     stat = file.stat()
     key = hashlib.sha1(f"{file.resolve()}|{stat.st_mtime_ns}|{stat.st_size}|{max_edge}".encode()).hexdigest()
-    target = data_dir / THUMBS_DIRNAME / f"{key}.webp"
+    return data_dir / THUMBS_DIRNAME / f"{key}.webp"
+
+
+def cached_thumbnail(data_dir: Path, file: Path, max_edge: int) -> Path | None:
+    """The thumbnail if it was rendered before."""
+    target = _thumbnail_path(data_dir, file, max_edge)
+    return target if _cached(target) else None
+
+
+def thumbnail(data_dir: Path, file: Path, max_edge: int = THUMB_MAX_EDGE) -> Path:
+    """WebP thumbnail of an image or a clip's first frame, cached by path, modification time and size of the source."""
+    target = _thumbnail_path(data_dir, file, max_edge)
     if _cached(target):
         return target
-    with slots or nullcontext():
-        if _cached(target):  # rendered by another request while this one waited
-            return target
-        target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
-        try:
-            if is_video_name(file.name):
-                img = clips.poster(file)
-            else:
-                with Image.open(file) as source:
-                    img = ImageOps.exif_transpose(source)
-                    img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
-            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            img.save(partial, format="WEBP", quality=80)
-            partial.replace(target)
-        finally:
-            partial.unlink(missing_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        if is_video_name(file.name):
+            img = clips.poster(file)
+        else:
+            with Image.open(file) as source:
+                img = ImageOps.exif_transpose(source)
+                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+        img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+        img.save(partial, format="WEBP", quality=80)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
     return target
 
 

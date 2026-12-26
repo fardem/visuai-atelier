@@ -1,3 +1,4 @@
+import json
 import re
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from visuai_atelier.web.deps import file_size
 
 from .conftest import make_clip
 from .test_generate_web import JSON, form, generate, png_bytes, wait_final, web  # noqa: F401
+from .test_storage_web import put
 
 
 def test_details_of_a_result_show_prompt_and_actions(web):
@@ -37,6 +39,19 @@ def test_details_of_an_upload_have_no_job_link(web):
     assert 'data-use-reference="References/sheet.png"' in response.text
 
 
+@pytest.mark.parametrize("lang, file, ordered, unit", [("en", "0.5 s · 24 fps", "480p · 5 s", "s"),
+                                                       ("tr", "0,5 sn · 24 fps", "480p · 5 sn", "sn")])
+def test_seconds_have_the_turkish_unit(web, lang, file, ordered, unit):
+    make_clip(web.project / "Shots" / "S01.mp4", frames=12)
+    (web.project / "_meta" / "S01.json").write_text(json.dumps(
+        {"saved_path": "Shots/S01.mp4", "prompt": "Waves", "model_id": "seedance-2.6", "tier": "480p", "duration": 5}))
+    web.client.post("/language", data={"lang": lang})
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert f"{file} ·" in panel and f"{ordered}</dd>" in panel
+    page = web.client.get("/projects/Film/generate?mode=video").text
+    assert f'data-seconds="{unit}"' in page and f'<span class="muted">{unit}</span>' in page
+
+
 @pytest.mark.parametrize("lang,label,this,last", [
     ("en", "Save:", ("Save this frame", "This frame"), ("Save last frame", "Last frame")),
     ("de", "Frame speichern:", ("Diesen Frame speichern", "Diesen"), ("Letzten Frame speichern", "Letzten")),
@@ -56,12 +71,68 @@ def test_a_small_clip_has_the_counter_but_no_buttons_to_save(web):
     assert "data-frame-save" not in panel and "Save:" not in panel and "Frames can be saved from 1080p on." in panel
 
 
+@pytest.mark.parametrize("codec, text", [
+    ("libvpx-vp9", "This browser does not play the clip (vp9). Download the file."),
+    ("libx265", "This browser does not play the clip (H.265). Open the Atelier in Chrome or download the file.")])
+def test_only_h265_is_sent_to_chrome(web, codec, text):
+    make_clip(web.project / "Shots" / "S01.mp4", frames=2, codec=codec)
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert f'<p class="error clip-unplayable" hidden>{text}</p>' in panel
+
+
 @pytest.mark.parametrize("path", ["../x.png", "_meta/a.json", "_meta/a.png", "References/../../x.png",
                                   "References/missing.png", "References/sheet.txt", "", "/etc/passwd"])
 def test_details_refuse_paths_outside(web, path):
     (web.project / "_meta").mkdir(exist_ok=True)
     (web.project / "_meta" / "a.png").write_bytes(png_bytes())
     assert web.client.get("/projects/Film/details", params={"path": path}).status_code == 404
+
+
+def file_details(web, path, **params):
+    return web.client.get("/projects/Film/details", params={"path": path, **params})
+
+
+@pytest.mark.parametrize("name, stem, limit, line", [
+    ("Take 1.WAV", "Take 1", 60, "WAV · 2.0\u00a0KB"), ("Notes.md", "Notes", 61, "MD · 2.0\u00a0KB"),
+    ("Plan.pdf", "Plan", 60, "PDF · 2.0\u00a0KB"), ("Notes of 3. May", "Notes of 3. May", 64, "2.0\u00a0KB")])
+def test_details_of_audio_and_text(web, name, stem, limit, line):
+    put(web.project, f"Extras/Ton/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/Ton/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["audio", "text"]})
+    response = file_details(web, f"Extras/Ton/{name}", **{"from": "gallery"})
+    assert response.status_code == 200
+    panel = response.text
+    assert f'<span class="details-name-text">{name}</span>' in panel and "<dd>Extras/Ton</dd>" in panel
+    assert f"<dt>File</dt><dd>{line}</dd>" in panel and "×" not in panel and "None" not in panel
+    assert f'<input name="new_name" value="{stem}" required maxlength="{limit}"' in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+
+
+@pytest.mark.parametrize("name", ["a.png", "a.mp4", "a.MOV"])
+def test_details_of_a_damaged_image_or_clip(web, name):
+    """Only a storage folder has them: a clip may still be on its way there."""
+    put(web.project, f"Extras/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["other"]})
+    response = file_details(web, f"Extras/{name}")
+    assert response.status_code == 200
+    panel, kind = response.text, name.partition(".")[2].upper()
+    assert f"<dt>File</dt><dd>{kind} · 2.0\u00a0KB</dd>" in panel and "data-rename-open" in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+    web.client.post("/projects/Film/images/delete", data={"path": f"Extras/{name}"}, headers=JSON)
+    [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    assert file_details(web, item.trash_path, **{"from": "trash"}).status_code == 200
+
+
+def test_details_show_no_file_that_a_storage_folder_hides(web, tmp_path):
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["text"]})
+    for path in ("Extras/_old/a.txt", "Extras/.a.txt", "Extras/Thumbs.db", "_meta/a.txt", "Shots/a.txt", "a.txt"):
+        put(web.project, path)
+        assert file_details(web, path).status_code == 404, path
+    (web.project / "Extras" / "link.txt").symlink_to(web.project / "Shots" / "a.txt")
+    (web.project / "Extras" / "out.txt").symlink_to(put(tmp_path, "outside.txt"))
+    for path in ("Extras/link.txt", "Extras/out.txt", "Extras/a\0.txt", "Extras/../Shots/a.txt", "Extras/_old"):
+        assert file_details(web, path).status_code == 404, path
 
 
 def test_details_unknown_project(web):
@@ -129,6 +200,13 @@ def test_delete_route_unknown_project_or_path_is_404(web, project, path):
                                headers={"Accept": "application/json"})
     assert response.status_code == 404
     assert (web.project / "References" / "sheet.png").exists()
+
+
+@pytest.mark.parametrize("path", ["References/missing.png", "Gone/sheet.png"])
+def test_deleting_an_image_that_is_gone_answers_with_a_text(web, path):
+    response = web.client.post("/projects/Film/images/delete", data={"path": path}, headers=JSON)
+    assert response.status_code == 404
+    assert response.json() == {"error": "This file is no longer in the folder."}
 
 
 def test_delete_route_refuses_the_inbox_with_a_text(web):
@@ -210,6 +288,7 @@ def actions(panel: str) -> set[str]:
     """The actions a details panel offers."""
     found = {
         "reference": "data-use-reference=" in panel,
+        "start": 'href="/projects/Film/generate?mode=video&amp;start=' in panel,
         "repeat": "/projects/Film/generate?from=" in panel,
         "keep": re.search(r'hx-post="/results/[^"]+/save"', panel) is not None,
         "discard": "/discard" in panel,
@@ -221,15 +300,15 @@ def actions(panel: str) -> set[str]:
 def test_details_actions_depend_on_the_place(places):
     client = places.web.client
     cases = [
-        (places.saved, None, {"reference", "repeat"}),
-        (places.saved, "gallery", {"reference", "repeat"}),
-        ("References/sheet.png", "gallery", {"reference"}),
-        (places.inbox, None, {"reference", "repeat"}),
-        (places.inbox, "gallery", {"reference", "repeat"}),
-        (places.saved, "job", {"reference", "repeat"}),
-        (places.inbox, "job", {"reference", "repeat"}),
-        ("References/sheet.png", "job", {"reference"}),
-        (places.inbox, "inbox", {"keep", "discard", "reference", "repeat"}),
+        (places.saved, None, {"reference", "start", "repeat"}),
+        (places.saved, "gallery", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "gallery", {"reference", "start"}),
+        (places.inbox, None, {"reference", "start", "repeat"}),
+        (places.inbox, "gallery", {"reference", "start", "repeat"}),
+        (places.saved, "job", {"reference", "start", "repeat"}),
+        (places.inbox, "job", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "job", {"reference", "start"}),
+        (places.inbox, "inbox", {"keep", "discard", "reference", "start", "repeat"}),
         (places.trashed, "trash", set()),
     ]
     for path, place, expected in cases:
@@ -243,6 +322,19 @@ def test_details_actions_depend_on_the_place(places):
     for place in (None, "gallery", "inbox", "job"):
         params = {"path": places.trashed} | ({"from": place} if place else {})
         assert client.get("/projects/Film/details", params=params).status_code == 404, place
+
+
+def test_the_job_page_links_to_the_inbox_instead_of_itself(places):
+    def links(path: str, page: str) -> tuple[bool, bool]:
+        """Whether the details, opened on this page, link to the job and to the inbox."""
+        answer = places.web.client.get("/projects/Film/details", params={"path": path, "from": "job"},
+                                headers={"HX-Request": "true", "HX-Current-URL": f"https://atelier.example.com{page}"})
+        return ">Open job</a>" in answer.text, '<a class="btn" href="/projects/Film/inbox">' in answer.text
+
+    assert links(places.inbox, f"/jobs/{places.inbox_job}") == (False, True)
+    assert links(places.saved, f"/jobs/{places.saved_job}?x=1") == (False, False)
+    assert links(places.saved, f"/jobs/{places.inbox_job}") == (True, False)  # a reference made by another job
+    assert links(places.saved, "/projects/Film/gallery") == (True, False)
 
 
 @pytest.mark.parametrize("path", ["References/sheet.png", "_trash", "_trash/{day}", "_trash/{day}/_meta/a.png",
@@ -268,26 +360,33 @@ def test_details_from_the_trash_only_show_listed_trash_images(web, path):
 
 def test_details_name_the_format_from_the_content_and_the_file_size(web):
     photo = web.project / "References" / "photo.png"
-    Image.new("RGB", (40, 30), "green").save(photo, format="JPEG")
+    Image.new("RGB", (400, 300), "green").save(photo, format="JPEG")
     kilobytes = f"{photo.stat().st_size / 1024:.1f}"
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes} KB</dd>" in panel
+    assert f"<dt>File</dt><dd>400 × 300 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
     web.client.post("/language", data={"lang": "de"})
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')} KB</dd>" in panel
+    assert f"<dt>Datei</dt><dd>400 × 300 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
 
 
 @pytest.mark.parametrize("size,lang,text", [
-    (512, "en", "0.5 KB"),
+    (0, "en", "0 B"),
+    (36, "de", "36 B"),
+    (1023, "tr", "1023 B"),
+    (1024, "tr", "1,0 KB"),
     (1536, "de", "1,5 KB"),
     (1_048_524, "en", "1023.9 KB"),  # the largest size shown in KB
     (1_048_525, "tr", "1,0 MB"),  # 1023.95 KB would round to 1024.0 KB
     (1_048_576, "en", "1.0 MB"),
     (1_258_291, "de", "1,2 MB"),
     (52_428_800, "en", "50.0 MB"),
+    (1_073_689_395, "en", "1023.9 MB"),
+    (1_073_689_396, "de", "1,0 GB"),  # 1023.95 MB
+    (51_539_607_552, "tr", "48,0 GB"),
+    (5 * 1024 ** 4, "en", "5120.0 GB"),
 ])
 def test_file_size_counts_like_windows_explorer(size, lang, text):
-    assert file_size(size, lang) == text
+    assert file_size(size, lang) == text.replace(" ", "\u00a0")  # number and unit stay in one line
 
 
 # --- rename in the large view ------------------------------------------------------------

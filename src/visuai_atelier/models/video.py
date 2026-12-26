@@ -67,6 +67,7 @@ class VideoCapabilities:
     role_separator: str = ROLE_SEPARATOR
     settings: tuple[Setting, ...] = (AUDIO,)  # without AUDIO the sound cannot be chosen
     hevc: tuple[str, ...] = ()  # resolutions delivered as H.265
+    upscaled: tuple[str, ...] = ()  # resolutions that the service scales up
     pair_lengths: Lengths | None = None  # with start and end frame
     reference_lengths: Lengths | None = None
     aspect_with_frame: bool = False  # the ratio also applies with a start frame
@@ -125,7 +126,7 @@ def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
     images = len(spec.image_urls)
     if spec.inputs not in (FRAMES, REFERENCES) or images > caps.max_images(spec.inputs):
         raise UserError(f"{images} images as {spec.inputs} are too many", "error.video_images",
-                        max=caps.max_images(spec.inputs))
+                        max=caps.max_images(spec.inputs), inputs=spec.inputs)
     if images < caps.min_images:
         raise UserError("this model needs an image", image_needed_key(spec.inputs))
     if spec.resolution not in caps.resolutions:

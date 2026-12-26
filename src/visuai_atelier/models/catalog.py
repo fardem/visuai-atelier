@@ -93,7 +93,7 @@ PROVIDERS: tuple[Provider, ...] = (
     )),
     Provider("kuaishou", "Kuaishou", (_model("Kling Image 4", "kling-image-4-0"),)),
     Provider("bfl", "Black Forest Labs", (
-        _model("FLUX 3 Image", "flux-3-image"),
+        _model("FLUX 3.1 Image", "flux-3.1-image"),
         _model("FLUX 3 Klein", "flux-3-klein"),
         _model("FLUX.2 Pro", "flux-2-pro"),
     )),
@@ -126,6 +126,7 @@ VIDEO_PROVIDERS: tuple[Provider, ...] = (
     Provider("xai", "xAI", (_model("Grok Imagine Video 1.5", "grok-imagine-video-1.5"),)),
 )
 
+REPLACED = {"flux-3-image": "flux-3.1-image"}  # family no longer offered → its successor, to repeat a stored job
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"
 DEFAULT_VIDEO_MODEL = "kling-4.5-preview"
 
@@ -176,6 +177,14 @@ def channels_at(model: CatalogModel, service: str) -> tuple[str, ...]:
     """The channels of a model at a service; none if the service does not have the model."""
     offered = service in services_with(model.family, model.variant)
     return tuple(get_adapter(model.family, service).channels) if offered else ()
+
+
+def setting_names(kind: str = "image") -> list[str]:
+    """The names of all settings that a model has at one of its services."""
+    adapters = [(model, get_adapter(model.family, service)) for provider in providers_of(kind)
+                for model in provider.models for service in services_with(model.family, model.variant)]
+    return list(dict.fromkeys(setting.name for model, adapter in adapters for channel in adapter.channels
+                              for setting in adapter.capabilities(model.variant, channel).settings))
 
 
 def model_label(family: str, variant: str, kind: str = "image") -> str | None:

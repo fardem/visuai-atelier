@@ -8,8 +8,8 @@ from dataclasses import replace
 from typing import Any
 
 from .video import (GEMINI_OMNI, HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6,
-                    PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, SEEDANCE_25, SEEDANCE_26,
-                    SEEDANCE_REFERENCE_PIXELS, VEO_31, VIDU_Q4, WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, named_references)
+                    PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, VEO_31, VIDU_Q4, WIDE_RATIOS, Lengths,
+                    VideoAdapter, VideoCapabilities, VideoSpec, named_references)
 
 
 class _KieVideo(VideoAdapter):
@@ -99,24 +99,6 @@ class KieHappyWanAdapter(_KieVideo):
                 **_frames_or_references(spec)}
 
 
-class KieSeedance25Adapter(_KieVideo):
-    family = "seedance-2.5"
-    models = {"": "bytedance/seedance-2-5"}
-    caps = SEEDANCE_25
-    max_reference_bytes = 30 * MB
-    max_reference_pixels = SEEDANCE_REFERENCE_PIXELS
-
-    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
-        return {"duration": spec.duration, "resolution": spec.resolution.lower(), "generate_audio": audio,
-                **_frames_or_references(spec)}
-
-
-class KieSeedance26Adapter(KieSeedance25Adapter):
-    family = "seedance-2.6"
-    models = {"": "bytedance/seedance-2-6"}
-    caps = SEEDANCE_26
-
-
 class KieVeo31Adapter(_KieVideo):
     family = "veo-3.1"
     models = {"lite": "veo-3-1"}
@@ -189,5 +171,5 @@ class KieGrokImagineVideo15Adapter(_KieVideo):
 
 
 KIE_VIDEO_ADAPTERS = (KieKling45Adapter, KiePixVerse7Adapter, KiePixVerse6Adapter, KieHappyWanAdapter,
-                      KieSeedance26Adapter, KieSeedance25Adapter, KieVeo31Adapter, KieGeminiOmni12Adapter,
-                      KieMuseVideo2Adapter, KieViduQ4Adapter, KieGrokImagineVideo15Adapter)
+                      KieVeo31Adapter, KieGeminiOmni12Adapter, KieMuseVideo2Adapter, KieViduQ4Adapter,
+                      KieGrokImagineVideo15Adapter)

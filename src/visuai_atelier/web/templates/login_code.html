@@ -12,7 +12,7 @@
   {% else %}
   <p class="muted">{{ t('login.code.intro') }}</p>
   <label for="code">{{ t('login.code.label') }}</label>
-  <input name="code" id="code" data-otp data-otp-digit="{{ t('login.code.digit') }}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" spellcheck="false" required autofocus>
+  <input name="code" id="code" data-otp data-otp-digit="{{ t('login.code.digit', n='{n}') }}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" spellcheck="false" required autofocus>
   {% endif %}
   {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
   <button type="submit" class="btn btn-primary">{{ t('login.code.submit') }}</button>

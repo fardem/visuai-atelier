@@ -1,7 +1,8 @@
 """Shared helpers for web routes: current language, page rendering and JSON answers to scripts."""
 
+import json
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -19,15 +20,16 @@ from markupsafe import Markup
 from .. import __version__
 from ..clips import clock_text
 from ..fileops import rename_limit
-from ..gallery import is_video_name
+from ..gallery import is_video_name, split_name
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox
-from ..jobs import ACTIVE, job_seconds, partly_failed
+from ..jobs import ACTIVE, job_seconds
 from ..paging import page_numbers
-from ..projects import NotFound, list_projects, project_dir
+from ..projects import NotFound, check_share, list_projects, project_dir
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS
 from ..service_choice import is_active
 from ..services import MICROS_PER_USD, SERVICES, has_channels, service_label
+from ..storage import opens_as
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 TEMPLATES.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # entries.js shows the settings in their order
@@ -58,15 +60,33 @@ DECIMAL_COMMA_LANGUAGES = frozenset({"de", "tr"})
 
 
 def file_size(size: int, lang: str) -> str:
-    """Bytes as KB below 1 MB, else MB, 1024-based with one decimal as Windows Explorer shows them."""
-    kilobytes = size / 1024
-    text = f"{kilobytes:.1f} KB" if round(kilobytes, 1) < 1024 else f"{kilobytes / 1024:.1f} MB"
+    """Bytes below 1 KB, else KB, MB or GB, 1024-based as in Windows Explorer, with one decimal; a no-break space keeps
+    number and unit in one line."""
+    if size < 1024:
+        return f"{size}\u00a0B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB"):
+        value /= 1024
+        if round(value, 1) < 1024:
+            break
+    text = f"{value:.1f}\u00a0{unit}"
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
+def file_date(mtime: float) -> str:
+    """Date and time of a file in UTC, to the minute."""
+    return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d %H:%M")
 
 
 def seconds(value: float, lang: str) -> str:
     """Seconds with one decimal; for the length of a clip and a place in it."""
     text = f"{value:.1f}"
+    return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
+def frame_rate(value: float, lang: str) -> str:
+    """Frames per second with at most three decimals: 24, 23.976, 29.97."""
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
 
 
@@ -97,14 +117,21 @@ def job_time_text(context: Context, job: dict[str, Any]) -> str:
     return context["t"](f"job.time.{phase}", time=time) if time else ""
 
 
+def own_texts(t: Callable[..., str], message_json: str | None) -> list[str]:
+    """The sentences of jobs.own_message in the language of the page: the message, then what is behind it."""
+    texts = []
+    message = json.loads(message_json) if message_json else None
+    while message:
+        cause = message.pop("cause", None)
+        texts.append(t(message.pop("key"), **message))
+        message = cause
+    return texts
+
+
 @pass_context
 def job_message(context: Context, job: dict[str, Any]) -> str:
-    """The error message of a job row in one line; "" without one."""
-    part = partly_failed(job["error_message"])
-    if part is None:
-        return job["error_message"] or ""
-    text = context["t"]("job.partly_failed", failed=part[0], total=part[1])
-    return f"{text}: {part[2]}" if part[2] else text
+    """All that is known about the end of a job row in one line; "" without a message."""
+    return " · ".join(filter(None, (*own_texts(context["t"], job["message_json"]), job["error_message"])))
 
 
 def service_and_channel(service: str, channel: str) -> str:
@@ -114,10 +141,12 @@ def service_and_channel(service: str, channel: str) -> str:
 
 
 TEMPLATES.env.globals["job_message"] = job_message
+TEMPLATES.env.globals["own_texts"] = own_texts
 TEMPLATES.env.globals["job_time"] = job_time
 TEMPLATES.env.globals["job_time_text"] = job_time_text
 TEMPLATES.env.globals["service_and_channel"] = service_and_channel
 TEMPLATES.env.filters["seconds"] = seconds
+TEMPLATES.env.filters["frame_rate"] = frame_rate
 TEMPLATES.env.globals["option_text"] = option_text
 TEMPLATES.env.globals["has_channels"] = has_channels
 TEMPLATES.env.globals["services"] = SERVICES
@@ -126,6 +155,9 @@ TEMPLATES.env.filters["grouped"] = grouped
 TEMPLATES.env.filters["credit_count"] = credit_count
 TEMPLATES.env.filters["service_label"] = service_label
 TEMPLATES.env.filters["file_size"] = file_size
+TEMPLATES.env.filters["file_date"] = file_date
+TEMPLATES.env.globals["split_name"] = split_name
+TEMPLATES.env.globals["opens_as"] = opens_as
 
 
 def static_url(path: str) -> str:
@@ -184,7 +216,7 @@ def active_nav(path: str) -> str | None:
         return "projects"
     if parts[0] == "settings":
         return "settings"
-    if parts[0] == "jobs" and len(parts) > 1:
+    if parts[0] == "jobs" and len(parts) > 1 or parts == ["costs"]:
         return "jobs"
     if parts[0] == "projects" and len(parts) == 3:
         return NAV_BY_PROJECT_PAGE.get(parts[2])
@@ -201,7 +233,7 @@ def chip_page(path: str) -> str:
     parts = path.strip("/").split("/")
     if len(parts) == 3 and parts[0] == "projects" and parts[2] in NAV_BY_PROJECT_PAGE:
         return parts[2]
-    return "generate"
+    return "costs" if parts == ["costs"] else "generate"
 
 
 def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
@@ -216,15 +248,18 @@ def age_parts(now: datetime, then: datetime) -> tuple[str, int]:
     return "last_job.age_days", seconds // 86400
 
 
-def page_context(request: Request) -> dict[str, Any]:
-    """What base.html shows around every page."""
-    project = current_project(request)
+def page_context(request: Request, share: bool) -> dict[str, Any]:
+    """What base.html shows around every page; without `share` it names no project and reads no folder."""
+    project = current_project(request) if share else None
+    projects = list_projects(request.app.state.settings) if share else []
+    if share and not projects:
+        check_share(request.app.state.settings)  # an empty mount point looks like a share without projects
     user = getattr(request.state, "user", None)
     if user is not None:
         request.app.state.service_check.start_due()
     return {
         "language_names": LANGUAGE_NAMES,
-        "projects": list_projects(request.app.state.settings),
+        "projects": projects,
         "current_project": project,
         "active_nav": active_nav(request.url.path),
         "inbox_count": inbox_count(request, project),
@@ -237,12 +272,19 @@ def page_context(request: Request) -> dict[str, Any]:
     }
 
 
-def render(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
-    """A page, or a fragment (`_name.html`): it goes without page_context, which reads all project folders."""
+# These extend _auth_layout.html, which shows nothing of page_context: signing in works without the share.
+AUTH_PAGES = frozenset({"login.html", "login_code.html", "setup.html"})
+
+
+def render(request: Request, template: str, status_code: int = 200, share: bool = True, **context: Any) -> HTMLResponse:
+    """A page, or a fragment (`_name.html`): it goes without page_context, which reads all project folders.
+
+    share=False: a page that has to work while the share with the projects does not.
+    """
     lang = current_language(request)
     base_context = {"lang": lang, "t": partial(request.app.state.translator.t, lang)}
-    if not template.startswith("_"):
-        base_context |= page_context(request)
+    if not template.startswith("_") and template not in AUTH_PAGES:
+        base_context |= page_context(request, share)
     return TEMPLATES.TemplateResponse(request, template, base_context | context, status_code=status_code)
 
 

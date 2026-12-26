@@ -251,6 +251,52 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, project, kind)
     );
     """,
+    # 11: the app's own messages as keys with values, error_message keeps the words of the service; what the finished
+    # images of an unknown job cost; where renamed files and projects are now, for pages opened before; FLUX 3.1 Image
+    # in the presets of its predecessor
+    """
+    ALTER TABLE jobs ADD COLUMN message_json TEXT;
+    ALTER TABLE job_tasks ADD COLUMN message_json TEXT;
+    UPDATE jobs SET
+        message_json = json_object('key', 'job.partly_failed', 'failed', CAST(error_message AS INTEGER),
+            'total', CAST(substr(error_message, instr(error_message, ' of ') + 4) AS INTEGER)),
+        error_message = NULLIF(substr(error_message, instr(error_message, ' images failed') + 16), '')
+        WHERE error_message GLOB '[0-9]* of [0-9]* images failed*';
+    UPDATE jobs SET message_json = json_object('key', 'job.unknown_hint', 'service',
+            CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI' ELSE service END)
+        WHERE status = 'unknown'
+            AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NOT NULL);
+    UPDATE jobs SET cost = (SELECT SUM(cost) FROM job_tasks WHERE job_id = jobs.id)
+        WHERE status = 'unknown' AND cost IS NULL;
+    INSERT INTO job_tasks (job_id, service, payload_json, status, error_message)
+        SELECT id, service, '{}', 'failed', error_message FROM jobs
+        WHERE status = 'unknown' AND (error_message GLOB 'no answer from * after sending*'
+                OR error_message GLOB 'error while sending*' OR error_message GLOB 'interrupted by a restart while sending*')
+            AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NULL);
+    UPDATE job_tasks SET message_json = json_object(
+            'key', CASE WHEN error_message GLOB 'interrupted*' THEN 'job.error.interrupted' ELSE 'job.unknown_hint' END,
+            'service', CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI'
+                ELSE service END)
+        WHERE task_id IS NULL AND (error_message GLOB 'no answer from * after sending*'
+            OR error_message GLOB 'error while sending*' OR error_message GLOB 'interrupted by a restart while sending*');
+    -- As JobService._store_refused: only the first image without a task number may have been sent.
+    UPDATE job_tasks SET message_json = json_object('key', 'job.error.interrupted_before'), error_message = NULL
+        WHERE message_json IS NOT NULL AND EXISTS (SELECT 1 FROM job_tasks AS earlier
+            WHERE earlier.job_id = job_tasks.job_id AND earlier.task_id IS NULL AND earlier.rowid < job_tasks.rowid);
+    UPDATE job_tasks SET error_message = NULL WHERE error_message GLOB 'interrupted by a restart while sending*';
+    CREATE TABLE moved_files (
+        project TEXT NOT NULL,
+        path TEXT NOT NULL,
+        new_path TEXT NOT NULL,
+        PRIMARY KEY (project, path)
+    );
+    CREATE TABLE project_renames (
+        old_name TEXT PRIMARY KEY,
+        new_name TEXT NOT NULL
+    );
+    UPDATE presets SET values_json = json_set(values_json, '$.model', 'flux-3.1-image')
+        WHERE kind = 'image' AND json_extract(values_json, '$.model') = 'flux-3-image';
+    """,
 ]
 
 
@@ -315,11 +361,16 @@ class Database:
     def migrate(self) -> int:
         """Apply pending migrations and return the resulting schema version.
 
-        A database with data is copied to backup_path() first; without the copy nothing is migrated.
+        A database with data is copied to backup_path() first; without the copy nothing is migrated. A database of a
+        newer app ends this one with SystemExit.
         """
         self._restrict_to_owner()
         with self.connect() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > len(MIGRATIONS):
+                raise SystemExit(f"{self.path} has version {version}, this app knows up to version {len(MIGRATIONS)}: start "
+                                 f"the newer app again or put back the copy {self.backup_path(len(MIGRATIONS)).name}, "
+                                 "see README, Updating")
             if 0 < version < len(MIGRATIONS):
                 self._back_up(conn, version)
             for number, script in enumerate(MIGRATIONS[version:], start=version + 1):

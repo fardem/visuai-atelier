@@ -12,12 +12,12 @@
   <link rel="icon" href="{{ static('favicon.svg') }}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{{ static('apple-touch-icon.png') }}">
   {# Back loads a page fresh: a body restored from htmx's history cache would run the page scripts a second time. #}
-  <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
+  <meta name="htmx-config" content='{"attributesToSettle":[],"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"40[09]","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
   <script src="{{ static('htmx.min.js') }}" defer></script>
   <script src="{{ static('ui.js') }}" defer></script>
   <script src="{{ static('finished.js') }}" defer></script>
 </head>
-<body data-running-jobs="{{ running_jobs | join(' ') }}">
+<body data-running-jobs="{{ running_jobs | join(' ') }}" data-project="{{ current_project or '' }}" data-seconds="{{ t('unit.seconds') }}">
   {% from "_icons.html" import icon_projects, icon_generate, icon_inbox, icon_gallery, icon_more, icon_logout, icon_arrow, icon_plus, icon_download, icon_trash, icon_close, icon_previous, icon_next %}
   {% set project_url = '/projects/' ~ (current_project | urlencode) if current_project else '' %}
   {% set leaf = request.url.path.rstrip('/').rpartition('/')[2] %}
@@ -47,9 +47,11 @@
       <a href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ t('nav.projects') }}</a>
       {% if current_project %}
       <a href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ t('nav.generate') }}</a>
-      <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }}{% if inbox_count %} <span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+      <a href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ t('nav.inbox') }} <span class="badge inbox-count"{% if not inbox_count %} hidden{% endif %}>{{ inbox_count }}</span></a>
       <a href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ t('nav.gallery') }}</a>
       <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
+      {% else %}
+      <a href="/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
       {% endif %}
     </nav>
     {% include "_balance_loading.html" %}
@@ -73,6 +75,7 @@
     </div>
   </header>
   <main class="content{% block main_class %}{% endblock %}">
+    {% if current_project and request.query_params.get('folders') == current_project %}<p class="error" role="alert">{{ t('projects.folders_refused', project=current_project) }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer muted{{ self.main_class() }}">Visu.AI Atelier v{{ version }}</footer>
@@ -80,7 +83,7 @@
     <a class="tab" href="/projects"{% if active_nav == 'projects' %} aria-current="page"{% endif %}>{{ icon_projects() }}<span>{{ t('nav.projects') }}</span></a>
     {% if current_project %}
     <a class="tab" href="{{ project_url }}/generate"{% if active_nav == 'generate' %} aria-current="page"{% endif %}>{{ icon_generate() }}<span>{{ t('nav.generate') }}</span></a>
-    <a class="tab" href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ icon_inbox() }}<span>{{ t('nav.inbox') }}</span>{% if inbox_count %}<span class="badge inbox-count">{{ inbox_count }}</span>{% endif %}</a>
+    <a class="tab" href="{{ project_url }}/inbox"{% if active_nav == 'inbox' %} aria-current="page"{% endif %}>{{ icon_inbox() }}<span>{{ t('nav.inbox') }}</span><span class="badge inbox-count"{% if not inbox_count %} hidden{% endif %}>{{ inbox_count }}</span></a>
     <a class="tab" href="{{ project_url }}/gallery"{% if active_nav == 'gallery' %} aria-current="page"{% endif %}>{{ icon_gallery() }}<span>{{ t('nav.gallery') }}</span></a>
     {% endif %}
     <div class="chip tab-more" data-chip>
@@ -90,6 +93,8 @@
         <a href="{{ project_url }}/jobs"{% if active_nav == 'jobs' and leaf == 'jobs' %} aria-current="page"{% endif %}>{{ t('nav.jobs') }}</a>
         <a href="{{ project_url }}/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
         <a href="{{ project_url }}/trash"{% if active_nav == 'gallery' and leaf == 'trash' %} aria-current="page"{% endif %}>{{ t('trash.title') }}</a>
+        {% else %}
+        <a href="/costs"{% if active_nav == 'jobs' and leaf == 'costs' %} aria-current="page"{% endif %}>{{ t('nav.costs') }}</a>
         {% endif %}
         <a href="/settings"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>{{ t('nav.settings') }}{% include "_check_dot.html" %}</a>
         <hr>
@@ -105,7 +110,7 @@
       </div>
     </div>
   </nav>
-  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" data-request-failed="{{ t('error.request_failed', status='{status}') }}" data-no-connection="{{ t('error.no_connection') }}" data-sign-in-ended="{{ t('error.sign_in_ended') }}" data-open-job="{{ t('details.job') }}">{% block toasts %}{% endblock %}</div>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
     <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-buttons">
@@ -113,7 +118,7 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
-  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}" data-frame-failed="{{ t('error.frame_failed') }}" data-rename-failed="{{ t('lightbox.rename_failed') }}">
+  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}" data-frame-failed="{{ t('error.frame_failed') }}" data-rename-failed="{{ t('lightbox.rename_failed') }}" data-audio-unplayable="{{ t('lightbox.audio_unplayable') }}" data-text-shortened="{{ t('lightbox.text_shortened') }}" data-text-empty="{{ t('lightbox.text_empty') }}" data-text-failed="{{ t('lightbox.text_failed') }}">
     <div class="lightbox-bar">
       <span class="lightbox-count mono" aria-live="polite"></span>
       <a class="icon lightbox-download" download title="{{ t('lightbox.download') }}" aria-label="{{ t('lightbox.download') }}">{{ icon_download() }}</a>
@@ -121,8 +126,11 @@
       <button type="button" class="icon lightbox-close" title="{{ t('lightbox.close') }}" aria-label="{{ t('lightbox.close') }}" autofocus>{{ icon_close() }}</button>
     </div>
     <div class="lightbox-stage">
-      <img class="lightbox-image" alt="">
+      <div class="lightbox-fit"><img class="lightbox-image" alt=""></div>
       <video class="lightbox-video" controls playsinline preload="auto" hidden></video>
+      <audio class="lightbox-audio" controls preload="metadata" hidden></audio>
+      <pre class="lightbox-text" tabindex="0" role="region" hidden></pre>
+      <p class="lightbox-note" role="status" hidden></p>
       <button type="button" class="icon lightbox-step is-previous" data-step="-1" title="{{ t('lightbox.previous') }}" aria-label="{{ t('lightbox.previous') }}">{{ icon_previous() }}</button>
       <button type="button" class="icon lightbox-step is-next" data-step="1" title="{{ t('lightbox.next') }}" aria-label="{{ t('lightbox.next') }}">{{ icon_next() }}</button>
     </div>

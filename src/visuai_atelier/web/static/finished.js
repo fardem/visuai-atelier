@@ -1,5 +1,5 @@
 // The message when a job ends: in the app while a tab is in front, else from the browser if #notify in the settings
-// switched it on (window.atelierNotify), else a mark in the title.
+// switched it on (window.atelierNotify), else a mark in the title. The number at the Inbox follows, too.
 (function () {
   "use strict";
 
@@ -18,6 +18,8 @@
 
   var kept = {}; // the values that localStorage did not take
   var ended = {}; // id → answer of the server, until a tab has reported the job
+  var announced = {}; // id → end of the job for which this page has sent job-ended
+  var lineJob = null; // the job that the line Last job shows as running
   var refused = false; // the browser has refused a message
   var ownStamp = 0;
   var timer = null;
@@ -44,6 +46,15 @@
   function list(key) {
     var value = load(key);
     return Array.isArray(value) ? value : [];
+  }
+
+  // The ids in the old or new value of a storage event, which is null when the key did not exist.
+  function idsIn(text) {
+    try {
+      return JSON.parse(text) || [];
+    } catch (error) {
+      return [];
+    }
   }
 
   function add(ids) {
@@ -118,9 +129,15 @@
     return stamp !== ownStamp && Math.abs(Date.now() - stamp) < FRONT_MS;
   }
 
+  // In the window, above the tab bar of a phone and not behind the large view.
   function isShownHere(id) {
-    return !!document.querySelector('#job-status[data-status="/jobs/' + id + '/status"], ' +
+    var bottom = window.innerHeight - document.querySelector(".tabbar").offsetHeight;
+    var places = document.querySelectorAll('#job-status[data-status="/jobs/' + id + '/status"], ' +
       ':is(#last-job-line, #job-list) a[href="/jobs/' + id + '"]');
+    return !document.querySelector("dialog:modal") && Array.prototype.some.call(places, function (place) {
+      var box = place.getBoundingClientRect();
+      return box.bottom > 0 && box.top < bottom;
+    });
   }
 
   // A modal dialog would cover the message, and the line Last job may be about to show the same job.
@@ -205,11 +222,33 @@
 
   /* ---- Asking ---- */
 
+  // The number at the Inbox, in the top bar, in the tab bar and with the folders of the gallery.
+  function showInbox(count) {
+    Array.prototype.forEach.call(document.querySelectorAll(".inbox-count"), function (badge) {
+      badge.textContent = String(count);
+      badge.hidden = !count && badge.classList.contains("badge");
+    });
+  }
+
+  // For generate.js and inbox.js; also when another tab has shown the message.
+  function announce(id, job) {
+    if (announced[id] !== job.finished_at) { // a job that is checked again ends a second time
+      announced[id] = job.finished_at;
+      document.dispatchEvent(new CustomEvent("job-ended", { detail: Object.assign({ id: id }, job) }));
+    }
+  }
+
   function take(answer) {
     var reported = list(REPORTED_KEY);
     var done = [];
+    showInbox(answer.inbox);
     Object.keys(answer.jobs).forEach(function (id) {
       var job = answer.jobs[id];
+      if (job && job.running) {
+        delete announced[id];
+      } else if (job) {
+        announce(id, job);
+      }
       if (!job || reported.indexOf(id + " " + job.finished_at) >= 0) {
         done.push(id);
       } else if (!job.running) {
@@ -224,7 +263,7 @@
   function ask(ids) {
     var query = ids.map(function (id) {
       return "id=" + encodeURIComponent(id);
-    }).join("&");
+    }).concat("project=" + encodeURIComponent(document.body.getAttribute("data-project"))).join("&");
     asking = true;
     fetch("/jobs/state?" + query, {
       headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store", redirect: "manual",
@@ -279,6 +318,20 @@
     round();
   });
 
+  // The line Last job is asked for more often than ASK_MS, so its end counts at once.
+  document.addEventListener("htmx:afterSwap", function () {
+    var line = document.getElementById("last-job-line");
+    var id = line ? line.getAttribute("data-job") : null;
+    if (id && line.hasAttribute("hx-get")) {
+      lineJob = id;
+    } else if (id && id === lineJob) {
+      lineJob = null;
+      if (!stopped) {
+        ask([id]);
+      }
+    }
+  });
+
   window.addEventListener("storage", function (event) {
     if (event.key !== OPEN_KEY) {
       return;
@@ -287,6 +340,13 @@
       report();
     } else {
       round();
+    }
+    var now = idsIn(event.newValue);
+    var gone = idsIn(event.oldValue).filter(function (id) { // another tab has taken their answer
+      return now.indexOf(id) < 0 && !(id in announced);
+    }).slice(0, MAX_IDS);
+    if (gone.length && !stopped) {
+      ask(gone);
     }
   });
 

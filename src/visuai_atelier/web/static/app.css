@@ -180,6 +180,7 @@
   --status-ok-soft: rgba(16,185,129,.14);
   --status-ok-line: rgba(16,185,129,.45);
   --status-danger: #ef4444;
+  --status-danger-text: #f87171; /* small text on --status-danger-soft */
   --status-danger-soft: rgba(239,68,68,.14);
   --status-danger-line: rgba(239,68,68,.45);
 
@@ -274,6 +275,7 @@ h1 {
   margin: 0 0 1rem;
   font-size: 24px;
   line-height: 1.2;
+  overflow-wrap: anywhere; /* a project name can be 64 characters without a space */
 }
 
 h2 {
@@ -321,19 +323,9 @@ small {
   font-size: 12.5px;
 }
 
-code,
-kbd,
-pre,
-samp {
+code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-}
-
-kbd {
-  padding: 0 0.3rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
 }
 
 hr {
@@ -489,7 +481,7 @@ hr {
   border-bottom: 0;
 }
 
-:where(tr:hover) > :where(td) {
+:where(tbody tr:hover) > :where(td) {
   background: var(--bg-elevated);
 }
 
@@ -547,7 +539,7 @@ hr {
 
 .btn-danger,
 button.danger:not(.icon) {
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   background: var(--status-danger-soft);
   border-color: var(--status-danger-line);
 }
@@ -873,6 +865,11 @@ button.danger:not(.icon):hover {
   color: var(--text-muted);
 }
 
+.chip-panel :is([aria-current="page"], [aria-current="true"], [aria-checked="true"], [aria-selected="true"], .is-current) small,
+.chip-panel label:has(> input:checked) small {
+  color: var(--text-secondary);
+}
+
 .chip-panel hr {
   margin: 0.3rem 0.2rem;
 }
@@ -956,7 +953,6 @@ button.danger:not(.icon):hover {
   transform: translateY(-2px);
 }
 
-.tile.is-selected,
 .tile.pick:has(> input:checked),
 .tile.managed:has(> input:checked) {
   --tile-select: 0 0 0 1px var(--accent);
@@ -964,11 +960,11 @@ button.danger:not(.icon):hover {
 }
 
 .tile:focus-visible,
-.tile:has(> input:focus-visible, > .tile-image > a:focus-visible) {
+.tile:has(> input:focus-visible, > .tile-image > :is(a, button):focus-visible) {
   --tile-focus: 0 0 0 4px var(--accent-ring);
 }
 
-.tile-image > a:focus-visible {
+.tile-image > :is(a, button):focus-visible {
   box-shadow: none;
 }
 
@@ -991,9 +987,20 @@ button.danger:not(.icon):hover {
   position: relative;
 }
 
-.tile-image > a {
+.tile-image > :is(a, button) {
   display: block;
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.tile-image > a:hover {
+  text-decoration: none;
+}
+
+.tile-image > button {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
 }
 
 .tile > .name,
@@ -1148,7 +1155,7 @@ button.danger:not(.icon):hover {
   border-radius: var(--radius-lg);
 }
 
-.empty svg {
+.empty > svg {
   width: 32px;
   height: 32px;
 }
@@ -1159,7 +1166,6 @@ button.danger:not(.icon):hover {
 }
 
 /* The only loop in the app: a small grey spinner next to a running job. */
-.spinner,
 :is(.status-queued, .status-publishing, .status-submitting, .status-processing, .status-downloading)::before {
   display: inline-block;
   flex: none;
@@ -1200,6 +1206,7 @@ button.danger:not(.icon):hover {
 
 :is(p, div).error {
   padding: 0.55rem 0.8rem;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   background: var(--status-danger-soft);
   border: 1px solid var(--status-danger-line);
@@ -1352,6 +1359,36 @@ dialog.lightbox::backdrop {
   padding: 24px 68px;
 }
 
+/* The frame of the image: fits it into the stage, or fills the stage and scrolls the image in its own size. */
+.lightbox-fit {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lightbox-fit.can-zoom .lightbox-image {
+  cursor: zoom-in;
+}
+
+.lightbox-fit.is-actual {
+  position: absolute;
+  inset: 0;
+  justify-content: flex-start; /* centred, the left part of a wide image is out of reach of scrolling */
+  overflow: auto;
+}
+
+.lightbox-fit.is-actual .lightbox-image {
+  flex: none;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  cursor: zoom-out;
+}
+
 .lightbox-video {
   width: min(100%, (100dvh - 48px) * var(--ratio));
   aspect-ratio: var(--ratio);
@@ -1369,6 +1406,39 @@ dialog.lightbox::backdrop {
 
 .lightbox-image.is-loading {
   opacity: 0;
+}
+
+.lightbox-stage:is([data-kind="audio"], [data-kind="text"], :has(> .lightbox-note:not([hidden]))) {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lightbox-audio {
+  width: min(100%, 560px);
+}
+
+.lightbox-text {
+  flex: 1;
+  width: min(100%, 860px);
+  min-height: 0;
+  margin: 0;
+  padding: 18px 22px;
+  overflow: auto;
+  font: 400 13px/1.6 var(--font-mono);
+  font-variant-ligatures: none; /* else --> in subtitles shows as an arrow */
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.lightbox-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
 }
 
 .lightbox-step {
@@ -1391,6 +1461,18 @@ dialog.lightbox::backdrop {
 .lightbox-step[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Where the stage is narrow, the arrows stand below the player or the text, which take its width. */
+@media (max-width: 1099px) {
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) {
+    padding: 24px 24px 64px;
+  }
+
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) > .lightbox-step {
+    top: auto;
+    bottom: 12px;
+  }
 }
 
 .lightbox-details {
@@ -1658,7 +1740,7 @@ a.brand:hover {
   gap: 4px;
   min-width: 0;
   min-height: 0;
-  padding: 0 0.2rem;
+  padding: 0 0.1rem;
   font: 600 10.5px/1.2 var(--font-sans);
   color: var(--text-muted);
   text-decoration: none;
@@ -1819,7 +1901,7 @@ body.auth {
 /* Without a width each box counts with the default input width, and the page grid of body.auth grows to fit. */
 .otp-digit {
   flex: 1 1 0;
-  width: 2.75rem;
+  width: 2rem;
   min-width: 0;
   height: 3rem;
   padding: 0;
@@ -1884,6 +1966,7 @@ form.inline select {
 }
 
 .project-card-form {
+  position: relative; /* for .project-rename */
   display: flex;
   margin: 0;
 }
@@ -1907,7 +1990,7 @@ form.inline select {
   border-radius: var(--radius-lg);
 }
 
-.project-card:hover {
+:where(.project-card-form):hover .project-card {
   background: var(--bg-elevated);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-lift);
@@ -1918,12 +2001,32 @@ form.inline select {
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
+/* The pencil on a card shows like .tile-tools. */
+.project-rename {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+}
+
+.project-card-form:hover .project-rename,
+.project-rename:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .project-rename {
+    opacity: 1;
+  }
+}
+
 /* 1 image fills the area, 2 side by side, 3 with the newest large on the left, 4 in a square */
 .project-mosaic {
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
   gap: 2px;
+  min-height: 0; /* else a portrait image stretches it */
   aspect-ratio: 16 / 10;
   background: var(--surface-media);
   border-bottom: 1px solid var(--border-hairline);
@@ -1983,6 +2086,10 @@ form.inline select {
   color: var(--text-muted);
 }
 
+.project-foot .badge {
+  flex: none;
+}
+
 /* New project: the folder template under its box, dimmed while the box is not ticked */
 .template-choice {
   margin-top: 0.6rem;
@@ -1995,6 +2102,10 @@ label.check {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+}
+
+.unusable-folders {
+  overflow-wrap: anywhere;
 }
 
 .template-list {
@@ -2038,6 +2149,29 @@ label.check {
 .last-job {
   margin: 0;
   font-size: 13px;
+  overflow-wrap: anywhere; /* a reason of the service can be an address or a long code */
+}
+
+/* the spinner stands apart from the label before it and closer to its own word */
+.last-job .status::before {
+  margin: 0 0.25em 0 0.3em;
+}
+
+/* beside the heading in one line, so that a long reason does not push the job card down */
+@media (min-width: 1100px) {
+  #last-job {
+    flex: 1 1 28rem;
+    min-width: 0;
+  }
+
+  .last-job {
+    margin: -3px;
+    padding: 3px; /* room for the focus ring of its links */
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .draft-note {
@@ -2432,6 +2566,12 @@ label.check {
   border-color: transparent;
 }
 
+/* without a text to show it is only a counter, which stays readable */
+.count-chip > .chip-button:disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+
 .count-chip > .chip-button::after {
   display: none;
 }
@@ -2717,7 +2857,7 @@ label.check {
   align-items: center;
   justify-content: center;
   font: 600 10.5px/1 var(--font-mono);
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   background: var(--status-danger-soft);
   border-radius: inherit;
 }
@@ -2992,7 +3132,13 @@ body.ref-dragging * {
 }
 
 .tier-panel {
+  width: max-content;
   min-width: 15rem;
+}
+
+.tier-panel label {
+  flex-wrap: wrap;
+  row-gap: 0.2rem;
 }
 
 .tier-note {
@@ -3084,6 +3230,10 @@ body.ref-dragging * {
   gap: 0.5rem;
   padding: 0.6rem 0.7rem;
   border-bottom: 1px solid var(--border-hairline);
+}
+
+.library-head .seg {
+  flex-wrap: wrap;
 }
 
 .seg > label:has(> input:focus-visible) {
@@ -4058,7 +4208,8 @@ dialog.entry-dialog {
 /* ---- Jobs, costs and the job page ---- */
 
 /* the Jobs | Costs switch above the heading */
-.content > .seg:first-child {
+.content > .seg:first-child,
+.content > .error:first-child + .seg {
   margin-bottom: 1rem;
 }
 
@@ -4072,7 +4223,7 @@ dialog.entry-dialog {
 
 .status-failed,
 .status-unknown {
-  color: var(--status-danger);
+  color: var(--status-danger-text);
 }
 
 :is(.status-queued, .status-publishing, .status-submitting, .status-processing, .status-downloading) {
@@ -4176,6 +4327,13 @@ dialog.entry-dialog {
   font-variant-numeric: tabular-nums;
 }
 
+/* room for the longest model id */
+@media (min-width: 1280px) {
+  .job-list .job-row {
+    grid-template-columns: 10.5rem 8.25rem minmax(0, 17.5rem) 7.25rem 5.5rem 4rem minmax(0, 1fr) auto;
+  }
+}
+
 /* below 1200 px a row takes three lines: status, date and cost; the prompt; model, service, count and time taken */
 @media (max-width: 1199px) {
   .job-list .job-row {
@@ -4226,7 +4384,51 @@ dialog.entry-dialog {
   }
 }
 
+/* on a phone the same order, wrapping where a line is full */
+@media (max-width: 639px) {
+  .job-list .job-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.6rem;
+  }
+
+  .job-row > .status-chip {
+    flex: none;
+  }
+
+  .job-time {
+    white-space: nowrap;
+  }
+
+  .job-cost {
+    margin-left: auto;
+  }
+
+  .job-prompt {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .job-model,
+  .job-service,
+  .job-count,
+  .job-took {
+    order: 2;
+  }
+
+  .job-model {
+    max-width: 100%;
+  }
+}
+
 /* Costs: cards above the table */
+.cost-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
 .cost-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4254,6 +4456,12 @@ dialog.entry-dialog {
 
 .cost-month {
   white-space: nowrap;
+}
+
+/* channel and number of jobs below the model, where the table is too narrow for their columns */
+.cost-more {
+  display: none;
+  color: var(--text-muted);
 }
 
 .cost-amount {
@@ -4394,6 +4602,12 @@ tr.total > th {
 
 /* ---- Inbox: a group per job with its folder in the head, file name and Save above each image ---- */
 
+.inbox-news {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
 .inbox-group {
   margin-bottom: 1.5rem;
 }
@@ -4487,6 +4701,25 @@ tr.total > th {
 
 .inbox-grid .tile :is(.tile-image > a, img) {
   border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px);
+}
+
+/* the file was deleted on the share: a word instead of the broken image */
+.tile-gone {
+  display: none;
+}
+
+.tile.is-gone img {
+  visibility: hidden;
+}
+
+.tile.is-gone .tile-gone {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 /* File name, folder, Save and Discard in the lightbox details */
@@ -4624,6 +4857,10 @@ tr.total > th {
   color: var(--text-muted);
 }
 
+.tree-item > a[aria-current="page"] .tree-count {
+  color: var(--text-secondary);
+}
+
 .tree-toggle {
   flex: none;
   width: 22px;
@@ -4683,7 +4920,11 @@ tr.total > th {
 .gallery-head h1 {
   min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+}
+
+.tree-chip,
+.tree-chip > .chip-button {
+  max-width: 100%;
 }
 
 .subfolders {
@@ -4744,8 +4985,12 @@ tr.total > th {
   gap: 0.5rem 1rem;
 }
 
-.notice > p {
+:is(.notice, .error) > p {
   margin: 0;
+}
+
+.gallery-main > .error {
+  margin: 0 0 1rem;
 }
 
 .notice > form.undo {
@@ -4809,7 +5054,7 @@ tr.total > th {
 .tile.managed:hover > input[type="checkbox"],
 .tile.managed > input[type="checkbox"]:checked,
 .tile.managed > input[type="checkbox"]:focus-visible,
-:is(.gallery, .inbox).is-selecting .tile.managed > input[type="checkbox"] {
+:is(.gallery, .inbox, .trash).is-selecting .tile.managed > input[type="checkbox"] {
   opacity: 1;
 }
 
@@ -4819,8 +5064,235 @@ tr.total > th {
   }
 }
 
-:is(.gallery, .inbox).is-selecting .tile.managed {
+:is(.gallery, .inbox).is-selecting .managed,
+.trash.is-selecting .tile-image {
   cursor: pointer;
+}
+
+/* ---- Files of a storage folder: a list or tiles, each with a menu ---- */
+
+.file-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  font: 500 13.5px/1.35 var(--font-sans);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.file-link:hover {
+  text-decoration: none;
+}
+
+.file-link:hover .file-title {
+  color: var(--accent);
+}
+
+.file-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: var(--transition);
+}
+
+/* the thumbnail, or the extension in its place */
+.file-face {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--surface-media);
+  border-radius: var(--radius-xs);
+}
+
+.file-badge {
+  overflow: hidden;
+  padding: 0 0.3rem;
+  font: 500 10px/1.4 var(--font-mono);
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-menu .chip-button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border-color: transparent;
+}
+
+.file-menu .chip-button::after {
+  content: none;
+}
+
+.file-menu .chip-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.file-menu .chip-button:is(:hover, [aria-expanded="true"]) {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.file-menu .is-danger,
+.file-menu .is-danger svg {
+  color: var(--status-danger-text);
+}
+
+.file-list {
+  table-layout: fixed;
+  overflow: visible; /* for the menu */
+}
+
+.file-list :is(th, td) {
+  padding: 0.3rem 0.5rem;
+}
+
+.file-list > thead > tr > * {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.file-list thead td:first-child {
+  width: 2.4rem;
+}
+
+.file-list thead td:last-child {
+  width: 3rem;
+}
+
+.file-list th.file-type {
+  width: 6.5rem;
+}
+
+.file-list th.file-size {
+  width: 6.5rem;
+}
+
+.file-list th.file-date {
+  width: 10rem;
+}
+
+.file-list :is(.file-size, .file-date) {
+  text-align: right;
+}
+
+.file-list th a {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.file-list th a:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.file-list th[aria-sort] {
+  color: var(--text-primary);
+}
+
+.file-list :is(td.file-type, td.file-size, td.file-date) {
+  overflow: hidden;
+  font: 400 12px/1.4 var(--font-mono);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-check input {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 0 auto;
+}
+
+.file-row > td {
+  background: none;
+}
+
+.file-row:hover {
+  background: var(--bg-elevated);
+}
+
+.file-row:has(> .file-check > input:checked) {
+  background: var(--accent-soft);
+}
+
+.file-list .file-face {
+  width: 48px;
+  height: 30px;
+}
+
+.file-list .file-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.file-list .file-title {
+  white-space: nowrap;
+}
+
+.gallery-grid.is-files {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.file-tile .file-link {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.file-tile .file-face {
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.trash-grid .file-face {
+  aspect-ratio: 1;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+:is(.file-tile, .trash-grid) .file-badge {
+  font-size: 17px;
+}
+
+.file-tile .file-title {
+  display: -webkit-box;
+  padding: 0 0.6rem;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.file-tile > figcaption {
+  padding: 0.15rem 0.6rem 0.5rem;
+  font: 400 11px/1.4 var(--font-mono);
+  color: var(--text-muted);
+}
+
+.file-tile > .file-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.file-tile > .file-menu > .chip-button {
+  color: var(--text-primary);
+  background: var(--veil);
+  border-color: var(--border-strong);
+}
+
+/* the menu lies over the next tiles */
+.file-tile:has(> .file-menu > .chip-button[aria-expanded="true"]) {
+  z-index: 5;
 }
 
 /* files dragged in from the file manager: a frame over the window */
@@ -5245,6 +5717,10 @@ body:has(.selection-bar:not([hidden])) .toasts {
   }
 }
 
+#handover-test a {
+  overflow-wrap: anywhere;
+}
+
 form.inline.is-wide > label {
   flex: 1 1 20rem;
   flex-wrap: nowrap;
@@ -5466,6 +5942,18 @@ form.inline.is-wide select {
   cursor: inherit;
 }
 
+.folder-kinds {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+}
+
+.folder-kinds .chip-button {
+  max-width: 100%;
+  min-height: 28px;
+  font-size: 12px;
+}
+
 .folder-order .icon-btn {
   width: 28px;
   height: 28px;
@@ -5478,6 +5966,20 @@ form.inline.is-wide select {
 
 .folder-order .icon-btn:disabled:hover {
   background: transparent;
+}
+
+@media (max-width: 639px) {
+  .folder-order li {
+    flex-wrap: wrap;
+  }
+
+  /* below the name, in line with it */
+  .folder-kinds {
+    flex: 0 0 calc(100% - 1.6rem);
+    order: 1;
+    max-width: none;
+    margin-left: 1.6rem;
+  }
 }
 
 body.row-dragging,
@@ -5512,6 +6014,13 @@ body.row-dragging * {
 
 .access-log td:first-child {
   white-space: nowrap;
+}
+
+/* file name and client can be long without a space; up to 700 px the table scrolls sideways instead */
+@media (min-width: 701px) {
+  .access-log td:is(:nth-child(4), :nth-child(6)) {
+    overflow-wrap: anywhere;
+  }
 }
 
 .access-log + .btn {
@@ -5686,6 +6195,13 @@ body.row-dragging * {
   gap: 8px;
 }
 
+.frame-choices .btn {
+  flex-wrap: wrap; /* the name of the folder may be long */
+  row-gap: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .details-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5760,15 +6276,21 @@ body.row-dragging * {
     padding: 1rem max(0.75rem, env(safe-area-inset-right, 0px)) 1rem max(0.75rem, env(safe-area-inset-left, 0px));
   }
 
-  /* wide tables (jobs, costs, settings) scroll sideways inside the page; narrow ones keep the full width */
-  table {
+  /* wide tables (jobs, costs, settings) scroll sideways inside the page; narrow ones keep the full width; the files of
+     a storage folder always fit */
+  table:where(:not(.file-list)) {
     display: block;
     overflow-x: auto;
   }
 
-  table > tbody {
+  table:where(:not(.file-list)) > tbody {
     display: table;
     width: 100%;
+  }
+
+  /* its width goes to the names; most files show their type in place of the image too */
+  .file-list .file-type {
+    display: none;
   }
 
   /* Settings: labels above their fields */
@@ -5840,6 +6362,16 @@ body.row-dragging * {
     width: 36px;
     height: 36px;
     margin-top: -18px;
+  }
+
+  .lightbox-text {
+    flex: none;
+    height: 62dvh;
+    padding: 12px 14px;
+  }
+
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) {
+    padding: 12px 8px 60px;
   }
 
   .lightbox-step.is-previous {
@@ -5969,6 +6501,7 @@ body.row-dragging * {
   .job-card .chip-panel {
     right: 0.5rem;
     left: 0.5rem;
+    width: auto;
     min-width: 0;
   }
 
@@ -6018,6 +6551,12 @@ body.row-dragging * {
     align-items: center;
     height: 32px;
     margin: 0;
+  }
+
+  #model-row > .info-chip .chip-panel {
+    right: 0;
+    left: auto;
+    width: min(20rem, calc(100vw - 3rem));
   }
 
   #model-row .model-provider {
@@ -6183,7 +6722,19 @@ body.row-dragging * {
   }
 
   .cost-amount {
-    font-size: 19px;
+    font-size: clamp(15px, 4.2vw, 19px); /* $9999.999 fits into the card from 360 px on */
+  }
+
+  .cost-table :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+
+  .cost-wide {
+    display: none;
+  }
+
+  .cost-more {
+    display: block;
   }
 
   /* Job page and trash: two tiles per row; Restore without its icon, so the word fits */
@@ -6237,6 +6788,80 @@ body.row-dragging * {
     gap: 0.4rem;
   }
 
+  .gallery-grid.is-files {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  /* List of a storage folder: size and date below the name, no head */
+  .file-list,
+  .file-list > tbody {
+    display: block;
+  }
+
+  .file-list > thead {
+    display: none;
+  }
+
+  .file-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 0.35rem 0.25rem;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .file-row:last-child {
+    border-bottom: 0;
+  }
+
+  .file-row > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .file-list .file-row > :is(.file-size, .file-date) {
+    font-size: 11px; /* the longest size and the date stand side by side from 360 px on */
+  }
+
+  .file-row > .file-check {
+    grid-area: 1 / 1 / 3 / 2;
+    padding: 0.6rem;
+  }
+
+  .file-row > .file-name {
+    grid-area: 1 / 2 / 2 / 4;
+  }
+
+  .file-row > .file-size {
+    grid-area: 2 / 2;
+    padding-left: calc(48px + 0.65rem); /* as wide as .file-face and the gap after it */
+  }
+
+  .file-row > .file-date {
+    grid-area: 2 / 3;
+    text-align: left;
+  }
+
+  .file-date::before {
+    content: "·";
+    margin: 0 0.25rem;
+  }
+
+  .file-row > .file-more {
+    grid-area: 1 / 4 / 3 / 5;
+  }
+
+  .file-list .file-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .file-menu .chip-button {
+    width: 40px;
+    min-height: 40px;
+  }
+
   /* at the top, three tiles per row leave no room beside the checkbox */
   .gallery-grid.is-small .tile-tools {
     top: auto;
@@ -6267,6 +6892,14 @@ body.row-dragging * {
     bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     left: 0.5rem;
     width: auto;
+    padding: 0.5rem 2.75rem 0.5rem 0.5rem;
+  }
+
+  /* beside the first line, as the others can take the whole width of two */
+  .selection-bar [data-clear] {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.4rem;
   }
 
   body:has(.selection-bar:not([hidden])) .content {
@@ -6291,7 +6924,7 @@ body.row-dragging * {
   }
 
   .tile:hover,
-  .project-card:hover,
+  :where(.project-card-form):hover .project-card,
   .toast.is-leaving {
     transform: none;
   }

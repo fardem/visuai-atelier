@@ -12,7 +12,7 @@ from visuai_atelier.models.catalog import PROVIDERS, VIDEO_PROVIDERS
 from visuai_atelier.models.sizes import SIZE_OPTIONS, find_size
 from visuai_atelier.models.video import FRAMES, MAX_SECONDS, REFERENCES, VideoSpec
 
-# GET /v1/media/models on 22.12.2026, only the fields that limit a value
+# GET /v1/media/models on 25.12.2026, only the fields that limit a value
 SCHEMAS = json.loads((Path(__file__).parent / "data" / "beatapi_models.json").read_text())
 A, B = (f"https://atelier.example.com/webtemp/x/ref-{number}.png" for number in range(2))
 IMAGE_MODELS = [model for provider in PROVIDERS for model in provider.models
@@ -121,12 +121,13 @@ def test_clips_offer_what_the_schema_has(model):
 
 @pytest.mark.parametrize("family,variant,channel,size,options,model,fields", [
     ("gpt-image-2.6", "sunburst", "standard", ("16:9", "Full HD"), {}, "gpt-image-2.6-sunburst-beta",
-     {"size": "1920x1088"}),
+     {"aspect_ratio": "16:9", "resolution": "4K"}),
     ("gpt-image-2.6", "flare", "official", ("16:9", "Full HD"), {"quality": "high"}, "gpt-image-2.6-flare",
      {"size": "1920x1088", "quality": "high"}),
     ("gpt-image-2.6", "flare", "official", ("16:9", "Full HD"), {}, "gpt-image-2.6-flare",
      {"size": "1920x1088", "quality": "max"}),
-    ("gpt-image-2", "", "standard", ("16:9", "4K UHD"), {}, "gpt-image-2", {"size": "3840x2160"}),
+    ("gpt-image-2", "", "standard", ("16:9", "4K UHD"), {}, "gpt-image-2",
+     {"aspect_ratio": "16:9", "resolution": "4K"}),
     ("nano-banana-3", "", "standard", ("16:9", "Full HD"), {}, "nano-banana-3-beta",
      {"aspect_ratio": "16:9", "resolution": "2K"}),
     ("nano-banana-2-lite", "", "standard", ("9:16", "HD"), {}, "nano-banana-2-lite", {"aspect_ratio": "9:16"}),
@@ -142,6 +143,26 @@ def test_clips_offer_what_the_schema_has(model):
 ])
 def test_image_payload(family, variant, channel, size, options, model, fields):
     assert images(family, variant, channel, size, **options) == [{"model": model, "prompt": "A harbour", **fields}]
+
+
+@pytest.mark.parametrize("model", [model for model in IMAGE_MODELS if model.family.startswith("gpt-image-")],
+                         ids=lambda model: model.key)
+def test_gpt_image_at_a_fixed_price_takes_4k_above_1k(model):
+    sent = {(option.aspect, option.tier): images(model.family, model.variant, size=(option.aspect, option.tier))[0]
+            for option in SIZE_OPTIONS}
+    small = {("16:9", "HD"), ("9:16", "HD"), ("4:3", "XGA"), ("3:4", "XGA"), ("1:1", "1K")}
+    assert {size: payload["resolution"] for size, payload in sent.items()} == {
+        size: "1K" if size in small else "4K" for size in sent}
+    assert all(payload["aspect_ratio"] == aspect for (aspect, _), payload in sent.items())
+
+
+def test_only_official_takes_16_references():
+    assert len(images("gpt-image-2.6", "flare", "official", references=16)[0]["images"]) == 16
+    for family, variant in (("gpt-image-2.6", "flare"), ("gpt-image-2.5", "sunburst"), ("gpt-image-2", "")):
+        assert len(images(family, variant, references=10)[0]["images"]) == 10
+        with pytest.raises(UserError) as caught:
+            images(family, variant, references=11)
+        assert (caught.value.key, caught.value.params) == ("error.too_many_references", {"max": 10})
 
 
 def test_references_and_several_images():

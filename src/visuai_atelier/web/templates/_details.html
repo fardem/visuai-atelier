@@ -5,12 +5,12 @@
   <div class="details-inbox">
     {% with result_id=info.result_id %}{% include "_keep_form.html" %}{% endwith %}
     <form id="details-discard" method="post" action="/results/{{ info.result_id }}/discard" hx-post="/results/{{ info.result_id }}/discard" hx-target="#toasts" hx-swap="beforeend" data-inbox-done data-result="{{ info.result_id }}"></form>
-    <datalist id="details-folders">{% for folder in keep.folders %}<option value="{{ folder }}">{% endfor %}</datalist>
+    <datalist id="details-folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
   </div>
   {% endif %}
   {% if frames %}
   <div class="clip-tools" data-frames="/projects/{{ project | urlencode }}/frames" data-path="{{ info.rel_path }}" data-fps="{{ info.clip.fps }}" data-generate="/projects/{{ project | urlencode }}/generate?mode=video&amp;start=">
-    <p class="error clip-unplayable" hidden>{{ t('clip.unplayable', codec=info.clip.codec_label) }}</p>
+    <p class="error clip-unplayable" hidden>{{ t('clip.unplayable_hevc' if info.clip.codec == 'hevc' else 'clip.unplayable', codec=info.clip.codec_label) }}</p>
     <div class="clip-buttons{% if frames.usable %} can-save{% endif %}">
       <span class="clip-steps">
         <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
@@ -50,7 +50,7 @@
       <form class="rename-inline" method="post" action="/projects/{{ project | urlencode }}/gallery/rename" hidden>
         <input type="hidden" name="path" value="{{ info.folder }}">
         <input type="hidden" name="name" value="{{ info.name }}">
-        <input name="new_name" value="{{ info.name.rpartition('.')[0] }}" required maxlength="{{ rename_max }}" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
+        <input name="new_name" value="{{ split_name(info.name)[0] }}" required maxlength="{{ rename_max }}" autocomplete="off" spellcheck="false" aria-label="{{ t('files.new_name') }}">
         <button type="submit" class="btn btn-primary">{{ t('files.rename_button') }}</button>
         <button type="button" class="btn" data-rename-cancel>{{ t('dialog.cancel') }}</button>
         <p class="rename-error" hidden></p>
@@ -58,10 +58,10 @@
       {% endif %}
     </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | round | int }} fps{% endif %} · {{ info.size_bytes | file_size(lang) }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{% if info.width %}{{ info.width }} × {{ info.height }} · {% endif %}{{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} {{ t('unit.seconds') }} · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %}{% if info.file_format %} · {% endif %}{{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
     {% if meta and meta.source_clip %}
-    <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} s</dd>
+    <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} {{ t('unit.seconds') }}</dd>
     {% elif meta %}
     <dt>{{ t('details.prompt') }}</dt><dd class="details-prompt">{{ meta.prompt }}</dd>
     <dt>{{ t('details.model') }}</dt><dd>{{ meta.model_id }}</dd>
@@ -69,7 +69,7 @@
     <dt>{{ t('generate.service') }}</dt><dd>{{ (meta.service or 'reapi') | service_label }}</dd>
     {% if has_channels(meta.service or 'reapi') %}<dt>{{ t('details.channel') }}</dt><dd>{{ meta.channel }}</dd>{% endif %}
     {% if meta.options %}<dt>{{ t('details.options') }}</dt><dd>{% for key, value in meta.options.items() %}{% set label_key = 'generate.' ~ key %}{{ t(label_key) }}: {{ option_text(t, key, value) }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endif %}
-    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} s{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
+    {% if meta.aspect or meta.tier %}<dt>{{ t('details.format') }}</dt><dd>{% if meta.aspect %}{{ meta.aspect }} · {% endif %}{{ meta.tier }}{% if meta.duration %} · {{ meta.duration }} {{ t('unit.seconds') }}{% endif %}{% if meta.target_size %} ({{ meta.target_size[0] }} × {{ meta.target_size[1] }}){% endif %}</dd>{% endif %}
     {% if processing_time %}<dt>{{ t('details.processing_time') }}</dt><dd>{{ processing_time }}</dd>{% endif %}
     {% set cost = meta.cost_usd * 1000000 if meta.cost_usd is number else meta.credits * 1000 if not meta.service and meta.credits is number else none %}
     {% if cost is not none %}<dt>{{ t('job.cost') }}</dt><dd>{{ cost | usd(3) }}</dd>{% endif %}
@@ -87,11 +87,13 @@
     {% endif %}
     {% endif %}
   </dl>
-  {% if use_reference or has_job %}
+  {% if use_reference or repeat or has_job %}
   <div class="details-actions">
-    {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>{% endif %}
+    {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>
+    <a class="btn" href="/projects/{{ project | urlencode }}/generate?mode=video&amp;start={{ info.rel_path | urlencode }}">{{ t('clip.use_start') }}</a>{% endif %}
     {% if repeat %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>{% endif %}
     {% if has_job %}<a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
+    {% if to_inbox %}<a class="btn" href="/projects/{{ project | urlencode }}/inbox">{{ t('job.to_inbox') }}</a>{% endif %}
   </div>
   {% endif %}
 </div>

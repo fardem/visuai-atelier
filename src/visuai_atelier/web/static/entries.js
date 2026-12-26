@@ -52,13 +52,18 @@
     }
   }
 
+  // The card is a draft, so the way over the sign-in page loses nothing but the text of an open dialog.
   function fail(error) {
-    window.atelierToast(error.text, { error: true });
+    if (error.signedOut && !document.querySelector("dialog[open]")) {
+      window.atelierSignIn();
+    } else {
+      window.atelierToast(error.text, { error: true });
+    }
   }
 
   /* ---- Requests ---- */
 
-  // Rejects with { text, reason, entries }.
+  // Rejects with { text, signedOut, reason, entries }.
   function request(path, body) {
     var options = { credentials: "same-origin", headers: { Accept: "application/json" } };
     if (body) {
@@ -75,12 +80,15 @@
         }
         throw {
           text: answer.error || fill(region.getAttribute("data-request-failed"), { status: response.status }),
+          signedOut: response.status === 401,
           reason: answer.reason,
           entries: answer.entries,
         };
       });
     }, function () {
-      throw { text: region.getAttribute("data-no-connection") };
+      return window.atelierNoAnswer().then(function (text) {
+        throw { text: text };
+      });
     });
   }
 
@@ -163,12 +171,17 @@
   function shown(key) {
     var value = card.fields()[key];
     if (key === "duration") {
-      return value + " s";
+      return value + " " + document.body.getAttribute("data-seconds");
     }
     if (key === "inputs") {
       return texts.inputs[value]; // a model with one kind of input has no chip for it
     }
-    return chip(key) ? chip(key).querySelector(".chip-value").textContent.trim() : value;
+    if (chip(key)) {
+      return chip(key).querySelector(".chip-value").textContent.trim();
+    }
+    // a model that no active service offers has no chip for the service
+    var field = document.querySelector('#model-row input[type="hidden"][name="' + key + '"][data-label]');
+    return field ? field.getAttribute("data-label") : value;
   }
 
   function nameOf(key, preset) {
@@ -349,7 +362,7 @@
       before: now.omitBefore ? "" : now.before,
       after: now.omitAfter ? "" : now.after,
     });
-    ["service_for", "service_from", "fixed_service"].forEach(function (key) {
+    ["service_for", "service_from", "fixed_service"].concat(card.kept()).forEach(function (key) {
       delete values[key];
     });
     return values;
@@ -610,7 +623,8 @@
       button("delete").hidden = !edited;
       button("duplicate").hidden = !edited || !!edited.gone; // the server takes no new preset with a model that is gone
       name.value = values.name;
-      check(dialog, kind + "-project", values.orphan ? "" : values.project);
+      // An entry with a project is one of this page; after a rename only the entry has the new name.
+      check(dialog, kind + "-project", values.orphan || !values.project ? "" : card.project);
       own.write(values, edited);
       if (!dialog.open) {
         dialog.showModal();
@@ -725,7 +739,7 @@
 
   /* ---- Presets: dialog ---- */
 
-  // What the dialog holds besides its fields: { values, labels, services, gone, copy }.
+  // What the dialog holds besides its fields: { values, labels, services, gone, copy, offered }.
   var held = null;
 
   function presetPart() {
@@ -776,7 +790,7 @@
       write: function (values, entry) {
         edited = entry;
         held = { values: values.values, labels: values.labels, services: values.services, gone: values.gone,
-          copy: values.copy };
+          copy: values.copy, offered: { before: values.before, after: values.after } };
         before.value = values.before;
         after.value = values.after;
         offer(values.service);
@@ -832,6 +846,7 @@
       if (!values.copy) {
         card.choose(preset);
         holdService(preset.service);
+        takeTyped(preset, values.offered);
         refresh();
       }
       say(text);
@@ -841,6 +856,29 @@
       });
     } else {
       say(text);
+    }
+  }
+
+  // The form takes a text typed for a new preset; one left as offered can be an omitted text of the form.
+  function takeTyped(preset, offered) {
+    var next = card.texts();
+    var typed = [["before", "omitBefore"], ["after", "omitAfter"]].filter(function (names) {
+      return preset[names[0]] !== window.promptText.cleanText(offered[names[0]]);
+    });
+    typed.forEach(function (names) {
+      next[names[0]] = preset[names[0]];
+      next[names[1]] = false;
+    });
+    if (typed.length) {
+      showTexts(next);
+    }
+  }
+
+  // A time in the texts can set the length of the clip.
+  function showTexts(next) {
+    card.setTexts(next);
+    if (window.clipLength && window.clipLength.update()) {
+      document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true })); // asks for the price
     }
   }
 
@@ -855,10 +893,7 @@
     });
     card.choose(preset);
     if (next.before !== now.before || next.after !== now.after) {
-      card.setTexts(next);
-      if (window.clipLength && window.clipLength.update()) {
-        document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true })); // asks for the price
-      }
+      showTexts(next);
     }
     if (preset.service === old.service || !showsOld) {
       keepChosen(old, preset);

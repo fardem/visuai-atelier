@@ -1,6 +1,6 @@
 # Visu.AI Atelier
 
-Self-hosted web studio for AI image and video generation via [reAPI](https://reapi.ai), [kie.ai](https://kie.ai) and [BeatAPI](https://beatapi.io). It keeps reference images and results per project on a NAS share, sends up to 16 references to the model in a fixed order and stores every result at the exact target size.
+Self-hosted web studio for AI image and video generation via [reAPI](https://reapi.ai), [kie.ai](https://kie.ai) and [BeatAPI](https://beatapi.io). It keeps reference images and results per project on a NAS share, sends references to the model in a fixed order and stores images at the exact target size; clips are stored as the service delivers them.
 
 ![Generate page](https://raw.githubusercontent.com/fardem/visuai-atelier/main/docs/screenshots/generate.webp)
 
@@ -77,7 +77,7 @@ On the server, with Docker and the Compose plugin. The values below are the defa
 
 7. Enter the key of reAPI, kie.ai or BeatAPI on the Settings page.
 
-Reverse proxy, Authelia and the public folder for the services: [Installation](https://github.com/fardem/visuai-atelier#installation) in the README.
+In the README: reverse proxy and Authelia under [Installation](https://github.com/fardem/visuai-atelier#installation), the public folder for the services under [How it works](https://github.com/fardem/visuai-atelier#how-it-works).
 
 ## docker-compose.yml
 
@@ -88,7 +88,7 @@ The downloaded file:
 services:
   atelier:
     # To update, set the new version here: README section "Updating".
-    image: fardem/visuai-atelier:0.19.0
+    image: fardem/visuai-atelier:0.20.0
     container_name: visuai-atelier
     restart: unless-stopped
     env_file: .env

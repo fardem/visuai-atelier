@@ -1,11 +1,15 @@
 """Several services: preselection per model group, the service chip, prices, balance and the card Services."""
 
+import os
 import re
+import threading
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from visuai_atelier import main
 from visuai_atelier.connections import CONNECTORS
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
@@ -15,9 +19,10 @@ from visuai_atelier.service_check import FINDINGS
 from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRESELECTED, group_services,
                                            services_by_group, set_active)
 from visuai_atelier.services import SERVICES, AccountError, KeyConfig, Service, ServiceError, TaskState
+from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_settings, signed_in
-from .test_generate_web import FakeMcp, checked, form, generate, radio_values, wait_final
+from .test_generate_web import FakeMcp, checked, form, generate, radio_values, text_of, wait_final
 from .test_jobs import CDN, FakeClient
 from .test_settings_web import open_dialogs, service_block, setup_dialog, tick
 
@@ -82,10 +87,16 @@ def test_first_start_uses_reapi_and_the_preselected_services(both):
     services = group_services(both.db)
     assert len(services) == len(GROUPS)
     assert {key: service for key, service in services.items() if service != "reapi"} == {
-        "vidu": "kie", "grok": "kie", "gemini-omni": "kie",
-        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
+        "vidu": "kie", "grok": "kie",
+        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi", "gemini-omni": "beatapi"}
     page = both.client.get("/projects/Film/generate").text
-    assert radio_values(page, "service") == ["reapi", "kie", "beatapi"] and checked(page, "service") == "reapi"
+    assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
+
+
+def test_a_stored_choice_goes_before_the_preselection(both):
+    assert group_services(both.db)["gemini-omni"] == "beatapi"
+    both.db.set_setting(GROUPS_SETTING, {"gemini-omni": "kie"})
+    assert group_services(both.db)["gemini-omni"] == "kie"
 
 
 def test_each_group_has_its_own_service(both):
@@ -125,7 +136,7 @@ def test_switched_off_service_is_not_offered(both):
     set_active(both.db, "kie", False)
     text = fields(both, **nano())
     assert checked(text, "service") == "reapi"
-    assert re.search(r'name="service" value="kie"[^>]* disabled', text) and "no key or off" in text
+    assert radio_values(text, "service") == ["reapi"] and 'data-offered="reapi kie beatapi"' in text
     response = both.client.post("/projects/Film/generate", data=form(service="kie"))
     assert response.status_code == 409 and "This service does not take the job" in response.text
     assert both.kie.submits == [] and both.reapi.submits == []
@@ -134,7 +145,7 @@ def test_switched_off_service_is_not_offered(both):
 def test_model_missing_at_the_assigned_service_uses_the_other(both):
     choose(both, "kie")
     text = fields(both, provider="minimax", model="minimax-h3-image:highspeed")
-    assert radio_values(text, "service") == ["reapi", "beatapi"] and checked(text, "service") == "reapi"
+    assert radio_values(text, "service") == ["reapi"] and checked(text, "service") == "reapi"
     response = both.client.post("/projects/Film/generate", data=form(
         provider="minimax", model="minimax-h3-image:highspeed", service="kie"))
     assert response.status_code == 400 and both.kie.submits == []
@@ -146,6 +157,14 @@ def test_model_without_a_usable_service_cannot_be_sent(both):
     assert re.search(r'Z-Image Pro is offered by reAPI only\.[^<]*<a href="/settings#service-reapi">', text)
     assert re.search(r'<button type="submit"[^>]*\bdisabled\b', text)
     assert "is offered by" not in fields(both, provider="alibaba", model="z-image")
+
+
+def test_a_model_without_a_usable_service_has_no_service_menu(both):
+    set_active(both.db, "reapi", False)
+    text = fields(both, provider="alibaba", model="z-image-pro")
+    assert 'id="service-panel"' not in text and 'type="radio" name="service"' not in text
+    assert '<input type="hidden" name="service" value="reapi"' in text and 'data-offered="reapi"' in text
+    assert "Z-Image Pro is offered by reAPI only." in text
 
 
 def test_form_without_a_service_is_refused(both):
@@ -183,7 +202,13 @@ def test_estimate_failure_of_one_service_keeps_the_other(both):
     both.accounts.reapi.error = AccountError("down")
     text = both.client.post("/projects/Film/estimate", data=form(
         provider="google", model="nano-banana-3", service="kie")).text
-    assert "≈ $0.030" in text and 'data-service-price="reapi">—<' in text
+    assert "≈ $0.030" in text and 'data-service-price="reapi">Price unknown<' in text
+
+
+def cost_row(page: str) -> list[str]:
+    """The cells of the only row in the table of the costs page."""
+    [row] = re.findall(r'<tr class="cost">(.*?)</tr>', page, re.S)
+    return [text_of(cell) for cell in re.findall(r"<td.*?</td>", row, re.S)]
 
 
 def test_kie_job_from_form_to_costs(both):
@@ -194,7 +219,7 @@ def test_kie_job_from_form_to_costs(both):
     assert "kie.ai" in page and "$0.020" in page and "Channel" not in page
     assert "kie.ai" in both.client.get("/projects/Film/jobs").text
     costs = both.client.get("/projects/Film/costs").text
-    assert "<td>kie.ai</td><td>nano-banana-3</td><td>—</td><td>1</td><td>$0.020</td>" in costs
+    assert cost_row(costs) == ["2026-12", "kie.ai", "nano-banana-3 Jobs: 1", "—", "1", "$0.020"]
     path = job["results"][0]["inbox_path"]
     details = both.client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
     assert "<dd>kie.ai</dd>" in details and "<dd>$0.020</dd>" in details
@@ -222,6 +247,18 @@ def test_balance_of_each_service(both):
     assert "kie.ai" not in both.client.get("/balance").text
 
 
+def test_the_header_asks_the_services_at_the_same_time(both):
+    together = threading.Barrier(2, timeout=5)  # breaks when one service is asked after the other
+
+    def balance():
+        together.wait()
+        return 1000
+
+    both.accounts.reapi.get_balance = both.accounts.kie.get_balance = balance
+    text = both.client.get("/balance").text
+    assert "reAPI <b>$1.00</b>" in text and "kie.ai <b>$5.00</b>" in text
+
+
 def test_hover_text_of_the_balance_names_credits_and_dollars(both):
     text = both.client.get("/balance").text
     assert 'title="reAPI: 19\u202f921 credits ($19.92)&#10;kie.ai: 1\u202f046.22 credits ($5.23)"' in text
@@ -246,7 +283,7 @@ def test_settings_show_what_is_left_at_each_service(both):
 def test_settings_say_when_the_balance_is_not_available(both):
     both.accounts.kie.error = AccountError("down")
     text = both.client.get("/settings/services/kie/balance").text
-    assert "Balance not readable" in text and "Test connection shows the reason" in text
+    assert "Balance not readable" in text and "“Test connection” shows the reason" in text
 
 
 def test_settings_show_no_balance_without_a_key(client):
@@ -308,18 +345,18 @@ def test_running_job_blocks_only_its_own_service(both):
 def test_choice_card_shows_every_group_at_each_service(both):
     choose(both, seedream="kie", wan="kie")
     card = choice_card(both)
-    # kie.ai has no model of Muse Image, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
-    assert card.count('type="radio"') == 3 * len(GROUPS) - 5 and "<select" not in card
+    # kie.ai has no model of Muse Image and Seedance, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
+    assert card.count('type="radio"') == 3 * len(GROUPS) - 6 and "<select" not in card
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
     assert {key for key, service in services.items() if service == "kie"} == {
-        "seedream", "wan", "vidu", "grok", "gemini-omni"}
+        "seedream", "wan", "vidu", "grok"}
     counts = dict(re.findall(r'data-count-of="(\w+)">(\d+) groups<', card))
-    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "5", "beatapi": "3"}
+    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "4", "beatapi": "4"}
 
 
 def test_a_single_group_is_named_in_the_singular(both):
-    choose(both, vidu="reapi", grok="reapi")
+    choose(both, vidu="reapi")
     count = re.search(r'data-one="([^"]+)" data-many="([^"]+)" data-count-of="kie">([^<]+)<', choice_card(both))
     assert count.groups() == ("1 group", "{n} groups", "1 group")
 
@@ -341,7 +378,8 @@ def test_choice_changes_only_what_it_names(both):
 def test_settings_from_before_the_cards_change_keep_their_effect(both):
     both.db.set_setting(DEFAULT_SETTING, "kie")
     both.db.set_setting(GROUPS_SETTING, {"gpt-image": "reapi", "wan": "gone"})
-    at_reapi = {"gpt-image", "muse-image", "muse-video"}  # the Muse groups are preselected there
+    # the Muse groups are preselected there, and kie.ai has no Seedance
+    at_reapi = {"gpt-image", "muse-image", "muse-video", "seedance"}
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi
     choose(both, veo="reapi")
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == at_reapi | {"veo"}
@@ -372,7 +410,8 @@ def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeyp
     assert services_by_group()["seedream"] == ["reapi", "beatapi"]
     assert services_by_group()["vidu"] == ["reapi", "kie"] and services_by_group()["veo"] == list(SERVICES)
     choose(both, "kie")
-    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {"seedream", "muse-image"}
+    assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {
+        "seedream", "muse-image", "seedance"}
     assert re.findall(r'name="group-seedream" value="(\w+)"', choice_card(both)) == ["reapi", "beatapi"]
 
 
@@ -390,7 +429,7 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
         "Not at reAPI: Veo 3.1 Fast": "veo",
         "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
         "Not at kie.ai: Z-Image Pro": "z-image",
-        "Not at kie.ai: FLUX 3 Image, FLUX 3 Video": "flux",
+        "Not at kie.ai: FLUX 3.1 Image, FLUX 3 Video": "flux",
         "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
         "Not at BeatAPI: Seedream 5.0 Flash": "seedream",
         "Not at BeatAPI: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2": "qwen",
@@ -423,7 +462,7 @@ def test_a_job_at_beatapi_from_form_to_costs(three):
     assert (job["status"], job["cost"], job["model_id"]) == ("completed", 25_000, "nano-banana-3-beta")
     assert three.clients.beatapi.submits[0]["resolution"] == "2K" and three.clients.reapi.submits == []
     costs = three.client.get("/projects/Film/costs").text
-    assert "<td>BeatAPI</td><td>nano-banana-3-beta</td><td>standard</td><td>1</td><td>$0.025</td>" in costs
+    assert cost_row(costs) == ["2026-12", "BeatAPI", "nano-banana-3-beta standard · Jobs: 1", "standard", "1", "$0.025"]
 
 
 def test_channels_of_beatapi(three):
@@ -432,6 +471,17 @@ def test_channels_of_beatapi(three):
     assert radio_values(page, "channel") == ["standard", "official"] and checked(page, "quality") == "max"
     page = fields(three, provider="openai", model="gpt-image-2.6:flare", service="beatapi", service_for="gpt-image")
     assert checked(page, "channel") == "standard" and 'name="quality"' not in page
+
+
+def test_a_quality_chosen_by_hand_survives_a_service_without_it(three):
+    model = {"provider": "openai", "model": "gpt-image-2.6:flare", "service_for": "gpt-image", "quality": "low"}
+    page = fields(three, **model, service="beatapi")
+    assert '<input type="hidden" name="quality" value="low" data-kept>' in page and 'type="radio" name="quality"' not in page
+    page = fields(three, **model, service="kie")
+    assert checked(page, "quality") == "low" and 'type="hidden" name="quality"' not in page
+    three.client.post("/projects/Film/estimate", data=form(**model, service="beatapi"))
+    assert three.accounts.kie.estimates[-1][1]["input"]["quality"] == "low"
+    assert "quality" not in three.accounts.beatapi.estimates[-1][1]
 
 
 def test_the_balance_of_beatapi_is_in_dollars(three):
@@ -454,15 +504,96 @@ def test_veo_is_listed_with_its_quality(three):
     assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
 
 
-def test_no_price_where_a_clip_would_get_other_values(three):
-    def prices(**values) -> dict[str, str]:
-        page = three.client.post("/projects/Film/estimate", data=form(
-            kind="video", provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)).text
-        return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
+def menu_prices(app, kind="video", **values) -> dict[str, str]:
+    """What the menu "Service" shows at each service: the price or the reason for none."""
+    page = app.client.post("/projects/Film/estimate", data=form(kind=kind, **values)).text
+    return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
 
-    assert "—" not in prices(tier="1080p", duration="5").values()
-    for values in ({"tier": "4K", "duration": "5"}, {"tier": "1080p", "duration": "2"}):
-        assert prices(**values)["beatapi"] == "—" != prices(**values)["kie"]
+
+def test_the_menu_names_what_a_service_does_not_have(three):
+    def prices(**values) -> dict[str, str]:
+        return menu_prices(three, provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)
+
+    assert all(text.startswith("≈ $") for text in prices(tier="1080p", duration="5").values())
+    for tier, duration, reason in (("4K", "5", "no 4K"), ("1080p", "2", "no 2 s"), ("4K", "2", "no 4K")):
+        shown = prices(tier=tier, duration=duration)
+        assert shown["beatapi"] == reason and shown["kie"].startswith("≈ $")
+
+
+def test_the_menu_names_the_limit_of_images(three):
+    images = [f"References/r{number}.png" for number in range(16)]
+    shown = menu_prices(three, provider="kuaishou", model="kling-4.5-preview", service="reapi", inputs="frames",
+                        tier="1080p", duration="5", references=images[:2])
+    assert len(shown) == 3 and all(text.startswith("≈ $") for text in shown.values())
+    for service in ("reapi", "kie"):  # at the chosen service and at the other
+        assert menu_prices(three, provider="vidu", model="vidu-q4", service=service, inputs="references", tier="720p",
+                           duration="5", references=images) == dict.fromkeys(("reapi", "kie"), "References: max. 15")
+    frames = {"provider": "xai", "model": "grok-imagine-video-1.5", "service": "kie", "inputs": "frames", "tier": "480p",
+              "duration": "6", "references": images[:2]}
+    assert menu_prices(three, **frames)["reapi"] == "Images: max. 1"
+
+
+def test_the_menu_names_a_service_that_takes_no_images(three):
+    one = {"references": ["References/a.png"]}
+    assert menu_prices(three, "image", provider="alibaba", model="z-image", service="reapi", **one)["kie"] == "no references"
+    assert menu_prices(three, provider="google", model="veo-3.1:lite", service="kie", inputs="frames", tier="720p",
+                       duration="8", **one)["reapi"] == "no images"
+
+
+def test_the_menu_names_the_limits_of_a_model_for_images(three):
+    references = [f"References/r{number}.png" for number in range(12)]
+    assert menu_prices(three, "image", model="gpt-image-2.6:flare", references=references)["beatapi"] == "References: max. 10"
+    qwen = menu_prices(three, "image", provider="alibaba", model="qwen-image-3.0", service="kie", count="10")
+    assert qwen["reapi"] == "Images: max. 6" and qwen["kie"].startswith("≈ $")
+    off = menu_prices(three, "image", provider="minimax", model="minimax-h3-image", service="reapi",
+                      prompt_enhancement="off", references=references[:1])
+    assert off["reapi"] == "only with prompt enhancement"
+
+
+def test_a_slow_service_holds_the_price_back_for_two_seconds(both):
+    ended = threading.Event()
+
+    def slow_estimate(model, payload):
+        ended.wait(3)
+        return 10
+
+    both.accounts.reapi.estimate_cost = slow_estimate
+    text = both.client.post("/projects/Film/estimate", data=form(
+        provider="google", model="nano-banana-3", service="kie")).text
+    ended.set()
+    assert 'data-service-price="kie">≈ $0.030<' in text and 'data-service-price="reapi">Price unknown<' in text
+
+
+def test_a_service_that_hangs_does_not_delay_the_others(both, monkeypatch):
+    monkeypatch.setattr(generate_module, "OTHER_ESTIMATE_SECONDS", 0.05)
+    asked, ended = [], threading.Event()
+
+    def hang(model, payload):
+        asked.append(model)
+        ended.wait(10)
+        return 10
+
+    both.accounts.reapi.estimate_cost = hang
+    start = time.monotonic()
+    for _ in range(min(32, os.cpu_count() + 4) + 2):  # more than the pool of asyncio.to_thread has threads
+        assert menu_prices(both, "image", **nano(service="kie")) == {"reapi": "Price unknown", "kie": "≈ $0.030"}
+    assert time.monotonic() - start < 5
+    ended.set()
+    time.sleep(0.1)
+    assert len(asked) == main.PRICE_THREADS  # the calls that waited for a thread are cancelled
+
+
+def test_the_stop_does_not_wait_for_a_price(both, monkeypatch):
+    monkeypatch.setattr(generate_module, "OTHER_ESTIMATE_SECONDS", 0.05)
+    ended = threading.Event()
+    both.accounts.reapi.estimate_cost = lambda model, payload: ended.wait(10) and None
+    menu_prices(both, "image", **nano(service="kie"))
+    start = time.monotonic()
+    both.client.__exit__(None, None, None)
+    took = time.monotonic() - start
+    ended.set()
+    both.client.__enter__()
+    assert took < 2
 
 
 def test_a_replaced_client_stops_waiting_with_the_app(three):

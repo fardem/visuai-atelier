@@ -62,6 +62,8 @@ def make(*script):
 @pytest.mark.parametrize("script, waits", [
     (["ok"], []), (["lost"], [2]), (["gone"], [2]), (["lost", "gone"], [2, 5]),
     ([httpx.Response(502, text="<html>")], [2]), ([httpx.Response(524, text="x")], [2]),
+    ([httpx.Response(504, json={"error": {"code": "timeout", "message": "x"}})], [2]),
+    ([httpx.Response(502, json={"error": {"code": 502, "message": "x"}})], [2]),
     (["lost", error(409, "idempotency_conflict"), error(409, "idempotency_conflict")], [2, 5, 10]),
     ([error(429, "rate_limit_exceeded", retry_after_seconds=45)], [45]),
     (["lost", error(429, "rate_limit_exceeded", retry_after_seconds=90)], [2, 60]),
@@ -92,13 +94,29 @@ def test_refusal_is_an_error_and_not_repeated(answer, status, code):
 
 
 @pytest.mark.parametrize("script, tries", [
-    ([error(500, "internal_error")], 1), (["lost", error(402, "insufficient_credits")], 2), (["gone"] * 5, 5),
-    ([httpx.Response(201, text="x")] * 5, 5)])
+    ([error(500, "internal_error")], 1), ([httpx.Response(500, text="<html>")], 1),
+    ([httpx.Response(500, json={"error": {"code": "internal", "message": "x"}})], 1),
+    (["lost", error(402, "insufficient_credits")], 2), (["gone"] * 5, 5), ([httpx.Response(201, text="x")] * 5, 5)])
 def test_unknown(script, tries):
     client, fake, _ = make(*script)
     with pytest.raises(SubmitOutcomeUnknown):
         client.submit_image(PAYLOAD)
     assert len(fake.requests) == tries
+
+
+@pytest.mark.parametrize("script, text, connection", [
+    ([httpx.Response(500, text="<html>")], "HTTP 500: Internal Server Error", False),
+    ([error(500, "internal_error")], "HTTP 500, code internal_error", False),
+    ([httpx.Response(502, text="<html>")] * 5, "unclear answer from BeatAPI (HTTP 502: Bad Gateway)", False),
+    (["gone"] * 5, "no answer from BeatAPI", True),
+    (["gone", error(402, "insufficient_credits")], "asked again: HTTP 402, code insufficient_credits", False),
+    (["gone", *[httpx.Response(502, text="<html>")] * 4], "unclear answer from BeatAPI", False)])
+def test_unknown_names_only_what_is_known(script, text, connection):
+    client, *_ = make(*script)
+    with pytest.raises(SubmitOutcomeUnknown) as caught:
+        client.submit_image(PAYLOAD)
+    assert text in str(caught.value) and "None" not in str(caught.value)
+    assert isinstance(caught.value.__cause__, httpx.TransportError) == connection
 
 
 def test_rate_limit_to_the_end_is_an_error():
@@ -164,7 +182,9 @@ def test_states():
     done = state(status="succeeded", usage={"credits_settled": 0.035},
                  output={"media": [{"type": "image", "url": "https://media.beatapi.io/0.png"}], "url": "x"})
     assert (done.status, done.result_urls, done.credits) == ("completed", ["https://media.beatapi.io/0.png"], 0.035)
-    assert state(status="succeeded", output=None).status == "failed"
+    empty = state(status="succeeded", output=None, usage={"credits_settled": 0.01})
+    assert (empty.status, empty.result_urls, empty.credits, empty.error) == ("completed", [], 0.01, None)
+    assert state(status="failed").error.message == ""
     bad = state(status="failed", error_code="content_policy_violation", error_message="blocked",
                 usage={"credits_settled": 0.01})
     assert (bad.status, bad.credits, bad.error.code, bad.error.request_id) == (
@@ -214,6 +234,29 @@ def test_the_price_list_is_read_without_the_key():
     with pytest.raises(AccountError):
         reader.price_differences()
     assert ["authorization" in request.headers for request in sent] == [True, False]
+
+
+def test_the_schemas_are_read_without_the_key():
+    sent, schema = [], {"properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
+    listed = [{"id": f"some-{kind}", "media_type": kind, "input_schema": schema} for kind in ("image", "video", "audio")]
+
+    def reader(*answers):
+        script = iter(answers)
+
+        def answer(request):
+            sent.append(request)
+            return next(script)
+
+        return BeatAccount(BASE, KEY, transport=httpx.MockTransport(answer))
+
+    found = reader(httpx.Response(200, json={"data": {"object": "list", "data": listed}})).model_schemas()
+    assert found == {"some-image": schema, "some-video": schema}
+    assert [request.url.path for request in sent] == ["/v1/media/models"] and "authorization" not in sent[0].headers
+    for wrong in (httpx.Response(200, text="<html>"), httpx.Response(503, text="x"), httpx.Response(200, json={"data": listed}),
+                  httpx.Response(200, json={"data": {"data": [{"id": "a", "media_type": "image", "input_schema": {}}]}}),
+                  httpx.Response(200, json={"data": {"data": []}})):
+        with pytest.raises(AccountError, match="model list not readable"):
+            reader(wrong).model_schemas()
 
 
 def test_the_key_stands_in_no_description():

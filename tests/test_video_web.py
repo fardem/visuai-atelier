@@ -8,21 +8,21 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from pydantic import SecretStr
 
 from visuai_atelier.inbox import get_result
-from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
+from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS, JobRequest
 from visuai_atelier.main import create_app
-from visuai_atelier.projects import create_project
+from visuai_atelier.projects import InvalidName, create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
 from visuai_atelier.service_choice import set_active
 from visuai_atelier.services import TaskState
+from visuai_atelier.web.deps import frame_rate
 from visuai_atelier.web.generate_video import VIDEO_DEFAULTS
 
-from .conftest import make_clip, make_settings, signed_in
+from .conftest import make_clip, make_settings, save_key, signed_in
 from .test_generate_web import FakeMcp, checked, png_bytes, radio_values, wait_final
 from .test_jobs import CDN
-from .test_services_web import both  # noqa: F401
+from .test_services_web import both, three  # noqa: F401
 
 
 class VideoClient:
@@ -57,7 +57,8 @@ def large_clip(tmp_path_factory):
 
 @pytest.fixture
 def web(tmp_path, clock, clip_file):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "sk-test")
     project = create_project(settings, "Film")
     for name in ("a.png", "b.png"):
         (project / "References" / name).write_bytes(png_bytes())
@@ -125,6 +126,16 @@ def test_input_kinds(web):
     omni = web.client.get("/projects/Film/model-fields", params=form(
         provider="google", model="gemini-omni-1.2-flash", inputs="references")).text
     assert 'data-max-references="6"' in omni and "are called reference image 1, reference image 2" in omni
+
+
+def test_gemini_omni_marks_upscaled_resolutions_at_reapi_only(three):  # noqa: F811
+    def marked(service: str) -> list[str]:
+        page = three.client.get("/projects/Film/model-fields", params=form(
+            provider="google", model="gemini-omni-1.2-flash", service=service, service_for="gemini-omni")).text
+        return re.findall(r'data-label="(\w+)"[^>]*>\w+ <span class="tier-note">upscaled</span>', page)
+
+    assert marked("reapi") == ["1080p", "4K"]
+    assert marked("kie") == marked("beatapi") == []
 
 
 def test_references_are_named_as_the_model_knows_them(both):  # noqa: F811
@@ -286,7 +297,8 @@ def test_unreadable_download_fails_the_job(web, tmp_path):
     web.reapi.clip = tmp_path / "broken"
     web.reapi.clip.write_bytes(b"<html>")
     job = run(web)
-    assert job["status"] == "failed" and "not a readable video" in job["error_message"]
+    reason = json.loads(job["message_json"])["cause"]
+    assert (job["status"], job["error_message"], reason["key"]) == ("failed", None, "error.upload_not_media")
     assert not list((web.project / "_original").iterdir()) and not list((web.project / "Inbox").iterdir())
 
 
@@ -332,6 +344,16 @@ def test_repeat_and_repeat_in_1080p(web):
     assert f"from={job['id']}&amp;tier=1080p" in details and "data-frame-save" not in details
 
 
+def test_a_seedance_job_of_kie_repeats_at_another_service(both):  # noqa: F811
+    job_id = both.app.state.jobs.create_job(JobRequest(
+        project="Film", family="seedance-2.6", variant="", channel="standard", prompt="Waves", references=[],
+        aspect="16:9", tier="1080p", options={"inputs": "frames"}, kind="video", duration=5), "tok-1")
+    with both.db.connect() as conn:
+        conn.execute("UPDATE jobs SET service = 'kie', model_id = 'bytedance/seedance-2-6', status = 'completed'")
+    page = both.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert [checked(page, name) for name in ("model", "tier", "service")] == ["seedance-2.6", "1080p", "reapi"]
+
+
 # --- inbox and lists ------------------------------------------------------------------------
 
 
@@ -339,12 +361,12 @@ def test_clips_are_saved_to_shots(web):
     result = run(web)["results"][0]
     web.app.state.db.set_setting("ui.last_name.Film", "S01_v4.png")
     page = web.client.get("/projects/Film/inbox").text
-    assert 'name="target" value="Shots"' in page and 'value="S01_v1.mp4"' in page and "480p · 3 s" in page
-    assert 'data-extension="mp4"' in page and 'placeholder="name_v1.mp4"' in page
+    assert 'name="target" value="Shots"' in page and 'value="S01_v1"' in page and "480p · 3 s" in page
+    assert 'data-extension="mp4"' in page and 'placeholder="name_v1"' in page
     saved = web.client.post(f"/results/{result['id']}/save", data={"target": "Shots", "filename": "S01_v1.png"},
                             follow_redirects=False)
     assert saved.status_code == 303
-    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.png.mp4"
+    assert get_result(web.app.state.db, result["id"])["saved_path"] == "Shots/S01_v1.mp4"
 
 
 def test_discarded_clip_can_be_restored(web):
@@ -400,6 +422,12 @@ def test_move_and_rename_a_clip(web, clip_file):
     assert (web.project / "Images" / "S02.mp4").is_file()
 
 
+@pytest.mark.parametrize("fps, en, de", [(24000 / 1001, "23.976", "23,976"), (30000 / 1001, "29.97", "29,97"),
+                                         (24.0, "24", "24"), (120.0, "120", "120")])
+def test_the_frame_rate_keeps_three_decimals(fps, en, de):
+    assert (frame_rate(fps, "en"), frame_rate(fps, "de"), frame_rate(fps, "tr")) == (en, de, de)
+
+
 # --- frames -----------------------------------------------------------------------------------
 
 
@@ -431,6 +459,16 @@ def test_save_frame_refuses(web, clip_file, data, status):
     before = sorted((web.project / "Images").iterdir())
     assert web.client.post("/projects/Film/frames", data=data).status_code == status
     assert sorted((web.project / "Images").iterdir()) == before
+
+
+def test_a_folder_name_that_cannot_be_used_is_no_message_for_a_frame(web, clip_file, monkeypatch):
+    def refuse(*args):
+        raise InvalidName("name is reserved on Windows", "projects.invalid.reserved")
+
+    monkeypatch.setattr("visuai_atelier.web.frames.save_frame", refuse)
+    put_clip(web, clip_file)
+    response = web.client.post("/projects/Film/frames", data={"path": "Shots/S01.mp4"})
+    assert (response.status_code, response.json()) == (400, {"error": "The frame could not be saved."})
 
 
 def test_image_jobs_are_unchanged_by_the_migration(web):

@@ -56,9 +56,10 @@ def test_lite_capabilities():
     assert caps.max_pixels == 1376 * 768
 
 
-def test_gpt_models_have_no_pixel_limit():
+def test_gpt_models_have_a_pixel_limit_on_standard_only():
     for family, variant in (("gpt-image-2.6", "sunburst"), ("gpt-image-2.5", "flare"), ("gpt-image-2", "")):
-        assert get_adapter(family).capabilities(variant, "standard").max_pixels is None
+        limits = [get_adapter(family).capabilities(variant, channel).max_pixels for channel in ("standard", "official")]
+        assert limits == [2048 * 2048, None]
 
 
 @pytest.mark.parametrize("aspect,tier,resolution", [

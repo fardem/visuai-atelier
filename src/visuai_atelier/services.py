@@ -2,7 +2,6 @@
 
 import ipaddress
 import re
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +20,7 @@ RETRYABLE_STATUS = {429, 502, 503, 504}
 # Errors raised before any byte of the request left this machine.
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError,
             httpx.UnsupportedProtocol, httpx.LocalProtocolError)
+NETWORK_ERRORS = (httpx.HTTPError, httpx.InvalidURL)
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ def service_label(key: str) -> str:
 
 
 def stop_waiting(client: object) -> None:
-    """End the waits of a client that repeats requests; the others have no stop()."""
+    """End the waits of a client that has a stop()."""
     stop = getattr(client, "stop", None)
     if callable(stop):
         stop()
@@ -76,7 +76,8 @@ class ServiceError(Exception):
         self.message = message
         self.request_id = request_id
         self.retry_after = retry_after
-        super().__init__(f"HTTP {http_status}, code {code}: {message}")
+        named = "" if code is None else f", code {code}"
+        super().__init__(f"HTTP {http_status}{named}: {message}")
 
 
 class SubmitOutcomeUnknown(Exception):
@@ -90,7 +91,7 @@ class AccountError(Exception):
 @dataclass
 class TaskState:
     status: str  # processing, completed or failed
-    result_urls: list[str] = field(default_factory=list)
+    result_urls: list[str] = field(default_factory=list)  # empty also when a service says completed without a file
     credits: float | None = None  # in the service's own credits
     error: ServiceError | None = None
 
@@ -106,8 +107,8 @@ def _require_public(request: httpx.Request) -> None:
 class FileDownloader:
     """Fetches result files with a client of its own: the API key never goes to the file host."""
 
-    def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], None] = time.sleep,
-                 ) -> None:
+    def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], object]) -> None:
+        """`sleep` returns True once the app stops, as Event.wait does; then nothing is tried again."""
         # The hook runs before each request, so also before each redirect is followed.
         self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True,
                                    event_hooks={"request": [_require_public]})
@@ -125,7 +126,8 @@ class FileDownloader:
         error: ServiceError | None = None
         for attempt in range(GET_ATTEMPTS):
             if attempt:
-                self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS))
+                if self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS)):
+                    break
             try:
                 return self._download_once(url, dest, max_bytes)
             except ServiceError as exc:

@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from .conftest import open_with_draft
+from .conftest import open_with_draft, wait_for_missing
 
 pytestmark = pytest.mark.browser
 
@@ -285,6 +285,38 @@ def test_frames_have_no_roles_and_references_get_them_back(page):
     expect_count(page, "@Image 1: red boat, 5 s clip\n\nNight.")
 
 
+def test_a_number_without_an_image_is_named(page):
+    open_page(page)
+    for name in "abc":
+        pick(page, name)
+    page.locator("#prompt").fill("image 3 beside Image 1")
+    note = page.locator("#mention-over")
+    expect(note).to_be_hidden()
+    tile(page, "b").hover()
+    tile(page, "b").locator(".ref-remove").click()
+    expect(note).to_have_text("The prompt names Image 3. Images chosen: 2.")
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    for text in ("Image 2 beside Image 1", "An image 16:9, not an image 4K", "image 1920x1080"):
+        page.locator("#prompt").fill(text)
+        expect(note).to_be_hidden()
+    page.locator("#prompt").fill("Image 3: red boat")
+    expect(note).to_be_visible()
+
+
+def test_the_number_is_found_in_the_texts_and_in_the_name_of_the_model(page):
+    open_with_draft(page, {"prompt": "Night.", "references": ["References/a.png"], "fields": {
+        "kind": "image", "provider": "minimax", "model": "minimax-h3-image"}})
+    note = page.locator("#mention-over")
+    set_texts(page, "Look of <picture 2>.")
+    expect(note).to_have_text("The prompt names <Picture 2>. Images chosen: 1.")
+    set_texts(page, "Look of <Picture 1>, not of Image 2.")
+    expect(note).to_be_hidden()
+    set_texts(page, "", "Light of <Picture 12>.")
+    expect(note).to_have_text("The prompt names <Picture 12>. Images chosen: 1.")
+    page.evaluate("atelierCard.setTexts(Object.assign(atelierCard.texts(), { omitAfter: true }))")
+    expect(note).to_be_hidden()
+
+
 def test_repeat_brings_the_roles_of_the_job(page, studio):
     open_page(page)
     pick(page, "a")
@@ -404,4 +436,5 @@ def test_the_caret_stays_when_a_job_is_refused(page, studio, problems):
     expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
     page.keyboard.type(" and rain")
     expect(page.locator("#prompt")).to_have_value("Night fog and rain at the lake.")
+    wait_for_missing(page, "a.png")
     problems.clear()  # the browser logs the 400 and the missing image

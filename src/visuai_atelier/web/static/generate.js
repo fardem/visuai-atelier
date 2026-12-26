@@ -14,7 +14,7 @@
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
   var UNDO_MS = 10000; // for a message that brings back a replaced draft
   var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
-  var UNREAD_MS = 1000; // a click on Generate this soon after the draft was replaced meant the one before
+  var SEND_WAIT_MS = 1000; // a click on Generate this soon after another draft or a job started meant the one before
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -25,14 +25,16 @@
   var innerDrag = false;
   var librarySeq = 0;
   var libraryTimer = null;
+  var libraryPage = 1; // the page last asked for; its answer can still be on its way
   var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
-  var unread = null; // runs for UNREAD_MS, Generate waits
+  var sendWait = null; // runs for SEND_WAIT_MS, Generate waits
   var checkedLine = null; // the last ended job line that was compared with the rows
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
+  var uploads = 0; // running ones, Generate waits for their references
   var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
   var meaning = null; // {frames, paths}: the chosen images before another model or service took them as something else
   var sentPrompt = ""; // the prompt when Generate was pressed
@@ -94,7 +96,9 @@
 
   function fill(text, values) {
     Object.keys(values).forEach(function (key) {
-      text = text.replace("{" + key + "}", String(values[key]));
+      text = text.replace("{" + key + "}", function () { // as a string "$&" in a name would stand for the match
+        return String(values[key]);
+      });
     });
     return text;
   }
@@ -190,6 +194,26 @@
     }
   }
 
+  // Names the highest number in the sent text that no chosen image has; it blocks nothing, since a text can mean
+  // something else by it.
+  function mentionNote() {
+    if (asFrames()) {
+      return "";
+    }
+    var mention = modelRow().getAttribute("data-mention");
+    var numbers = mention.split("{n}").map(function (part) {
+      return part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+    }).join("(\\d+)(?!\\w|:\\d)"); // neither "image 16:9" nor "image 4K"
+    var found = Array.from(window.promptText.compose(window.promptCard.data()).matchAll(new RegExp(numbers, "gi")),
+      function (match) {
+        return Number(match[1]);
+      });
+    var highest = Math.max.apply(null, [0].concat(found));
+    var count = tiles().length;
+    return highest <= count ? ""
+      : fill(texts.mentionMissing, { name: window.promptText.mentionName(mention, highest), count: count });
+  }
+
   // References past the model's limit, missing references and a prompt longer than the model takes
   // are marked and block Generate, as does a missing image that the model needs; nothing is removed or shortened.
   function checkLimits() {
@@ -204,6 +228,7 @@
       tile.classList.toggle("over-limit", index >= max);
     });
     showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    showNote("mention-over", mentionNote());
     var needed = list.length ? "" : fields.getAttribute("data-needed-text");
     showNote("reference-needed", needed);
     var missing = list.some(function (tile) {
@@ -223,18 +248,24 @@
     var count = document.getElementById("prompt-count");
     count.textContent = values.length + " / " + values.max;
     count.classList.toggle("is-over", tooLong);
+    var counter = count.closest(".chip-button");
+    if (!length.sent && counter.getAttribute("aria-expanded") === "true") {
+      counter.click(); // ui.js closes the panel; a disabled button takes no click
+    }
+    counter.disabled = !length.sent;
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || unread !== null || rowsRequest !== null);
+    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null ||
+      uploads > 0);
   }
 
   function holdGenerate() {
-    clearTimeout(unread);
-    unread = setTimeout(function () {
-      unread = null;
+    clearTimeout(sendWait);
+    sendWait = setTimeout(function () {
+      sendWait = null;
       checkLimits();
-    }, UNREAD_MS);
+    }, SEND_WAIT_MS);
     checkLimits();
   }
 
@@ -482,6 +513,11 @@
     refresh(true);
   });
 
+  function moveTile(tile, before) {
+    row().insertBefore(tile, before);
+    dropRefusal();
+  }
+
   document.addEventListener("click", function (event) {
     var button = event.target.closest ? event.target.closest(".ref-tile [data-action]") : null;
     var current = row();
@@ -490,7 +526,7 @@
     }
     var tile = button.closest(".ref-tile");
     if (button.getAttribute("data-action") === "first") {
-      current.insertBefore(tile, current.firstElementChild);
+      moveTile(tile, current.firstElementChild);
       refresh(false);
     } else if (button.getAttribute("data-action") === "remove") {
       tile.remove();
@@ -506,10 +542,10 @@
       return;
     }
     if (event.key === "ArrowLeft" && tile.previousElementSibling) {
-      current.insertBefore(tile, tile.previousElementSibling);
+      moveTile(tile, tile.previousElementSibling);
       tile.focus();
     } else if (event.key === "ArrowRight" && tile.nextElementSibling) {
-      current.insertBefore(tile.nextElementSibling, tile);
+      moveTile(tile.nextElementSibling, tile);
     } else if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
@@ -517,39 +553,33 @@
     refresh(false);
   });
 
-  // A thumbnail that does not load belongs to a moved or deleted file; image errors do not bubble,
-  // so the listener captures them.
-  function markMissing(tile) {
-    if (tile && !tile.classList.contains("is-missing")) {
-      tile.classList.add("is-missing");
-      checkLimits();
+  // The browser shows a cached thumbnail of a deleted file without asking, so each tile in the row asks the server
+  // once. Only 404 stands for a moved or deleted file; the share or the connection can be gone too.
+  function verifyTile(tile) {
+    var src = tile.querySelector("img").getAttribute("src");
+    if (!src || tile.hasAttribute("data-verified")) {
+      return;
     }
+    tile.setAttribute("data-verified", "");
+    fetch(src, { cache: "no-cache", credentials: "same-origin" }).then(function (response) {
+      if (response.status === 404) {
+        tile.classList.add("is-missing");
+        checkLimits();
+      }
+    }, function () {}); // without a connection nothing is known
   }
 
+  function verifyTiles() {
+    tiles().forEach(verifyTile);
+  }
+
+  // Image errors do not bubble, so the listener captures them.
   document.addEventListener("error", function (event) {
-    if (event.target.tagName === "IMG" && event.target.getAttribute("src")) {
-      markMissing(event.target.closest(".ref-tile"));
+    var tile = event.target.tagName === "IMG" ? event.target.closest(".ref-tile") : null;
+    if (tile) {
+      verifyTile(tile);
     }
   }, true);
-
-  // The browser shows a cached thumbnail of a deleted file without asking, so each tile in the row
-  // asks the server once.
-  function verifyTiles() {
-    tiles().forEach(function (tile) {
-      var src = tile.querySelector("img").getAttribute("src");
-      if (!src || tile.hasAttribute("data-verified")) {
-        return;
-      }
-      tile.setAttribute("data-verified", "");
-      fetch(src, { cache: "no-cache", credentials: "same-origin" }).then(function (response) {
-        if (response.status === 404) {
-          markMissing(tile);
-        }
-      }, function () {
-        // offline: the image error, if any, marks the tile
-      });
-    });
-  }
 
   /* ---- Dragging references with mouse, pen or finger ---- */
   // The mouse drags at once, a finger only after a short hold, so a swipe over the row scrolls the page.
@@ -623,7 +653,7 @@
     }
     var before = drag.lastX < nearest.centerX ? nearest.tile : nearest.tile.nextElementSibling;
     if (before !== drag.tile && before !== drag.tile.nextElementSibling) {
-      current.insertBefore(drag.tile, before);
+      moveTile(drag.tile, before);
       refresh(false);
     }
   }
@@ -737,7 +767,12 @@
     notify("texts", event.detail.user);
   });
 
-  document.addEventListener("roles:changed", textChanged); // roles.js
+  document.addEventListener("roles:changed", function (event) { // roles.js
+    textChanged();
+    if (event.detail.user) {
+      dropRefusal();
+    }
+  });
 
   // Before ui.js opens the panel.
   document.addEventListener("click", function (event) {
@@ -808,6 +843,7 @@
 
   function loadLibrarySoon() {
     librarySeq += 1; // a slow answer must not replace newer text
+    libraryPage = 1;
     clearTimeout(libraryTimer);
     libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
   }
@@ -831,6 +867,7 @@
     }
     clearTimeout(libraryTimer);
     librarySeq += 1;
+    libraryPage = page;
     var seq = librarySeq;
     var search = document.getElementById("library-search");
     var query = new URLSearchParams({
@@ -839,21 +876,29 @@
       q: search ? search.value : "",
       sort: checkedValue("library-sort"),
       size: checkedValue("library-size"),
-      page: String(page || 1),
+      page: String(page),
     });
     askedPaths = query.get("view") === "selected" ? tilePaths() : [];
     askedPaths.forEach(function (path) {
       query.append("ref", path);
     });
     var region = document.getElementById("toasts");
-    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
+    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), {
+      credentials: "same-origin", headers: { Accept: "application/json" }, // 401 instead of the sign-in page
+    })
       .then(function (response) {
+        if (response.status === 401) {
+          window.atelierSignIn();
+          throw "";
+        }
         if (!response.ok) {
           throw region ? region.getAttribute("data-request-failed").replace("{status}", String(response.status)) : "";
         }
         return response.text();
       }, function () {
-        throw region ? region.getAttribute("data-no-connection") : "";
+        return window.atelierNoAnswer().then(function (text) {
+          throw text;
+        });
       })
       .then(function (html) {
         if (seq === librarySeq && library()) {
@@ -862,12 +907,14 @@
           if (focus && library()) {
             restoreLibraryFocus(library(), focus);
           }
+          libraryPage = shownPage();
           refresh(false);
         }
       })
       .catch(function (text) {
         if (seq === librarySeq) {
           askedPaths = []; // the next change of the references tries again
+          libraryPage = shownPage();
           if (text) {
             toast(String(text), { error: true });
           }
@@ -875,10 +922,19 @@
       });
   }
 
-  function reloadLibrary() {
-    var shelf = library();
-    return loadLibrary(shelf ? parseInt(shelf.getAttribute("data-page"), 10) || 1 : 1);
+  function shownPage() {
+    return parseInt(library().getAttribute("data-page"), 10) || 1;
   }
+
+  function reloadLibrary() {
+    return loadLibrary(libraryPage);
+  }
+
+  document.addEventListener("job-ended", function () { // finished.js
+    if (form() && checkedValue("library-view") === "recent") {
+      reloadLibrary();
+    }
+  });
 
   // The change event lets ui.js write the chip's value.
   function setFolder(folder) {
@@ -939,7 +995,6 @@
     }
   }
 
-  // Paths come back in upload order; they join the row at the end while it has room.
   function upload(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     var target = document.querySelector("form.library-upload");
@@ -947,41 +1002,68 @@
       return;
     }
     var data = new FormData();
+    var size = 0;
     files.forEach(function (file) {
       data.append("files", file, file.name);
+      size += file.size;
     });
+    if (size > Number(target.getAttribute("data-max-mb")) * 1024 * 1024) {
+      toast(target.getAttribute("data-too-large"), { error: true });
+      return;
+    }
     var busy = toastBusy();
+    uploads += 1;
+    checkLimits();
     fetch(target.action, { method: "POST", body: data, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
         return response.json().catch(function () {
           return {};
         }).then(function (body) {
-          return { ok: response.ok, body: body || {} };
+          return { status: response.status, ok: response.ok, body: body || {} };
         });
+      }, function () {
+        return { status: 0, ok: false, body: {} };
       })
       .then(function (result) {
-        var paths = result.body.paths;
-        if (!result.ok || !Array.isArray(paths)) {
-          toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library; it shows page 1 again
-          return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
-        }
-        var skipped = paths.filter(function (path) {
-          return !addReference(path);
-        }).length;
-        refresh(true);
-        var text = fill(texts.uploaded, { count: paths.length });
-        toast(skipped ? text + " " + notSelectedText(skipped) : text);
-        return loadLibrary(1);
-      })
-      .catch(function () {
-        toast(texts.uploadFailed, { error: true });
-      })
-      .then(function () {
+        uploads -= 1; // the only place, so that no answer leaves Generate blocked
         if (busy) {
           busy.remove();
         }
+        if (result.ok && Array.isArray(result.body.paths)) {
+          uploaded(result.body.paths);
+        } else {
+          checkLimits();
+          uploadFailed(result);
+        }
       });
+  }
+
+  // Paths come back in upload order; they join the row at the end while it has room.
+  function uploaded(paths) {
+    var skipped = paths.filter(function (path) {
+      return !addReference(path);
+    }).length;
+    refresh(true);
+    var text = fill(texts.uploaded, { count: paths.length });
+    toast(skipped ? text + " " + notSelectedText(skipped) : text);
+    loadLibrary(1);
+  }
+
+  // A 413 without an answer of the app comes from the proxy in front of it: the size is checked before sending.
+  function uploadFailed(result) {
+    if (result.status === 401 && !document.querySelector("dialog[open]")) { // its text would be lost
+      window.atelierSignIn();
+      return;
+    }
+    var some = Array.isArray(result.body.paths) && result.body.paths.length > 0;
+    var text = result.body.error ? (some ? "" : texts.uploadFailed + ": ") + result.body.error
+      : result.status === 413 ? texts.uploadProxyLimit : texts.uploadFailed;
+    Promise.resolve(result.status ? text : window.atelierNoAnswer()).then(function (shown) {
+      toast(shown, { error: true });
+    });
+    if (some) {
+      loadLibrary(1); // the files placed before the refusal stay
+    }
   }
 
   function toastBusy() {
@@ -1177,9 +1259,22 @@
     return values.model === fields.model ? Object.assign({}, values, fields) : fields;
   }
 
+  // The settings at the default of their model, except where the chosen preset has another value.
+  function untouched() {
+    var fields = chipFields();
+    var preset = withPreset({ model: fields.model });
+    return Array.prototype.filter.call(document.querySelectorAll("#model-row [data-default]"), function (chip) {
+      var name = chip.getAttribute("data-chip");
+      return fields[name] === chip.getAttribute("data-default") && (!(name in preset) || preset[name] === fields[name]);
+    }).map(function (chip) {
+      return chip.getAttribute("data-chip");
+    });
+  }
+
   document.addEventListener("htmx:configRequest", function (event) {
     if (event.target.matches("#model-row input, #output-row input")) {
       event.detail.parameters.images = String(tiles().length);
+      event.detail.parameters.untouched = untouched().join(" ");
     }
     // The price at the other service belongs to the values that a switch to it brings.
     if (!event.target.matches('#price, #model-row input[name="service"], #model-row input[name="channel"]')) {
@@ -1229,9 +1324,16 @@
   }
 
   function rowsFailed(status) {
-    var region = document.getElementById("toasts");
-    toast(status ? region.getAttribute("data-request-failed").replace("{status}", String(status))
-      : region.getAttribute("data-no-connection"), { error: true });
+    if (status === 401) {
+      window.atelierSignIn();
+    } else if (status) {
+      toast(document.getElementById("toasts").getAttribute("data-request-failed").replace("{status}", String(status)),
+        { error: true });
+    } else {
+      window.atelierNoAnswer().then(function (text) {
+        toast(text, { error: true });
+      });
+    }
     return null;
   }
 
@@ -1291,6 +1393,13 @@
 
   /* ---- For entries.js ---- */
 
+  // Settings that the shown model does not have; their hidden fields only keep the value for another model.
+  function keptNames() {
+    return Array.prototype.map.call(document.querySelectorAll("#model-row [data-kept]"), function (input) {
+      return input.name;
+    });
+  }
+
   function valuesForPreset() {
     var defaults = {};
     var hidden = Array.prototype.map.call(document.querySelectorAll("#output-row [data-chip][hidden]"), function (chip) {
@@ -1314,6 +1423,9 @@
     if (!hasChoice("aspect")) {
       delete sent.aspect; // the hidden field only keeps the ratio for another model
     }
+    keptNames().forEach(function (name) {
+      delete sent[name];
+    });
     return {
       fields: sent,
       firstChannel: fields.getAttribute("data-first-channel"),
@@ -1325,9 +1437,7 @@
       group: fields.getAttribute("data-group"),
       usable: fields.getAttribute("data-usable").split(" ").filter(Boolean),
       channels: JSON.parse(fields.getAttribute("data-channels")),
-      offered: Array.prototype.map.call(document.querySelectorAll('#service-panel input[name="service"]'), function (radio) {
-        return radio.value;
-      }),
+      offered: fields.getAttribute("data-offered").split(" "),
     };
   }
 
@@ -1345,6 +1455,7 @@
     locked = true;
     lockRows();
     var loading = loadRows(old.fields, function () {
+      dropRefusal();
       window.promptCard.setTexts(old.texts);
       chosen = old.chosen;
       setLengthByHand(old.lengthByHand);
@@ -1374,10 +1485,14 @@
       return tiles().length;
     },
     fields: chipFields,
+    kept: keptNames,
     form: valuesForPreset,
     snapshot: snapshot,
     restore: restoreSnapshot,
-    swap: swapRows,
+    swap: function (html) {
+      dropRefusal();
+      swapRows(html);
+    },
     abort: abortRows,
     settled: function () {
       return drafting;
@@ -1446,11 +1561,17 @@
     var old = found && found.draft;
     var start = new URLSearchParams(window.location.search).get("start");
     if (start) {
-      // the frame saved in the lightbox becomes the start frame; prompt and settings stay
-      var next = old || currentDraft();
-      next.references = [start];
+      // the image from the lightbox becomes the start frame; prompt and settings stay
+      var next = Object.assign({}, old || currentDraft(), { references: [start] });
       next.fields = Object.assign({}, next.fields, { inputs: "frames" });
-      applyDraft(next).then(applyAddress);
+      applyDraft(next).then(function () {
+        applyAddress();
+        if (old && (old.references || []).some(function (path) { return path !== start; })) {
+          toast(texts.startReplaced, { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
+            applyDraft(old);
+          } } });
+        }
+      });
     } else if (form().hasAttribute("data-from-job")) {
       ready = true;
       meaning = chosenAs(form().getAttribute("data-inputs"));
@@ -1501,6 +1622,33 @@
 
   /* ---- Sending ---- */
 
+  // The line about a refused job belongs to the form as it was sent; without it the card moves up.
+  function dropRefusal() {
+    window.promptCard.whenReleased(removeRefusal);
+  }
+
+  function removeRefusal() {
+    var line = document.getElementById("send-refusal");
+    if (line) {
+      line.remove();
+      window.promptCard.layout();
+    }
+  }
+
+  document.addEventListener("card:changed", function (event) {
+    if (event.detail.user) {
+      dropRefusal();
+    }
+  });
+
+  // A held Enter on Generate would answer the question before sending as well.
+  document.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter" && event.target.closest &&
+        event.target.closest("form.job-card button[type='submit'], #send-dialog")) {
+      event.preventDefault();
+    }
+  });
+
   // Ctrl or Cmd + Enter sends, unless sending is blocked or already running.
   document.addEventListener("keydown", function (event) {
     var current = form();
@@ -1510,7 +1658,7 @@
     }
     event.preventDefault();
     var button = current.querySelector('button[type="submit"]');
-    if (button && !button.disabled && !current.classList.contains("htmx-request")) {
+    if (button && !event.repeat && !button.disabled && !current.classList.contains("htmx-request")) {
       button.click();
     }
   });
@@ -1522,6 +1670,8 @@
     if (current && detail.token) {
       current.elements.client_token.value = detail.token;
     }
+    dropRefusal();
+    holdGenerate();
     toast(fill(texts.started, { service: detail.service }), detail.url ? { action: { label: texts.open, href: detail.url } } : {});
   });
 

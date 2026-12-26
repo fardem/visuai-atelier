@@ -1,5 +1,7 @@
 import io
+import os
 import re
+from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,8 +12,14 @@ from PIL import Image
 from visuai_atelier import __version__, clips
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
+from visuai_atelier.storage import STORAGE_SETTING
+from visuai_atelier.web import gallery_actions
 
 from .conftest import make_clip, make_settings, signed_in
+from .test_fileops import row, saved_result
+
+
+JSON = {"Accept": "application/json"}
 
 
 def png_bytes(color="red") -> bytes:
@@ -82,7 +90,7 @@ def test_create_existing_folder_is_409_with_message_in_german(web):
 def test_create_folder_with_invalid_name_is_400(web):
     response = web.client.post("/projects/Film/gallery/folder", data={"path": "", "folder_name": "_hidden"})
     assert response.status_code == 400
-    assert "This folder path is not allowed." in response.text
+    assert "This folder name is not allowed: at most 64 characters" in response.text
     assert not (web.project / "_hidden").exists()
 
 
@@ -97,6 +105,19 @@ def test_create_folder_in_bad_folder_is_404(web, path):
     response = web.client.post("/projects/Film/gallery/folder", data={"path": path, "folder_name": "x"})
     assert response.status_code == 404
     assert not (web.other / "x").exists()
+
+
+def test_new_folder_answers_json(web):
+    def create(name, path="References"):
+        response = web.client.post("/projects/Film/gallery/folder", data={"path": path, "folder_name": name}, headers=JSON)
+        return response.status_code, response.json()
+
+    assert create(" Faces ") == (201, {"path": "References/Faces"})
+    assert create("Cars", path="") == (201, {"path": "Cars"})
+    assert create("faces") == (409, {"error": "faces already exists here."})
+    status, answer = create("a:b")
+    assert status == 400 and answer["error"].startswith("This folder name is not allowed: at most 64 characters")
+    assert listing(web.project / "References") == ["Faces"]
 
 
 def test_create_folder_in_unknown_project_is_404(web):
@@ -125,8 +146,69 @@ def test_upload_never_overwrites(web):
 
 
 def test_upload_with_unusable_name_gets_fallback(web):
-    web.client.post("/projects/Film/gallery/upload?path=", files=[("files", ("_x.png", png_bytes(), "image/png"))])
+    web.client.post("/projects/Film/gallery/upload?path=", files=[("files", ("CON.png", png_bytes(), "image/png"))])
     assert "image.png" in listing(web.project)
+
+
+def test_upload_names_the_files_it_renamed(web):
+    (web.project / "Images" / "a.png").write_bytes(b"old")
+    jpeg = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(jpeg, format="JPEG")
+    files = [("files", (name, content, "image/png")) for name, content in (
+        ("_MG_1.jpg", jpeg.getvalue()), ("a.png", png_bytes()), ("x.jpeg", jpeg.getvalue()),
+        ("u\u0308ber.png", png_bytes()))]
+    page = web.client.post("/projects/Film/gallery/upload?path=Images", files=files).text
+    assert listing(web.project / "Images") == ["MG_1.jpg", "a-2.png", "a.png", "x.jpg", "\u00fcber.png"]
+    notice = page[page.index('<div class="notice"'):page.index("</div>", page.index('<div class="notice"'))]
+    assert "Files uploaded: 4." in notice
+    assert "Saved under another name: _MG_1.jpg \u2192 MG_1.jpg, a.png \u2192 a-2.png" in notice
+    assert "x.jp" not in notice and "ber.png" not in notice
+
+
+def test_upload_names_at_most_twenty_renamed_files(web):
+    files = [("files", (f"_{number:02}.png", png_bytes(), "image/png")) for number in range(23)]
+    page = web.client.post("/projects/Film/gallery/upload?path=Images", files=files).text
+    assert "_19.png \u2192 19.png" in page and "_20.png \u2192" not in page
+    assert "\u2026 and 3 more" in page
+
+
+def test_the_address_after_an_upload_stays_short(web):
+    names = [f"_{'\u00fc' * 90}_{number:02}.png" for number in range(20)]
+    files = [("files", (name, png_bytes(), "image/png")) for name in names]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files, follow_redirects=False)
+    location = response.headers["location"]
+    assert 1000 < len(location) < 2300
+    shown = location.count("&renamed=")
+    assert 0 < shown < 20 and f"&more={20 - shown}" in location
+    assert f"\u2026 and {20 - shown} more" in web.client.get(location).text
+
+
+def test_one_name_too_long_for_the_address_is_counted(web):
+    files = [("files", ("_" + "\u6e2f" * 300 + ".png", png_bytes(), "image/png")),
+             ("files", ("_a.png", png_bytes(), "image/png"))]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files, follow_redirects=False)
+    assert len(response.headers["location"]) < 300 and "&more=2" in response.headers["location"]
+
+
+@pytest.mark.parametrize("action", ["move", "delete"])
+def test_the_address_after_missing_images_stays_short(web, action):
+    data = {"path": "Images", "names": [f"{'\u00fc' * 90}_{number:02}.png" for number in range(25)],
+            "target_project": "Film", "target_path": "References"}
+    response = web.client.post(f"/projects/Film/gallery/{action}", data=data, follow_redirects=False)
+    location = response.headers["location"]
+    shown = location.count("&missing=")
+    assert len(location) < 2300 and 0 < shown < 20 and f"&more={25 - shown}" in location
+
+
+def test_an_uploaded_name_fits_the_field_for_renaming(web):
+    webp = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(webp, format="WEBP")
+    for _ in range(11):
+        web.client.post("/projects/Film/gallery/upload?path=Images",
+                        files=[("files", ("x" * 80 + ".webp", webp.getvalue(), "image/webp"))])
+    names = listing(web.project / "Images")
+    assert len(names) == 11 and "x" * 50 + "-11.webp" in [name[-58:] for name in names]
+    assert max(map(len, names)) <= 64
 
 
 def test_upload_into_inbox_is_403_and_keeps_nothing(web):
@@ -168,7 +250,7 @@ def test_upload_not_image_keeps_nothing(web):
     files = [("files", ("ok.png", png_bytes(), "image/png")), ("files", ("evil.png", b"<script>", "image/png"))]
     response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
     assert response.status_code == 400
-    assert "evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
+    assert "Nothing was uploaded: evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
     assert listing(web.project / "Images") == []
 
 
@@ -210,7 +292,7 @@ def test_upload_takes_images_and_clips_together(web, shots, tmp_path):
                     ("S02.MOV", clip_bytes(tmp_path, container="mov"), "video/quicktime"),
                     ("sheet.png", png_bytes(), "image/png"), ("_x.mov", clip_bytes(tmp_path, container="mov"), "video/quicktime"))
     assert response.status_code == 200 and "Files uploaded: 4." in response.text
-    assert listing(shots) == ["S01.mp4", "S02.mov", "clip.mov", "sheet.png"]
+    assert listing(shots) == ["S01.mp4", "S02.mov", "sheet.png", "x.mov"]
     assert response.text.count("▶ 0:01") == 3
 
 
@@ -362,6 +444,220 @@ def test_move_from_inbox_is_403(web):
     assert listing(web.project / "Inbox") == ["a.png"]
 
 
+# --- undo of a move ---------------------------------------------------------------------
+
+
+def undo_data(page):
+    """What the button Undo in the notice of a move sends, None without the button."""
+    form = re.search(r'<form class="undo" method="post" action="/projects/Film/gallery/move/undo">(.*?)</form>', page, re.S)
+    if form is None:
+        return None
+    assert ">Undo</button>" in form.group(1)
+    data = {}
+    for name, value in re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form.group(1)):
+        data.setdefault(name, []).append(unescape(value))
+    return data
+
+
+def undo_move(web, page, **kwargs):
+    return web.client.post("/projects/Film/gallery/move/undo", data=undo_data(page), **kwargs)
+
+
+def test_undo_after_moving_from_several_folders(web):
+    image(web.project / "References" / ODD)
+    image(web.project / "References" / "S01" / "b.png")
+    view = referer("References", "&q=png&page=1")
+    page = move(web, [ODD, "S01/b.png"], target_project="Film", target_path="Images", headers=view).text
+    assert listing(web.project / "Images") == [ODD, "b.png"]
+    data = undo_data(page)
+    assert [value if value.endswith("/") else value[8:] for value in data.pop("moved")] == [
+        "References/", ODD, "References/S01/", "b.png"]
+    assert data == {"from_project": ["Film"], "from_path": ["Images"]}
+    response = undo_move(web, page, headers=view, follow_redirects=False)
+    location = response.headers["location"]
+    assert response.status_code == 303
+    assert location == "/projects/Film/gallery?path=References&q=png&page=1&done=move_back&count=2"
+    assert "Moved back: 2." in web.client.get(location).text
+    assert listing(web.project / "Images") == [] and listing(web.project / "References" / "S01") == ["b.png"]
+    assert (web.project / "References" / ODD).is_file()
+
+
+def test_undo_after_moving_to_another_project(web):
+    state = web.client.app.state
+    result_id = saved_result(web.settings, state.db, web.project, "Images/F1_v1.png")
+
+    def pictures():
+        return [state.overview.summary(web.settings, state.db, name).image_count for name in ("Film", "Other")]
+
+    page = move(web, ["F1_v1.png"], path="Images", target_path="References").text
+    assert row(state.db, result_id)["status"] == "moved" and pictures() == [0, 1]
+    assert "Moved back: 1." in undo_move(web, page).text
+    result = row(state.db, result_id)
+    assert (result["status"], result["saved_path"]) == ("saved", "Images/F1_v1.png") and pictures() == [1, 0]
+    assert listing(web.project / "Images") == ["F1_v1.png"] and listing(web.other / "References") == []
+
+
+def test_undo_of_a_move_never_overwrites(web):
+    for name in ("a.png", "b.png", "c.png"):
+        image(web.project / "References" / name)
+    page = move(web, ["a.png", "b.png", "c.png"]).text
+    image(web.project / "References" / "a.png", "red")
+    (web.other / "Images" / "c.png").unlink()
+    page = undo_move(web, page).text
+    assert "Moved back: 1." in page and "Open target folder" not in page and undo_data(page) is None
+    assert "Skipped, already in the target folder: References/a.png" in page and "Not found: References/c.png" in page
+    assert (web.project / "References" / "a.png").read_bytes() == png_bytes("red")
+    assert listing(web.other / "Images") == ["a.png"] and listing(web.project / "References") == ["a.png", "b.png"]
+
+
+def upload_again(web, folder):
+    """Deleted in the app, then another image uploaded under the same name."""
+    delete(web, ["a.png"], path="Images")
+    web.client.post("/projects/Film/gallery/upload?path=Images", files=[("files", ("a.png", png_bytes("red"), "image/png"))])
+
+
+def replace_on_the_share(web, folder):
+    image(folder / "a.png", "red")
+    os.utime(folder / "a.png", ns=(1, 1))
+
+
+@pytest.mark.parametrize("target_project, replace", [("Film", upload_again), ("Film", replace_on_the_share),
+                                                     ("Other", replace_on_the_share)])
+def test_undo_of_a_move_leaves_a_file_replaced_since(web, target_project, replace):
+    for name in ("a.png", "b.png"):
+        image(web.project / "References" / name)
+    folder = web.settings.base_dir / target_project / "Images"
+    page = move(web, ["a.png", "b.png"], target_project=target_project).text
+    replace(web, folder)
+    page = undo_move(web, page).text
+    assert "Moved back: 1." in page and "Not found: References/a.png" in page
+    assert (folder / "a.png").read_bytes() == png_bytes("red") and listing(web.project / "References") == ["b.png"]
+
+
+ORDINARY = "K\u00fcstenstra\u00dfe bei D\u00e4mmerung mit gr\u00f6\u00dferem Blick"  # with number and .png 50 characters
+
+
+@pytest.mark.parametrize("count, stem, offered", [
+    (20, "n", True), (21, "n", False), (20, ORDINARY, True), (20, "\u00fc" * 50, False)])
+def test_no_undo_for_more_than_20_moved_files(web, count, stem, offered):
+    """Nor for names too long for the address: Undo never brings back only a part."""
+    names = [f"{stem} {number:02}.png" for number in range(count)]
+    for name in names:
+        image(web.project / "References" / "Stra\u00dfen und H\u00e4fen" / name)
+    location = move(web, names, path="References/Stra\u00dfen und H\u00e4fen", follow_redirects=False).headers["location"]
+    page = web.client.get(location).text
+    assert f"Moved: {count}." in page and "more=" not in location
+    assert location.count("moved=") == (count + 1 if offered else 0) and (undo_data(page) is not None) == offered
+
+
+@pytest.mark.parametrize("action, sent, kept", [("move", "moved=", 21), ("delete", "undo=", 20)])
+def test_the_header_of_a_full_notice_stays_short(web, action, sent, kept):
+    folder = "Referenzen/Stra\u00dfen und H\u00e4fen"
+    there, taken, gone = ([f"{ORDINARY} {letter}{number:02}.png" for number in range(25)] for letter in "abc")
+    for name in there[:20] + taken:
+        image(web.project / folder / name)
+    if action == "move":
+        for name in taken:
+            image(web.other / folder / name)
+    data = {"path": folder, "names": there[:20] + taken * (action == "move") + gone, "target_project": "Other",
+            "target_path": folder}
+    (web.other / folder).mkdir(parents=True, exist_ok=True)
+    response = web.client.post(f"/projects/Film/gallery/{action}", data=data, follow_redirects=False)
+    assert sum(len(key) + len(value) + 4 for key, value in response.headers.raw) < 3500  # nginx takes 4 KB
+    location = response.headers["location"]
+    names = location.count("skipped=") + location.count("missing=")
+    assert location.count(sent) == kept and 0 < names and f"&more={len(data['names']) - 20 - names}" in location
+
+
+def test_no_undo_when_nothing_was_moved(web):
+    assert undo_data(move(web, ["gone.png"]).text) is None
+
+
+def test_undo_of_a_move_into_a_folder_that_is_gone_moves_nothing(web):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "S01" / "b.png")
+    page = move(web, ["a.png", "S01/b.png"]).text
+    (web.project / "References" / "S01").rmdir()
+    assert undo_move(web, page).status_code == 404
+    assert listing(web.other / "Images") == ["a.png", "b.png"] and listing(web.project / "References") == []
+
+
+@pytest.mark.parametrize("paths, from_path, status", [
+    ([], "Images", 400), (["References/", "00000000a.png"], "../Other", 404), (["Inbox/", "00000000a.png"], "Images", 403),
+    (["_meta/", "00000000a.png"], "Images", 404), (["../Other/", "00000000a.png"], "Images", 404),
+    (["References/", "00000000a.png", "x", "", f"00000000{'x' * 300}.png", "00000000\0"], "Images", 200)])
+def test_undo_of_a_move_with_crafted_paths_does_nothing(web, paths, from_path, status):
+    image(web.project / "Images" / "a.png")
+    data = {"moved": paths, "from_project": "Film", "from_path": from_path}
+    assert web.client.post("/projects/Film/gallery/move/undo", data=data).status_code == status
+    assert listing(web.project / "Images") == ["a.png"]
+
+
+def storage(web, **kinds):
+    web.client.app.state.db.set_setting(STORAGE_SETTING, kinds)
+
+
+def put(path, content=b"content"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+@pytest.mark.parametrize("lang, text", [
+    ("en", "Not moved because the target folder does not take this kind of file: Extras/a.wav, Extras/README"),
+    ("de", "Nicht verschoben, weil der Zielordner diese Dateiart nicht annimmt: Extras/a.wav, Extras/README")])
+def test_move_notice_names_refused_files(web, lang, text):
+    storage(web, Extras=["other"])
+    names = ["Extras/a.wav", "Extras/README", "Extras/c.png"]
+    for name in names:
+        put(web.project / name)
+    web.client.post("/language", data={"lang": lang})
+    page = move(web, names, path="").text
+    assert text in page and listing(web.other / "Images") == ["c.png"]
+    assert listing(web.project / "Extras") == ["README", "a.wav"]
+
+
+def test_refused_files_of_one_folder_are_named_too(web):
+    storage(web, Extras=["other"])
+    put(web.project / "Extras" / "a.wav")
+    page = move(web, ["a.wav"], path="Extras").text
+    assert "does not take this kind of file: a.wav" in page and undo_data(page) is None
+
+
+def move_error(page: str) -> str:
+    """The message about a move that moved nothing."""
+    assert '<div class="notice"' not in page
+    return " ".join(re.search(r'<div class="error" role="alert">\s*<p>(.*?)</p>', page, re.S).group(1).split())
+
+
+def test_a_move_without_a_moved_file_shows_only_the_reasons(web):
+    storage(web, Extras=["other"])
+    put(web.project / "Extras" / "a.wav")
+    refused = "Not moved because the target folder does not take this kind of file: a.wav"
+    assert move_error(move(web, ["a.wav"], path="Extras").text) == refused
+    for folder in (web.project, web.other):
+        put(folder / "Extras" / "b.png")
+    page = move(web, ["b.png", "gone.png"], path="Extras", target_path="Extras").text
+    assert move_error(page) == "Skipped, already in the target folder: b.png<br>Not found: gone.png"
+
+
+def test_undo_of_a_move_without_a_file_shows_only_the_reason(web):
+    image(web.project / "References" / "a.png")
+    page = move(web, ["a.png"]).text
+    (web.other / "Images" / "a.png").unlink()
+    assert move_error(undo_move(web, page).text) == "Not found: References/a.png"
+
+
+@pytest.mark.parametrize("target_project", ["Film", "Other"])
+def test_undo_of_a_move_does_not_check_the_kind(web, target_project):
+    storage(web, Extras=["text"], Sounds=["audio"])
+    put(web.project / "Extras" / "Night" / "a.mp3")
+    put(web.settings.base_dir / target_project / "Sounds" / "b.mp3")
+    page = move(web, ["Night/a.mp3"], path="Extras", target_project=target_project, target_path="Sounds").text
+    assert "Moved: 1." in page and not (web.project / "Extras" / "Night" / "a.mp3").exists()
+    assert "Moved back: 1." in undo_move(web, page).text
+    assert listing(web.project / "Extras" / "Night") == ["a.mp3"]
+
+
 # --- rename -----------------------------------------------------------------------------
 
 
@@ -391,7 +687,7 @@ def test_rename_conflict_is_409(web):
 def test_rename_invalid_name_is_400_and_missing_file_is_404(web):
     image(web.project / "Images" / "a.png")
     response = rename(web, "a.png", "CON")
-    assert response.status_code == 400 and "This file name is not allowed." in response.text
+    assert response.status_code == 400 and "This file name is not allowed: no" in response.text
     assert rename(web, "gone.png", "x").status_code == 404
     assert rename(web, "../a.png", "x").status_code == 404
     assert rename(web, "a.png", "x", path="Inbox").status_code == 403
@@ -457,6 +753,24 @@ def test_file_system_error_when_renaming_creating_or_uploading_is_explained(web,
     assert listing(web.project / "Images") == ["a.png"]
 
 
+def test_an_upload_refused_while_placing_says_how_many_files_came(web, monkeypatch):
+    place, placed = gallery_actions.place_without_overwrite, []
+
+    def flaky(*args):
+        if len(placed) == 2:
+            raise PermissionError(13, "Permission denied")
+        placed.append(place(*args))
+        return placed[-1]
+
+    monkeypatch.setattr(gallery_actions, "place_without_overwrite", flaky)
+    files = [("files", (f"{name}.png", png_bytes(), "image/png")) for name in "abc"]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
+    assert response.status_code == 500
+    assert "Files uploaded: 2 of 3. The file system refused the rest" in response.text
+    assert "Nothing was uploaded" not in response.text
+    assert listing(web.project / "Images") == ["a.png", "b.png"]
+
+
 def test_missing_length_has_its_own_message(web):
     def body():
         yield b"--x\r\n"
@@ -491,7 +805,7 @@ def test_gallery_shows_delete_controls(web):
             'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
     assert re.search(r'<button type="submit" class="btn btn-danger" formaction="/projects/Film/gallery/delete"\s+'
-                     r'data-confirm-selected="Move \{count\} files to the trash\?" data-confirm-yes="Delete">'
+                     r'data-confirm-selected="Move the selection \(\{count\}\) to the trash\?" data-confirm-yes="Delete">'
                      r'Delete</button>', bar)
 
 
@@ -523,7 +837,7 @@ def test_delete_redirects_and_reports(web):
     assert listing(web.project / "References") == []
     assert (web.project / TRASH_DAY / "References" / "a.png").is_file()
     page = web.client.get(location).text
-    assert "Moved to the trash: 1. They stay in the hidden folder _trash of the project for 30 days." in page
+    assert re.search(r"<p>\s*Moved to the trash: 1\.\s*</p>", page)
     assert 'value="a.png"' not in page
 
 
@@ -568,6 +882,9 @@ def test_delete_reports_missing_names(web):
     assert "Moved to the trash: 1." in response.text
     assert "Not found: gone #1.png" in response.text
     assert (web.project / TRASH_DAY / "References" / ODD).is_file()
+    page = delete(web, ["gone.png"]).text
+    notice = re.search(r'<div class="notice" role="status">\s*<p>(.*?)</p>', page, re.S).group(1)
+    assert " ".join(notice.split()) == "Not found: gone.png"
 
 
 def test_delete_report_caps_long_lists(web):
@@ -610,10 +927,8 @@ def test_delete_file_system_error_is_explained(web, monkeypatch):
 
 
 @pytest.mark.parametrize("lang,button,confirm,done", [
-    ("de", "Löschen", "a.png in den Papierkorb legen?",
-     "In den Papierkorb gelegt: 1. Sie bleiben 30 Tage im versteckten Ordner _trash des Projekts."),
-    ("tr", "Sil", "a.png çöp kutusuna taşınsın mı?",
-     "Çöp kutusuna taşınan: 1. Projenin gizli _trash klasöründe 30 gün kalır."),
+    ("de", "Löschen", "a.png in den Papierkorb legen?", "In den Papierkorb gelegt: 1."),
+    ("tr", "Sil", "a.png çöp kutusuna taşınsın mı?", "Çöp kutusuna taşınan: 1."),
 ])
 def test_delete_texts_translated(web, lang, button, confirm, done):
     image(web.project / "References" / "a.png")

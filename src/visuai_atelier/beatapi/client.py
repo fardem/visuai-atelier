@@ -2,6 +2,7 @@
 bytes, for which BeatAPI gives the stored answer again."""
 
 import json
+import logging
 import threading
 import time
 import uuid
@@ -14,6 +15,8 @@ from pydantic import SecretStr
 
 from ..services import (GET_ATTEMPTS, MAX_DOWNLOAD_BYTES, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader,
                         ServiceError, SubmitOutcomeUnknown, TaskState)
+
+logger = logging.getLogger("visuai_atelier.beatapi")
 
 RESEND_WAITS = (2.0, 5.0, 10.0, 20.0)  # between the tries of one create; 409 while the first request still runs
 MAX_CREATE_SECONDS = 180.0  # no further try of a create after this time
@@ -87,6 +90,7 @@ class BeatClient:
         headers = {"Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex}
         deadline = self._monotonic() + MAX_CREATE_SECONDS
         lost = ""  # why a task may exist although its id is unknown
+        cause: Exception | None = None  # the broken connection behind `lost`
         refused: ServiceError | None = None
         for wait in (*RESEND_WAITS, None):
             try:
@@ -95,23 +99,26 @@ class BeatClient:
                 if not lost:
                     raise ServiceError(http_status=0, message=f"connection failed: {exc}") from exc
             except httpx.TransportError as exc:
-                lost = f"no answer from BeatAPI: {exc}"
+                lost, cause = f"no answer from BeatAPI: {exc}", exc
             else:
                 task_id = answer_part(response, "data").get("id") if response.is_success else None
                 if isinstance(task_id, str) and task_id:
                     return task_id
                 refused = answer_error(response)
-                if (response.is_success or refused.code == "idempotency_conflict"
-                        or (refused.code is None and response.status_code >= 500)):
-                    lost = f"unreadable answer from BeatAPI ({refused})"
-                elif refused.http_status == 500:
+                own = refused.code and refused.request_id  # in every error of BeatAPI, not in those of a gateway
+                if refused.http_status == 500:
                     # Only 2xx answers are stored under the key: if a task exists, a repeat would create a second one.
-                    raise SubmitOutcomeUnknown(f"{refused} (request_id {refused.request_id})")
+                    request = f" (request_id {refused.request_id})" if refused.request_id else ""
+                    raise SubmitOutcomeUnknown(f"{refused}{request}")
+                elif (response.is_success or refused.code == "idempotency_conflict"
+                        or (refused.http_status > 500 and not own)):
+                    lost, cause = f"unclear answer from BeatAPI ({refused})", None
                 elif refused.http_status == 429:
                     if wait is not None and refused.retry_after is not None:
                         wait = min(refused.retry_after, MAX_RATE_WAIT_SECONDS)
                 elif lost:
-                    raise SubmitOutcomeUnknown(f"{lost}; asked again: {refused}")
+                    logger.warning("%s", lost)
+                    raise SubmitOutcomeUnknown(f"asked again: {refused}")
                 else:
                     raise refused
             if wait is None or self._monotonic() + wait > deadline:
@@ -120,7 +127,7 @@ class BeatClient:
             if self._stopping.is_set():
                 break
         if lost:
-            raise SubmitOutcomeUnknown(lost)
+            raise SubmitOutcomeUnknown(lost) from cause
         raise refused
 
     def get_task(self, task_id: str) -> TaskState:
@@ -129,7 +136,8 @@ class BeatClient:
         for attempt in range(GET_ATTEMPTS):
             if attempt:
                 wait = error.retry_after if error and error.retry_after is not None else 2.0**attempt
-                self._sleep(min(wait, MAX_WAIT_SECONDS))
+                if self._sleep(min(wait, MAX_WAIT_SECONDS)):  # stop() was called
+                    break
             try:
                 response = self._api.get(f"/v1/tasks/{task_id}")
             except httpx.TransportError as exc:
@@ -150,15 +158,11 @@ class BeatClient:
 def _task_state(data: dict[str, Any]) -> TaskState:
     credits = (data.get("usage") or {}).get("credits_settled")
     credits = float(credits) if isinstance(credits, int | float) else None
-    request_id = data.get("request_id")
     if data.get("status") == "succeeded":
         media = (data.get("output") or {}).get("media") or []
         urls = [item["url"] for item in media if isinstance(item, dict) and isinstance(item.get("url"), str)]
-        if urls:
-            return TaskState("completed", urls, credits)
-        return TaskState("failed", [], credits, ServiceError(200, message="BeatAPI reported success without a file",
-                                                             request_id=request_id))
+        return TaskState("completed", urls, credits)
     if data.get("status") == "failed":
         return TaskState("failed", [], credits, ServiceError(
-            200, data.get("error_code"), data.get("error_message") or "task failed", request_id))
+            200, data.get("error_code"), data.get("error_message") or "", data.get("request_id")))
     return TaskState("processing")

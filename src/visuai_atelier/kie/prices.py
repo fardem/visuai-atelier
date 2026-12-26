@@ -61,8 +61,6 @@ VIDEO_SECONDS: dict[str, tuple[str, dict[str, float]]] = {
     "pixverse-v7": ("quality", {"480p": 7.2, "720p": 14.2, "1080p": 28.4, "2k": 53.4}),
     "happywan/video": ("resolution", {"480P": 10.0, "720P": 20.0, "1080P": 40.0}),
     "happywan/video-prime": ("resolution", {"480P": 13.6, "720P": 28.0, "1080P": 56.0, "4K": 102.0}),
-    "bytedance/seedance-2-5": ("resolution", {"480p": 28.0, "720p": 63.0, "1080p": 158.0, "4k": 251.0}),
-    "bytedance/seedance-2-6": ("resolution", {"720p": 66.5, "1080p": 167.5, "4k": 267.0}),
     "muse/video-2-0": ("resolution", {"720p": 6.0}),
     "vidu-q4": ("resolution", {"540p": 7.2, "720p": 15.2, "1080p": 19.2, "2k": 30.4, "4k": 62.4}),
     "grok-imagine-video-1-5-preview": ("resolution", {"480p": 2.4, "720p": 4.5, "1080p": 8.0}),
@@ -97,7 +95,8 @@ def _listed() -> dict[str, float]:
 LISTED = _listed()
 
 
-def _base(model: str) -> str:
+def base_name(model: str) -> str:
+    """The model as in the tables: text-to-image and image-to-image share their prices."""
     return next((model.removesuffix(ending) for ending in _ENDINGS if model.endswith(ending)), model)
 
 
@@ -112,7 +111,7 @@ def _gpt26(input: dict[str, Any], references: int) -> float | None:
 
 def credits_for(model: str, input: dict[str, Any], changed: Mapping[str, float] | None = None) -> float | None:
     """Credits for one task, or None when the list has no price for it. `changed` replaces prices of LISTED."""
-    base = _base(model)
+    base = base_name(model)
     price = LISTED | dict(changed or {})
     references = next((len(input[field]) for field in REFERENCE_FIELDS if input.get(field)), 0)
     images = input.get("n") or input.get("count") or input.get("num_images") or 1

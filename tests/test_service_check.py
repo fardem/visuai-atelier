@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from visuai_atelier import __version__, main, service_check
 from visuai_atelier.db import Database
 from visuai_atelier.kie.account import KieAccount
-from visuai_atelier.kie.price_check import Difference, expected_rows
+from visuai_atelier.kie.price_check import Difference, differences, expected_rows
 from visuai_atelier.projects import create_project
 from visuai_atelier.reapi.mcp import McpError, McpToolError
 from visuai_atelier.reapi.settings import DEFAULT_BASE_URL, DEFAULT_MCP_URL, save_reapi_config
@@ -94,14 +94,30 @@ def kie():
     return Kie()
 
 
+class Beatapi(Kie):
+    """Offers every built-in model with SCHEMA and one other."""
+
+    def __init__(self, *found: Difference):
+        super().__init__(*found)
+        self.schemas = {name: copy.deepcopy(SCHEMA) for name in built_in_ids("beatapi")} | {"other": SCHEMA}
+
+    def model_schemas(self):
+        return self.schemas
+
+
+@pytest.fixture
+def beatapi():
+    return Beatapi()
+
+
 @pytest.fixture
 def usable():
     return ["reapi", "kie"]
 
 
 @pytest.fixture
-def check(db, clock, reapi, kie, usable):
-    return ServiceCheck(db, clock, {"reapi": reapi, "kie": kie}, lambda: usable)
+def check(db, clock, reapi, kie, beatapi, usable):
+    return ServiceCheck(db, clock, {"reapi": reapi, "kie": kie, "beatapi": beatapi}, lambda: usable)
 
 
 def price(theirs=9.5, name="nano-banana-2-lite, 1k", used=8.0, key=""):
@@ -124,6 +140,7 @@ def test_every_service_has_a_check():
 
 
 def test_built_in_ids_hold_every_channel_at_reapi_only():
+    assert {"gpt-image-2.6-flare", "gpt-image-2.6-flare-beta", "veo-3.1"} <= built_in_ids("beatapi")
     ids = built_in_ids()
     assert {MODEL, f"{MODEL}-adobe", f"{MODEL}-official", "kling-4-5-preview"} <= ids
     assert "kling-4.5-preview" not in ids  # its name at kie.ai
@@ -190,7 +207,7 @@ def test_changed_fields_are_reported_per_model(check, reapi):
     reapi.schemas[MODEL]["properties"]["quality"]["enum"].append("max")
     del reapi.schemas[MODEL]["properties"]["output"]
     check.run("reapi")
-    assert check.view("reapi")["fields"] == {MODEL: ["output", "quality"]}
+    assert check.view("reapi")["fields"] == {"output, quality": [MODEL]}
 
 
 def test_a_new_optional_field_is_no_reason_for_a_warning(check, reapi):
@@ -198,12 +215,12 @@ def test_a_new_optional_field_is_no_reason_for_a_warning(check, reapi):
     reapi.schemas[MODEL]["properties"]["seed"] = {"type": "integer"}
     check.run("reapi")
     view = check.view("reapi")
-    assert view["added"] == {MODEL: ["seed"]} and view["fields"] == {} and view["unread"]
+    assert view["added"] == {"seed": [MODEL]} and view["fields"] == {} and view["unread"]
     assert check.warning("reapi", MODEL) == ""
     reapi.schemas[MODEL]["required"].append("seed")
     check.run("reapi")
     view = check.view("reapi")
-    assert view["fields"] == {MODEL: ["seed"]} and view["added"] == {}
+    assert view["fields"] == {"seed": [MODEL]} and view["added"] == {}
     assert check.warning("reapi", MODEL) == "changed"
 
 
@@ -222,12 +239,83 @@ def test_a_model_that_is_gone_is_warned_of_until_it_is_back(check, reapi):
     assert check.warning("reapi", MODEL) == ""
 
 
+def test_a_changed_field_at_beatapi_warns_on_generate(settings, clock, beatapi):
+    create_project(settings, "Film")
+    app = main.create_app(settings, clock, connections={"beatapi": (FakeClient(), beatapi)})
+    check = app.state.service_check
+    beatapi.schemas["gpt-image-2"]["properties"]["size"] = {"type": "string"}
+    check.run("beatapi")
+    assert not check.view("beatapi")["unread"] and check.warning("beatapi", "gpt-image-2") == ""
+    del beatapi.schemas["gpt-image-2"]["properties"]["size"]
+    beatapi.schemas["new"] = SCHEMA
+    beatapi.found = [price(0.009, "muse-image-2-image")]
+    check.run("beatapi")
+    view = check.view("beatapi")
+    assert view["fields"] == {"size": ["gpt-image-2"]} and view["new"] == [] and len(view["prices"]) == 1
+    assert check.warning("beatapi", "gpt-image-2") == "changed" and check.warning("beatapi", "gpt-image-2.6-flare") == ""
+    with signed_in(app) as client:
+        page = client.get("/projects/Film/model-fields", params={
+            "provider": "openai", "model": "gpt-image-2", "service": "beatapi", "service_for": "gpt-image"}).text
+    assert "BeatAPI has changed the fields for GPT Image 2." in page
+
+
+def test_a_model_that_left_beatapi_is_gone(check, beatapi):
+    check.run("beatapi")
+    del beatapi.schemas["veo-3.1"]
+    check.run("beatapi")
+    assert check.view("beatapi")["gone"] == ["veo-3.1"] and check.warning("beatapi", "veo-3.1") == "gone"
+
+
+def test_a_check_of_beatapi_needs_both_lists(check, beatapi, db):
+    del beatapi.schemas["veo-3.1"]
+    check.run("beatapi")
+    baseline = db.get_setting("service_check.baseline.beatapi")
+    beatapi.schemas["veo-3.1"] = SCHEMA
+    beatapi.price_differences = lambda: 1 / 0
+    check.run("beatapi")
+    assert check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    del beatapi.price_differences
+    beatapi.schemas = {"other": SCHEMA}
+    check.run("beatapi")
+    assert "only 0 of" in check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    assert db.get_setting("service_check.baseline.beatapi") == baseline
+
+
+def kie_list(*without: str) -> list[Difference]:
+    """The differences of a price list that lacks the rows with these patterns."""
+    return differences([{"modelDescription": row.pattern.replace("*", "x"), "creditPrice": row.credits}
+                        for row in expected_rows() if row.pattern not in without])
+
+
+def test_a_kie_model_without_any_price_row_is_gone(check, kie):
+    kie.found = kie_list("Qwen Image 2, *-to-image", "gpt-image-2-6-flare, text-to-image / image-to-image, Text Input")
+    check.run("kie")
+    view = check.view("kie")
+    assert view["gone"] == view["not_offered"] == ["qwen2/text-to-image"]
+    assert view["unlisted"] == ["gpt-image-2-6-flare, text-to-image / image-to-image, Text Input"]
+    assert check.warning("kie", "qwen2/text-to-image") == "gone"
+
+
+def test_one_of_several_missing_rows_is_only_unlisted(check, kie):
+    kie.found = kie_list("nano-banana-3, 4K")
+    check.run("kie")
+    assert check.view("kie")["unlisted"] == ["nano-banana-3, 4K"] and check.view("kie")["gone"] == []
+    assert check.warning("kie", "nano-banana-3") == ""
+
+
+def test_a_kie_list_with_other_names_marks_no_model_as_gone(check, kie):
+    kie.found = kie_list(*(row.pattern for row in expected_rows()))
+    check.run("kie")
+    view = check.view("kie")
+    assert "only 0 of 92 known prices" in view["error"] and view["gone"] == [] and not view["unread"]
+
+
 def test_prices_are_reported_in_the_unit_of_the_database(check, kie):
     kie.found = [price(), price(None, "z-image"), unlisted(), price(9.0, "qwen3", used=9.0, key="qwen3 1K")]
     check.run("kie")
     view = check.view("kie")
-    assert view["prices"] == [("nano-banana-2-lite, 1k", 40_000, 47_500), ("z-image", 40_000, None)]
-    assert view["taken"] == [("qwen3", 40_000, 45_000)]
+    assert view["prices"] == [("nano-banana-2-lite, 1k", 40_000, 47_500, False), ("z-image", 40_000, None, False)]
+    assert view["taken"] == [("qwen3", 40_000, 45_000, False)]
     assert view["unlisted"] == ["qwen2"]
 
 
@@ -236,7 +324,7 @@ def test_prices_to_take_over_are_stored_and_replace_the_earlier_ones(check, kie,
                  price(90.0, "qwen2", key="qwen2")]
     check.run("kie")
     assert db.get_setting("kie.prices") == {"nano-banana-2-lite": 9.0, "z-image": 8.5}
-    assert check.view("kie")["prices"][0] == ("z-image", 42_500, 450_000)  # against the price in use
+    assert check.view("kie")["prices"][0] == ("z-image", 42_500, 450_000, False)  # against the price in use
     kie.price_differences = lambda: 1 / 0
     check.run("kie")
     assert len(db.get_setting("kie.prices")) == 2
@@ -265,17 +353,17 @@ def test_a_model_without_a_readable_schema_does_not_end_the_run(check, reapi):
     reapi.schemas[MODEL]["required"] = []
     check.run("reapi")
     view = check.view("reapi")
-    assert view["fields"] == {MODEL: ["prompt"]} and view["error"] is None
+    assert view["fields"] == {"prompt": [MODEL]} and view["error"] is None
     reapi.refused = built_in_ids()
     check.run("reapi")
-    assert "only 0 of" in check.view("reapi")["error"] and check.view("reapi")["fields"] == {MODEL: ["prompt"]}
+    assert "only 0 of" in check.view("reapi")["error"] and check.view("reapi")["fields"] == {"prompt": [MODEL]}
 
 
 def test_a_list_without_any_price_is_an_error(check, kie):
     kie.found = [price(None, row.pattern) for row in expected_rows() for _ in range(2)]
     check.run("kie")
     view = check.view("kie")
-    assert "only 0 of 99 known prices" in view["error"] and not view["unread"]
+    assert "only 0 of 92 known prices" in view["error"] and not view["unread"]
 
 
 # ---- When it runs ----
@@ -541,11 +629,37 @@ def test_every_kind_of_finding_has_a_line(web, reapi, kie):
     text = card(web, "reapi")
     assert "New models, not in this version: &lt;b&gt;muse-9&lt;/b&gt;" in text
     assert "No longer offered: veo3.1-lite" in text
-    assert f"Changed fields of {MODEL}: quality" in text and f"New optional fields of {MODEL}: seed" in text
+    assert f"Changed fields quality: {MODEL}<" in text and f"New optional fields seed: {MODEL}<" in text
     text = card(web)
     assert "qwen3: $0.0450 instead of $0.0400, taken over" in text
     assert "nano-banana-2-lite, 1k: $0.0400 in the app, $0.0475 at kie.ai, not taken over" in text
     assert "z-image: $0.0400 in the app, – at kie.ai" in text and "No longer in the price list: qwen2" in text
+
+
+def test_a_field_changed_at_many_models_is_one_line(web, reapi):
+    check = web.app.state.service_check
+    check.run("reapi")
+    for schema in reapi.schemas.values():
+        schema["properties"]["quality"]["enum"].append("max")
+    check.run("reapi")
+    [line] = [line for line in re.findall(r"<li>.*?</li>", card(web, "reapi")) if "Changed fields" in line]
+    assert line == f"<li>Changed fields quality: {', '.join(sorted(built_in_ids()))}</li>"
+    del reapi.schemas[MODEL]["properties"]["output"]
+    check.run("reapi")
+    assert check.view("reapi")["fields"]["output, quality"] == [MODEL]
+
+
+def test_token_prices_name_their_unit(web, kie, beatapi):
+    kie.found = [price(6000.0, "gpt-image-2-6-sunburst, text-to-image / image-to-image, Image Output"), price()]
+    beatapi.found = [price(5.0, "gpt-image-2.6-flare-input"), price(0.009, "muse-image-2-image")]
+    check = web.app.state.service_check
+    check.accounts["beatapi"] = beatapi
+    for service in ("kie", "beatapi"):
+        check.run(service)
+    assert "gpt-image-2-6-sunburst, text-to-image / image-to-image, Image Output, per 1M tokens: $" in card(web)
+    assert "nano-banana-2-lite, 1k: $" in card(web)
+    assert [(name, per_tokens) for name, *_, per_tokens in check.view("beatapi")["prices"]] == [
+        ("gpt-image-2.6-flare-input", True), ("muse-image-2-image", False)]
 
 
 def test_prices_that_differ_by_a_hundredth_of_a_credit_look_different(web, kie):

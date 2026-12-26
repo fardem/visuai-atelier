@@ -157,7 +157,7 @@ class Flux3VideoAdapter(_ReapiVideo):
 class GeminiOmni12Adapter(_ReapiVideo):
     family = "gemini-omni-1.2-flash"
     models = {"": "gemini-omni-1-2"}
-    caps = GEMINI_OMNI
+    caps = replace(GEMINI_OMNI, upscaled=("1080p", "4K"))
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution.lower(),

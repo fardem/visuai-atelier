@@ -1,6 +1,8 @@
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from inspect import iscoroutinefunction
 from pathlib import Path
 
 import av
@@ -8,12 +10,15 @@ import pytest
 from av.stream import Disposition
 from av.video.reformatter import Colorspace
 from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from visuai_atelier import users
 from visuai_atelier.config import Settings
+from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
+from visuai_atelier.projects import list_projects, name_key, project_dir
 from visuai_atelier.service_check import ServiceCheck
 
 
@@ -49,6 +54,22 @@ def make_settings(tmp_path: Path, _keep_marker: bool = True, **overrides) -> Set
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def find_in_any_case(monkeypatch, *modules) -> None:
+    """These modules also find the folder of a project by another spelling, as on a share without letter case."""
+    def any_case(settings: Settings, name: str) -> Path:
+        return project_dir(settings, next((p for p in list_projects(settings) if name_key(p) == name_key(name)), name))
+
+    for module in modules:
+        monkeypatch.setattr(module, "project_dir", any_case)
+
+
+def save_key(settings: Settings, service: str, key: str) -> None:
+    """Store the key of a service; before create_app, which reads the keys only once."""
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    db.set_setting(f"{service}.api_key", key)
 
 
 @pytest.fixture(autouse=True)
@@ -91,6 +112,14 @@ def signed_in(app: FastAPI, **kwargs) -> Iterator[TestClient]:
         yield sign_in(client)
 
 
+def addresses(app: FastAPI, method: str, only_async: bool = False) -> list[str]:
+    """An address of each route of the app that takes `method`, in the project "Film" and with "1" as every id."""
+    values = {"name": "Film", "kind": "image", "service": "reapi", "path": "References/sheet.png"}
+    return [re.sub(r"{(\w+)[^}]*}", lambda part: values.get(part[1], "1"), route.path)
+            for route in iter_route_contexts(app.routes)
+            if method in (route.methods or ()) and (iscoroutinefunction(route.endpoint) or not only_async)]
+
+
 @pytest.fixture
 def client(settings: Settings, clock: FakeClock):
     with signed_in(create_app(settings, clock)) as test_client:
@@ -112,7 +141,10 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
     white picture of 64 x 36 pixels as a second video stream."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with av.open(str(path), "w", format=container) as out:
-        stream = out.add_stream(codec, rate=fps, options={"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"}))
+        options = {"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"})
+        if codec == "libx265":  # with B-frames it gives a clip of a few frames random time stamps, which the muxer refuses
+            options["x265-params"] = "bframes=0"
+        stream = out.add_stream(codec, rate=fps, options=options)
         stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
         stream.codec_context.colorspace = 1
         sound = out.add_stream("aac", rate=44100) if audio_seconds else None
@@ -139,6 +171,19 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
             white = av.VideoFrame.from_image(Image.new("RGB", (64, 36), "white")).reformat(format="yuvj420p")
             out.mux(picture.encode(white))
             out.mux(picture.encode(None))
+    return path
+
+
+def make_sound(path: Path, seconds: float = 5) -> Path:
+    """Silence as .wav or .aiff."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w") as out:
+        sound = out.add_stream("pcm_s16be" if path.suffix == ".aiff" else "pcm_s16le", rate=8000, layout="mono")
+        silence = av.AudioFrame(format="s16", layout="mono", samples=int(8000 * seconds))
+        silence.planes[0].update(bytes(silence.planes[0].buffer_size))
+        silence.sample_rate, silence.pts = 8000, 0
+        out.mux(sound.encode(silence))
+        out.mux(sound.encode(None))
     return path
 
 

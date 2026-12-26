@@ -5,6 +5,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from .conftest import wait_for_missing
+
 pytestmark = pytest.mark.browser
 
 TIMES = "Single continuous shot.\n0–2 s: she looks up.\n2–5 s: the camera moves in.\n5–8 s: she smiles."
@@ -27,11 +29,13 @@ def expect_length(page: Page, seconds: int) -> None:
 
 
 def choose(page: Page, chip: str, label: str) -> None:
-    """Pick an entry of a chip and close its panel."""
+    """Pick an entry of a chip, wait for the new fields and close its panel."""
     button = page.locator(f"{chip} > .chip-button")
+    old = page.locator("#duration").element_handle()
     with page.expect_response(re.compile("model-fields")):
         button.click()
         page.locator(f"{chip} .chip-panel label", has_text=label).first.click()
+    page.wait_for_function("field => !field.isConnected", arg=old)
     page.keyboard.press("Escape")
 
 
@@ -274,6 +278,7 @@ def test_a_time_typed_while_a_job_is_refused_has_its_price(page, studio, problem
     expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
     expect(prompt(page)).to_have_value("0–8 s: a boat. 8–12 s: a lake.")
     expect_length(page, 12)
+    wait_for_missing(page, "a.png")
     problems.clear()  # the browser logs the 400 and the missing image
 
 

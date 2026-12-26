@@ -6,6 +6,7 @@
   "use strict";
 
   var TOAST_MS = 4000;
+  var EDGE_PX = 8; // between an open panel and the side of the window
   var LEAVE_MS = 200; // longer than --dur in app.css, so the fade ends before the removal
   var openChip = null;
   var lastInput = ""; // "arrow": a radio changed by an arrow key keeps its panel open
@@ -51,7 +52,34 @@
     }
     chipButton(chip).setAttribute("aria-expanded", "true");
     chipPanel(chip).hidden = false;
+    turnUp(chipPanel(chip));
+    moveIntoWindow(chipPanel(chip));
     openChip = chip;
+  }
+
+  // A panel with data-flip opens upwards where it does not fit below: above the bars at the bottom of the window.
+  function turnUp(panel) {
+    if (!panel.hasAttribute("data-flip")) {
+      return;
+    }
+    panel.classList.remove("is-up");
+    var bottom = window.innerHeight;
+    Array.prototype.forEach.call(document.querySelectorAll(".tabbar, .selection-bar"), function (bar) {
+      if (bar.offsetHeight) {
+        bottom = Math.min(bottom, bar.getBoundingClientRect().top);
+      }
+    });
+    var button = panel.parentNode.getBoundingClientRect();
+    var fits = panel.getBoundingClientRect().bottom <= bottom;
+    panel.classList.toggle("is-up", !fits && button.top > bottom - button.bottom);
+  }
+
+  function moveIntoWindow(panel) {
+    panel.style.translate = "";
+    var box = panel.getBoundingClientRect();
+    var right = document.documentElement.clientWidth - EDGE_PX;
+    var shift = Math.max(Math.min(right - box.right, 0), EDGE_PX - box.left);
+    panel.style.translate = shift ? shift + "px" : "";
   }
 
   function close(chip, focusButton) {
@@ -167,7 +195,9 @@
         stepValue(chip, key === "ArrowDown" ? 1 : -1);
         return;
       }
-      open(chip);
+      if (!isOpen) {
+        open(chip);
+      }
       var list = entries(chip);
       var target = key === "ArrowUp" && !valueGroup(chip).length ? list[list.length - 1] : startEntry(chip);
       if (target) {
@@ -424,6 +454,36 @@
     return schedule(toast, options.ms || TOAST_MS);
   };
 
+  // The text for a request without an answer: a sign-in page in front of the app redirects to another host, which looks
+  // like a lost connection unless the redirect is not followed.
+  window.atelierNoAnswer = function () {
+    return fetch(location.pathname, { method: "HEAD", redirect: "manual", cache: "no-store" })
+      .then(function (response) {
+        return response.type === "opaqueredirect" ? "data-sign-in-ended" : "data-no-connection";
+      }, function () {
+        return "data-no-connection";
+      }).then(function (name) {
+        return region.getAttribute(name);
+      });
+  };
+
+  // The sign-in page with the reason; afterwards the open page comes back. After a refused upload the address of the
+  // gallery takes only POST, so its list names the way back.
+  window.atelierSignIn = function () {
+    var results = document.getElementById("gallery-results");
+    var here = results ? results.getAttribute("data-url") : location.pathname + location.search;
+    location.assign("/login?next=" + encodeURIComponent(here) + "&code=ended");
+  };
+
+  // The reason that error_pages.py and json_error give in a JSON answer, else "".
+  function reasonIn(xhr) {
+    try {
+      return JSON.parse(xhr.responseText).error || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
   // One message per failed htmx request, except for a poll (hx-trigger "every …"), which asks again by itself;
   // a page that shows the answer itself sets isError to false.
   function requestFailed(event) {
@@ -433,9 +493,11 @@
       return;
     }
     var xhr = event.detail.xhr;
-    var text = event.type === "htmx:sendError" ? region.getAttribute("data-no-connection")
-      : region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
-    window.atelierToast(text, { error: true });
+    var text = event.type === "htmx:sendError" ? window.atelierNoAnswer()
+      : reasonIn(xhr) || region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
+    Promise.resolve(text).then(function (shown) {
+      window.atelierToast(shown, { error: true });
+    });
   }
 
   document.addEventListener("htmx:responseError", requestFailed);

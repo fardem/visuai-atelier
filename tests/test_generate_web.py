@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -5,7 +6,7 @@ import re
 import threading
 import time
 import uuid
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,11 +14,10 @@ from urllib.parse import quote
 
 import pytest
 from PIL import Image
-from pydantic import SecretStr
 
-from visuai_atelier import __version__
+from visuai_atelier import __version__, main
 from visuai_atelier.i18n import Translator
-from visuai_atelier.jobs import FINAL, JobRequest
+from visuai_atelier.jobs import JobRequest, own_message
 from visuai_atelier.main import create_app
 from visuai_atelier.models import get_adapter, services_with
 from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
@@ -28,9 +28,9 @@ from visuai_atelier.services import ServiceError, TaskState
 from visuai_atelier.reapi.mcp import McpError
 from visuai_atelier.web import generate as generate_module
 
-from .conftest import make_clip, make_settings, signed_in
+from .conftest import make_clip, make_settings, save_key, signed_in
 from .fake_models import use_no_reference_model, use_small_model
-from .test_jobs import CDN, FakeClient
+from .test_jobs import CDN, FakeClient, wait_final
 
 TEMPLATES = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "templates"
 CATALOG = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n" / "en.json"
@@ -65,7 +65,8 @@ def png_bytes(size=(16, 16), color="red", fmt="PNG") -> bytes:
 
 @pytest.fixture
 def web(tmp_path, clock):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"))
+    settings = make_settings(tmp_path)
+    save_key(settings, "reapi", "sk-test")
     project = create_project(settings, "Film")
     (project / "References" / "sheet.png").write_bytes(png_bytes())
     reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
@@ -94,15 +95,6 @@ def form(**overrides) -> dict:
     }
     values.update(overrides)
     return values
-
-
-def wait_final(app, job_id: str) -> dict:
-    for _ in range(200):
-        job = app.state.jobs.get_job(job_id)
-        if job["status"] in FINAL:
-            return job
-        time.sleep(0.02)
-    raise AssertionError(f"job {job_id} did not finish")
 
 
 def generate(web, **overrides) -> str:
@@ -249,6 +241,31 @@ def test_last_job_line_finished_stops_polling_and_counts_inbox(web):
     assert "1 in the inbox" in line
 
 
+def test_last_job_line_links_to_the_inbox(web):
+    wait_final(web.app, generate(web))
+    line = web.client.get("/projects/Film/last-job").text
+    assert '<a href="/projects/Film/inbox">1 in the inbox</a>' in line
+
+
+def test_last_job_line_names_the_reason_of_a_failure(web):
+    job_id = make_job(web)
+
+    def line(status: str, error: str | None, message: str | None = None) -> str:
+        with web.app.state.db.connect() as conn:
+            conn.execute("UPDATE jobs SET status = ?, error_message = ?, message_json = ? WHERE id = ?",
+                         (status, error, message, job_id))
+        return web.client.get("/projects/Film/last-job").text
+
+    shown = line("failed", "The <filter> refused it. " + "Please change the prompt. " * 5)
+    [(title, text)] = re.findall(r'<span class="last-job-reason" title="([^"]*)">(.*?)</span>', shown)
+    assert unescape(title) == "The <filter> refused it. " + "Please change the prompt. " * 5
+    assert unescape(text).startswith("· The <filter> refused it. Please change") and text.endswith("...")
+    assert len(unescape(text)) <= 82
+    assert "last-job-reason" not in line("failed", None)
+    some = own_message("job.partly_failed", failed=1, total=4)
+    assert text_of(line("completed", "blocked", some)).endswith("just now · 1 of 4 images failed · blocked")
+
+
 def test_last_job_line_shows_the_newest_job_of_the_project(web):
     make_job(web)
     web.clock.advance(minutes=1)
@@ -299,6 +316,19 @@ def test_from_job_with_a_model_that_is_gone_shows_a_valid_choice(web):
     page = web.client.get(f"/projects/Film/generate?from={job_id}")
     assert page.status_code == 200
     assert checked(page.text, "model") == "gpt-image-2.6:sunburst"
+
+
+def test_a_job_of_flux_3_image_repeats_with_its_successor(web):
+    job_id = make_job(web)
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET family = 'flux-3-image', variant = '', model_id = 'flux-3-image'")
+    page = web.client.get(f"/projects/Film/generate?from={job_id}").text
+    assert (checked(page, "provider"), checked(page, "model")) == ("bfl", "flux-3.1-image")
+
+
+def test_a_draft_of_flux_3_image_opens_the_successor(web):
+    page = web.client.get("/projects/Film/model-fields", params={"provider": "bfl", "model": "flux-3-image"}).text
+    assert checked(page, "model") == "flux-3.1-image"
 
 
 def test_from_job_of_another_project_is_404(web):
@@ -435,6 +465,97 @@ def test_estimate_shows_price(web):
     assert payload["size"] == "1920x1088" and payload["n"] == 1
 
 
+def hang_in_get_task(web) -> tuple[threading.Event, list[str]]:
+    """Every job waits in get_task until the event is set; the list names the threads that do."""
+    go_on, names, answer = threading.Event(), [], web.reapi.get_task
+
+    def get_task(task_id):
+        names.append(threading.current_thread().name)
+        go_on.wait(30)
+        return answer(task_id)
+
+    web.reapi.get_task = get_task
+    return go_on, names
+
+
+def wait_until(condition, seconds: float = 5) -> None:
+    for _ in range(int(seconds / 0.02)):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("waited in vain")
+
+
+def test_the_price_comes_while_many_jobs_run(web):
+    go_on, names = hang_in_get_task(web)
+    count = min(32, (os.cpu_count() or 1) + 4)  # the threads of asyncio.to_thread, which the price needs
+    ids = [generate(web, client_token=f"tok-{number}") for number in range(count)]
+    answers = []
+    asking = threading.Thread(target=lambda: answers.append(web.client.post("/projects/Film/estimate", data=form())),
+                              daemon=True)
+    try:
+        wait_until(lambda: len(names) == count)
+        asking.start()
+        asking.join(5)
+        assert answers and "≈ $0.010" in answers[0].text
+        assert all(name.startswith("job") for name in names)
+    finally:
+        go_on.set()
+    for job_id in ids:
+        assert wait_final(web.app, job_id)["status"] == "completed"
+
+
+def test_an_error_in_a_worker_is_logged(web, caplog):
+    def broken(number):
+        raise RuntimeError(f"broken {number}")
+
+    generate_module.run_in_worker(web.app, broken, 7)
+    wait_until(lambda: not web.app.state.workers and "broken 7" in caplog.text)
+
+
+def test_a_job_without_a_free_worker_waits_for_the_next_start(tmp_path, clock, monkeypatch, caplog):
+    monkeypatch.setattr(main, "JOB_THREADS", 1)
+    monkeypatch.setattr(main, "WORKER_WAIT_SECONDS", 0.1)
+    settings = make_settings(tmp_path)
+    create_project(settings, "Film")
+    reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    app = create_app(settings, clock, connections={"reapi": (reapi, FakeMcp())})
+    with signed_in(app) as client:
+        web = SimpleNamespace(client=client, app=app, reapi=reapi)
+        go_on, names = hang_in_get_task(web)
+        running = generate(web, client_token="tok-1")
+        wait_until(lambda: names)
+        waiting = generate(web, client_token="tok-2")
+        stopping = time.monotonic()
+    assert time.monotonic() - stopping < 5
+    go_on.set()
+    assert app.state.jobs.get_job(waiting)["status"] == "queued" and len(reapi.submits) == 1
+    wait_until(lambda: not app.state.workers)
+    assert app.state.jobs.get_job(running)["status"] == "downloading"
+    assert "a job worker failed" not in caplog.text
+
+
+def test_the_stop_needs_no_free_thread(tmp_path, clock, monkeypatch):
+    monkeypatch.setattr(main, "WORKER_WAIT_SECONDS", 0.2)
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (FakeClient(), FakeMcp())})
+    go_on = threading.Event()
+
+    async def seconds_to_stop(jobs: int) -> float:
+        async with app.router.lifespan_context(app):
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+            asyncio.ensure_future(asyncio.to_thread(go_on.wait, 30))  # a price that does not come
+            for _ in range(jobs):
+                generate_module.run_in_worker(app, go_on.wait, 30)
+            start = time.monotonic()
+        took = time.monotonic() - start
+        go_on.set()
+        return took
+
+    assert asyncio.run(seconds_to_stop(0)) < 0.2
+    go_on.clear()
+    assert 0.2 <= asyncio.run(seconds_to_stop(1)) < 2
+
+
 def test_estimate_passes_count_and_references(web):
     web.client.post("/projects/Film/estimate", data=form(count="3", references=["References/sheet.png"]))
     [(model, payload)] = web.mcp.estimates
@@ -495,7 +616,7 @@ def test_json_upload_refuses_non_image(web):
 def test_the_library_takes_no_clips(web, tmp_path):
     clip = make_clip(tmp_path / "S01.mp4").read_bytes()
     response = web.client.post("/projects/Film/references", files=[("files", ("S01.mp4", clip, "video/mp4"))], headers=JSON)
-    assert response.status_code == 400 and "S01.mp4 is not a PNG, JPEG or WebP image." in response.json()["error"]
+    assert response.status_code == 400 and "S01.mp4 is not a readable image (PNG, JPEG, WebP)." in response.json()["error"]
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["sheet.png"]
 
 
@@ -503,7 +624,7 @@ def test_json_upload_error_is_translated(web):
     web.client.post("/language", data={"lang": "de"})
     files = [("files", ("evil.png", b"<script>", "image/png"))]
     error = web.client.post("/projects/Film/references", files=files, headers=JSON).json()["error"]
-    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in error
+    assert "evil.png ist kein lesbares Bild (PNG, JPEG, WebP)." in error
 
 
 def test_json_upload_too_large(tmp_path, clock):
@@ -609,7 +730,7 @@ def test_json_upload_refused_while_placing_keeps_placed_files_and_no_temps(web, 
     response = web.client.post("/projects/Film/references", files=three_files(), headers=JSON)
     assert response.status_code == 500
     assert response.json() == {
-        "error": "1 of 3 files were uploaded. The file system refused the others, for example because of missing "
+        "error": "Files uploaded: 1 of 3. The file system refused the rest, for example because of missing "
                  "write permission.",
         "paths": ["References/a.png"],
     }
@@ -628,12 +749,12 @@ def test_form_upload_refused_while_placing_does_not_say_nothing_was_uploaded(web
     refuse_after(monkeypatch, 2)
     response = web.client.post("/projects/Film/references", files=three_files())
     assert response.status_code == 500
-    assert "2 of 3 files were uploaded." in response.text
+    assert "Files uploaded: 2 of 3." in response.text
     assert "Nothing was uploaded" not in response.text
     assert sorted(p.name for p in (web.project / "References").iterdir()) == ["a.png", "b.png", "sheet.png"]
 
 
-@pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "reference.png")])
+@pytest.mark.parametrize("name,expected", [("../../evil.png", "evil.png"), ("CON.png", "reference.png"), ("_x.png", "x.png")])
 def test_upload_sanitizes_names(web, name, expected):
     web.client.post("/projects/Film/references", files=[("files", (name, png_bytes(), "image/png"))])
     assert (web.project / "References" / expected).is_file()
@@ -724,10 +845,10 @@ def test_inbox_lists_results(web):
 
 def test_save_form_prefills_suggestion(web):
     completed_result(web)
-    assert 'name="filename" value="" title="" placeholder="name_v1.png"' in web.client.get("/projects/Film/inbox").text
+    assert 'name="filename" value="" title="" placeholder="name_v1"' in web.client.get("/projects/Film/inbox").text
     (web.project / "References" / "boat_v1.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
-    assert 'name="filename" value="boat_v2.png" title="boat_v2.png"' in web.client.get("/projects/Film/inbox").text
+    assert 'name="filename" value="boat_v2" title="boat_v2"' in web.client.get("/projects/Film/inbox").text
 
 
 def test_suggest_endpoint(web):
@@ -740,10 +861,10 @@ def test_suggest_endpoint(web):
     (web.project / "Images" / "boat_v1.png").write_bytes(png_bytes())
     (web.project / "Images" / "pier_v4.png").write_bytes(png_bytes())
     web.app.state.db.set_setting("ui.last_name.Film", "boat_v1.png")
-    assert name(target="Images") == "boat_v2.png"
-    assert name(target="Shots", extension="mp4") == "boat_v1.mp4"
-    assert name(target="Images", like="pier_v4.png") == "pier_v5.png"
-    assert name(target="Images", extension="exe") == "boat_v2.png"
+    assert name(target="Images") == "boat_v2"
+    assert name(target="Shots", extension="mp4") == "boat_v1"
+    assert name(target="Images", like="pier_v4") == "pier_v5"
+    assert name(target="Images", extension="exe") == "boat_v2"
     assert name(target="../Other") == ""
     assert web.client.get("/projects/Nope/suggest", params={"target": "Images"}).status_code == 404
 
@@ -1014,11 +1135,12 @@ def test_generate_too_many_references_translated(web):
 def test_upload_errors_translated(web):
     web.client.post("/language", data={"lang": "de"})
     files = [("files", ("evil.png", b"<script>", "image/png"))]
-    assert "evil.png ist kein PNG-, JPEG- oder WebP-Bild" in web.client.post("/projects/Film/references", files=files).text
+    assert "evil.png ist kein lesbares Bild (PNG, JPEG, WebP)." in web.client.post("/projects/Film/references", files=files).text
 
 
 def test_upload_too_large_refused_before_reading(tmp_path, clock):
-    settings = make_settings(tmp_path, reapi_api_key=SecretStr("sk-test"), upload_max_mb=1)
+    settings = make_settings(tmp_path, upload_max_mb=1)
+    save_key(settings, "reapi", "sk-test")
     create_project(settings, "Film")
     with signed_in(create_app(settings, clock, connections={"reapi": (FakeClient(), FakeMcp())})) as client:
         big = png_bytes() + b"x" * (1024 * 1024)
@@ -1061,6 +1183,41 @@ def test_estimate_uses_matching_tier_while_sizes_change(web):
     assert payload["size"] == "1024x1024"
 
 
+def test_the_costs_page_does_not_wait_for_a_service(web):
+    page = web.client.get("/projects/Film/costs").text
+    assert web.mcp.balance_calls == 0 and "Balance reAPI" in page
+    assert 'hx-get="/costs/balance/reapi" hx-trigger="load">…<' in page
+    assert web.client.get("/costs/balance/reapi").text.strip() == "$19.92"
+    web.mcp.error = McpError("down")
+    web.clock.advance(seconds=61)
+    assert web.client.get("/costs/balance/reapi").text.strip() == "—"
+
+
+def test_a_slow_service_does_not_hold_up_another_balance(web):
+    asked, answer = threading.Event(), threading.Event()
+
+    def slow_balance():
+        asked.set()
+        assert answer.wait(10)
+        return 19921
+
+    web.mcp.get_balance = slow_balance
+    web.app.state.accounts["kie"] = FakeMcp(balance=1000)
+    waiting = threading.Thread(target=web.client.get, args=("/costs/balance/reapi",), daemon=True)
+    waiting.start()
+    try:
+        assert asked.wait(5)
+        assert web.client.get("/costs/balance/kie").text.strip() == "$5.00"
+        assert waiting.is_alive()
+    finally:
+        answer.set()
+    waiting.join(5)
+
+
+def test_an_unknown_service_has_no_balance(web):
+    assert web.client.get("/costs/balance/nix").status_code == 404
+
+
 def test_balance_fetched_once_for_parallel_requests(web):
     import threading
 
@@ -1090,6 +1247,20 @@ def test_job_page_offers_recheck_and_route_runs_it(web):
     assert response.status_code == 303
     assert wait_final(web.app, job_id)["status"] == "completed"
     assert len(web.reapi.submits) == 1
+
+
+def test_check_again_waits_for_the_service_lock(web):
+    web.reapi.download_error = ServiceError(0, message="reset")
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    web.reapi.download_error = None
+    sending = threading.Thread(target=lambda: web.client.post(f"/jobs/{job_id}/recheck", follow_redirects=False))
+    with web.app.state.service_lock:
+        sending.start()
+        time.sleep(0.2)
+        assert web.app.state.jobs.get_job(job_id)["status"] == "failed"
+    sending.join(5)
+    assert wait_final(web.app, job_id)["status"] == "completed"
 
 
 def test_recheck_route_refuses_completed_job(web):
@@ -1125,6 +1296,113 @@ def test_costs_page_counts_jobs_with_unknown_cost(web):
 # --- job list, cost cards, job page --------------------------------------------------------
 
 
+NOON = "2026-12-17T10:00:00+00:00"
+
+
+def test_costs_count_every_job_without_a_known_amount(web):
+    insert_job(web, "known", NOON, credits=10, estimated=10)
+    insert_task(web, "known", "completed", credits=10)
+    insert_job(web, "running", NOON, status="processing", estimated=10)
+    insert_task(web, "running", "completed")
+    insert_job(web, "blocked", NOON, status="failed", estimated=10)
+    insert_task(web, "blocked", "failed")
+    assert unknown_cost(web) is None
+    insert_job(web, "no-amount", NOON, estimated=10)
+    insert_task(web, "no-amount", "completed")
+    insert_job(web, "partly", NOON, status="unknown", credits=30, estimated=40)  # without tasks: 40 - 30
+    assert unknown_cost(web) == "2 (estimated $0.020 missing)"  # 10 + 10
+    insert_job(web, "dearer", NOON, status="unknown", credits=50, estimated=40)
+    insert_job(web, "no-estimate", NOON, status="unknown")
+    assert unknown_cost(web) == "4 (estimated $0.020 missing)"  # a job that cost more than estimated takes nothing off
+
+
+def test_a_finished_task_without_a_file_and_amount_counts_as_unknown(web):
+    insert_job(web, "no-file", NOON, status="failed", estimated=10)
+    insert_task(web, "no-file", "completed")
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"
+    assert "~$0.010" in job_row(web.client.get("/projects/Film/jobs").text, "no-file")
+    assert "Estimate ~$0.010" in text_of(web.client.get("/jobs/no-file").text)
+
+
+@pytest.mark.parametrize("status, credits", [("unknown", None), ("failed", None), ("completed", 10)])
+@pytest.mark.parametrize("message", ["job.unknown_hint", "job.error.interrupted", "job.error.not_stored"])
+def test_an_image_without_an_answer_counts_as_unknown(web, message, status, credits):
+    insert_job(web, "lost", NOON, status=status, credits=credits, estimated=20)
+    insert_task(web, "lost", "completed" if credits else "failed", credits=credits)
+    insert_task(web, "lost", "failed", lost=message)
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"
+    if credits is None:
+        assert "~$0.020" in job_row(web.client.get("/projects/Film/jobs").text, "lost")
+
+
+@pytest.mark.parametrize("paid", [0, 4, 10, 20, 45])
+def test_the_estimate_counts_only_images_of_unknown_cost(web, paid):
+    """The sums are computed by hand: 4 images estimated at 40 are 10 each, whatever the paid one cost."""
+    insert_job(web, "lost", NOON, credits=paid, estimated=40)
+    insert_task(web, "lost", "completed", credits=paid)
+    insert_task(web, "lost", "failed", lost="job.unknown_hint")
+    for _ in range(2):
+        insert_task(web, "lost", "failed", lost="job.error.interrupted_before")
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"  # 1 of 4 images: 10
+    insert_job(web, "first-lost", NOON, status="unknown", estimated=40)
+    insert_task(web, "first-lost", "failed", lost="job.error.interrupted")
+    for _ in range(3):
+        insert_task(web, "first-lost", "failed", lost="job.error.interrupted_before")
+    assert unknown_cost(web) == "2 (estimated $0.020 missing)"  # 10 + 1 of 4 images: 10
+    insert_job(web, "blocked", NOON, status="failed", estimated=20)
+    insert_task(web, "blocked", "failed")
+    insert_task(web, "blocked", "failed", lost="job.error.not_stored")
+    assert unknown_cost(web) == "3 (estimated $0.030 missing)"  # 20 + 1 of 2 images: 10
+    insert_job(web, "open", NOON, status="unknown", credits=paid, estimated=60)
+    insert_task(web, "open", "completed", credits=paid)
+    insert_task(web, "open", "processing")
+    insert_task(web, "open", "completed")
+    assert unknown_cost(web) == "4 (estimated $0.070 missing)"  # 30 + 2 of 3 images: 40
+
+
+@pytest.mark.parametrize("status, credits, state", [("unknown", 0, "failed"), ("unknown", 10, "completed"),
+                                                    ("completed", 10, "completed"), ("failed", 0, "failed")])
+def test_a_cost_that_is_not_known_in_full_is_shown_as_the_estimate(web, status, credits, state):
+    insert_job(web, "lost", NOON, status=status, credits=credits, estimated=20)
+    insert_task(web, "lost", state, credits=credits)
+    insert_task(web, "lost", "failed", lost="job.unknown_hint")
+    insert_job(web, "no-estimate", NOON, status=status, credits=10)  # the paid part is all there is to show
+    insert_task(web, "no-estimate", "completed", credits=10)
+    insert_task(web, "no-estimate", "failed", lost="job.unknown_hint")
+    rows = web.client.get("/projects/Film/jobs").text
+    assert '<span class="job-cost muted" title="Estimate">~$0.020</span>' in job_row(rows, "lost")
+    assert '<span class="job-cost">$0.010</span>' in job_row(rows, "no-estimate")
+    for address in ("/jobs/lost", "/jobs/lost/status"):
+        page = web.client.get(address).text
+        assert '<span class="muted">Estimate ~$0.020</span>' in page and 'title="Cost"' not in page
+    assert '<span title="Cost">$0.010</span>' in web.client.get("/jobs/no-estimate").text
+
+
+def test_a_job_that_is_checked_again_shows_the_estimate_until_it_ends(web):
+    insert_job(web, "checked", NOON, status="processing", credits=0, estimated=20)
+    insert_task(web, "checked", "failed", credits=0)
+    insert_task(web, "checked", "processing")
+    insert_job(web, "nothing", NOON, status="unknown", credits=0)  # no estimate, and the 0 is only of the failed image
+    insert_task(web, "nothing", "failed", credits=0)
+    insert_task(web, "nothing", "processing")
+    rows = web.client.get("/projects/Film/jobs").text
+    assert "~$0.020" in job_row(rows, "checked") and "—" in job_row(rows, "nothing")
+    assert "Estimate ~$0.020" in text_of(web.client.get("/jobs/checked").text)
+    assert "$0.000" not in web.client.get("/jobs/nothing").text + rows
+
+
+def test_a_failed_job_shows_no_estimate(web):
+    insert_job(web, "refused", NOON, status="failed", estimated=10)
+    insert_job(web, "blocked", NOON, status="failed", estimated=10)
+    insert_task(web, "blocked", "failed")
+    page = web.client.get("/projects/Film/jobs").text
+    for job_id in ("refused", "blocked"):
+        assert '<span class="job-cost muted">—</span>' in job_row(page, job_id)
+        text = web.client.get(f"/jobs/{job_id}").text
+        assert "Failed" in text and "Estimate" not in text and "$0.010" not in text
+    assert unknown_cost(web) is None
+
+
 def insert_job(web, job_id: str, created: str, credits: int | None = None, status: str = "completed",
                project: str = "Film", estimated: int | None = None) -> None:
     with web.app.state.db.connect() as conn:
@@ -1137,6 +1415,23 @@ def insert_job(web, job_id: str, created: str, credits: int | None = None, statu
             (job_id, job_id, project, status, None if credits is None else credits * 1000,
              None if estimated is None else estimated * 1000, created),
         )
+
+
+def insert_task(web, job_id: str, status: str, credits: int | None = None, lost: str | None = None) -> None:
+    """A task of insert_job's job; `lost`: the message of one without a number."""
+    with web.app.state.db.connect() as conn:
+        conn.execute(
+            """INSERT INTO job_tasks (job_id, service, task_id, payload_json, status, cost, message_json)
+               VALUES (?, 'reapi', ?, '{}', ?, ?, ?)""",
+            (job_id, None if lost else uuid.uuid4().hex, status, None if credits is None else credits * 1000,
+             lost and own_message(lost, service="reAPI")),
+        )
+
+
+def unknown_cost(web) -> str | None:
+    """"<jobs> (estimated <amount> missing)" of the line below the table of the costs page; None without the line."""
+    line = re.search(r'<p class="unknown-cost">Jobs whose cost is not fully known: (.*?)\. ', web.client.get("/costs").text)
+    return line and line[1]
 
 
 def text_of(html: str) -> str:
@@ -1156,8 +1451,7 @@ def test_cost_cards(web):
     summary = generate_module.costs_summary(web.app.state.db, "Film", web.clock())
     assert summary == {"today": 10_000, "days30": 30_000, "total": 70_000}
     page = web.client.get("/projects/Film/costs").text
-    assert cost_cards(page) == ["Today (UTC) $0.010", "Last 30 days $0.030", "All time $0.070",
-                                "Balance reAPI $19.92"]
+    assert cost_cards(page) == ["Today (UTC) $0.010", "Last 30 days $0.030", "All time $0.070", "Balance reAPI …"]
     assert page.index("cost-card") < page.index('<tr class="cost">')  # above the table
 
 
@@ -1176,15 +1470,29 @@ def test_cost_cards_count_whole_utc_days(web):
 
 def test_cost_cards_without_jobs(web):
     assert cost_cards(web.client.get("/projects/Film/costs").text) == [
-        "Today (UTC) $0.000", "Last 30 days $0.000", "All time $0.000", "Balance reAPI $19.92"]
+        "Today (UTC) $0.000", "Last 30 days $0.000", "All time $0.000", "Balance reAPI …"]
 
 
-@pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt"]),
-                                         ("tr", ["Bugün (UTC)", "Son 30 gün", "Tümü"])])
+@pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt", "Guthaben reAPI …"]),
+                                         ("tr", ["Bugün (UTC)", "Son 30 gün", "Tümü", "Bakiye reAPI …"])])
 def test_cost_cards_translated(web, lang, labels):
     web.client.post("/language", data={"lang": lang})
     cards = cost_cards(web.client.get("/projects/Film/costs").text)
-    assert [card.split(" $")[0] for card in cards[:3]] == labels
+    assert [card.split(" $")[0] for card in cards] == labels
+
+
+def test_costs_of_all_projects(web):
+    insert_job(web, "film", "2026-12-17T08:00:00+00:00", credits=10)
+    insert_job(web, "gone", "2026-12-17T09:00:00+00:00", credits=20, project="Gone")  # its folder does not exist
+    insert_job(web, "film-lost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=5)
+    insert_job(web, "gone-lost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=7, project="Gone")
+    everything, film = web.client.get("/costs").text, web.client.get("/projects/Film/costs").text
+    assert cost_cards(everything)[:3] == ["Today (UTC) $0.030", "Last 30 days $0.030", "All time $0.030"]
+    assert cost_cards(film)[:3] == ["Today (UTC) $0.010", "Last 30 days $0.010", "All time $0.010"]
+    assert "2 (estimated $0.012 missing)" in everything and "1 (estimated $0.005 missing)" in film
+    for page, total in ((everything, "$0.030"), (film, "$0.010")):
+        assert text_of(re.search(r'<tr class="total">(.*?)</tr>', page, re.S)[1]) == f"Total {total}"
+    assert "<h1>Costs <span class=\"muted\">· All projects</span></h1>" in everything
 
 
 JOB_ROW = re.compile(r'<a class="job-row" href="/jobs/([^"]+)">')
@@ -1234,7 +1542,7 @@ def test_job_rows_show_status_time_model_count_prompt_and_cost(web):
     row = job_row(page, done)
     assert '<span class="status-chip status-completed">Done</span>' in row
     assert '<time class="job-time mono" datetime="2026-12-17T12:00:00+00:00">2026-12-17 12:00</time>' in row
-    assert '<span class="job-model mono">gpt-image-2.6-sunburst</span>' in row
+    assert '<span class="job-model mono" title="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</span>' in row
     assert '<span class="job-count">1 image</span>' in row
     assert "F1 at the harbour, long" in row and len(text_of(row)) < 250  # only the start of the prompt
     assert '<span class="job-cost">$0.010</span>' in row
@@ -1366,14 +1674,6 @@ def test_odd_reference_paths_round_trip(web):
     assert '<input type="hidden" name="references" value="References/F1 face #2 &amp; ü.png">' in response.text
     job = wait_final(web.app, generate(web, references=[odd]))
     assert job["references"] == [odd]
-
-
-@pytest.mark.parametrize("lang,expected", [("de", "heißen Image 1, Image 2"), ("tr", "adları Image 1, Image 2"),
-                                           ("en", "are called Image 1, Image 2")])
-def test_reference_order_hint_translated(web, lang, expected):
-    web.client.post("/language", data={"lang": lang})
-    page = web.client.get("/projects/Film/generate").text
-    assert expected in prompt_field(page)
 
 
 def test_generate_page_loads_its_script_outside_swapped_part(web):
@@ -1692,12 +1992,32 @@ def test_model_fields_follow_the_model(web):
         "provider": "openai", "model": "gpt-image-2.5:flare", "channel": "standard", "quality": "max",
         "complexity": "high"})
     assert checked(response.text, "quality") == "max"
-    assert 'name="complexity"' not in response.text
+    assert 'type="radio" name="complexity"' not in response.text
+    assert '<input type="hidden" name="complexity" value="high" data-kept>' in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
     assert 'name="quality"' not in page
     assert radio_values(page, "channel") == ["standard", "adobe", "official", "beta"]
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="adobe", quality="max")
     assert checked(page, "quality") == "high"
+
+
+def test_a_quality_survives_another_provider(web):
+    page = model_fields(web, provider="google", model="nano-banana-3", quality="low", colour="red")
+    assert '<input type="hidden" name="quality" value="low" data-kept>' in page and "colour" not in page
+    assert checked(model_fields(web, provider="openai", model="gpt-image-2.6:flare", quality="low"), "quality") == "low"
+    job_id = generate(web, provider="google", model="nano-banana-3", quality="low")
+    assert "quality" not in web.app.state.jobs.get_job(job_id)["options"]
+    assert "quality" not in web.app.state.db.get_setting("ui.last_generation")
+
+
+def test_an_untouched_default_is_not_kept_for_another_model(web):
+    openai = {"provider": "openai", "model": "gpt-image-2.6:flare"}
+    page = model_fields(web, **openai, prompt_extend="on", thinking_level="low", untouched="prompt_extend")
+    assert "prompt_extend" not in page and "untouched" not in page
+    assert '<input type="hidden" name="thinking_level" value="low" data-kept>' in page
+    # Between two models that have the setting, its value goes on as before.
+    page = model_fields(web, provider="alibaba", model="z-image-pro", prompt_extend="on", untouched="prompt_extend")
+    assert checked(page, "prompt_extend") == "on"
 
 
 def test_model_fields_keep_size_and_count(web):
@@ -1920,6 +2240,12 @@ def test_model_without_references_shows_its_own_texts(web, monkeypatch):
     assert re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1) == t("en", "generate.no_references")
 
 
+def test_the_limits_stand_once(web):
+    fields = model_fields(web)
+    limits = re.search(r'id="limits-panel" hidden><p class="chip-note mono">([^<]*)</p>', fields)[1]
+    assert limits.startswith("up to 16 references · ") and fields.count(f">{limits}<") == 1
+
+
 def test_model_with_one_reference_uses_the_singular(web):
     fields = model_fields(web, provider="alibaba", model="qwen-image-2")
     row = re.search(r'<div id="model-row"[^>]*>', fields, re.S).group(0)
@@ -1946,7 +2272,7 @@ def test_model_with_one_reference_uses_the_singular(web):
 
 
 @pytest.mark.parametrize("lang,info,error", [
-    ("de", "bis 1 Referenz · bis 10 Bilder", "Höchstens 1 Referenz auswählen."),
+    ("de", "bis 1 Referenz · bis 10 Bilder", "Wähle höchstens 1 Referenz aus."),
     ("tr", "en fazla 1 referans · en fazla 10 görsel", "En fazla 1 referans seçin.")])
 def test_one_reference_texts_translated(web, lang, info, error):
     web.client.post("/language", data={"lang": lang})
@@ -2028,13 +2354,26 @@ def test_aspect_radios_send_the_model(web):
 
 
 def test_gpt_sizes_not_marked(web):
-    assert "upscaled" not in web.client.get("/projects/Film/generate").text
+    page = web.client.get("/projects/Film/generate").text
+    assert page.count("upscaled") == 1 and tier_labels(page)["4K UHD"] == "4K UHD upscaled 3840 × 2160"
     web.app.state.db.set_setting("ui.last_generation", {
-        "provider": "openai", "model": "gpt-image-2", "channel": "standard", "aspect": "16:9", "tier": "4K UHD",
+        "provider": "openai", "model": "gpt-image-2", "channel": "official", "aspect": "16:9", "tier": "4K UHD",
         "count": "1"})
     page = web.client.get("/projects/Film/generate").text
     assert checked(page, "model") == "gpt-image-2"
     assert "upscaled" not in page
+
+
+def test_the_size_list_names_a_crop(with_kie):
+    def labels(**values: str) -> dict[str, str]:
+        return tier_labels(model_fields(with_kie, tier="Full HD", **values))
+
+    flux = {"provider": "bfl", "model": "flux-2-pro", "service": "kie", "service_for": "flux"}
+    assert labels(**flux, aspect="21:9")["Full HD"] == "Full HD cropped from 16:9 2560 × 1080"
+    assert labels(**flux, aspect="16:9")["Full HD"] == "Full HD 1920 × 1080"
+    qwen = labels(provider="alibaba", model="qwen-image-2", aspect="21:9")
+    assert "cropped from 16:9 without a reference" in qwen["Full HD"]
+    assert "cropped" not in str(labels(provider="alibaba", model="qwen-image-2", aspect="16:9"))
 
 
 def test_nb3_count_two_sends_two_tasks(web):
@@ -2047,6 +2386,15 @@ def test_nb3_count_two_sends_two_tasks(web):
         assert (payload["aspect_ratio"], payload["resolution"], payload["thinking_level"],
                 payload["output_format"]) == ("16:9", "2k", "high", "png")
     assert len(job["results"]) == 2
+
+
+def test_the_price_of_gpt25_standard_counts_the_images(web):
+    values = form(model="gpt-image-2.5:flare", count="4")
+    values.pop("complexity")
+    page = web.client.post("/projects/Film/estimate", data=values).text
+    assert "≈ $0.040" in page and 'name="estimated_cost" value="40000"' in page
+    [(model, payload)] = web.mcp.estimates
+    assert (model, payload["n"]) == ("gpt-image-2.5-flare", 1)
 
 
 def test_estimate_asks_once_for_equal_tasks(web):
@@ -2154,10 +2502,10 @@ def test_foreign_setting_ignored_after_switch(web):
 @pytest.mark.parametrize("lang,hint", [
     ("en", "“off” keeps your prompt word for word; only without reference images."),
     ("de", "„off“ übernimmt den Prompt wörtlich; nur ohne Referenzbilder."),
-    ("tr", "“off” promptu aynen kullanır; yalnızca referans görsel olmadan.")])
+    ("tr", "“off” prompt'u aynen kullanır; yalnızca referans görsel olmadan.")])
 def test_prompt_enhancement_hint_shown(web, lang, hint):
     web.client.post("/language", data={"lang": lang})
-    assert hint in model_fields(web, provider="minimax", model="minimax-h3-image")
+    assert hint in unescape(model_fields(web, provider="minimax", model="minimax-h3-image"))
     assert hint not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
 
 
@@ -2167,7 +2515,7 @@ def test_minimax_enhancement_off_with_references_refused(web):
         provider="minimax", model="minimax-h3-image", channel="standard", prompt_enhancement="off",
         references=["References/sheet.png"]))
     assert response.status_code == 400
-    assert "nur ohne Referenzbilder abschalten" in response.text
+    assert "nur ohne Referenzbilder ausschalten" in response.text
     assert web.reapi.submits == []
 
 
@@ -2316,7 +2664,7 @@ def test_limit_counts_the_whole_sent_text(web):
     model = {"provider": "alibaba", "model": "qwen-image-2", "references": ["References/sheet.png"]}
     page = refusal(web, **model, prompt="a" * 790, roles=["red boat"])  # "Image 1: red boat" and a blank line: 19
     assert "has 809 characters, 19 of them from roles and preset. This model takes 800 at most." in page
-    assert "809" not in refusal(web, **model, prompt="a" * 801, roles=[""])
+    assert "The prompt is longer than 800 characters." in refusal(web, **model, prompt="a" * 801, roles=[""])
     job = wait_final(web.app, generate(web, **model, prompt="a" * 781, roles=["red boat"]))
     assert len(job["prompt"]) == 800
 

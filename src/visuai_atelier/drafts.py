@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,6 +10,27 @@ from .db import Database
 
 MAX_DRAFT_CHARS = 256 * 1024  # as JSON; the longest prompt a model takes has 32,000 characters
 KEPT_PAGES = 100
+PATH_LISTS = ("references", "typedRoles", "clearedRoles")  # as currentDraft() in generate.js and draft() in roles.js
+
+
+def paths_in(content: Mapping[str, Any]) -> list[str]:
+    """The paths of all images that a draft names. Its fields can hold anything: a browser sent them."""
+    fields = [content.get(name) for name in (*PATH_LISTS, "roles")]
+    return [path for field in fields if isinstance(field, list | dict) for path in field if isinstance(path, str)]
+
+
+def with_paths(content: Mapping[str, Any], moved: Mapping[str, str]) -> dict[str, Any]:
+    """The draft with the paths in `moved` (former → today) replaced."""
+    def now(path: Any) -> Any:
+        return moved.get(path, path) if isinstance(path, str) else path
+
+    changed = dict(content)
+    for name in PATH_LISTS:
+        if isinstance(content.get(name), list):
+            changed[name] = [now(path) for path in content[name]]
+    if isinstance(content.get("roles"), dict):
+        changed["roles"] = {now(path): role for path, role in content["roles"].items()}
+    return changed
 
 
 @dataclass(frozen=True)

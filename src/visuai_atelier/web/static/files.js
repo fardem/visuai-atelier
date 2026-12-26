@@ -1,5 +1,6 @@
-// Gallery: folder tree, selection bar (#move-form), tiles dragged onto a tree folder, files dropped
-// from the file manager (uploaded into the shown folder), dialogs New folder and Rename; deleting asks in confirm.js.
+// Gallery: folder tree, selection bar (#move-form), files dragged onto a tree folder or dropped from the file manager,
+// the menu of a file in a storage folder, dialogs New folder and Rename. .managed is one file: a tile, or a row of the
+// list. A delete (asked in confirm.js) and a rename at a file keep the place on the page.
 (function () {
   "use strict";
 
@@ -45,7 +46,7 @@
     }
   });
 
-  /* ---- Counts after a delete in the lightbox ---- */
+  /* ---- Counts and page after a delete or rename at a tile or in the lightbox ---- */
 
   function add(element, step) {
     if (element) {
@@ -53,19 +54,68 @@
     }
   }
 
-  // lightbox.js has removed the tile already; the shown page comes again from the server (reloadResults
-  // below), Undo loads the whole page again (lightbox:restored).
-  document.addEventListener("lightbox:deleted", function (event) {
-    var folder = event.detail.path.split("/").slice(0, -1).join("/");
+  function countDeleted(path, step) {
+    var folder = path.split("/").slice(0, -1).join("/");
     each(gallery.querySelectorAll("[data-rel]:not(.folder-section)"), function (element) {
       if (element.getAttribute("data-rel") === folder) {
-        add(element.querySelector(".tree-count, small"), -1);
+        add(element.querySelector(".tree-count, small"), -step);
       }
     });
     each(gallery.querySelectorAll(".trash-count"), function (count) {
-      add(count, 1);
+      add(count, step);
     });
+  }
+
+  // Path of a file deleted or renamed at its tile → function that finds what gets the focus after the reload.
+  var focusAfter = {};
+
+  // lightbox.js has removed the tile already.
+  document.addEventListener("lightbox:deleted", function (event) {
+    countDeleted(event.detail.path, 1);
+    reloadResults(focusAfter[event.detail.path]);
+  });
+
+  document.addEventListener("lightbox:restored", function (event) {
+    countDeleted(event.detail.path, -(event.detail.count || 1));
     reloadResults();
+  });
+
+  // The new name may move the image to another place in the sort order or out of the filter.
+  document.addEventListener("lightbox:renamed", function (event) {
+    reloadResults(focusAfter[event.detail.path]);
+  });
+
+  function tiles() {
+    return Array.prototype.slice.call(document.querySelectorAll("#gallery-results .managed"));
+  }
+
+  // The image or name that opens the file; it carries what a delete needs.
+  function openerOf(tile) {
+    return tile.querySelector("[data-delete]");
+  }
+
+  function isShown(tile) {
+    return tile.closest(".folder-section").open;
+  }
+
+  // Runs before the listener of confirm.js on the document, which takes the mark "confirmed" away.
+  gallery.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!window.atelierLightbox || !form.matches("form.delete") || form.dataset.confirmed !== "1") {
+      return;
+    }
+    event.preventDefault();
+    var tile = form.closest(".managed");
+    var path = tile.getAttribute("data-path");
+    var at = tiles().indexOf(tile);
+    focusAfter[path] = function () {
+      var left = tiles();
+      var next = left.slice(at).filter(isShown)[0] || left.slice(0, at).filter(isShown).pop();
+      return next ? openerOf(next) : null;
+    };
+    window.atelierLightbox.remove(openerOf(tile)).then(function () {
+      delete focusAfter[path];
+    });
   });
 
   /* ---- Selection ---- */
@@ -115,32 +165,83 @@
     }
   });
 
-  // The shown page again, after a delete or rename in the lightbox: images move up from the next page, the
-  // counts and the pages are the server's. The answer of an older reload is dropped.
+  // Whether #gallery-results shows this address and the search field asks for nothing else.
+  function isShownUrl(url) {
+    var results = document.getElementById("gallery-results");
+    var search = document.getElementById("gallery-search");
+    var asked = new URL(url, window.location.href).searchParams.get("q") || "";
+    return !!results && results.getAttribute("data-url") === url && (!search || search.value === asked);
+  }
+
+  function closedFolders() {
+    return Array.prototype.map.call(gallery.querySelectorAll(".folder-section:not([open])"), function (section) {
+      return section.getAttribute("data-rel");
+    });
+  }
+
+  function closeFolders(closed) {
+    each(gallery.querySelectorAll(".folder-section"), function (section) {
+      section.open = closed.indexOf(section.getAttribute("data-rel")) === -1;
+    });
+  }
+
+  // A sort by a column head keeps the closed folders closed; a filter opens them, as its hits can be in there.
+  var closedBefore = [];
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.target.id === "gallery-results" && event.detail.requestConfig.elt.closest(".file-list")) {
+      closedBefore = closedFolders();
+    }
+  });
+
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.target.id === "gallery-results" && closedBefore.length) {
+      closeFolders(closedBefore);
+      closedBefore = [];
+    }
+  });
+
+  // The shown page again: images move up from the next page, the counts and the pages are the server's. An answer
+  // that comes after a newer reload or filter is dropped. `find` returns the element for the focus, unless it is
+  // elsewhere by then.
   var reloads = 0;
 
-  function reloadResults() {
+  function reloadResults(find) {
     var results = document.getElementById("gallery-results");
     if (!window.htmx || !results) {
       return;
     }
     var reload = ++reloads;
     var region = document.getElementById("toasts");
-    fetch(results.getAttribute("data-url")).then(function (response) {
+    var url = results.getAttribute("data-url");
+    fetch(url, { headers: { Accept: "application/json" } }).then(function (response) {
+      if (response.status === 401) {
+        window.atelierSignIn();
+        throw "";
+      }
       if (!response.ok) {
         throw region.getAttribute("data-request-failed").replace("{status}", String(response.status));
       }
       return response.text();
     }, function () {
-      throw region.getAttribute("data-no-connection");
+      return window.atelierNoAnswer().then(function (text) {
+        throw text;
+      });
     }).then(function (html) {
       var current = document.getElementById("gallery-results");
-      if (reload === reloads && current) {
+      if (reload === reloads && isShownUrl(url)) {
+        var closed = closedFolders();
         window.htmx.swap(current, html, { swapStyle: "outerHTML" }, { select: "#gallery-results" });
+        closeFolders(closed);
       }
     }, function (text) {
       if (reload === reloads && text) {
         toast(text);
+      }
+    }).then(function () {
+      var target = find && reload === reloads && document.activeElement === document.body ? find() : null;
+      if (target) {
+        target.focus({ preventScroll: true });
       }
     });
   }
@@ -154,11 +255,11 @@
   });
   showSelectAll();
 
-  // While something is selected, a click on a tile selects it instead of opening the lightbox
+  // While something is selected, a click on a file selects it instead of opening it
   // (this listener runs before the one of lightbox.js on the document).
   gallery.addEventListener("click", function (event) {
-    var tile = event.target.closest(".tile.managed");
-    if (!bar || bar.hidden || !tile || event.target.closest(".tile-tools, input")) {
+    var tile = event.target.closest(".managed");
+    if (!bar || bar.hidden || !tile || event.target.closest(".tile-tools, .file-menu, input")) {
       return;
     }
     event.preventDefault();
@@ -176,9 +277,9 @@
     });
     bar.querySelector("[data-as-reference]").addEventListener("click", function () {
       var query = ticked().map(function (box) {
-        return box.closest(".tile").getAttribute("data-path");
+        return box.closest(".managed").getAttribute("data-path");
       }).filter(function (path) {
-        return !/\.(mp4|mov)$/i.test(path); // a clip is no reference
+        return /\.(png|jpe?g|webp)$/i.test(path);
       }).map(function (path) {
         return "ref=" + encodeURIComponent(path);
       });
@@ -192,20 +293,69 @@
     showSelection(); // the browser may have kept ticks on Back
   }
 
-  // The gallery shows a restored image only after loading the page again, with the same filter and page.
-  document.addEventListener("lightbox:restored", function (event) {
-    var results = document.getElementById("gallery-results");
-    if (results) {
-      window.location.assign(results.getAttribute("data-url") + "&done=restore&count=" + (event.detail.count || 1));
+  /* ---- Menu of a file in a storage folder (.file-menu, a chip) ---- */
+
+  function menuButton(tile) {
+    return tile.querySelector(".file-menu .chip-button");
+  }
+
+  // The menu of a file without a view, at its name.
+  function showMenu(tile) {
+    var button = menuButton(tile);
+    var panel = document.getElementById(button.getAttribute("aria-controls"));
+    button.focus({ preventScroll: true });
+    button.click();
+    var shift = Math.min(openerOf(tile).getBoundingClientRect().left - panel.getBoundingClientRect().left, 0);
+    panel.style.translate = (parseFloat(panel.style.translate) || 0) + shift + "px"; // ui.js moved it into the window
+  }
+
+  // Ticks this file alone and opens "Move to" of the selection bar.
+  function chooseTarget(tile) {
+    each(boxes(), function (box) {
+      box.checked = tile.contains(box);
+    });
+    showSelection();
+    var button = bar.querySelector(".move-chip .chip-button");
+    if (button.getAttribute("aria-expanded") !== "true") {
+      button.click();
+    }
+    bar.elements.target_path.focus();
+  }
+
+  gallery.addEventListener("click", function (event) {
+    var tile = event.target.closest(".managed");
+    if (!tile || event.defaultPrevented) { // the click selected the file
+      return;
+    }
+    if (event.target.closest("[data-file-menu]")) {
+      event.stopPropagation(); // ui.js would close the menu again: this click is outside of it
+      if (menuButton(tile).getAttribute("aria-expanded") !== "true") {
+        showMenu(tile);
+      }
+    } else if (event.target.closest(".file-menu .chip-panel")) {
+      menuButton(tile).focus({ preventScroll: true }); // a dialog gives the focus back here: the entry is hidden then
+      if (event.target.closest("[data-file-open]")) {
+        window.atelierLightbox.open(openerOf(tile));
+      } else if (event.target.closest("[data-file-move]")) {
+        event.stopPropagation(); // as above, for "Move to"
+        chooseTarget(tile);
+      }
     }
   });
 
-  // The new name may move the image to another place in the sort order or out of the filter.
-  document.addEventListener("lightbox:renamed", reloadResults);
+  // The keys of a button for the link of a file without an address.
+  gallery.addEventListener("keydown", function (event) {
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches('.file-link[role="button"]')) {
+      event.preventDefault();
+      if (!event.repeat) {
+        event.target.click();
+      }
+    }
+  });
 
-  /* ---- Tiles dragged onto a folder of the tree ---- */
+  /* ---- Files dragged onto a folder of the tree ---- */
 
-  var dragged = null; // the tile being dragged; its drag carries no files
+  var dragged = null; // the .managed being dragged; its drag carries no files
   var over = null;
 
   function mark(target) {
@@ -231,7 +381,7 @@
     }
     var folder = target.getAttribute("data-drop-target");
     var tiles = ticked().map(function (box) {
-      return box.closest(".tile");
+      return box.closest(".managed");
     });
     if (tiles.indexOf(tile) === -1) {
       tiles.push(tile);
@@ -261,7 +411,7 @@
   }
 
   document.addEventListener("dragstart", function (event) {
-    var tile = event.target.closest ? event.target.closest(".tile.managed") : null;
+    var tile = event.target.closest ? event.target.closest(".managed") : null;
     if (!bar || !tile) {
       return;
     }
@@ -369,6 +519,8 @@
 
   /* ---- Dialogs: New folder, Rename ---- */
 
+  var opened = 0; // counts the dialogs opened, so that a late answer finds out whether its own is still there
+
   gallery.addEventListener("click", function (event) {
     var opener = event.target.closest("[data-dialog], [data-rename]");
     var dialog = opener && document.getElementById(opener.hasAttribute("data-rename") ? "rename-dialog" :
@@ -381,14 +533,93 @@
       dialog.querySelector('input[name="path"]').value = opener.getAttribute("data-folder");
       dialog.querySelector('input[name="name"]').value = name;
       var newName = dialog.querySelector('input[name="new_name"]');
-      newName.value = name.replace(/\.[^.]+$/, "");
+      newName.value = opener.getAttribute("data-stem");
       newName.maxLength = Number(opener.getAttribute("data-max"));
     }
+    dialog.querySelector(".error").hidden = true;
+    dialog.querySelector('button[type="submit"]').disabled = false;
+    opened++;
     dialog.showModal();
-    var field = dialog.querySelector('input:not([type="hidden"])');
+    var field = dialogField(dialog);
     field.focus();
     field.select();
   });
+
+  function dialogField(dialog) {
+    return dialog.querySelector('input:not([type="hidden"])');
+  }
+
+  // Sends the form without leaving the page: after a refusal the dialog keeps the input and names the reason, else it
+  // closes and done(answer, sent) runs. A dialog closed in the meantime or opened again is left alone.
+  function sendInPlace(dialog, done) {
+    var form = dialog.querySelector("form");
+    form.addEventListener("submit", function (event) {
+      var send = form.querySelector('button[type="submit"]');
+      if (!window.atelierLightbox) {
+        return;
+      }
+      event.preventDefault();
+      if (send.disabled) {
+        return; // the first Enter is still on its way
+      }
+      var sent = new FormData(form);
+      var own = opened;
+      send.disabled = true;
+      window.atelierLightbox.post(form.action, sent, form.getAttribute("data-failed")).then(function (answer) {
+        var error = form.querySelector(".error");
+        if (own === opened && dialog.open) {
+          send.disabled = false;
+          if (answer.error) {
+            error.textContent = answer.error;
+            error.hidden = false;
+            dialogField(dialog).focus();
+          } else {
+            dialog.close();
+          }
+        }
+        if (!answer.error) {
+          done(answer, sent);
+        }
+      });
+    });
+  }
+
+  // The tree and the lists of folders change too, so the page loads again, unless that ended another dialog.
+  function folderCreated(answer) {
+    if (document.querySelector("dialog[open]")) {
+      return;
+    }
+    var name = answer.path.split("/").pop();
+    var url = document.getElementById("gallery-results").getAttribute("data-url");
+    window.location.assign(url + "&done=folder&item=" + encodeURIComponent(name));
+  }
+
+  function fileRenamed(answer, sent) {
+    var folder = sent.get("path");
+    var old = (folder ? folder + "/" : "") + sent.get("name");
+    if (answer.path === old) {
+      return;
+    }
+    var project = window.location.pathname.split("/")[2];
+    var src = "/files/" + project + "/" + answer.path.split("/").map(encodeURIComponent).join("/");
+    focusAfter[answer.path] = function () {
+      var tile = tiles().filter(function (other) {
+        return other.getAttribute("data-path") === answer.path;
+      })[0];
+      return tile ? menuButton(tile) || tile.querySelector("[data-rename]") : null;
+    };
+    window.atelierToast(document.querySelector("#rename-dialog form").getAttribute("data-renamed")
+      .replace("{name}", function () { // as a string "$&" in the name would stand for the match
+        return answer.name;
+      }));
+    document.dispatchEvent(new CustomEvent("lightbox:renamed", { detail: { old: old, path: answer.path, src: src } }));
+    delete focusAfter[answer.path];
+  }
+
+  if (document.getElementById("folder-dialog")) { // missing in the Inbox
+    sendInPlace(document.getElementById("folder-dialog"), folderCreated);
+    sendInPlace(document.getElementById("rename-dialog"), fileRenamed);
+  }
 
   each(document.querySelectorAll("dialog.form-dialog"), function (dialog) {
     dialog.addEventListener("click", function (event) {

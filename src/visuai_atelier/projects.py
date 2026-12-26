@@ -6,7 +6,9 @@ system folders (e.g. Synology `@eaDir`, `#recycle`) and are never projects.
 """
 
 import errno
+import logging
 import os
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -21,29 +23,45 @@ DEFAULT_REFERENCES = "Referenzen"
 DEFAULT_FOLDER_TEMPLATE = ("References", "Shots", "Assets", "Images")  # the first is replaced by the references folder
 REFERENCES_SETTING = "ui.references_folder"
 FOLDER_TEMPLATE_SETTING = "ui.folder_template"
+logger = logging.getLogger("visuai_atelier.projects")
+_left_out: set[str] = set()  # paths that read_folder has logged
 
 
-class InvalidName(ValueError):
-    pass
+class InvalidName(UserError):
+    """A name that no project, folder or file can have; the key names the reason."""
 
 
 class NotFound(LookupError):
     pass
 
 
+class ShareMissing(OSError):
+    """BASE_DIR cannot be read, or it lacks the marker file: the NAS is off or the share is not mounted."""
+
+
 def validate_name(name: str) -> str:
     """Return name if it is a safe folder name, else raise InvalidName."""
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
-        raise InvalidName(f"name must be 1 to {MAX_NAME_LENGTH} characters")
+        raise InvalidName(f"name must be 1 to {MAX_NAME_LENGTH} characters", "projects.invalid.length", max=MAX_NAME_LENGTH)
     if any(char in INVALID_CHARS or ord(char) < 32 for char in name):
-        raise InvalidName('name must not contain < > : " / \\ | ? * or control characters')
+        raise InvalidName('name must not contain < > : " / \\ | ? * or control characters', "projects.invalid.characters")
     if name.startswith(RESERVED_PREFIXES) or name[0] == " ":
-        raise InvalidName("name must not start with _ . @ # or a space")
+        raise InvalidName("name must not start with _ . @ # or a space", "projects.invalid.start")
     if name[-1] in ". ":
-        raise InvalidName("name must not end with a dot or a space")
+        raise InvalidName("name must not end with a dot or a space", "projects.invalid.end")
     if name.split(".")[0].upper() in WINDOWS_RESERVED:
-        raise InvalidName("name is reserved on Windows")
+        raise InvalidName("name is reserved on Windows", "projects.invalid.reserved")
     return name
+
+
+def name_key(name: str) -> str:
+    """Equal for two spellings of one file name: SMB ignores case, and macOS writes an umlaut as two characters."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def is_hidden_file(name: str) -> bool:
+    """Files the app never shows. Cameras write _MG_1234.jpg, so RESERVED_PREFIXES apply to folders only."""
+    return name.startswith(".") or name.casefold() in ("thumbs.db", "desktop.ini")
 
 
 def standard_folders(settings: Settings) -> tuple[str, ...]:
@@ -64,11 +82,29 @@ def _is_valid(name: str) -> bool:
     return True
 
 
+def _is_utf8(name: str) -> bool:
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def read_folder(path: str | Path) -> list[os.DirEntry[str]]:
     """The entries of a folder from one listing. It brings the type of each entry, so on a network share is_dir and
-    is_file cost no further request; only links are followed."""
+    is_file cost no further request; only links are followed.
+
+    A name that is not UTF-8 is left out, as no address can hold it, and logged once.
+    """
+    entries = []
     with os.scandir(path) as listing:
-        return list(listing)
+        for entry in listing:
+            if _is_utf8(entry.name):
+                entries.append(entry)
+            elif entry.path not in _left_out:
+                _left_out.add(entry.path)
+                logger.warning("%r is not listed: its name is not valid UTF-8", entry.path)
+    return entries
 
 
 def read_existing(path: str | Path) -> list[os.DirEntry[str]]:
@@ -97,24 +133,45 @@ def folder_names(entries: Iterable[os.DirEntry[str]]) -> list[str]:
     return names
 
 
+def check_share(settings: Settings) -> None:
+    """Raise ShareMissing unless the share with the projects is there."""
+    try:
+        read_folder(settings.base_dir)
+        marked = not settings.base_dir_marker or (settings.base_dir / settings.base_dir_marker).is_file()
+    except OSError as exc:
+        raise ShareMissing(f"{settings.base_dir} cannot be read: {exc.strerror or exc}") from exc
+    if not marked:
+        raise ShareMissing(f"{settings.base_dir} has no file {settings.base_dir_marker}: is the NAS share mounted?")
+
+
 def list_projects(settings: Settings) -> list[str]:
     """All usable folders directly in BASE_DIR, sorted case-insensitively."""
     return sorted(filter(_is_valid, folder_names(read_folder(settings.base_dir))), key=str.casefold)
 
 
-def list_unusable_folders(settings: Settings) -> list[tuple[str, str]]:
-    """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB.
+def projects_on_share(settings: Settings) -> list[str]:
+    """list_projects; ShareMissing for an empty mount point, or if there is no project and no marker file is set."""
+    projects = list_projects(settings)
+    if not projects:
+        check_share(settings)
+        if not settings.base_dir_marker:
+            raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
+    return projects
+
+
+def list_unusable_folders(settings: Settings) -> list[tuple[str, InvalidName]]:
+    """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB, with the reason.
 
     Folders starting with _ . @ # are internal on purpose and not listed.
     """
-    unusable: list[tuple[str, str]] = []
+    unusable: list[tuple[str, InvalidName]] = []
     for name in folder_names(read_folder(settings.base_dir)):
         if name.startswith(RESERVED_PREFIXES):
             continue
         try:
             validate_name(name)
         except InvalidName as exc:
-            unusable.append((name, str(exc)))
+            unusable.append((name, exc))
     return sorted(unusable, key=lambda item: item[0].casefold())
 
 
@@ -143,8 +200,9 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
 
     `references` is the name of the references folder; empty: FOLDER_REFERENCES."""
     validate_name(name)
+    check_share(settings)  # an empty mount point would take the folder on the local disk
     path = settings.base_dir / name
-    if any(entry.name.casefold() == name.casefold() for entry in settings.base_dir.iterdir()):  # SMB ignores case
+    if any(name_key(entry.name) == name_key(name) for entry in settings.base_dir.iterdir()):
         raise FileExistsError(name)
     path.mkdir()
     ensure_structure(settings, name)
@@ -155,12 +213,12 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
 
 
 def existing_spelling(project: Path, rel: str) -> str:
-    """`rel` with each folder that differs from an existing one only in case written like that one."""
+    """`rel` with each folder that has the name_key of an existing one written like that one."""
     path, parts = project, []
     for part in rel.split("/"):
         present = folder_names(read_existing(path))
         if part not in present:
-            part = next((name for name in present if name.casefold() == part.casefold()), part)
+            part = next((name for name in present if name_key(name) == name_key(part)), part)
         parts.append(part)
         path = path / part
     return "/".join(parts)
@@ -176,14 +234,20 @@ def create_subfolder(project: Path, rel: str) -> Path:
 
 
 def resolve_inside(root: Path, rel: str) -> Path:
-    """Resolve rel below root; raise NotFound if it would leave root (also via symlinks)."""
-    if Path(rel).is_absolute():
+    """Resolve rel below root; raise NotFound if it would leave root (also via symlinks) or holds a null character."""
+    if "\0" in rel or Path(rel).is_absolute():
         raise NotFound(rel)
     base = root.resolve()
     candidate = (base / rel).resolve()
     if not candidate.is_relative_to(base):
         raise NotFound(rel)
     return candidate
+
+
+def own_path(project: Path, rel: str) -> str:
+    """The path in the project that `rel` leads to over links, "" for the project itself. NotFound if it leads outside."""
+    own = resolve_inside(project, rel).relative_to(project.resolve()).as_posix()
+    return "" if own == "." else own
 
 
 def references_name(db: Database) -> str:

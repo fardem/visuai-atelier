@@ -57,6 +57,7 @@ def add_inbox_result(client, project: str, result_id: str, status: str = "inbox"
         ("/projects/Film/trash", "gallery"),
         ("/projects/Film/jobs", "jobs"),
         ("/projects/Film/costs", "jobs"),
+        ("/costs", "jobs"),
         ("/jobs/abc", "jobs"),
         ("/settings", "settings"),
         ("/settings/services/reapi", "settings"),
@@ -108,6 +109,10 @@ def test_project_chip_keeps_the_page_kind(web_film, page):
     assert chip_next(web_film.get(f"/projects/Film/{page}").text, "Other") == f"/projects/Other/{page}"
 
 
+def test_project_chip_opens_the_costs_from_the_costs_of_all_projects(web_film):
+    assert chip_next(web_film.get("/costs").text, "Other") == "/projects/Other/costs"
+
+
 def test_project_chip_opens_the_gallery_top_level(web_film):
     html = web_film.get("/projects/Film/gallery?path=Images").text
     assert chip_next(html, "Other") == "/projects/Other/gallery"
@@ -146,12 +151,12 @@ def test_logout_is_a_post_form(web_film):
 
 def test_inbox_badge_counts_results(web_film):
     page = web_film.get("/projects/Film/gallery").text
-    assert "inbox-count" not in page
+    assert page.count('<span class="badge inbox-count" hidden>0</span>') == 2  # finished.js fills it in
     add_inbox_result(web_film, "Film", "r1")
     add_inbox_result(web_film, "Film", "r2", status="saved")  # no longer in the inbox
     add_inbox_result(web_film, "Other", "r3")  # another project
     page = web_film.get("/projects/Film/gallery").text
-    assert re.findall(r'<span class="badge inbox-count"[^>]*>(\d+)</span>', page) == ["1", "1"]  # top bar, tab bar
+    assert re.findall(r'<span class="badge inbox-count">(\d+)</span>', page) == ["1", "1"]  # top bar, tab bar
 
 
 def test_inbox_badge_needs_a_project(client):
@@ -185,6 +190,16 @@ def test_phone_tab_bar_without_project(client):
     assert "/trash" not in bar and 'href="/settings"' in bar
 
 
+def test_the_costs_of_all_projects_are_linked_without_a_project(client):
+    page = client.get("/costs").text
+    nav, bar = block(page, r'<nav class="nav".*?</nav>'), block(page, r'<nav class="tabbar".*?</nav>')
+    assert re.findall(r'<a href="([^"]+)"', nav) == ["/projects", "/costs"]
+    assert re.findall(r'<a href="([^"]+)"', bar) == ["/costs", "/settings"]
+    assert nav.count('href="/costs" aria-current="page"') == bar.count('href="/costs" aria-current="page"') == 1
+    other = client.get("/projects").text
+    assert other.count('<a href="/costs">') == 2
+
+
 def test_frame_is_ready_for_phones_and_messages(web_film):
     html = web_film.get("/projects").text
     assert 'content="width=device-width, initial-scale=1, viewport-fit=cover"' in html
@@ -210,6 +225,26 @@ def test_jobs_and_costs_link_each_other(web_film):
         assert content.index('<nav class="seg"') < content.index("<h1>")
         assert f'<a href="/projects/Film/{here}" aria-current="page">' in seg
         assert f'<a href="/projects/Film/{other}">' in seg
+
+
+def cost_links(page: str) -> list[tuple[str, str, bool]]:
+    """Address, label and whether it is marked, of each entry of the two switches."""
+    content = page[page.index('<main class="content"'):page.index("<h1>")]
+    return [(href, label, bool(current))
+            for href, current, label in re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', content)]
+
+
+def test_the_costs_of_this_and_of_all_projects_link_each_other(web_film):
+    film = [("/projects/Film/jobs", "Jobs", False), ("/projects/Film/costs", "Costs", True)]
+    assert cost_links(web_film.get("/projects/Film/costs").text) == [
+        *film, ("/projects/Film/costs", "This project", True), ("/costs", "All projects", False)]
+    assert cost_links(web_film.get("/costs").text) == [
+        *film, ("/projects/Film/costs", "This project", False), ("/costs", "All projects", True)]
+
+
+def test_without_a_project_the_costs_have_nothing_to_switch(client):
+    page = client.get("/costs").text
+    assert "<h1>Costs" in page and cost_links(page) == [] and "cost-views" not in page
 
 
 def test_login_page_shows_logo_and_glow(anon):

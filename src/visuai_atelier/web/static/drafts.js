@@ -54,8 +54,8 @@
   /* ---- localStorage ---- */
 
   // "/" stands in no project name.
-  function prefix() {
-    return PREFIX[card.kind] + data.user + "/" + card.project + "/";
+  function prefix(project) {
+    return PREFIX[card.kind] + data.user + "/" + (project || card.project) + "/";
   }
 
   function read(key) {
@@ -75,9 +75,13 @@
     }
   }
 
-  // The newest first; the key without user and page holds a bare draft from the time when only the browser kept it.
+  // The newest first, also those under a former name of the project; the key without user and page holds a bare draft
+  // from the time when only the browser kept it.
   function records() {
-    var bare = PREFIX[card.kind] + card.project;
+    var names = [card.project].concat(data.former);
+    var bare = names.map(function (name) {
+      return PREFIX[card.kind] + name;
+    });
     var keys = [];
     try {
       keys = Object.keys(window.localStorage);
@@ -85,9 +89,11 @@
       // private mode
     }
     return keys.filter(function (key) {
-      return (key === bare || key.indexOf(prefix()) === 0) && read(key);
+      return read(key) && (bare.indexOf(key) >= 0 || names.some(function (name) {
+        return key.indexOf(prefix(name)) === 0;
+      }));
     }).map(function (key) {
-      var record = key === bare ? { page: "", pages: {}, base: 0, draft: read(key), time: 0 } : read(key);
+      var record = bare.indexOf(key) >= 0 ? { page: "", pages: {}, base: 0, draft: read(key), time: 0 } : read(key);
       return Object.assign(record, { key: key });
     }).sort(function (one, two) {
       return two.time - one.time;

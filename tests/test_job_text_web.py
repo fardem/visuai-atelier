@@ -6,9 +6,11 @@ import pytest
 
 from visuai_atelier.fileops import move_images
 from visuai_atelier.inbox import save_result
+from visuai_atelier.jobs import own_message
 from visuai_atelier.projects import create_project
+from visuai_atelier.services import ServiceError
 
-from .test_generate_web import job_row, make_job, png_bytes, text_of, web  # noqa: F401
+from .test_generate_web import generate, job_row, make_job, png_bytes, text_of, wait_final, web  # noqa: F401
 from .test_video_web import clip_file, run  # noqa: F401
 from .test_video_web import web as video  # noqa: F401
 
@@ -97,6 +99,69 @@ def test_lists_show_the_typed_prompt(web, composed):
     head = re.search(r'<header class="inbox-group-head">(.*?)</header>', web.client.get("/projects/Film/inbox").text,
                      re.S).group(1)
     assert '<span class="inbox-prompt">F1 at the harbour</span>' in head
+
+
+REFUSED = {
+    "en": "reAPI refused the status request. Check the key under “Settings”, then use “Check again”.",
+    "de": "reAPI hat die Statusabfrage abgelehnt. Prüfe den Schlüssel in den „Einstellungen“ und klicke "
+          "dann auf „Erneut prüfen“.",
+    "tr": "reAPI durum sorgusunu reddetti. “Ayarlar” içindeki anahtarı kontrol edin, sonra “Tekrar kontrol et” "
+          "düğmesine tıklayın."}
+
+
+@pytest.mark.parametrize("lang,error", [("en", "Error"), ("de", "Fehler"), ("tr", "Hata")])
+def test_own_messages_follow_the_language(web, lang, error):
+    web.reapi.states = [ServiceError(401, None, "invalid api key", "req_9")]
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "unknown"
+    web.client.post("/language", data={"lang": lang})
+    page = text_of(web.client.get(f"/jobs/{job_id}/status").text)
+    assert f"{REFUSED[lang]} {error} 401: invalid api key request_id: req_9" in page
+    lost = web.app.state.translator.t(lang, "job.unknown_hint", service="reAPI")
+    assert lost not in page and (lang == "en" or "refused" not in page)
+    row = job_row(web.client.get("/projects/Film/jobs").text, job_id)
+    assert f'title="{REFUSED[lang]} · invalid api key"' in row
+
+
+def test_a_lost_answer_is_named_only_where_one_was_lost(web):
+    lost, asked = make_job(web), make_job(web)
+    with web.app.state.db.connect() as conn:
+        for job_id, message in ((lost, own_message("job.unknown_hint", service="reAPI")),
+                                (asked, own_message("job.error.timeout", service="reAPI", minutes=30))):
+            conn.execute("UPDATE jobs SET status = 'unknown', message_json = ? WHERE id = ?", (message, job_id))
+    assert "The answer from reAPI was lost." in job_page(web, lost)
+    page = job_page(web, asked)
+    assert "was lost" not in page and "No final status from reAPI after 30 minutes." in page
+
+
+def test_the_reason_behind_a_message_has_its_own_line(web):
+    job_id = make_job(web)
+    message = own_message("job.error.prepare", own_message("error.reference_missing", path="References/<b>.png"))
+    with web.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed', message_json = ? WHERE id = ?", (message, job_id))
+    [text] = re.findall(r'<p class="error" role="alert">(.*?)</p>', job_page(web, job_id), re.S)
+    first, reason = text.split("<br>")
+    assert text_of(first) == "Preparing failed. Nothing was sent."
+    assert "References/&lt;b&gt;.png" in reason
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+@pytest.mark.parametrize("error, key, values, more", [
+    (ServiceError(404, message="download failed: https://cdn.test/0.png?sig=1"), "job.error.download_status",
+     {"service": "reAPI", "status": 404}, ""),
+    (PermissionError(13, "Permission denied", "/data/projects/Film/Inbox"), "error.file_system", {},
+     " Permission denied")])
+def test_a_result_that_could_not_be_stored_is_told_without_technical_text(web, lang, error, key, values, more):
+    web.reapi.download_error = error
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    web.client.post("/language", data={"lang": lang})
+    t = web.app.state.translator.t
+    said = [t(lang, "job.error.download", failed=1, total=1), t(lang, key, **values) + more]
+    [text] = re.findall(r'<p class="error" role="alert">(.*?)</p>', job_page(web, job_id), re.S)
+    assert text_of(text) == " ".join(said)
+    row = job_row(web.client.get("/projects/Film/jobs").text, job_id)
+    assert not re.search("code None|Errno|/data/|cdn.test", job_page(web, job_id) + row)
 
 
 def details(client, project: str, path: str) -> str:

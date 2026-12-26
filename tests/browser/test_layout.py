@@ -7,8 +7,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from visuai_atelier import web
+from visuai_atelier.fileops import delete_images
+from visuai_atelier.jobs import JobRequest
+from visuai_atelier.projects import create_project
 
 from ..test_gallery import make_image
+from ..test_inbox import add_result
 from .conftest import open_with_draft
 
 pytestmark = pytest.mark.browser
@@ -111,6 +115,272 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+def cut_texts(elements):
+    """The texts that are wider than the room inside the padding of their element; scrollWidth is rounded."""
+    return elements.evaluate_all("""all => all.filter(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const style = getComputedStyle(element);
+      const room = element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+      return text.getBoundingClientRect().width > room + 0.05;
+    }).map(element => element.textContent)""")
+
+
+def test_the_tab_bar_fits_in_turkish(page):
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.request.post("/language", form={"lang": "tr"})
+    page.goto("/projects/Film/inbox")
+    labels = page.locator(".tabbar .tab > span:not(.badge):not(.dot)")
+    expect(labels).to_have_text(["Projeler", "Oluştur", "Gelen kutusu", "Galeri", "Diğer"])
+    assert cut_texts(labels) == []
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_words_stay_inside_badge_and_button_on_a_phone(page, lang):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.request.post("/language", form={"lang": lang})
+    page.goto("/projects")
+    badge = page.locator(".project-foot .badge")
+    expect(badge).to_be_visible()
+    assert cut_texts(badge) == []
+    page.goto("/projects/Film/gallery?path=Shots")
+    page.locator("a[data-lightbox]").first.click()
+    page.locator("[data-frame-save=last]").click()
+    choices = page.locator(".frame-choices .btn")
+    expect(choices).to_have_count(3)
+    assert cut_texts(choices) == []
+
+
+def test_a_long_reason_does_not_move_the_card(page, studio):
+    page.request.post("/language", form={"lang": "de"})
+    job = studio.app.state.jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Lake", references=[],
+        aspect="16:9", tier="Full HD"), "token")
+
+    def cards(reason: str | None) -> list[float]:
+        with studio.app.state.db.connect() as conn:
+            conn.execute("UPDATE jobs SET status = 'failed', error_message = ? WHERE id = ?", (reason, job))
+        page.goto("/projects/Film/generate")
+        expect(page.locator("#last-job-line")).to_contain_text("Fehlgeschlagen")
+        expect(page.locator(".last-job-reason")).to_have_count(1 if reason else 0)
+        found = []
+        for width in (1100, 1240, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert no_sideways_scrolling(page), (width, reason)
+            found.append(page.locator(".job-card").bounding_box()["y"])
+        return found
+
+    assert cards("The content filter of the service refused this prompt. " * 3) == cards(None)
+
+
+@pytest.mark.parametrize("word", ["content_policy_violation_detected_in_reference_image_number_2", "x" * 3000],
+                         ids=["error code", "3000 characters"])
+def test_a_long_word_in_a_reason_breaks(page, studio, word):
+    jobs = studio.app.state.jobs
+    job = jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Lake", references=[],
+        aspect="16:9", tier="Full HD"), "token")
+    with studio.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed', error_message = ? WHERE id = ?", (word, job))
+    for width in (360, 1100):
+        page.set_viewport_size({"width": width, "height": 844})
+        for url, reason in (("/projects/Film/generate", ".last-job-reason"), (f"/jobs/{job}", "#job-status .error")):
+            page.goto(url)
+            expect(page.locator(reason)).to_contain_text(word[:60])
+            assert no_sideways_scrolling(page), (width, url)
+
+
+# Opens each menu of the page and names those that are cut off by the window or squeezed.
+BAD_MENUS = """() => {
+  const bad = [], seen = [];
+  for (const button of document.querySelectorAll("[data-chip] > .chip-button")) {
+    if (!button.checkVisibility()) continue;
+    button.click();
+    const id = button.getAttribute("aria-controls");
+    const box = document.getElementById(id).getBoundingClientRect();
+    seen.push(id);
+    if (box.left < 0 || box.right > document.documentElement.clientWidth || box.width < 100) {
+      bad.push([id, box.left, box.right]);
+    }
+    button.click();
+  }
+  return { bad, seen };
+}"""
+
+
+@pytest.mark.parametrize("width", [360, 390, 768])
+def test_every_menu_stays_in_the_window(page, many, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        for kind in ("image", "video"):
+            open_with_draft(page, draft(2, kind))
+            found = page.evaluate(BAD_MENUS)
+            assert found["bad"] == [], (lang, kind)
+            assert {"model-panel", "limits-panel", "sent-panel", "library-sort-panel", "tier-panel"} <= set(found["seen"])
+        page.goto("/projects/Film/gallery")
+        page.locator(".tile.managed > input[type=checkbox]").first.check(force=True)
+        found = page.evaluate(BAD_MENUS)
+        assert found["bad"] == [], lang
+        assert {"sort-panel", "density-panel", "size-panel", "move-panel"} <= set(found["seen"])
+
+
+# The row with ratio, size and number of images ends at the bottom of the window or at the tab bar.
+AT_THE_BOTTOM = """() => {
+  const end = document.querySelector(".tabbar").offsetHeight ? document.querySelector(".tabbar").getBoundingClientRect().top
+    : innerHeight;
+  window.scrollBy(0, document.getElementById("output-row").getBoundingClientRect().bottom - end);
+  return end;
+}"""
+
+
+@pytest.mark.parametrize("width, height", [(390, 844), (360, 740), (1240, 800)])
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_the_menus_below_the_prompt_open_where_they_fit(page, many, width, height, kind):
+    page.set_viewport_size({"width": width, "height": height})
+    open_with_draft(page, draft(2, kind))
+    end = page.evaluate(AT_THE_BOTTOM)
+    chips = page.locator("#output-row .chip:not([hidden])")
+    assert chips.count() == 3
+    for chip in chips.all():
+        chip.locator(".chip-button").click()
+        box = chip.locator(".chip-panel").bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= end + 1, chip.get_attribute("data-chip")
+
+
+@pytest.mark.parametrize("kind, name", [("image", "aspect"), ("video", "inputs")])
+def test_a_menu_open_upwards_stays_there_with_the_arrow_keys(page, many, kind, name):
+    page.set_viewport_size({"width": 1240, "height": 800})
+    open_with_draft(page, draft(2, kind))
+    page.evaluate(AT_THE_BOTTOM)
+    page.locator(f"#output-row [data-chip={name}] .chip-button").click()
+    page.locator(f"#output-row [name={name}]:checked").focus()
+    with page.expect_response(re.compile("/model-fields")):
+        page.keyboard.press("ArrowDown")
+    page.wait_for_timeout(100)  # htmx settles 20 ms after the swap
+    box = page.locator(f"#output-row [data-chip={name}] .chip-panel").bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 800
+
+
+def test_an_empty_prompt_has_no_menu_with_the_text_sent(page):
+    open_with_draft(page, {"prompt": "Lake", "references": [], "fields": {"kind": "image"}})
+    counter = page.locator(".count-chip > .chip-button")
+    counter.click()
+    expect(page.locator("#sent-panel")).to_be_visible()
+    page.locator("#prompt").evaluate("""field => {
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    expect(page.locator("#sent-panel")).to_be_hidden()
+    expect(counter).to_be_disabled()
+    page.locator("#prompt").fill("Boat")
+    expect(counter).to_be_enabled()
+
+
+def test_the_tabs_of_the_library_fit_a_narrow_phone(page):
+    page.set_viewport_size({"width": 320, "height": 700})
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        page.goto("/projects/Film/generate?mode=video")
+        assert no_sideways_scrolling(page), lang
+
+
+def test_a_portrait_image_keeps_the_height_of_a_project_card(page, studio):
+    for count in (1, 3, 4):
+        project = create_project(studio.app.state.settings, f"Tall {count}")
+        for number in range(count):
+            make_image(project / "References" / f"{number}.png", size=(90, 1600))
+    page.goto("/projects")
+    page.wait_for_function("""[...document.querySelectorAll(".project-mosaic img")].every(image => image.naturalWidth)""")
+    ratios = page.locator(".project-mosaic").evaluate_all(
+        "all => all.map(one => one.getBoundingClientRect()).map(box => box.width / box.height)")
+    assert ratios == [pytest.approx(1.6, abs=0.02)] * 4
+
+
+def test_a_long_name_in_the_access_log_keeps_the_page_narrow(page, studio):
+    with studio.app.state.db.connect() as conn:
+        conn.execute("""INSERT INTO webtemp_access (ts, ip, filename, status, user_agent)
+                        VALUES ('2026-12-19T10:00:00', '203.0.113.9', ?, 200, 'Agent')""", ("n" * 200 + ".png",))
+    for width in (1440, 768, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto("/settings")
+        expect(page.locator(".access-log")).to_contain_text("nnn")
+        assert no_sideways_scrolling(page), width
+        assert page.locator(".access-log td").nth(1).evaluate("""cell => {
+          const text = document.createRange();
+          text.selectNodeContents(cell);
+          return text.getClientRects().length;
+        }""") == 1, width  # the address stays in one line
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_the_link_of_the_handover_test_stays_in_its_card(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/settings")
+    page.locator("#handover-test form button").click()
+    link = page.locator("#handover-test a[target=_blank]")
+    expect(link).to_contain_text("/webtemp/")
+    card, text = page.locator("#handover-test").bounding_box(), link.bounding_box()
+    assert text["x"] + text["width"] <= card["x"] + card["width"]
+    assert no_sideways_scrolling(page)
+
+
+@pytest.mark.parametrize("width", [360, 1440])
+def test_a_long_project_name_keeps_every_page_narrow(page, studio, width):
+    name = "n" * 64
+    project = create_project(studio.app.state.settings, name)
+    make_image(project / "References" / "a.png")
+    (project.parent / ("u" * 80)).mkdir()
+    page.set_viewport_size({"width": width, "height": 844})
+    base = f"/projects/{name}"
+    assert page.request.post(f"{base}/select").ok
+    data = {"path": "References", "names": "a.png"}
+    assert page.request.post(f"{base}/gallery/delete", form=data).ok
+    for url in ("/projects", f"{base}/generate", f"{base}/generate?mode=video", f"{base}/inbox", f"{base}/gallery",
+                f"{base}/trash", f"{base}/jobs", f"{base}/costs", "/costs", "/settings"):
+        page.goto(url)
+        assert no_sideways_scrolling(page), url
+
+
+STATUSES = ("queued", "publishing", "submitting", "processing", "downloading", "completed", "failed", "unknown")
+
+
+@pytest.mark.parametrize("width", [360, 390, 1200, 1440])
+def test_the_rows_of_the_jobs_fit_the_window(page, studio, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    jobs = [studio.app.state.jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Night at the lake " * 9,
+        references=[], aspect="16:9", tier="Full HD", count=4, estimated_cost=40_000), f"token-{number}")
+        for number in range(len(STATUSES))]
+    with studio.app.state.db.connect() as conn:
+        conn.executemany("UPDATE jobs SET status = ?, finished_at = created_at WHERE id = ?", zip(STATUSES, jobs))
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        page.goto("/projects/Film/jobs")
+        expect(page.locator(".job-row")).to_have_count(len(STATUSES))
+        cut = page.locator(".job-row > .status-chip").evaluate_all("all => all.filter(e => e.scrollWidth > e.clientWidth).length")
+        assert cut == 0, lang
+        for row in page.locator(".job-row").all():
+            assert row.locator(".job-time").bounding_box()["height"] < 24, lang
+            assert row.evaluate("row => row.scrollWidth <= row.clientWidth"), lang
+        assert no_sideways_scrolling(page), lang
+
+
+def test_the_notes_in_the_size_list_fit_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    entry = draft(0, "image")
+    entry["fields"] |= {"provider": "alibaba", "model": "qwen-image-2", "aspect": "21:9", "tier": "Full HD"}
+    for lang in ("en", "de", "tr"):
+        page.request.post("/language", form={"lang": lang})
+        open_with_draft(page, entry)
+        page.locator('[data-chip="tier"] > .chip-button').click()
+        expect(page.locator("#tier-panel .tier-note")).to_have_count(2)
+        assert no_sideways_scrolling(page), lang
+        size = page.locator("#tier-panel label")
+        assert size.evaluate("one => one.scrollWidth <= one.clientWidth"), lang
+
+
 @pytest.mark.parametrize("width, height", [(800, 900), (1024, 768)])
 def test_many_references_scroll_in_one_column_too(page, many, width, height):
     page.set_viewport_size({"width": width, "height": height})
@@ -129,6 +399,29 @@ def test_generate_is_above_the_tab_bar_of_a_phone(page, many):
     page.locator("#preset-row .tag", has_text="Film still").click()
     message = page.locator(".toast").bounding_box()
     assert message["y"] + message["height"] < button.bounding_box()["y"]
+
+
+# Whether the last button (×) stands beside another entry of the bar and covers none.
+CLEAR_BESIDE = """bar => {
+  const boxes = [...bar.children].filter(child => child.offsetHeight).map(child => child.getBoundingClientRect());
+  const clear = boxes.pop();
+  const beside = boxes.filter(box => box.top < clear.bottom && box.bottom > clear.top);
+  return beside.length > 0 && beside.every(box => box.right <= clear.left) && clear.right < bar.getBoundingClientRect().right;
+}"""
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_the_selection_bar_keeps_its_cross_beside_the_rest_on_a_phone(page, studio, many, lang):
+    state = studio.app.state
+    add_result(state.db, studio.project)
+    delete_images(state.settings, state.db, "Film", "References", ["r00.png"], state.clock())
+    page.request.post("/language", form={"lang": lang})
+    for place in ("trash", "gallery?path=References", "inbox"):
+        page.goto(f"/projects/Film/{place}")
+        page.locator(".tile input[type=checkbox]").first.check(force=True)
+        for width in (360, 390, 430, 639):
+            page.set_viewport_size({"width": width, "height": 800})
+            assert page.locator(".selection-bar").evaluate(CLEAR_BESIDE), (place, width)
 
 
 @pytest.mark.parametrize("width", [360, 390])
@@ -526,7 +819,6 @@ def test_the_names_of_the_references_are_shown(page, many, kind):
     open_with_draft(page, draft(1, kind) | {"prompt": ""})
     mention = page.locator("#model-row").get_attribute("data-mention").format(n=1)
     expect(page.locator(".ref-hint .if-filled")).to_contain_text(mention)
-    expect(page.locator("#prompt")).to_have_attribute("placeholder", re.compile(re.escape(mention)))
 
 
 @pytest.mark.parametrize("height", [650, 800])

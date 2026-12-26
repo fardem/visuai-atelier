@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -6,12 +8,13 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuai_atelier import fileops
+from visuai_atelier import fileops, meta
 from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (
     create_folder,
     delete_images,
+    discard_several,
     discard_trashed,
     list_trash,
     free_name,
@@ -28,6 +31,7 @@ from visuai_atelier.fileops import (
 from visuai_atelier.inbox import discard_result, save_result
 from visuai_atelier.maintenance import housekeeping
 from visuai_atelier.projects import NotFound, create_project
+from visuai_atelier.storage import STORAGE_SETTING
 from visuai_atelier.web.uploads import upload_stem
 
 from .test_inbox import add_result
@@ -118,10 +122,45 @@ def test_place_without_overwrite_takes_next_name_when_reserved_meanwhile(tmp_pat
     assert not temp.exists()
 
 
-def test_upload_stem_falls_back_for_invalid_names():
-    assert upload_stem("C:\\x\\F1 face.png", "image") == "F1 face"
-    assert upload_stem("_secret.png", "image") == "image"
-    assert upload_stem("CON.png", "reference") == "reference"
+def test_free_name_knows_both_spellings_of_an_umlaut(tmp_path):
+    (tmp_path / "u\u0308ber.png").write_bytes(b"x")  # as macOS writes it
+    assert free_name(tmp_path, "\u00fcber", "png").name == "\u00fcber-2.png"
+
+
+def test_a_name_without_an_extension_gets_no_dot(tmp_path):
+    for expected in ("README", "README-2", "README-3"):
+        temp = tmp_path / ".temp"
+        temp.write_bytes(b"x")
+        assert place_without_overwrite(temp, tmp_path, "README", "").name == expected
+
+
+@pytest.mark.parametrize("filename,stem", [
+    ("C:\\x\\F1 face.png", "F1 face"),
+    ("_MG_1234.jpg", "MG_1234"),
+    ("#1 Boot.png", "1 Boot"),
+    ("Szene 3: Hafen.png", "Szene 3 Hafen"),
+    ("a <?> b\t.png", "a b"),
+    ("u\u0308ber.png", "\u00fcber"),
+    ("name. .png", "name"),
+    ("x" * 54 + " y.png", "x" * 54),
+    ("x" * 80 + ".png", "x" * 55),
+    ("x" * 80 + ".drpextra12", "x" * 49),
+    ("README", "README"),
+    ("Notiz vom 3. Mai", "Notiz vom 3. Mai"),
+    ("archiv.tar.gz", "archiv.tar"),
+    (".gitignore", "gitignore"),
+    (".env", "env"),
+    (".env.local", "env"),
+    ("...", "reference"),
+    ("Foto\u202egnp.exe", "Foto gnp"),
+    ("\u200eIMG\u2066_1\u2069.jpg", "IMG _1"),
+    ("CON.png", "reference"),
+    ("___.png", "reference"),
+    (".png", "reference"),
+    ("", "reference"),
+])
+def test_upload_stem_falls_back_for_invalid_names(filename, stem):
+    assert upload_stem(filename, "reference") == stem
 
 
 def test_managed_folder_allows_root_and_visible_folders(settings, project):
@@ -333,18 +372,18 @@ def test_json_follows_back_and_forth_and_old_json_does_not_match_new_file(settin
 
 
 def test_rename_keeps_extension_and_follows_json(settings, db, project):
-    rid = saved_result(settings, db, project, "Images/F1_v1.PNG")
-    assert rename_image(settings, db, "Film", "Images", "F1_v1.PNG", "F1_final") == "F1_final.PNG"
-    assert listing(project / "Images") == ["F1_final.PNG"]
+    rid = saved_result(settings, db, project, "Images/F1_v1.png")
+    assert rename_image(settings, db, "Film", "Images", "F1_v1.png", "F1_final") == "F1_final.png"
+    assert listing(project / "Images") == ["F1_final.png"]
     assert listing(project / "_meta") == ["F1_final.json"]
-    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.PNG"
-    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.PNG", "_meta/F1_final.json")
+    assert read_json(project / "_meta" / "F1_final.json")["saved_path"] == "Images/F1_final.png"
+    assert (row(db, rid)["saved_path"], row(db, rid)["meta_path"]) == ("Images/F1_final.png", "_meta/F1_final.json")
 
 
 def test_rename_plain_image(settings, db, project):
-    image(project / "References" / "a.webp")
-    assert rename_image(settings, db, "Film", "References", "a.webp", "Face") == "Face.webp"
-    assert listing(project / "References") == ["Face.webp"]
+    image(project / "References" / "a.WEBP")
+    assert rename_image(settings, db, "Film", "References", "a.WEBP", "Face") == "Face.WEBP"
+    assert listing(project / "References") == ["Face.WEBP"]
 
 
 def test_rename_refuses_existing_name_in_any_case(settings, db, project):
@@ -365,8 +404,17 @@ def test_rename_only_case_works(settings, db, project):
 
 def test_rename_to_same_name_changes_nothing(settings, db, project):
     image(project / "Images" / "f1.png")
+    image(project / "Images" / "_MG_1.jpg.png")
     assert rename_image(settings, db, "Film", "Images", "f1.png", "f1") == "f1.png"
-    assert listing(project / "Images") == ["f1.png"]
+    assert rename_image(settings, db, "Film", "Images", "_MG_1.jpg.png", "_MG_1.jpg") == "_MG_1.jpg.png"
+    assert listing(project / "Images") == ["_MG_1.jpg.png", "f1.png"]
+
+
+def test_dotless_i_is_another_name(settings, db, project):
+    image(project / "Images" / "\u0131l\u0131k.png")
+    image(project / "Images" / "a.png")
+    assert rename_image(settings, db, "Film", "Images", "a.png", "ilik") == "ilik.png"
+    assert listing(project / "Images") == ["ilik.png", "\u0131l\u0131k.png"]
 
 
 @pytest.mark.parametrize("stem", ["_x", "a/b", "CON", ""])
@@ -481,7 +529,8 @@ def test_rename_ignores_a_typed_extension(settings, db, project, typed):
 
 def test_rename_keeps_other_dots(settings, db, project):
     image(project / "Images" / "a.png")
-    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.jpg") == "F1.jpg.png"
+    assert rename_image(settings, db, "Film", "Images", "a.png", "F1.2") == "F1.2.png"
+    assert rename_image(settings, db, "Film", "Images", "F1.2.png", "F1.jpg") == "F1.png"
 
 
 def snapshot(folder):
@@ -497,7 +546,8 @@ def fail_write_meta(monkeypatch, on_call=1):
             raise PermissionError(13, "Permission denied", str(path))
         return real(path, data)
 
-    monkeypatch.setattr(fileops, "write_meta", write_meta)
+    for module in (fileops, meta):  # meta.write_new_meta calls it too
+        monkeypatch.setattr(module, "write_meta", write_meta)
 
 
 @pytest.mark.parametrize("target", ["References", "Images/Shots"])
@@ -903,6 +953,14 @@ def test_discard_deletes_for_good(settings, db, project):
     assert listing(project / "_original") == []
 
 
+def test_discard_several_skips_entries_already_gone(settings, db, project):
+    for idx in (1, 2, 3):
+        saved_result(settings, db, project, f"Images/F{idx}.png", idx)
+    ids = delete_images(settings, db, "Film", "Images", ["F1.png", "F2.png", "F3.png"], NOW).trash_ids
+    discard_trashed(settings, db, "Film", ids[0])
+    assert discard_several(settings, db, "Film", [*ids, ids[2]]) == 2
+    assert trash_rows(db) == [] and listing(project / "_original") == []
+
 
 # --- originals of images deleted for good ---------------------------------------------------
 
@@ -1042,6 +1100,125 @@ def test_restore_never_makes_a_folder_the_gallery_may_not_change(settings, db, p
     assert (project / DAY / "Images" / "a.png").is_file()
 
 
+# --- files of storage folders -------------------------------------------------------------
+
+
+def storage(db, **kinds):
+    db.set_setting(STORAGE_SETTING, kinds)
+
+
+def put(path, content=b"content"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+FILES = ["boat.srt", "Take 1.WAV", "README", "Notes of 3. May", "_MG_1.jpg", "archive.tar.gz"]
+
+
+@pytest.mark.parametrize("target_project, target_rel", [("Film", "Extras/Old"), ("Other", "Extras")])
+def test_any_file_of_a_storage_folder_moves_and_keeps_its_name(settings, db, project, other, target_project, target_rel):
+    storage(db, Extras=["other"])
+    for name in FILES:
+        put(project / "Extras" / name, name.encode())
+    target = settings.base_dir / target_project / target_rel
+    target.mkdir(parents=True)
+    report = move_images(settings, db, "Film", "Extras", FILES, target_project, target_rel)
+    assert report.moved == FILES and report.refused == report.skipped == report.missing == []
+    assert {name: (target / name).read_bytes() for name in listing(target)} == {name: name.encode() for name in FILES}
+
+
+def test_a_file_beside_a_clip_stays_when_the_clip_goes(settings, db, project):
+    storage(db, Extras=["other"])
+    for name in ("boat.mp4", "boat.srt"):
+        put(project / "Extras" / name)
+    (project / "Extras" / "Old").mkdir()
+    assert move_images(settings, db, "Film", "Extras", ["boat.mp4"], "Film", "Extras/Old").moved == ["boat.mp4"]
+    assert listing(project / "Extras") == ["Old", "boat.srt"]
+
+
+@pytest.mark.parametrize("name", ["README", "F1_v1.srt"])
+def test_other_files_leave_the_description_of_an_image_alone(settings, db, project, name):
+    storage(db, Extras=["other"])
+    saved_result(settings, db, project, "Images/F1_v1.png")
+    put(project / "Extras" / name)
+    meta = snapshot(project / "_meta")
+    renamed = rename_image(settings, db, "Film", "Extras", name, "F1_v2")
+    delete_images(settings, db, "Film", "Extras", [renamed], NOW)
+    assert snapshot(project / "_meta") == meta
+    assert not (project / DAY / "_meta").exists()
+
+
+@pytest.mark.parametrize("target_project, target_rel, moved", [
+    ("Film", "Shots", ["c.png"]), ("Film", "", ["c.png"]), ("Film", "Extras", ["b.txt"]), ("Other", "Extras", ["b.txt"]),
+    ("Other", "Sounds/Old", ["a.wav"])])
+def test_a_kind_the_target_does_not_take_stays(settings, db, project, other, target_project, target_rel, moved):
+    storage(db, Sounds=["audio"], Extras=["text"])
+    names = ["a.wav", "b.txt", "c.png"]
+    for name in names:
+        put(project / "Sounds" / name)
+    (settings.base_dir / target_project / target_rel).mkdir(parents=True, exist_ok=True)
+    report = move_images(settings, db, "Film", "Sounds", names, target_project, target_rel)
+    refused = [name for name in names if name not in moved]
+    assert (report.moved, report.refused, report.skipped, report.missing) == (moved, refused, [], [])
+    assert listing(project / "Sounds") == refused
+
+
+def test_files_without_an_extension_are_renamed_deleted_and_restored(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "README", b"one")
+    assert rename_image(settings, db, "Film", "Extras", "README", "Notes of 3. May") == "Notes of 3. May"
+    assert rename_image(settings, db, "Film", "Extras", "Notes of 3. May", "Notes of 4. May") == "Notes of 4. May"
+    report = delete_images(settings, db, "Film", "Extras", ["Notes of 4. May"], NOW)
+    assert report.deleted == ["Notes of 4. May"]
+    assert listing(project / DAY / "Extras") == ["Notes of 4. May"]
+    put(project / "Extras" / "Notes of 4. May", b"two")
+    assert restore_trashed(settings, db, "Film", report.trash_ids[0]) == "Extras/Notes of 4. May-2"
+    assert (project / "Extras" / "Notes of 4. May-2").read_bytes() == b"one"
+
+
+@pytest.mark.parametrize("name, typed, renamed", [
+    ("a.WAV", "b", "b.WAV"), ("a.WAV", "b.wav", "b.WAV"), ("a.tar.gz", "b.tar", "b.tar.gz"),
+    ("a.md", "b.txt", "b.txt.md"), ("a.db", "Thumbs", None), ("README", "Read me.", "Read me"),
+    ("README", "x" * 64, "x" * 64), ("README", "x" * 65, None),
+    ("a.docx", "x" * 59, "x" * 59 + ".docx"), ("a.docx", "x" * 60, None)])
+def test_a_rename_keeps_the_extension_of_any_file(settings, db, project, name, typed, renamed):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / name)
+    if renamed is None:
+        with pytest.raises(UserError):
+            rename_image(settings, db, "Film", "Extras", name, typed)
+    else:
+        assert rename_image(settings, db, "Film", "Extras", name, typed) == renamed
+    assert listing(project / "Extras") == [renamed or name]
+
+
+def test_restore_returns_to_a_folder_that_is_no_longer_storage(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "notes.txt")
+    report = delete_images(settings, db, "Film", "Extras", ["notes.txt"], NOW)
+    storage(db)
+    assert restore_trashed(settings, db, "Film", report.trash_ids[0]) == "Extras/notes.txt"
+    assert (project / "Extras" / "notes.txt").is_file()
+
+
+@pytest.mark.parametrize("folder, name", [("Shots", "notes.txt"), ("Extras", ".DS_Store"), ("Extras", "Thumbs.db"),
+                                          ("Extras", "link.txt"), ("Extras", "Old")])
+def test_a_crafted_name_in_a_gallery_folder_is_missing(settings, db, project, folder, name):
+    storage(db, Extras=["other"])
+    (project / "Extras" / "Old").mkdir(parents=True)
+    if name == "link.txt":
+        (project / "Extras" / name).symlink_to(put(project / "Images" / "notes.txt"))
+    elif name != "Old":
+        put(project / folder / name)
+    before = listing(project / folder)
+    assert move_images(settings, db, "Film", folder, [name], "Film", "Images").missing == [name]
+    assert delete_images(settings, db, "Film", folder, [name], NOW).missing == [name]
+    with pytest.raises(NotFound):
+        rename_image(settings, db, "Film", folder, name, "b")
+    assert listing(project / folder) == before
+
+
 def test_rename_to_the_same_long_name_is_no_change(settings, db, project):
     long = "u" * 61 + ".webp"  # uploads keep 60 characters of a stem; "-2" can follow
     image(project / "Images" / long)
@@ -1098,3 +1275,104 @@ def test_a_refused_move_removes_the_reserved_file(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         move_to_reserved(source, target)
     assert source.read_bytes() == b"mine" and not target.exists()
+
+
+# --- a share that reports an error for a rename it did, with empty files ------------------------
+
+
+def empty_names(project):
+    """Every file of the project, all empty, without the marks of the app."""
+    return sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if path.is_file())
+
+
+@pytest.mark.parametrize("change, left", [
+    ("move", ["Extras/Old/marker.txt"]), ("delete", [f"_trash/{NOW.date()}/Extras/marker.txt"]),
+    ("rename", ["Extras/done.txt"]), ("case", ["Extras/Marker.txt"])])
+def test_an_empty_file_survives_an_error_for_a_rename_the_share_did(settings, db, project, monkeypatch, change, left):
+    storage(db, Extras=["other"])
+    (project / "Extras" / "Old").mkdir(parents=True)
+    put(project / "Extras" / "marker.txt", b"")
+    real, calls = Path.replace, []
+
+    def late(self, target):
+        moved = real(self, target)
+        calls.append(target)
+        if len(calls) <= 2:
+            raise OSError(5, "Input/output error")
+        return moved
+
+    monkeypatch.setattr(Path, "replace", late)
+    if change == "move":
+        assert move_images(settings, db, "Film", "Extras", ["marker.txt"], "Film", "Extras/Old").moved == ["marker.txt"]
+    elif change == "delete":
+        assert delete_images(settings, db, "Film", "Extras", ["marker.txt"], NOW).deleted == ["marker.txt"]
+    else:
+        new = "done" if change == "rename" else "Marker"
+        assert rename_image(settings, db, "Film", "Extras", "marker.txt", new) == f"{new}.txt"
+    assert empty_names(project) == left
+
+
+def test_an_empty_file_that_was_gone_before_leaves_no_reserved_file(tmp_path):
+    target = tmp_path / "b.txt"
+    target.touch()
+    with pytest.raises(FileNotFoundError):
+        move_to_reserved(tmp_path / "a.txt", target)
+    assert listing(tmp_path) == []
+
+
+def test_a_refused_move_of_an_empty_file_removes_the_reserved_file(tmp_path, monkeypatch):
+    source, target = put(tmp_path / "a.txt", b""), put(tmp_path / "b.txt", b"")
+    refuse_replace(monkeypatch, "a.txt")
+    with pytest.raises(PermissionError):
+        move_to_reserved(source, target)
+    assert listing(tmp_path) == ["a.txt"]
+
+
+def test_nothing_is_removed_while_the_share_does_not_answer(tmp_path, monkeypatch):
+    source, target = put(tmp_path / "a.txt", b""), put(tmp_path / "b.txt", b"")
+
+    def late(path, to):
+        os.replace(path, to)
+        monkeypatch.setattr("builtins.open", unanswered)
+        raise OSError(5, "Input/output error")
+
+    def unanswered(path, *args, **kwargs):
+        raise OSError(112, "Host is down")
+
+    monkeypatch.setattr(Path, "replace", late)
+    with pytest.raises(OSError, match="Input/output error"):
+        move_to_reserved(source, target)
+    assert listing(tmp_path) == ["b.txt"]
+
+
+# --- trash paths where a file and a folder had the same name --------------------------------------
+
+
+def test_a_file_is_deleted_below_a_folder_whose_name_a_deleted_file_has(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "Ton", b"file")
+    first = delete_images(settings, db, "Film", "Extras", ["Ton"], NOW)
+    put(project / "Extras" / "Ton" / "x" / "a.wav", b"one")
+    put(project / "Extras" / "Ton" / "b.wav", b"two")
+    second = delete_images(settings, db, "Film", "Extras/Ton/x", ["a.wav"], NOW)
+    third = delete_images(settings, db, "Film", "Extras/Ton", ["b.wav"], NOW)
+    day = project / "_trash" / str(NOW.date()) / "Extras"
+    assert listing(day) == ["Ton", "Ton-2"] and listing(day / "Ton-2") == ["b.wav", "x"]
+    assert [item.folder for item in list_trash(settings, db, "Film", NOW)] == ["Extras/Ton", "Extras/Ton/x", "Extras"]
+    assert restore_trashed(settings, db, "Film", second.trash_ids[0]) == "Extras/Ton/x/a.wav"
+    assert restore_trashed(settings, db, "Film", third.trash_ids[0]) == "Extras/Ton/b.wav"
+    assert restore_trashed(settings, db, "Film", first.trash_ids[0]) == "Extras/Ton-2"
+
+
+@pytest.mark.parametrize("folder, blocked", [("Extras/Ton", "Extras/Ton"), ("Extras/Ton/x", "Extras/Ton")])
+def test_restoring_below_a_file_names_the_reason(settings, db, project, folder, blocked):
+    storage(db, Extras=["other"])
+    put(project / folder / "a.wav")
+    [trash_id] = delete_images(settings, db, "Film", folder, ["a.wav"], NOW).trash_ids
+    shutil.rmtree(project / "Extras" / "Ton")
+    put(project / "Extras" / "Ton", b"file")
+    with pytest.raises(UserError) as refused:
+        restore_trashed(settings, db, "Film", trash_id)
+    assert (refused.value.key, refused.value.params) == ("error.restore_blocked", {"name": blocked})
+    assert (project / "Extras" / "Ton").read_bytes() == b"file"
+    assert [item.id for item in list_trash(settings, db, "Film", NOW)] == [trash_id]

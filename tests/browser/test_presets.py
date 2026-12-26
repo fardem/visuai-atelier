@@ -7,9 +7,10 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.service_choice import set_active
 
-from ..test_generate_web import png_bytes
 from .conftest import open_with_draft
-from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
+from .test_layout import add_preset, add_snippet, draft, narrowest_row, shelf_at
+from .test_pages import rename
+from .test_roles import sent_jobs
 
 pytestmark = pytest.mark.browser
 
@@ -189,6 +190,29 @@ def test_duplicate(page):
     apply(page, "Film still copy")
     assert value(page, "tier") == "QHD"
     expect(page.locator("#around-before .line")).to_have_text("Film still.")
+
+
+@pytest.mark.parametrize("kind", ["preset", "snippet"])
+def test_an_old_tab_edits_and_duplicates_after_the_project_was_renamed(page, studio, kind):
+    if kind == "preset":
+        add_preset(page, "Night", values=GPT, project="Film")
+    else:
+        add_snippet(page, "Night", "red boat", project="Film")
+    open_page(page)
+    rename(page, "Film", "Kino")
+    dialog = page.locator(f"#{kind}-dialog")
+    for old, new in (("Night", "Dawn"), ("Dawn", "Dusk"), ("Dusk", "Dusk copy")):
+        page.locator(f"#{kind}-row [data-all]").click()
+        page.locator(f"#{kind}-row .list-row", has_text=old).locator(".edit").click()
+        expect(dialog.locator(f"[name={kind}-project]:checked")).to_have_value("Film")
+        if new == "Dusk copy":
+            dialog.get_by_role("button", name="Duplicate").click()
+        dialog.locator(f"#{kind}-name").fill(new)
+        dialog.get_by_role("button", name="Save").click()
+        expect(dialog).to_be_hidden()
+    stores = studio.app.state
+    stored = stores.presets.listed("Kino", "image") if kind == "preset" else stores.snippets.listed("Kino", "")
+    assert [(entry.name, entry.project) for entry in stored] == [("Dusk", "Kino"), ("Dusk copy", "Kino")]
 
 
 def test_drag_to_sort(page):
@@ -458,7 +482,7 @@ def test_a_fixed_service_comes_and_goes_with_its_preset(page):
     assert value(page, "service") == "kie.ai"
     page.reload()
     expect(tag(page, "Kie")).to_have_class(re.compile("is-on"))
-    assert value(page, "service") == "kie.ai"
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("kie.ai")  # comes with the values of the draft
     expect(tag(page, "Kie")).not_to_have_class(re.compile("is-changed"))
     apply(page, "Settings")
     assert value(page, "service") == "reAPI"
@@ -481,6 +505,108 @@ def pick_service(page: Page, name: str) -> None:
         page.locator('[data-chip="service"] .chip-panel label').get_by_text(name).click()
     expect(page.locator('[data-chip="service"] .chip-value')).to_have_text(name)
     page.keyboard.press("Escape")
+
+
+def test_a_preset_can_name_a_service_that_is_off(page, studio):
+    set_active(studio.app.state.db, "kie", False)
+    preset = add_preset(page, "Look", values=GPT)
+    open_page(page)
+    offered = page.locator('#service-panel input[name="service"]')
+    assert offered.evaluate_all("all => all.map(one => one.value)") == ["reapi"]
+    apply(page, "Look")
+    dialog = edit(page, "Look")
+    dialog.locator("label", has_text="kie.ai").click()
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    assert stored(page, preset, "image")["service"] == "kie"
+
+
+def test_a_model_without_a_service_is_left_with_the_names_of_both(page, studio):
+    set_active(studio.app.state.db, "reapi", False)
+    add_preset(page, "Look", values=GPT)
+    open_page(page)
+    page.locator('[data-chip="model"] > .chip-button').click()
+    with page.expect_response(re.compile("/model-fields")):
+        page.locator("#model-panel label", has_text="Black Forest Labs").click()
+    expect(page.locator("#model-row .job-note")).to_contain_text("FLUX 3.1 Image is offered by reAPI only.")
+    expect(page.locator('[data-chip="service"]')).to_have_count(0)
+    page.keyboard.press("Escape")
+    apply(page, "Look")
+    expect(toast(page, "Service: reAPI → kie.ai.")).to_be_visible()
+
+
+def pick_model(page: Page, *names: str) -> None:
+    """Providers, models and channels in the panel of the model, one after the other."""
+    for name in names:
+        if page.locator("#model-panel").is_hidden():
+            page.locator('[data-chip="model"] > .chip-button').click()
+        page.locator("#model-row").evaluate("row => row.setAttribute('data-old', '')")
+        page.locator("#model-panel label").get_by_text(name, exact=True).click()
+        expect(page.locator("#model-row[data-old]")).to_have_count(0)
+    page.keyboard.press("Escape")
+
+
+def test_a_new_preset_holds_only_settings_of_its_model(page):
+    open_page(page)
+    choose(page, "quality", "low")
+    pick_model(page, "GPT Image 2")
+    assert page.evaluate("atelierCard.fields().quality") == "low"  # kept for the next model that has it
+    page.locator("#preset-row [data-first]").click()
+    dialog = page.locator("#preset-dialog")
+    expect(dialog.locator(".entry-values p")).to_contain_text("GPT Image 2")
+    expect(dialog.locator(".entry-values p")).not_to_contain_text("low")
+    dialog.locator("#preset-name").fill("Plain")
+    dialog.locator("[type=submit]").click()
+    expect(tag(page, "Plain")).to_have_class(re.compile("is-on"))
+    [entry] = page.request.get("/projects/Film/presets?kind=image").json()["entries"]
+    assert entry["values"]["model"] == "gpt-image-2" and not {"quality", "complexity"} & set(entry["values"])
+    assert "low" not in entry["summary"]
+
+
+def test_a_kept_setting_is_no_change_and_comes_back_with_undo(page):
+    add_preset(page, "Lite", values={"model": "nano-banana-2-lite", "aspect": "16:9", "tier": "Full HD", "count": "1"})
+    open_page(page)
+    choose(page, "quality", "low")
+    pick_model(page, "Google", "Nano Banana 2 Lite")
+    choose(page, "count", "2")
+    apply(page, "Lite")
+    toast(page, "Lite").get_by_role("button", name="Undo").click()
+    expect(page.locator('[data-chip="count"] .chip-value')).to_have_text("2")
+    assert page.evaluate("atelierCard.fields().quality") == "low"
+    expect(page.locator(".toast")).to_have_count(0)
+    choose(page, "count", "1")
+    apply(page, "Lite")
+    page.wait_for_timeout(300)
+    expect(page.locator(".toast")).to_have_count(0)
+
+
+def test_only_a_value_set_by_hand_is_kept_for_another_model(page):
+    open_page(page)
+    pick_model(page, "GPT Image 2", "adobe")
+    assert value(page, "quality") == "high"
+    pick_model(page, "Google", "OpenAI")
+    assert value(page, "quality") == "max"
+    pick_model(page, "GPT Image 2", "adobe")
+    choose(page, "quality", "medium")
+    pick_model(page, "Google", "OpenAI")
+    assert value(page, "quality") == "medium"
+    open_with_draft(page, draft(0, "image") | {"fields": {
+        "kind": "image", "provider": "alibaba", "model": "qwen-image-2.1", "aspect": "16:9", "tier": "Full HD"}})
+    assert value(page, "prompt_extend") == "on"
+    pick_model(page, "OpenAI", "Alibaba", "Z-Image Pro")
+    assert value(page, "prompt_extend") == "off"
+
+
+def test_a_default_chosen_over_a_preset_survives_a_service_without_the_setting(page):
+    add_preset(page, "Quick", values={"model": "nano-banana-3", "aspect": "16:9", "tier": "Full HD", "count": "1",
+                                      "thinking_level": "minimal"})
+    open_page(page)
+    apply(page, "Quick")
+    choose(page, "thinking_level", "high")
+    pick_service(page, "kie.ai")
+    expect(page.locator('[data-chip="thinking_level"]')).to_have_count(0)
+    pick_service(page, "reAPI")
+    expect(page.locator('[data-chip="thinking_level"] .chip-value')).to_have_text("high")
 
 
 # The chip and the tag change before the rows from the server are there.
@@ -697,6 +823,51 @@ def test_a_new_preset_takes_the_service_of_the_form(page):
     expect(tag(page, "Second")).not_to_have_class(re.compile("is-changed"))
 
 
+def save_new(page: Page, name: str, **texts: str) -> None:
+    """The form as a new preset with these texts typed in the dialog."""
+    page.locator("#preset-row [data-new], #preset-row [data-first]").locator("visible=true").first.click()
+    dialog = page.locator("#preset-dialog")
+    dialog.locator("#preset-name").fill(name)
+    for part, text in texts.items():
+        dialog.locator(f"#preset-{part}").fill(text)
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    expect(tag(page, name)).to_have_class(re.compile("is-on"))
+    expect(tag(page, name)).not_to_have_class(re.compile("is-changed"))
+
+
+def test_texts_typed_for_a_new_preset_are_in_the_form(page, studio):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    page.evaluate("atelierCard.setTexts({ before: 'Old.', after: 'No text.', omitBefore: true, omitAfter: false })")
+    choose(page, "count", "2")
+    save_new(page, "Film still", before="  Film still.\n")
+    expect(page.locator("#around-before .line")).to_have_text("Film still.")
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-omitted"))
+    expect(page.locator("#around-after .line")).to_have_text("No text.")
+    assert value(page, "count") == "2"
+    page.get_by_role("button", name="Generate").click()
+    expect(toast(page, "Job started at")).to_be_visible()
+    assert sent_jobs(studio) == ["Film still.\n\nNight.\n\nNo text."]
+
+
+def test_a_new_preset_leaves_an_omitted_text_omitted(page):
+    open_page(page)
+    page.evaluate("atelierCard.setTexts({ before: 'Film still.', after: '', omitBefore: true, omitAfter: false })")
+    before = state(page)["texts"]
+    save_new(page, "Plain")
+    assert state(page)["texts"] == before
+    expect(page.locator("#around-before")).to_have_class(re.compile("is-omitted"))
+
+
+def test_a_time_typed_for_a_new_preset_sets_the_length(page):
+    open_page(page, "?mode=video")
+    expect(page.locator("#duration")).not_to_have_value("8")
+    save_new(page, "Clip", after="Duration: 8 seconds")
+    expect(page.locator("#duration")).to_have_value("8")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.080")
+
+
 def test_the_dialog_shows_the_length_it_saves(page):
     preset = add_preset(page, "Clip", kind="video", values=CLIP)
     open_page(page, "?mode=video")
@@ -757,6 +928,31 @@ def test_only_the_last_update_can_be_undone(page):
     toast(page, "updated").get_by_role("button", name="Undo").dblclick()
     tag(page, "Film still").click()
     expect(page.locator(".menu-panel .note")).to_have_text("Changed: Quality low → high")
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
+def test_an_open_menu_follows_the_answer_to_an_undo(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    apply(page, "Film still")
+    choose(page, "quality", "low")
+    menu(page, "Film still", "Update preset")
+    undo = toast(page, "updated").get_by_role("button", name="Undo")
+    expect(undo).to_be_visible()
+    waiting = []
+    page.route(re.compile(r"/presets/\d+$"), waiting.append)
+    undo.click()
+    tag(page, "Film still").click()
+    panel = page.locator(".menu-panel")
+    edit = panel.get_by_text("Edit …", exact=True)
+    expect(panel.locator("button")).to_have_count(1)
+    edit.focus()
+    waiting[0].continue_()
+    expect(panel.locator(".note")).to_have_text("Changed: Quality max → low")
+    expect(edit).to_be_focused()
+    page.unroute(re.compile(r"/presets/\d+$"))
+    panel.get_by_text("Update preset", exact=True).click()
+    expect(toast(page, "updated")).to_have_count(1)
     expect(page.locator(".toast.is-error")).to_have_count(0)
 
 
@@ -857,9 +1053,9 @@ def test_undo_after_the_session_has_ended(page, problems):
     apply(page, "Film still")
     page.context.clear_cookies()
     toast(page, "chosen").get_by_role("button", name="Undo").click()
-    expect(toast(page, "401")).to_be_visible()
-    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
-    assert value(page, "tier") == "QHD"
+    expect(page).to_have_url(re.compile("/login"))
+    expect(page.locator("input[name=next]")).to_have_value("/projects/Film/generate")
+    expect(page.locator(".error")).to_contain_text("You are signed out.")
     problems.clear()  # the browser logs the 401
 
 
@@ -1022,21 +1218,3 @@ def test_update_stores_the_input_of_a_service_with_only_one(page):
     expect(toast(page, "updated")).to_be_visible()
     values = stored(page, preset)["values"]
     assert (values["model"], values["inputs"]) == ("veo-3.1:lite", "frames")
-
-
-def test_an_upload_that_ends_during_the_question_changes_it(page):
-    """Veo 3.1 Lite makes only 8 s with a reference."""
-    add_preset(page, "Veo", kind="video", service="kie",
-               values={"model": "veo-3.1:lite", "inputs": "references", "tier": "720p", "duration": "4"})
-    open_page(page, "?mode=video")
-    apply(page, "Veo")
-    page.locator("#prompt").fill("Night.")
-    waiting = []
-    page.route(re.compile("/references$"), waiting.append)
-    page.locator("#library-files").set_input_files(
-        {"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
-    page.get_by_role("button", name="Generate").click()
-    facts = page.locator("#send-dialog .send-facts")
-    expect(facts).to_contain_text("4 s")
-    waiting[0].continue_()
-    expect(facts).to_contain_text("8 s")

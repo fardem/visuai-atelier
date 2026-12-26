@@ -5,9 +5,11 @@ import logging
 import os
 import threading
 from collections.abc import AsyncIterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
+import anyio
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,22 +23,28 @@ from .drafts import Drafts
 from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
-from .maintenance import housekeeping
+from .logs import start_logging
+from .maintenance import housekeeping, prune_partials
 from .overview import OverviewCache
 from .presets import Presets, Snippets
-from .reapi.settings import import_reapi_from_env
+from .project_use import ProjectRenamed
 from .service_check import ServiceCheck
-from .services import stop_waiting
+from .services import SERVICES, stop_waiting
 from .users import UserStore
-from .web import (auth, drafts, frames, gallery_actions, generate, inbox, pages, presets, settings_page, trash, two_factor,
-                  webtemp_routes)
+from .web import (auth, drafts, error_pages, frames, gallery_actions, generate, inbox, pages, presets, settings_page,
+                  trash, two_factor, webtemp_routes)
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
 from .web.deps import usable_services
-from .web.generate import run_in_worker
+from .web.generate import resume_jobs, run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
+LEFTOVERS_INTERVAL_SECONDS = 24 * 3600  # it reads every folder on the share
+# With --timeout-graceful-shutdown in the Dockerfile below the 10 s after which Docker kills the app.
+WORKER_WAIT_SECONDS = 4
+JOB_THREADS = 32  # a job holds one until it ends, nearly always waiting for the service
+PRICE_THREADS = 4  # per service
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -60,6 +68,17 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             logger.exception("housekeeping failed")
 
 
+async def leftovers_loop(settings: Settings, clock: Clock) -> None:
+    """Run maintenance.prune_partials once a day until cancelled, first an hour after the start."""
+    await asyncio.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.to_thread(prune_partials, settings, clock())
+        except Exception:
+            logger.exception("removing leftover uploads failed")
+        await asyncio.sleep(LEFTOVERS_INTERVAL_SECONDS)
+
+
 def create_app(
     settings: Settings | None = None,
     clock: Clock = utcnow,
@@ -70,13 +89,14 @@ def create_app(
 
     For tests, `connections` gives a service's client and account, and `factories` replaces how they are built.
     """
-    settings = settings or load_settings()
+    if settings is None:
+        start_logging()
+        settings = load_settings()
     if settings.umask is not None:
         os.umask(settings.umask)  # before anything is written: applies to every new file and folder
     db = Database(settings.data_dir / "atelier.db")
     handover = create_handover(settings, db, clock)
     db.migrate()
-    import_reapi_from_env(db, settings)
     factories = {key: connector.build for key, connector in CONNECTORS.items()} | dict(factories or {})
     given = dict(connections or {})
     injected = [obj for pair in given.values() for obj in pair]  # the caller closes these
@@ -93,22 +113,28 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        db.migrate()
-        handover.purge_expired()
+        try:
+            await asyncio.to_thread(handover.purge_expired)
+        except Exception:
+            logger.exception("purging expired hand-over files failed")
         try:
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
             logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
-        workers: set[asyncio.Future] = app.state.workers
+        sweeper = asyncio.create_task(leftovers_loop(settings, clock))
+        app.state.job_pool = ThreadPoolExecutor(JOB_THREADS, thread_name_prefix="job")
+        # One pool per service: a service that does not answer holds back only its own prices.
+        app.state.price_pools = {key: ThreadPoolExecutor(PRICE_THREADS, thread_name_prefix=f"price-{key}")
+                                 for key in SERVICES}
         for key, client in jobs.clients.items():
             if client is not None:
-                run_in_worker(app, jobs.resume_pending, key)
+                run_in_worker(app, resume_jobs, app, key)
         try:
             yield
         finally:
-            for task in (purger, keeper):
+            for task in (purger, keeper, sweeper):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -116,8 +142,10 @@ def create_app(
             for replaced in app.state.retired_clients:  # a job may still be sending with it
                 stop_waiting(replaced)
             app.state.service_check.stop()
-            if workers:
-                await asyncio.wait(workers, timeout=10)
+            for pool in (app.state.job_pool, *app.state.price_pools.values()):
+                pool.shutdown(wait=False, cancel_futures=True)
+            if workers := [asyncio.wrap_future(future) for future in list(app.state.workers)]:
+                await asyncio.wait(workers, timeout=WORKER_WAIT_SECONDS)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
             for obj in (*app.state.retired_clients, *(o for o in current if o is not None and o not in injected)):
                 close_quietly(obj)
@@ -152,13 +180,13 @@ def create_app(
     app.state.service_lock = threading.RLock()
     app.state.retired_clients = []  # replaced clients, closed at shutdown: a worker may be using one
     app.state.balance_cache = {}  # service → (time read, credits)
-    app.state.balance_lock = threading.Lock()
-    app.state.workers = set()  # job threads, awaited briefly on shutdown
+    app.state.balance_locks = {key: threading.Lock() for key in SERVICES}
+    app.state.workers = set()  # futures of the job pool, awaited briefly on shutdown
     app.state.translator = Translator()
-    app.state.thumb_slots = threading.BoundedSemaphore(settings.thumbnail_workers)
+    app.state.thumb_limiter = anyio.CapacityLimiter(settings.thumbnail_workers)  # memory on small machines
 
     @app.get("/healthz")
-    def healthz() -> dict[str, str]:
+    async def healthz() -> dict[str, str]:  # answers also while every worker thread waits for the share
         return {"status": "ok", "version": __version__}
 
     @app.get("/favicon.ico", include_in_schema=False)
@@ -170,6 +198,9 @@ def create_app(
     app.middleware("http")(webtemp_routes.access_log_middleware)
     app.middleware("http")(same_origin_middleware)
     app.middleware("http")(page_headers_middleware)  # outermost: also on refusals of the checks above
+    error_pages.install(app)
+    app.add_exception_handler(pages.ProjectMoved, pages.same_page_today)
+    app.add_exception_handler(ProjectRenamed, pages.repeat_change)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(webtemp_routes.router)
     app.include_router(auth.router)

@@ -59,18 +59,23 @@ class KieClient:
         api_key: SecretStr,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 60.0,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], object] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._api = open_http(base_url, api_key, transport, timeout)
-        self._downloader = FileDownloader(transport, timeout, sleep)
-        self._sleep = sleep
+        self._stopping = threading.Event()
+        self._sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self._monotonic = monotonic
+        self._api = open_http(base_url, api_key, transport, timeout)
+        self._downloader = FileDownloader(transport, timeout, self._sleep)
         self._submit_lock = threading.Lock()
         self._submitted: deque[float] = deque(maxlen=SUBMIT_LIMIT)
 
     def __repr__(self) -> str:
         return f"KieClient({self._api.base_url})"
+
+    def stop(self) -> None:
+        """End the waits; a task that waits for its slot is not sent."""
+        self._stopping.set()
 
     def close(self) -> None:
         self._api.close()
@@ -82,6 +87,8 @@ class KieClient:
                 wait = self._submitted[0] + SUBMIT_WINDOW_SECONDS - self._monotonic()
                 if wait > 0:
                     self._sleep(wait)
+            if self._stopping.is_set():
+                raise ServiceError(http_status=0, message="the app stopped before sending")
             self._submitted.append(self._monotonic())
 
     def submit_image(self, payload: dict[str, Any]) -> str:
@@ -94,9 +101,10 @@ class KieClient:
         except httpx.TransportError as exc:
             raise SubmitOutcomeUnknown(f"no answer from kie.ai: {exc}") from exc
         body = read_envelope(response)
-        if body is None and (response.status_code >= 500 or response.is_success):
-            # A gateway between the Atelier and kie.ai answered: the task may exist.
-            raise SubmitOutcomeUnknown(f"unreadable answer from kie.ai (HTTP {response.status_code})")
+        if response.status_code >= 500 or (body is None and response.is_success):
+            # kie.ai refuses with HTTP 200 and a code in the envelope. Here a gateway answered: the task may exist.
+            raise SubmitOutcomeUnknown(f"unclear answer from kie.ai (HTTP {response.status_code}): "
+                                       f"{envelope_error(response, body).message}")
         if body is None or body["code"] != 200:
             raise envelope_error(response, body)
         data = body.get("data")
@@ -113,7 +121,8 @@ class KieClient:
         for attempt in range(GET_ATTEMPTS):
             if attempt:
                 wait = error.retry_after if error and error.retry_after is not None else 2.0**attempt
-                self._sleep(min(wait, MAX_WAIT_SECONDS))
+                if self._sleep(min(wait, MAX_WAIT_SECONDS)):  # stop() was called
+                    break
             try:
                 response = self._api.get("/api/v1/jobs/recordInfo", params={"taskId": task_id})
             except httpx.TransportError as exc:
@@ -152,12 +161,9 @@ def _task_state(data: dict[str, Any]) -> TaskState:
     credits = float(credits) if isinstance(credits, int | float) else None
     state = data.get("state")
     if state == "success":
-        urls = _result_urls(data)
-        if urls:
-            return TaskState("completed", urls, credits)
-        return TaskState("failed", [], credits, ServiceError(200, message="kie.ai reported success without a file"))
+        return TaskState("completed", _result_urls(data), credits)
     if state == "fail":
         code = data.get("failCode")
         code = int(code) if isinstance(code, int) or (isinstance(code, str) and code.isdecimal()) else None
-        return TaskState("failed", [], credits, ServiceError(200, code, str(data.get("failMsg") or "task failed")))
+        return TaskState("failed", [], credits, ServiceError(200, code, str(data.get("failMsg") or "")))
     return TaskState("processing", [], credits)

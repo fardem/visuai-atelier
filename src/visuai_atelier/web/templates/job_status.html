@@ -29,7 +29,7 @@
     <div class="job-chips">
       {% if job.aspect %}{% set w, h = job.aspect.split(':') %}<span class="chip"><span class="visually-hidden">{{ t('generate.aspect') }}:</span><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span><span class="chip-value">{{ job.aspect }}</span></span>{% endif %}
       <span class="chip"><span class="chip-value">{{ job.tier }}</span>{% if job.kind == 'image' %}<span class="chip-label">{{ job.target_width }} × {{ job.target_height }}</span>{% endif %}</span>
-      {% if job.kind == 'video' %}<span class="chip"><span class="chip-label">{{ t('generate.length') }}</span><span class="chip-value">{{ job.duration }} s</span></span>
+      {% if job.kind == 'video' %}<span class="chip"><span class="chip-label">{{ t('generate.length') }}</span><span class="chip-value">{{ job.duration }} {{ t('unit.seconds') }}</span></span>
       {% else %}<span class="chip"><span class="chip-label">{{ t('generate.count') }}</span><span class="chip-value">{{ job.count }}</span></span>{% endif %}
       <span class="chip"><span class="chip-label">{{ t('generate.service') }}</span><span class="chip-value">{{ job.service | service_label }}</span></span>
       {% if has_channels(job.service) %}<span class="chip"><span class="chip-label">{{ t('generate.channel') }}</span><span class="chip-value">{{ job.channel }}</span></span>{% endif %}

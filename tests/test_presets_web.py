@@ -89,12 +89,15 @@ def test_a_video_preset_names_input_and_length(web):
     assert entry["summary"] == "Seedance 2.5 · 16:9 · 720p · Referenzen · 8 s · Ton off"
     assert entry["labels"]["duration"] == ["Länge", "8 s"] and entry["labels"]["tier"] == ["Auflösung", "720p"]
     assert entry["labels"]["inputs"] == ["Eingabe", "Referenzen"]
+    web.post("/language", data={"lang": "tr"})
+    [entry] = web.get(PRESETS, params={"kind": "video"}).json()["entries"]
+    assert " · 8 sn · " in entry["summary"] and entry["labels"]["duration"] == ["Süre", "8 sn"]
 
 
 def test_the_first_channel_shows_its_name_at_the_service(web, both):  # noqa: F811
     entry = add_preset(web, kind="video")
     assert entry["labels"]["channel"][1] == "pr" and entry["values"]["channel"] == ""
-    choose(both, "kie")
+    choose(both, seedance="beatapi")
     listed = web.get(PRESETS, params={"kind": "video"}).json()["entries"]
     assert listed[0]["labels"]["channel"][1] == "standard"
     assert add_preset(web, "Fixed", "video", service="reapi")["labels"]["channel"][1] == "pr"
@@ -208,6 +211,14 @@ def test_a_deleted_entry_answers_with_its_list(web, both):  # noqa: F811
         conn.execute("DELETE FROM presets WHERE id = ?", (clip["id"],))
     assert post(web, f"{PRESETS}/{clip['id']}/delete", 404, kind="video")["entries"] == [kept]
     assert fields_of(web, clip, 404, kind="video")["entries"] == [kept]
+
+
+def test_an_old_tab_goes_on_after_the_project_was_renamed(web):
+    entry = add_preset(web, project="Film")
+    web.post("/projects/Film/rename", data={"new_name": "Kino"})
+    changed = post(web, f"{PRESETS}/{entry['id']}", version=1, project="Film", before="Ink.")
+    assert (changed["entry"]["project"], changed["entry"]["before"]) == ("Kino", "Ink.")
+    assert add_snippet(web, project="Film")["project"] == "Kino"
 
 
 def test_an_unknown_project_is_not_found(web):

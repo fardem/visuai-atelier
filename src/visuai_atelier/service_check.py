@@ -1,6 +1,6 @@
 """Daily comparison of what the services offer with the models and prices of this version.
 
-It takes over changed prices of kie.ai and BeatAPI and reports everything else.
+It takes over changed prices of kie.ai and BeatAPI and reports everything else, new models only for reAPI.
 """
 
 import hashlib
@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -19,7 +19,8 @@ from .clock import Clock
 from .connections import CONNECTORS
 from .db import Database
 from .kie import settings as kie_settings
-from .kie.price_check import Difference, expected_rows
+from .kie.price_check import Difference, expected_rows, gone_models
+from .kie.prices import base_name
 from .models import get_adapter, services_with
 from .models.catalog import all_models
 from .reapi.mcp import McpToolError
@@ -27,7 +28,7 @@ from .services import SERVICES, AccountError, without_key
 
 RETRY_AFTER = timedelta(hours=1)  # after a failed try
 RESULTS_SETTING = "service_check"  # service → last result; every page reads it, so the baselines are kept apart
-BASELINE_SETTING = "service_check.baseline.reapi"
+BASELINE_SETTING = "service_check.baseline"  # and the service, e.g. ".reapi"
 SCHEMA_NOISE = frozenset({"title", "default", "examples", "format"})
 # Some schemas state a limit only in the description, e.g. "720p, 1080p, or 4k".
 NUMBER = re.compile(r"\d+(?:[.:,]\d+)*(?:[kp]\b)?")
@@ -40,11 +41,11 @@ Finding = list[Any]
 Answer = tuple[list[Finding], dict[str, Any]]  # with the settings to store
 
 
-def built_in_ids() -> set[str]:
-    """The id at reAPI of every model and channel that this version can send."""
-    models = [model for model in all_models() if "reapi" in services_with(model.family, model.variant)]
+def built_in_ids(service: str = "reapi") -> set[str]:
+    """The id at the service of every model and channel that this version can send."""
+    models = [model for model in all_models() if service in services_with(model.family, model.variant)]
     return {adapter.model_id(model.variant, channel)
-            for model in models for adapter in [get_adapter(model.family)] for channel in adapter.channels}
+            for model in models for adapter in [get_adapter(model.family, service)] for channel in adapter.channels}
 
 
 def _rules(part: Any) -> Any:
@@ -80,14 +81,17 @@ def _require_half(found: int, known: int, what: str) -> None:
         raise AccountError(f"only {found} of {known} known {what} in the answer")
 
 
-def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
-    """Compared with the first answers, which are stored."""
-    baseline = db.get_setting(BASELINE_SETTING, {})
-    built_in = built_in_ids()
-    listed = {model["id"] for model in account.list_models() if model["endpoint"] in ("images", "videos")}
+def _model_findings(db: Database, service: str, listed: Collection[str], schema_of: Callable[[str], Mapping[str, Any]],
+                    stopped: Callable[[], bool], report_new: bool = True) -> Answer:
+    """The listed ids and their schemas compared with the first answers, which are stored."""
+    setting = f"{BASELINE_SETTING}.{service}"
+    baseline = db.get_setting(setting, {})
+    built_in, listed = built_in_ids(service), set(listed)
     _require_half(len(built_in & listed), len(built_in), "models")
-    known = baseline.setdefault("models", sorted(listed))
-    findings = [["new", name] for name in sorted(listed - built_in - set(known))]
+    findings = []
+    if report_new:
+        known = baseline.setdefault("models", sorted(listed))
+        findings = [["new", name] for name in sorted(listed - built_in - set(known))]
     findings += [["gone", name] for name in sorted(built_in - listed)]
     schemas = baseline.setdefault("schemas", {})
     unreadable = 0
@@ -95,10 +99,10 @@ def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> A
         if stopped():
             break
         try:
-            schema = account.get_model_schema(name)
+            schema = schema_of(name)
             now = field_states(schema)
         except McpToolError:  # one model without a schema does not hide the news about the others
-            logger.warning("service check of reapi: no readable schema for %s", name)
+            logger.warning("service check of %s: no readable schema for %s", service, name)
             unreadable += 1
             continue
         before = schemas.setdefault(name, now)
@@ -106,28 +110,52 @@ def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> A
         findings += [["added" if field in optional else "schema", name, field, now.get(field, "")]
                      for field in sorted(before.keys() | now.keys()) if before.get(field) != now.get(field)]
     _require_half(len(built_in & listed) - unreadable, len(built_in), "schemas")
-    return findings, {BASELINE_SETTING: baseline}
+    return findings, {setting: baseline}
 
 
-def _price_findings(differences: list[Difference], known: int, setting: str) -> Answer:
-    """`known`: number of prices in prices.py. The prices to take over replace the ones stored under `setting`."""
+def reapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
+    listed = {model["id"] for model in account.list_models() if model["endpoint"] in ("images", "videos")}
+    return _model_findings(db, "reapi", listed, account.get_model_schema, stopped)
+
+
+def _price_findings(differences: list[Difference], known: int, setting: str, gone: Collection[str] = ()) -> Answer:
+    """`known`: number of prices in prices.py. The prices to take over replace the ones stored under `setting`.
+
+    The rows of the models in `gone` are left out.
+    """
     missing = sum(difference.theirs is None for difference in differences)  # a pattern can match several rows
     _require_half(max(known - missing, 0), known, "prices")
     findings = [["unlisted", found.name] if not found.listed
                 else ["taken", found.name, found.ours, found.theirs] if found.taken_over
-                else ["price", found.name, found.used, found.theirs] for found in differences]
+                else ["price", found.name, found.used, found.theirs]
+                for found in differences if found.model not in gone]
     return findings, {setting: {found.key: found.used for found in differences if found.used != found.ours}}
 
 
 def kie_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
-    return _price_findings(account.price_differences(), len(expected_rows()), kie_settings.KEY_PRICES)
+    """kie.ai has no list of models: one without a row in its price list counts as gone."""
+    found = account.price_differences()
+    gone = gone_models(found)
+    findings, prices = _price_findings(found, len(expected_rows()), kie_settings.KEY_PRICES, gone)
+    return [["gone", name] for name in sorted(built_in_ids("kie")) if base_name(name) in gone] + findings, prices
 
 
 def beatapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) -> Answer:
-    return _price_findings(account.price_differences(), len(beatapi_prices.LISTED), beatapi_settings.KEY_PRICES)
+    schemas = account.model_schemas()
+    findings, baseline = _model_findings(db, "beatapi", schemas, schemas.__getitem__, stopped, report_new=False)
+    found = account.price_differences()
+    more, prices = _price_findings(found, len(beatapi_prices.LISTED), beatapi_settings.KEY_PRICES)
+    return findings + more, baseline | prices
 
 
 FINDINGS = {"reapi": reapi_findings, "kie": kie_findings, "beatapi": beatapi_findings}
+
+
+def _per_tokens(service: str, row: str) -> bool:
+    """Whether the row of the price list names a price per million tokens."""
+    if service == "beatapi":
+        return row in {f"{model}-{kind}" for model, kinds in beatapi_prices.RATES.items() for kind in kinds}
+    return service == "kie" and row.casefold().startswith("gpt-image-2-6-")
 
 
 def _unread(result: Mapping[str, Any]) -> list[Finding]:
@@ -226,13 +254,19 @@ class ServiceCheck:
         micros = SERVICES[service].micros
 
         def fields(kind: str) -> dict[str, list[str]]:
+            """Names of the fields → the models with exactly these fields."""
             by_model: dict[str, list[str]] = {}
             for model, field, _ in found.get(kind, []):
                 by_model.setdefault(model, []).append(field)
-            return by_model
+            by_fields: dict[str, list[str]] = {}
+            for model, names in by_model.items():
+                by_fields.setdefault(", ".join(names), []).append(model)
+            return by_fields
 
-        def prices(kind: str) -> list[tuple[str, int, int | None]]:
-            return [(row, micros(ours), micros(theirs)) for row, ours, theirs in found.get(kind, [])]
+        def prices(kind: str) -> list[tuple[str, int, int | None, bool]]:
+            """Name, old and new price, and whether they are per million tokens."""
+            return [(row, micros(ours), micros(theirs), _per_tokens(service, row))
+                    for row, ours, theirs in found.get(kind, [])]
 
         return {
             "tried_at": result["tried_at"],

@@ -100,10 +100,6 @@ def test_reapi_payload(family, variant, images, inputs, model, fields):
      {"resolution": "720P", "audio": True, "aspect_ratio": "adaptive", "first_frame_url": A}, 160),
     ("happywan", "prime", [A], REFERENCES, "happywan/video-prime",
      {"resolution": "720P", "audio": True, "aspect_ratio": "9:16", "reference_image_urls": [A]}, 224),
-    ("seedance-2.5", "", [], FRAMES, "bytedance/seedance-2-5",
-     {"resolution": "720p", "generate_audio": True, "aspect_ratio": "9:16"}, 504),
-    ("seedance-2.6", "", [A], FRAMES, "bytedance/seedance-2-6",
-     {"resolution": "720p", "generate_audio": True, "aspect_ratio": "adaptive", "first_frame_url": A}, 532),
     ("veo-3.1", "lite", [A], REFERENCES, "veo-3-1",
      {"model": "veo3_lite", "resolution": "720p", "aspect_ratio": "9:16", "image_urls": [A],
       "generation_type": "REFERENCE_2_VIDEO"}, 30),
@@ -215,7 +211,7 @@ def test_offers_resolution():
     assert offers_resolution(job, "1080p", "kie") and not offers_resolution(job, "4K", "kie")
     assert not offers_resolution(job | {"family": "gone"}, "1080p", "kie")
     assert not offers_resolution(job | {"family": "gpt-image-2"}, "1080p", "kie")
-    assert offers_resolution(job | {"family": "seedance-2.5", "service": "reapi", "channel": "pr"}, "1080p", "kie")
+    assert offers_resolution(job | {"family": "seedance-2.5", "service": "reapi", "channel": "pr"}, "1080p", "beatapi")
     grok = job | {"family": "grok-imagine-video-1.5", "options": {"inputs": FRAMES}, "references": ["a.png"]}
     assert offers_resolution(grok, "1080p", "kie") and not offers_resolution(grok, "1080p", "reapi")
     assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p", "kie")

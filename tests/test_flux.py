@@ -25,12 +25,14 @@ def test_flux_2_pro_on_reapi():
         assert payload["width"] * payload["height"] <= 4 * 1024 * 1024
 
 
-def test_flux_3_image():
-    (payload,) = payloads("reapi", "flux-3-image", ("21:9", "Full HD"))
-    assert payload == {"model": "flux-3-image", "prompt": "A harbour", "aspect_ratio": "21:9", "resolution": "2k",
-                       "grounding": False}
+def test_flux_3_1_image():
+    assert payloads("reapi", "flux-3.1-image", references=1, count=2) == [
+        {"model": "flux-3.1-image", "prompt": "A harbour", "size": "1920x1080", "output_format": "png",
+         "image_urls": [URL.format(0)]}] * 2
+    (payload,) = payloads("reapi", "flux-3.1-image", ("21:9", "Full HD"))
+    assert payload == {"model": "flux-3.1-image", "prompt": "A harbour", "size": "2560x1080", "output_format": "png"}
     with pytest.raises(UserError):
-        payloads("reapi", "flux-3-image", references=11)
+        payloads("reapi", "flux-3.1-image", references=11)
 
 
 def test_flux_on_kie():

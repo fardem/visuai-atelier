@@ -7,7 +7,7 @@
       {% set key = 'generate.inputs_' ~ values.inputs %}<span class="visually-hidden">{{ t('generate.inputs') }}:</span>
       <span class="chip-value">{{ t(key) }}</span>
     </button>
-    <div class="chip-panel" id="inputs-panel" hidden>
+    <div class="chip-panel" id="inputs-panel" data-flip hidden>
       {% for name in caps.inputs %}{% set key = 'generate.inputs_' ~ name %}<label><input type="radio" name="inputs" value="{{ name }}" data-label="{{ t(key) }}" {{ refresh }}{% if name == values.inputs %} checked{% endif %}>{{ t(key) }}</label>
       {% endfor %}
       <p class="chip-note">{{ t('generate.inputs_hint') }}</p>
@@ -20,7 +20,7 @@
       <span class="visually-hidden">{{ t('generate.aspect') }}:</span>
       <span class="chip-value">{{ values.aspect }}</span>
     </button>
-    <div class="chip-panel aspect-panel" id="aspect-panel" hidden>
+    <div class="chip-panel aspect-panel" id="aspect-panel" data-flip hidden>
       {% for a in caps.aspects %}{% set w, h = a.split(':') %}<label><input type="radio" name="aspect" value="{{ a }}" data-label="{{ a }}"{% if a == values.aspect %} checked{% endif %}><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>{{ a }}</label>
       {% endfor %}
     </div>
@@ -31,8 +31,8 @@
       <span class="visually-hidden">{{ t('generate.resolution') }}:</span>
       <span class="chip-value">{{ values.tier }}</span>
     </button>
-    <div class="chip-panel tier-panel" id="tier-panel" hidden>
-      {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}{% if level not in possible_resolutions %} disabled{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}</label>
+    <div class="chip-panel tier-panel" id="tier-panel" data-flip hidden>
+      {% for level in caps.resolutions %}<label><input type="radio" name="tier" value="{{ level }}" data-label="{{ level }}"{% if level == values.tier %} checked{% endif %}{% if level not in possible_resolutions %} disabled{% endif %}>{{ level }}{% if level in caps.hevc %} <span class="tier-note">H.265</span>{% endif %}{% if level in caps.upscaled %} <span class="tier-note">{{ t('generate.upscaled') }}</span>{% endif %}</label>
       {% endfor %}
       {% if caps.one_image_only %}<p class="chip-note">{{ t('error.one_image_resolution', resolution=caps.one_image_only | join(', ')) }}</p>{% endif %}
     </div>
@@ -40,7 +40,7 @@
   <div class="length">
     <label for="duration">{{ t('generate.length') }}</label>
     <input type="number" id="duration" name="duration" class="mono" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" required inputmode="numeric"{% if length.first == length.last %} readonly{% endif %}>
-    <span class="muted">s</span>
+    <span class="muted">{{ t('unit.seconds') }}</span>
     <input type="range" id="duration-range" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" aria-label="{{ t('generate.length') }}"{% if length.first == length.last %} hidden{% endif %}>
   </div>
   {% include "_send.html" %}

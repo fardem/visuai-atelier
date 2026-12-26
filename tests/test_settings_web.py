@@ -6,6 +6,8 @@ import threading
 
 import pytest
 
+from visuai_atelier import totp
+from visuai_atelier.config import Settings
 from visuai_atelier.db import Database
 from visuai_atelier.kie.settings import load_kie_config
 from visuai_atelier.main import create_app
@@ -21,11 +23,13 @@ from visuai_atelier.reapi.settings import (
 from visuai_atelier.web import settings_page
 
 from .conftest import make_settings, signed_in
+from .test_gallery import make_image
 from .test_generate_web import FakeMcp
 from .test_jobs import FakeClient, request
 
 STORED_KEY = "sk-abcdefgh1234"
 FORM = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
+KIE_FORM = {"base_url": "https://api.kie.ai"}
 
 
 class ClosableClient(FakeClient):
@@ -149,7 +153,12 @@ def test_failed_check_after_saving_keeps_the_new_key(web, factory):
 def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
     resumed = threading.Event()
     with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
-        client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
+        def resume_pending(service):
+            assert service == "reapi"
+            resumed.set()
+            return []
+
+        client.app.state.jobs.resume_pending = resume_pending
         assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
 
@@ -190,6 +199,40 @@ def test_a_form_without_changes_counts_as_saved(web):
     page = web.post("/settings/services/reapi", data={"api_key": "", **FORM}).text
     assert "Saved" in service_block(page, "reapi") and open_dialogs(page) == []
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
+
+
+KEY_MISSING = "Enter the key."
+
+
+@pytest.mark.parametrize("data", [KIE_FORM, {"base_url": " https://api.kie.ai/ "}, {}, KIE_FORM | {"api_key": "  "}],
+                         ids=["same address", "same address with a slash", "no field", "spaces as a key"])
+def test_saving_without_a_key_asks_for_it(client, data):
+    response = client.post("/settings/services/kie", data=data, follow_redirects=False)
+    assert response.status_code == 400 and open_dialogs(response.text) == ["kie"]
+    dialog = setup_dialog(response.text, "kie")
+    assert f'id="kie-api_key-error" role="alert">{KEY_MISSING}</p>' in dialog and response.text.count(KEY_MISSING) == 1
+    assert re.search(r'name="api_key" [^>]* aria-invalid="true" aria-describedby="kie-api_key-error" autofocus', dialog)
+    assert "Saved" not in response.text
+    assert client.app.state.db.get_setting("kie.base_url") is None
+
+
+def test_a_changed_address_is_saved_without_a_key(client):
+    response = client.post("/settings/services/kie", data={"base_url": "https://proxy.example.com"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?kie=saved#service-kie")
+    assert load_kie_config(client.app.state.db).base_url == "https://proxy.example.com"
+    again = client.post("/settings/services/kie", data={"base_url": "https://proxy.example.com"})
+    assert again.status_code == 400 and KEY_MISSING in again.text  # nothing left to save
+
+
+def test_a_bad_address_is_named_before_the_missing_key(client):
+    response = client.post("/settings/services/kie", data={"base_url": "http://10.0.0.1"})
+    assert response.status_code == 400 and KEY_MISSING not in response.text
+    assert "The address must start with https://" in setup_dialog(response.text, "kie")
+
+
+def test_a_key_that_is_already_gone_can_be_removed(client):  # e.g. removed in another tab
+    response = client.post("/settings/services/kie", data={"remove_key": "1"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?kie=key_removed#service-kie")
 
 
 def test_unknown_values_in_the_address_show_nothing(web):
@@ -262,7 +305,6 @@ def test_a_failure_while_saving_changes_nothing(web, setting, before):
 
 
 KEY_REFUSED = "The key contains characters that a key cannot have."
-KIE_FORM = {"base_url": "https://api.kie.ai"}
 
 
 @pytest.mark.parametrize("key", ["••••1234", "sk-abc\u200bdef12345", "sk-abc\ndef12345"])
@@ -386,15 +428,6 @@ def test_connection_test_without_key(tmp_path, clock, factory):
     assert all(not config.has_key for config in factory.configs)
 
 
-def test_env_leftover_notice(tmp_path, clock, factory):
-    settings = make_settings(tmp_path, reapi_api_key="sk-env-12345678")
-    with signed_in(create_app(settings, clock, factories={"reapi": factory})) as client:
-        page = client.get("/settings").text
-    assert "Still set in .env: REAPI_API_KEY." in service_block(page, "reapi")
-    assert ".env" not in service_block(page, "kie") + setup_dialog(page, "reapi")
-    assert "sk-env" not in page
-
-
 def test_running_jobs_notice(web):
     assert "still running" not in web.get("/settings").text
     running_jobs(web, 2)
@@ -466,7 +499,7 @@ def test_no_answer_holds_the_key(web, factory):
 def test_server_card_has_no_reapi_rows(client):
     page = client.get("/settings").text
     assert "REAPI_BASE_URL" not in page and "REAPI_MCP_URL" not in page
-    assert "VERSION" in page
+    assert "VERSION" not in page  # stands in the footer
     assert "These values are in .env and apply after a restart." in page
 
 
@@ -477,14 +510,38 @@ def test_cards_in_order(client):
     assert positions == sorted(positions)
 
 
-def test_server_values_stand_in_two_tables(client):
-    page = client.get("/settings").text
+def server_card(page: str) -> str:
     card = page[page.index('<section class="card wide" id="server">'):]
-    card = card[:card.index("</section>")]
+    return card[:card.index("</section>")]
+
+
+def test_the_server_card_lists_every_setting(tmp_path):
+    rows = settings_page.server_rows(make_settings(tmp_path, folder_trash="_bin", trash_days=7))
+    names = [name for name, _ in rows]
+    assert sorted(names) == sorted(field.upper() for field in Settings.model_fields)
+    assert names[names.index("FOLDER_META") + 1] == "FOLDER_TRASH"
+    assert names[names.index("THUMB_CACHE_DAYS") + 1] == "TRASH_DAYS"
+    values = dict(rows)
+    assert (values["FOLDER_TRASH"], values["TRASH_DAYS"]) == ("_bin", "7")
+
+
+@pytest.mark.parametrize("umask, shown", [(None, "—"), ("", "—"), ("0", "000"), ("002", "002"), ("0027", "027")])
+def test_the_umask_is_shown_as_an_octal_mask(tmp_path, umask, shown):
+    assert dict(settings_page.server_rows(make_settings(tmp_path, umask=umask)))["UMASK"] == shown
+
+
+def test_the_server_card_says_whom_the_references_folder_concerns(client):
+    card = server_card(client.get("/settings").text)
+    assert '<th>FOLDER_REFERENCES</th><td class="mono">References <span class="muted">older projects</span></td>' in card
+    assert card.count("older projects") == 1
+
+
+def test_server_values_stand_in_two_tables(client):
+    card = server_card(client.get("/settings").text)
     tables = re.findall(r'<table class="values">(.*?)</table>', card, re.S)
     names = [re.findall(r"<th>([A-Z_]+)</th>", table) for table in tables]
     assert len(names) == 2 and len(names[0]) - len(names[1]) in (0, 1)
-    assert names[0][0] == "VERSION" and names[1][-1] == "UPLOAD_MAX_MB"
+    assert names[0][0] == "BASE_DIR" and names[1][-1] == "UMASK"
 
 
 def add_access(client, count):
@@ -515,6 +572,30 @@ def test_access_log_without_more_rows_has_no_button(client):
     assert access_rows(page) == 10 and "Show all" not in page
 
 
+def marks(page: str) -> dict[str, tuple[str, str]]:
+    """Address of each form or button in a card → the mark in the address and the id of the card."""
+    cards = re.findall(r'<section class="card[^"]*" id="([^"]+)">(.*?)</section>', page, re.S)
+    return {address: (mark, card) for card, content in cards
+            for address, mark in re.findall(r'action="([^"#]+)#?([^"]*)"', content)}
+
+
+def test_forms_lead_back_to_their_card(client, settings):
+    """These four can answer with the page itself, so the mark must stand in the address of the form."""
+    make_image(create_project(settings, "Film") / "References" / "a.png")
+    client.post("/projects/Film/select")
+    client.post("/account/two-factor/start")
+    page = client.get("/settings")
+    found = marks(page.text)
+    users, user_id = client.app.state.users, page.context["user"].id
+    users.enable_two_factor(user_id, totp.code_at(users.two_factor(user_id).pending, totp.step_of(users.clock())))
+    found |= marks(client.get("/settings").text)
+    for address, card in (("/settings/webtemp-test", "handover-test"),
+                          ("/settings/folder-template", "folder-template"),
+                          ("/account/two-factor/enable", "two-factor"),
+                          ("/account/two-factor/recovery-codes", "two-factor")):
+        assert found[address] == (card, card), address
+
+
 def test_account_messages(client):
     page = client.get("/settings").text
     assert '<form method="post" action="/account/password"' in page
@@ -538,7 +619,7 @@ def template_field(page: str) -> str:
 def test_folder_template_card_shows_the_default(client):
     page = client.get("/settings").text
     assert template_field(page) == "Referenzen\nShots\nAssets\nImages"
-    assert 'action="/settings/folder-template"' in page
+    assert 'action="/settings/folder-template#folder-template"' in page
 
 
 def test_save_folder_template(client):
@@ -604,7 +685,7 @@ def test_save_folder_order(client):
     assert client.app.state.db.get_setting("ui.folder_order") == ["Images", "Assets", "Referenzen", "Shots"]
     assert client.app.state.db.get_setting("ui.library_folders") == ["Assets", "Referenzen"]
     page = client.get(response.headers["location"]).text
-    assert "Folder order saved." in page
+    assert "Folders saved." in page
     assert order_rows(page) == [("Images", ""), ("Assets", " checked"), ("Referenzen", " checked"), ("Shots", "")]
 
 

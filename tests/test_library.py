@@ -7,6 +7,7 @@ from visuai_atelier.folders import FolderOrder
 from visuai_atelier.library import (LibraryImage, chosen_images, filter_library, library_folders, library_lists,
                                     recent_library, reference_library)
 from visuai_atelier.projects import create_project
+from visuai_atelier.storage import FileFolders
 
 ORDER = FolderOrder({"references": 0, "images": 1}, {})
 
@@ -84,8 +85,8 @@ def test_library_shows_the_chosen_folders_in_their_order(settings):
 
 def test_reference_library_depth(settings):
     project = create_project(settings, "Film")
-    add(project, "References/a/b/c/ok.png", 100)
-    add(project, "References/a/b/c/d/deep.png", 100)
+    add(project, "References/a/b/c/d/e/ok.png", 100)  # six folders, as many as the folder tree shows
+    add(project, "References/a/b/c/d/e/f/deep.png", 100)
     assert [i.name for i in reference_library(settings, project)] == ["ok.png"]
 
 
@@ -112,6 +113,18 @@ def test_recent_library_limit(settings):
     images = recent_library(settings, project)
     assert len(images) == 60 and images[0].name == "69.png"
     assert len(recent_library(settings, project, limit=5)) == 5
+
+
+def test_library_lists_only_images_of_a_storage_folder(settings):
+    project = create_project(settings, "Film")
+    add(project, "Extras/a.png", 100)
+    for name in ("b.wav", "c.txt", "README", "d.mp4"):
+        (project / "Extras" / name).write_bytes(b"x")
+    storage = FileFolders({"extras": frozenset({"audio"})})
+    assert [i.rel_path for i in reference_library(settings, project)] == ["Extras/a.png"]
+    assert [i.rel_path for i in recent_library(settings, project)] == ["Extras/a.png"]
+    assert sorted(i.name for i in reference_library(settings, project, shows=storage.shows)) == [
+        "README", "a.png", "b.wav", "c.txt", "d.mp4"]
 
 
 def test_library_folders_counts():

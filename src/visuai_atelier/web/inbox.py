@@ -8,16 +8,19 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..errors import UserError
 from ..folders import folder_order
 from ..gallery import is_media_name
-from ..inbox import (NotInInbox, discard_result, file_extension, get_result, save_folders, save_form, save_result,
-                     suggest_name)
-from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
-from .gallery_actions import UNDO_IDS
+from ..inbox import (FileGone, NotInInbox, discard_result, file_extension, get_result, save_folders, save_form,
+                     save_result, suggest_name)
+from ..project_rename import former_names
+from ..project_use import project_in_use, refuse_former_name
+from .deps import age_parts, current_language, decimal, json_error, render, service_and_channel, wants_json
+from .gallery_actions import SELECTION_FIELDS, UNDO_IDS
 from .pages import not_found, project_or_404
 
 logger = logging.getLogger("visuai_atelier.inbox")
@@ -39,9 +42,12 @@ class JobGroup:
     results: list[dict[str, Any]]
 
 
-def format_text(job: dict[str, Any]) -> str:
-    """`16:9 · 2K`, for a clip `16:9 · 480p · 5 s`; without a ratio if the clip follows its start frame."""
-    return " · ".join(filter(None, (job["aspect"], job["tier"], job["duration"] and f"{job['duration']} s")))
+def format_text(job: dict[str, Any], second: str) -> str:
+    """`16:9 · 2K`, for a clip `16:9 · 480p · 5 s`; without a ratio if the clip follows its start frame.
+
+    `second`: the unit in the language of the page.
+    """
+    return " · ".join(filter(None, (job["aspect"], job["tier"], job["duration"] and f"{job['duration']} {second}")))
 
 
 def job_groups(request: Request, name: str) -> list[JobGroup]:
@@ -60,12 +66,13 @@ def job_groups(request: Request, name: str) -> list[JobGroup]:
             )
         ]
     now = request.app.state.clock()
+    second = request.app.state.translator.t(current_language(request), "unit.seconds")
     groups = []
     for job_id, members in groupby(rows, key=lambda row: row["job_id"]):
         results = list(members)
         job = results[0]
         groups.append(JobGroup(job_id, job["model_id"], service_and_channel(job["service"], job["channel"]),
-                               format_text(job), job["prompt"],
+                               format_text(job, second), job["prompt"],
                                age_parts(now, datetime.fromisoformat(job["job_created_at"])), results))
     return groups
 
@@ -84,7 +91,8 @@ def _notice(request: Request) -> dict[str, Any] | None:
     }
 
 
-def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None) -> HTMLResponse:
+def inbox_page(request: Request, name: str, status_code: int = 200, error: str | None = None,
+               error_params: dict[str, object] | None = None) -> HTMLResponse:
     project = project_or_404(request, name)
     state = request.app.state
     groups = job_groups(request, name)
@@ -94,14 +102,13 @@ def inbox_page(request: Request, name: str, status_code: int = 200, error: str |
         "inbox.html",
         status_code=status_code,
         project=name,
+        former=former_names(state.settings, state.db, name),
         groups=groups,
         folders=save_folders(state.settings, project, folder_order(state.db, state.settings).key),
         keeps={extension: save_form(state.settings, state.db, project, extension) for extension in extensions},
         notice=_notice(request) if error is None else None,
-        trash_folder=state.settings.folder_trash,
-        original_folder=state.settings.folder_original,
-        trash_days=state.settings.trash_days,
         error=error,
+        error_params=error_params or {},
     )
 
 
@@ -131,7 +138,7 @@ def inbox(request: Request, name: str) -> HTMLResponse:
 
 @router.get("/projects/{name}/suggest")
 def suggest(request: Request, name: str, target: str = "", extension: str = "png", like: str = "") -> JSONResponse:
-    """The next free file name in the folder `target`, after the name saved last or after `like`, a taken one."""
+    """The next free file name (without extension) in the folder `target`, after the last saved or after `like`."""
     project = project_or_404(request, name)
     if not is_media_name(f"file.{extension}"):
         extension = "png"
@@ -143,6 +150,12 @@ def _result_or_404(request: Request, result_id: str) -> dict:
     if result is None:
         raise not_found()
     return result
+
+
+def _refused(request: Request, result_id: str, status_code: int, error: str,
+             error_params: dict[str, object] | None = None) -> HTMLResponse:
+    """The inbox page with the reason; the project can have a new name since the request came."""
+    return inbox_page(request, _result_or_404(request, result_id)["project"], status_code, error, error_params)
 
 
 @router.post("/results/{result_id}/save", response_model=None)
@@ -162,17 +175,21 @@ def save(
     except FileExistsError:
         if htmx:
             return toast(request, 409, "inbox.error.exists", error=True)
-        return inbox_page(request, project, 409, error="inbox.error.exists")
-    except ValueError as exc:
-        key = "inbox.error.gone" if isinstance(exc, NotInInbox) else "inbox.error.invalid"
+        return _refused(request, result_id, 409, error="inbox.error.exists")
+    except UserError as exc:
         if htmx:
-            return toast(request, 400, key, error=True)
-        return inbox_page(request, project, 400, error=key)
+            return toast(request, 400, exc.key, error=True, **exc.params)
+        return _refused(request, result_id, 400, error=exc.key, error_params=exc.params)
+    except NotInInbox as exc:
+        status, key = (410, "inbox.error.missing") if isinstance(exc, FileGone) else (400, "inbox.error.gone")
+        if htmx:
+            return toast(request, status, key, error=True)
+        return _refused(request, result_id, status, error=key)
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         if htmx:
             return toast(request, 500, "error.file_system", error=True)
-        return inbox_page(request, project, 500, error="error.file_system")
+        return _refused(request, result_id, 500, error="error.file_system")
     finally:
         request.app.state.overview.forget(project)
     saved = get_result(request.app.state.db, result_id)["saved_path"]
@@ -196,14 +213,14 @@ def discard(request: Request, result_id: str) -> Response:
             return json_error(request, 400, "inbox.error.gone")
         if from_htmx(request):
             return toast(request, 400, "inbox.error.gone", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.gone")
+        return _refused(request, result_id, 400, error="inbox.error.gone")
     except OSError as exc:
         logger.warning("discarding result %s failed: %s", result_id, exc)
         if wants_json(request):
             return json_error(request, 500, "error.file_system")
         if from_htmx(request):
             return toast(request, 500, "error.file_system", error=True)
-        return inbox_page(request, project, 500, error="error.file_system")
+        return _refused(request, result_id, 500, error="error.file_system")
     finally:
         state.overview.forget(project)
     undo = [] if trash_id is None else [trash_id]
@@ -215,12 +232,14 @@ def discard(request: Request, result_id: str) -> Response:
     return back_to_inbox(project, done="discard", count=1, undo=undo)
 
 
+@project_in_use()
 def _discard_several(request: Request, name: str, result_ids: list[str]) -> tuple[int, list[int]]:
     """discard_result for each result; returns how many were discarded and their trash ids.
 
     LookupError before anything moves if an id names no result of this project.
     """
     state = request.app.state
+    refuse_former_name(state.settings, state.db, name)
     results = [get_result(state.db, result_id) for result_id in dict.fromkeys(result_ids)]
     if any(result is None or result["project"] != name for result in results):
         raise LookupError(",".join(result_ids))
@@ -236,20 +255,19 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
     return count, trash_ids
 
 
-@router.post("/projects/{name}/inbox/discard", response_model=None)
+@router.post("/projects/{name}/inbox/discard", response_model=None, dependencies=[Depends(project_or_404)])
 async def discard_several(request: Request, name: str) -> Response:
     """The ticked results into the trash; the notice on the inbox page offers Undo for all of them."""
-    project_or_404(request, name)
-    result_ids = [str(value) for value in (await request.form()).getlist("ids")]
+    result_ids = [str(value) for value in (await request.form(max_fields=SELECTION_FIELDS)).getlist("ids")]
     if not result_ids:
-        return inbox_page(request, name, 400, error="error.nothing_selected")
+        return await run_in_threadpool(inbox_page, request, name, 400, error="error.nothing_selected")
     try:
         count, trash_ids = await run_in_threadpool(_discard_several, request, name, result_ids)
     except LookupError:
         raise not_found() from None
     except OSError as exc:
         logger.warning("discarding results failed: %s", exc)
-        return inbox_page(request, name, 500, error="error.file_system")
+        return await run_in_threadpool(inbox_page, request, name, 500, error="error.file_system")
     finally:
         request.app.state.overview.forget(name)
     return back_to_inbox(name, done="discard", count=count, undo=trash_ids if len(trash_ids) <= UNDO_IDS else [])

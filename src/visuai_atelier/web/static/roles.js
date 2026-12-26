@@ -188,9 +188,10 @@
     return document.querySelector("form.job-card");
   }
 
-  function changed() {
+  // user: a role or the switch is another one now, not only the focus.
+  function changed(user) {
     growFields();
-    document.dispatchEvent(new CustomEvent("roles:changed"));
+    document.dispatchEvent(new CustomEvent("roles:changed", { detail: { user: user } }));
   }
 
   document.addEventListener("input", function (event) {
@@ -198,7 +199,7 @@
       note(event.target);
       event.target.closest(".ref-tile").querySelector('input[name="roles_cleared"]').value =
         path(event.target.closest(".ref-tile")) in cleared ? "1" : "";
-      changed();
+      changed(true);
     }
   });
 
@@ -206,7 +207,7 @@
     if (event.target.id === "roles-on") {
       setSwitch(event.target.checked);
       drawSwitch();
-      changed();
+      changed(true);
     }
   });
 
@@ -251,7 +252,7 @@
       if (isPhone()) {
         openOnPhone(event.target);
       }
-      changed();
+      changed(false);
     }
   });
 
@@ -261,7 +262,7 @@
       window.promptCard.whenReleased(function () {
         if (document.activeElement !== area) {
           area.closest(".ref-tile").classList.remove("is-editing");
-          changed();
+          changed(false);
         }
       });
     }

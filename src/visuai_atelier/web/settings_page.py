@@ -1,5 +1,6 @@
 """Settings page: services, account, two-factor sign-in, folder template, hand-over test, server values, access log."""
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Form, Request, Response
@@ -7,26 +8,28 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
 
-from .. import __version__, totp
+from .. import totp
 from ..config import Settings
 from ..db import Database
 from ..errors import UserError
 from ..folders import LIBRARY_FOLDERS_SETTING, ORDER_SETTING, clean_folder_names, folder_rows
+from ..gallery import KINDS
 from ..library import recent_library
 from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName, folder_template,
                         parse_folder_template, references_name, standard_folders, validate_name)
 from ..connections import CONNECTORS, Factory, apply_config, close_quietly
 from ..models import services_with
 from ..models.catalog import GROUPS, all_models
-from ..reapi.settings import env_leftovers
 from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group, set_active
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
+from ..storage import STORAGE_SETTING, ticked_storage
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render, usable_services
-from .generate import run_in_worker, service_balance
+from .generate import resume_jobs, run_in_worker, service_balance
 from .pages import image_or_404, not_found
 
 router = APIRouter()
+logger = logging.getLogger("visuai_atelier")
 
 # The keys that web/auth.py change_password puts into ?account_error=.
 ACCOUNT_ERRORS = frozenset({
@@ -51,25 +54,26 @@ TEST_IMAGE_LIMIT = 500
 
 def server_rows(settings: Settings) -> list[tuple[str, str]]:
     return [
-        ("VERSION", __version__),
         ("BASE_DIR", str(settings.base_dir)),
         ("DATA_DIR", str(settings.data_dir)),
         ("PUBLIC_BASE_URL", settings.public_base_url),
         ("WEBTEMP_TTL_MINUTES", str(settings.webtemp_ttl_minutes)),
         ("WEBTEMP_DIRNAME", settings.webtemp_dirname),
         ("WEBTEMP_DELETE_ON_COMPLETE", str(settings.webtemp_delete_on_complete).lower()),
-        ("HANDOVER_BACKEND", settings.handover_backend),
         ("FOLDER_INBOX", settings.folder_inbox),
         ("FOLDER_REFERENCES", settings.folder_references),
         ("FOLDER_IMAGES", settings.folder_images),
         ("FOLDER_ORIGINAL", settings.folder_original),
         ("FOLDER_META", settings.folder_meta),
+        ("FOLDER_TRASH", settings.folder_trash),
         ("DEFAULT_LANGUAGE", settings.default_language),
         ("BASE_DIR_MARKER", settings.base_dir_marker or "—"),
         ("ACCESS_LOG_DAYS", str(settings.access_log_days)),
         ("THUMB_CACHE_DAYS", str(settings.thumb_cache_days)),
+        ("TRASH_DAYS", str(settings.trash_days)),
         ("THUMBNAIL_WORKERS", str(settings.thumbnail_workers)),
         ("UPLOAD_MAX_MB", str(settings.upload_max_mb)),
+        ("UMASK", "—" if settings.umask is None else f"{settings.umask:03o}"),
     ]
 
 
@@ -91,7 +95,6 @@ def service_state(app: FastAPI, service: str) -> dict[str, Any]:
     return {
         "key": service,
         "label": SERVICES[service].label,
-        "env_leftovers": env_leftovers(state.settings) if service == "reapi" else [],
         "check": state.service_check.view(service) if service in usable_services(app) else None,
     }
 
@@ -165,9 +168,9 @@ def settings_page_response(
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
         folder_rows=folder_rows(state.db, settings),
+        file_kinds=KINDS,
         order_saved=request.query_params.get("order") == "saved",
         references_folder=references_name(state.db) if references_text is None else references_text,
-        images_folder=settings.folder_images,
         server_rows=server_rows(settings),
         ttl_minutes=settings.webtemp_ttl_minutes,
         images=images,
@@ -265,17 +268,22 @@ async def save_service(
     removing = remove_key == "1"
     new_key = "" if removing else api_key.strip() or None
     errors = _field_errors(stored.api_key if new_key is None else new_key, form)
+    if not errors and new_key is None and not stored.has_key and all(
+            validate_service_url(value) == getattr(stored, field) for field, value in form.items()):
+        errors = {"api_key": "settings.service.error.key_missing"}  # nothing to save
     if errors:
-        return settings_page_response(request, 400, services={service: {"form": form, "errors": errors}})
+        return await run_in_threadpool(settings_page_response, request, 400,
+                                       services={service: {"form": form, "errors": errors}})
     config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)
     if config is None:
         errors = {"remove_key": "settings.service.error.jobs_running"}
-        return settings_page_response(request, 409, services={service: {"errors": errors}})
+        return await run_in_threadpool(settings_page_response, request, 409, services={service: {"errors": errors}})
     if first_client:
-        run_in_worker(app, app.state.jobs.resume_pending, service)
+        run_in_worker(app, resume_jobs, app, service)
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
-        return settings_page_response(request, services={service: {"test": result | {"saved": True}}})
+        return await run_in_threadpool(settings_page_response, request,
+                                       services={service: {"test": result | {"saved": True}}})
     notice = "key_removed" if removing else "saved"
     return RedirectResponse(f"/settings?{service}={notice}#service-{service}", status_code=303)
 
@@ -346,7 +354,7 @@ def save_folder_template(request: Request, references: str | None = Form(None),
     references = references_name(state.db) if references is None else references.strip()
     try:
         if references.casefold() in {name.casefold() for name in standard_folders(state.settings)}:
-            raise InvalidName(references)
+            raise InvalidName(references, "projects.error.invalid_name")
         validate_name(references)
     except InvalidName:
         return settings_page_response(request, 400, template_text=folders, references_text=references,
@@ -361,12 +369,16 @@ def save_folder_template(request: Request, references: str | None = Form(None),
 
 
 @router.post("/settings/folder-order")
-def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([])) -> RedirectResponse:
-    """`order` holds every row, `folders` the ones ticked for the Library."""
+def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([]),
+                      kinds: list[str] = Form([])) -> RedirectResponse:
+    """`order` holds every row, `folders` the ones ticked for the Library, `kinds` ticks such as `Extras/audio`."""
     state = request.app.state
     inbox = state.settings.folder_inbox
-    state.db.set_settings({ORDER_SETTING: clean_folder_names(order, inbox),
-                           LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox)})
+    rows = clean_folder_names(order, inbox)
+    state.db.set_settings({ORDER_SETTING: rows,
+                           LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox),
+                           STORAGE_SETTING: ticked_storage(state.db, state.settings, rows, kinds)})
+    state.overview.forget_all()
     return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 
@@ -379,7 +391,10 @@ def webtemp_test_link(request: Request, path: str = Form(...)) -> HTMLResponse:
     try:
         publication = request.app.state.handover.publish([file])
     except ValueError:
-        return settings_page_response(request, 400, test_error=True, selected_path=path)
+        return settings_page_response(request, 400, test_error="settings.test.error", selected_path=path)
+    except OSError as exc:
+        logger.warning("publishing %s failed: %s", file, exc)
+        return settings_page_response(request, 500, test_error="error.file_system", selected_path=path)
     return settings_page_response(
         request,
         selected_path=path,

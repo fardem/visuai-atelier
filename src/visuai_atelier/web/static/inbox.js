@@ -1,5 +1,5 @@
 // Inbox: Save and Discard (data-inbox-done forms, sent by htmx, answered in #toasts) remove the result's tile
-// and show the next image in the lightbox; the selection bar (#discard-form) discards the ticked results.
+// and show the next image in the lightbox; the selection bar (#discard-form) saves or discards the ticked results.
 // The folder stands in the head of a job, the file name at each image; the lightbox shows and changes the same two.
 (function () {
   "use strict";
@@ -10,6 +10,7 @@
     return;
   }
   var details = document.getElementById("lightbox-details");
+  var GONE = 410; // the file of the result is missing, so Save removed its entry
 
   function each(list, action) {
     Array.prototype.forEach.call(list, action);
@@ -37,16 +38,53 @@
     });
   }
 
-  // A job without tiles loses its group; without any group the page says that the inbox is empty.
+  // Without a thumbnail: the tile says that the file was deleted on the share, and its Save removes it. An unreadable
+  // image has no thumbnail either, so the first byte of the file is asked for (HEAD answers 405).
+  function markIfGone(image) {
+    var url = image.closest("[data-src]").getAttribute("data-src");
+    fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then(function (response) {
+      image.closest(".tile").classList.toggle("is-gone", response.status === 404);
+    }).catch(function () {}); // without a connection nothing is known
+  }
+
+  inbox.addEventListener("error", function (event) {
+    if (event.target.matches(".tile img")) {
+      markIfGone(event.target);
+    }
+  }, true);
+
+  each(inbox.querySelectorAll(".tile img"), function (image) {
+    if (image.complete && !image.naturalWidth) { // failed before this script ran
+      markIfGone(image);
+    }
+  });
+
+  // A job without tiles loses its group; without any group and without news the page says that the inbox is empty.
   function tidy() {
     each(inbox.querySelectorAll(".inbox-group"), function (group) {
       if (!group.querySelector(".tile")) {
         group.remove();
       }
     });
-    inbox.querySelector(".inbox-empty").hidden = !!inbox.querySelector(".inbox-group");
+    inbox.querySelector(".inbox-empty").hidden = !!inbox.querySelector(".inbox-group") || !news.hidden;
     showSelection();
   }
+
+  // For results that this page does not have, a line offers to load it again; the tiles stay, with the names typed there.
+  var news = document.querySelector(".inbox-news");
+  var known = Array.prototype.map.call(inbox.querySelectorAll(".tile"), function (tile) {
+    return tile.getAttribute("data-result");
+  });
+
+  document.addEventListener("job-ended", function (event) { // finished.js
+    var job = event.detail;
+    if (job.project === inbox.getAttribute("data-project") && job.inbox.some(function (result) {
+      return known.indexOf(result) < 0;
+    })) {
+      news.hidden = false;
+      tidy();
+    }
+  });
 
   /* ---- Selection ---- */
 
@@ -87,6 +125,26 @@
       box.checked = false;
     });
     showSelection();
+  });
+
+  // Each ticked tile is saved by its own form, so the numbers follow each other as after single clicks.
+  bar.querySelector("[data-save-selected]").addEventListener("click", function () {
+    var tiles = ticked().map(function (box) {
+      return box.closest(".tile");
+    }).filter(function (tile) {
+      return !nameField(tile).readOnly; // its Save waits or runs
+    });
+    var unnamed = tiles.map(nameField).filter(function (field) {
+      return !field.value.trim();
+    });
+    if (unnamed.length) {
+      window.atelierToast(bar.getAttribute("data-names-missing"), { error: true });
+      unnamed[0].focus();
+      return;
+    }
+    tiles.forEach(function (tile) {
+      saveForm(tile).requestSubmit();
+    });
   });
 
   showSelection(); // the browser may have kept ticks on Back
@@ -246,8 +304,11 @@
     }
   });
 
-  // Folders and typed names outlast Undo, Open job and Back in this tab.
+  // Folders and typed names outlast Undo, Open job, Back and a new name of the project in this tab.
   var KEPT = "atelier.inbox." + inbox.getAttribute("data-suggest");
+  var FORMER = inbox.getAttribute("data-former").split(" ").filter(Boolean).map(function (address) {
+    return "atelier.inbox." + address;
+  });
   var kept = {}; // also of tiles that are gone: Undo brings them back
 
   function keep() {
@@ -268,7 +329,9 @@
 
   function putBack() {
     try {
-      kept = JSON.parse(window.sessionStorage.getItem(KEPT)) || {};
+      each(FORMER.concat(KEPT), function (key) { // the newest last
+        Object.assign(kept, JSON.parse(window.sessionStorage.getItem(key)));
+      });
     } catch (error) {
       // private mode
     }
@@ -293,6 +356,9 @@
     keep();
     try {
       window.sessionStorage.setItem(KEPT, JSON.stringify(kept));
+      each(FORMER, function (key) { // else a name taken back would come again
+        window.sessionStorage.removeItem(key);
+      });
     } catch (error) {
       // private mode
     }
@@ -379,7 +445,7 @@
     var form = event.target;
     var tile = tileOf(form);
     var status = event.detail.xhr.status;
-    var done = status >= 200 && status <= 299;
+    var done = (status >= 200 && status <= 299) || status === GONE;
     var next = done && isShown(form);
     if (done && tile) {
       keep();
@@ -421,10 +487,13 @@
     }
   });
 
-  // A refused file operation is answered with a message too: htmx swaps no 5xx answer by itself, and isError
+  // A refused file operation is answered with a message too: htmx swaps no 410 or 5xx answer by itself, and isError
   // false keeps ui.js from adding a second one (detail.elt is the target here, the form is in requestConfig).
+  // An error of the app itself is JSON, which ui.js reads.
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (isInboxForm(event.detail.requestConfig.elt) && event.detail.xhr.status === 500) {
+    var xhr = event.detail.xhr;
+    if (isInboxForm(event.detail.requestConfig.elt) && [GONE, 500].indexOf(xhr.status) !== -1
+        && !/json/.test(xhr.getResponseHeader("Content-Type"))) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
     }

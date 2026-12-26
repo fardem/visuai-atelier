@@ -66,6 +66,18 @@ def test_summary_counts_every_folder_whatever_the_library_shows(settings, db):
     assert project_summary(settings, db, "Film").image_count == 2
 
 
+def test_card_counts_the_files_of_a_storage_folder(settings, db):
+    project = create_project(settings, "Film")
+    add(project, "Extras/a.png", 100)
+    for index, name in enumerate(("Extras/b.wav", "Extras/Ton/c.txt", "Images/notes.txt")):
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_bytes(b"x")
+        os.utime(project / name, (200 + index, 200 + index))
+    db.set_setting("ui.storage_folders", {"Extras": ["audio"]})
+    summary = project_summary(settings, db, "Film")
+    assert (summary.image_count, summary.previews, summary.last_activity) == (3, ["Extras/a.png"], 201)
+
+
 def test_last_activity_is_the_newest_image_without_jobs(settings, db):
     project = create_project(settings, "Film")
     add(project, "Images/a.png", 100)
@@ -112,6 +124,23 @@ def test_forget_while_counting_is_not_lost(settings, db, clock, monkeypatch):
         summary = count(*args)
         add(project, "Images/late.png", 100)
         cache.forget("Film")
+        return summary
+
+    monkeypatch.setattr(overview, "project_summary", count_then_change)
+    assert cache.summary(settings, db, "Film").image_count == 0
+    monkeypatch.setattr(overview, "project_summary", count)
+    assert cache.summary(settings, db, "Film").image_count == 1
+
+
+def test_forgetting_all_while_counting_is_not_lost(settings, db, clock, monkeypatch):
+    cache = OverviewCache(clock=clock)
+    project = create_project(settings, "Film")
+    count = overview.project_summary
+
+    def count_then_change(*args):
+        summary = count(*args)
+        add(project, "Images/late.png", 100)
+        cache.forget_all()
         return summary
 
     monkeypatch.setattr(overview, "project_summary", count_then_change)
@@ -171,6 +200,17 @@ def test_change_forgets_the_summary(web, change):
     before = summary(web)
     change(web)
     assert summary(web) != before
+
+
+def test_new_storage_folders_forget_every_summary(web):
+    film = web.app.state.settings.base_dir / "Film"
+    (film / "Extras").mkdir()
+    (film / "Extras" / "a.wav").write_bytes(b"x")
+    assert summary(web).image_count == 1
+    web.post("/settings/folder-order", data={"order": ["Extras"], "kinds": ["Extras/audio"]})
+    assert summary(web).image_count == 2
+    web.post("/settings/folder-order", data={"order": ["Extras"]})
+    assert summary(web).image_count == 1
 
 
 def test_move_forgets_both_projects(web):
