@@ -104,6 +104,21 @@ def test_unknown(script, tries):
     assert len(fake.requests) == tries
 
 
+@pytest.mark.parametrize("script, text, connection", [
+    ([httpx.Response(500, text="<html>")], "HTTP 500: Internal Server Error", False),
+    ([error(500, "internal_error")], "HTTP 500, code internal_error", False),
+    ([httpx.Response(502, text="<html>")] * 5, "unclear answer from BeatAPI (HTTP 502: Bad Gateway)", False),
+    (["gone"] * 5, "no answer from BeatAPI", True),
+    (["gone", error(402, "insufficient_credits")], "asked again: HTTP 402, code insufficient_credits", True),
+    (["gone", *[httpx.Response(502, text="<html>")] * 4], "unclear answer from BeatAPI", False)])
+def test_unknown_names_only_what_is_known(script, text, connection):
+    client, *_ = make(*script)
+    with pytest.raises(SubmitOutcomeUnknown) as caught:
+        client.submit_image(PAYLOAD)
+    assert text in str(caught.value) and "None" not in str(caught.value)
+    assert isinstance(caught.value.__cause__, httpx.TransportError) == connection
+
+
 def test_rate_limit_to_the_end_is_an_error():
     client, fake, _ = make(*[error(429, "rate_limit_exceeded", retry_after_seconds=1)] * 5)
     with pytest.raises(ServiceError) as caught:

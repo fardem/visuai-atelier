@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -26,6 +27,7 @@ CDN = "https://cdn.reapi.test/media"
 LOST = {"key": "job.unknown_hint", "service": "reAPI"}
 INTERRUPTED = {"key": "job.error.interrupted", "service": "reAPI"}
 NOT_SENT = {"key": "job.error.interrupted_before"}
+NO_CONNECTION = {"key": "job.error.download_connection", "service": "reAPI"}
 BLOCKED = TaskState("failed", [], 0, ServiceError(200, 80006, "content blocked", "req_1"))
 
 
@@ -285,11 +287,11 @@ def test_a_job_whose_project_is_gone_is_not_sent(settings, db, project, handover
 
 def test_a_failure_while_preparing_keeps_its_text(settings, db, project, handover, clock):
     def full(*args, **kwargs):
-        raise OSError("No space left on device")
+        raise OSError(28, "No space left on device", "/data/webtemp/x/ref-01.png")
 
     handover.publish = full
     job = run(make_service(settings, db, handover, FakeClient(), clock), request(references=["References/jacket.png"]))
-    assert (job["status"], said(job)) == ("failed", {"key": "job.error.prepare"})
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.prepare", "cause": {"key": "error.file_system"}})
     assert job["error_message"] == "No space left on device"
 
 
@@ -298,6 +300,21 @@ def test_a_service_out_of_reach_got_nothing(settings, db, project, handover, clo
     job = run(make_service(settings, db, handover, client, clock))
     assert (job["status"], said(job)) == ("failed", {"key": "job.error.not_sent", "service": "reAPI"})
     assert job["error_message"] == "connection failed: refused"
+
+
+@pytest.mark.parametrize("error, reason, status, key", [
+    (ServiceError(0, message="connection failed: [Errno 111] refused"), httpx.ConnectError("[Errno 111] refused"),
+     "failed", "job.error.not_sent"),
+    (SubmitOutcomeUnknown("no answer from reAPI: [Errno 104] reset"), httpx.ReadError("[Errno 104] reset"),
+     "unknown", "job.unknown_hint"),
+    (httpx.DecodingError("[Errno 0] odd bytes"), None, "unknown", "job.unknown_hint")])
+def test_the_words_of_the_network_library_stay_in_the_log(settings, db, project, handover, clock, caplog, error, reason,
+                                                          status, key):
+    error.__cause__ = reason
+    job = run(make_service(settings, db, handover, FakeClient(submit_error=error), clock))
+    assert (job["status"], said(job)) == (status, {"key": key, "service": "reAPI"})
+    assert [job["error_message"], *(task["error_message"] for task in job["tasks"])] == [None] * (1 + len(job["tasks"]))
+    assert "[Errno" in caplog.text
 
 
 def test_a_failure_without_a_reason_says_so(settings, db, project, handover, clock):
@@ -573,13 +590,52 @@ def test_poll_gives_up_as_unknown(settings, db, project, handover, clock):
     assert len(client.submits) == 1
 
 
-def test_download_failure_marks_failed_with_task_id(settings, db, project, handover, clock):
+def test_download_failure_marks_failed_with_task_id(settings, db, project, handover, clock, caplog):
     client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)], download_error=ServiceError(0, None, "reset"))
     job = run(make_service(settings, db, handover, client, clock))
     assert job["status"] == "failed"
     assert job["cost"] == 10_000
-    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 1} and "reset" in job["error_message"]
+    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 1, "cause": NO_CONNECTION}
+    assert job["error_message"] is None and "reset" in caplog.text
     assert job["tasks"][0]["task_id"] == "task_1"
+
+
+@pytest.mark.parametrize("error, reason, text", [
+    (httpx.TooManyRedirects("Exceeded maximum allowed redirects."), NO_CONNECTION, None),
+    (httpx.InvalidURL("Invalid port: 'x'"), NO_CONNECTION, None),
+    (ServiceError(200, message="download larger than 5 bytes"), None, "download larger than 5 bytes"),
+    (PermissionError(13, "Permission denied", "/data/Film/_original/.a.download.partial"),
+     {"key": "error.file_system"}, "Permission denied")])
+def test_the_reason_for_a_missing_file(settings, db, project, handover, clock, caplog, error, reason, text):
+    client = FakeClient(states=[done(1)], download_error=error)
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], said(job).get("cause"), job["error_message"]) == ("failed", reason, text)
+    assert str(error) in caplog.text
+
+
+def test_a_folder_that_refuses_the_image_is_named_as_the_reason(settings, db, project, handover, clock, monkeypatch):
+    def refuse(img, path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs_module, "save_png", refuse)
+        job = run(service)
+    assert (job["status"], job["error_message"]) == ("failed", "Permission denied")
+    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 1, "cause": {"key": "error.file_system"}}
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), job["error_message"]) == ("completed", [1], None)
+
+
+def test_a_result_that_is_no_image_is_named(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    client.download = lambda url, dest: dest.write_bytes(b"<html>")
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], job["error_message"]) == ("failed", None)
+    assert said(job)["cause"] == {"key": "error.upload_not_media", "name": f"{job['id'][:8]}_1"}
+    assert not list((project / "_original").iterdir())
 
 
 def test_poll_interval_is_two_seconds(settings, db, project, handover, clock):
@@ -643,6 +699,13 @@ class FullDisk:
 @pytest.fixture
 def disk(db, monkeypatch) -> FullDisk:
     return FullDisk(db, monkeypatch)
+
+
+def test_an_error_of_the_file_system_names_no_folder_of_the_server(settings, db, project, handover, clock):
+    client = FakeClient(states=[PermissionError(13, "Permission denied", "/data/state")])
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], job["error_message"]) == ("unknown", "Permission denied")
+    assert said(job) == {"key": "job.error.unexpected", "cause": {"key": "error.file_system"}}
 
 
 def test_a_write_the_database_refuses_is_repeated(settings, db, project, handover, clock, disk, caplog):
@@ -1209,13 +1272,15 @@ def test_finished_images_come_although_one_task_hangs(settings, db, project, han
     assert [Path(result["inbox_path"]).name for result in job["results"]] == [f"{job['id'][:8]}_{n}.png" for n in range(1, 5)]
 
 
-def test_one_missing_file_does_not_hold_up_the_others(settings, db, project, handover, clock):
+def test_one_missing_file_does_not_hold_up_the_others(settings, db, project, handover, clock, caplog):
     client = ByTask(task_1=done(1), task_2=done(2), task_3=done(3), task_4=done(4))
     client.gone = {f"{CDN}/2.png"}
     service = make_service(settings, db, handover, client, clock)
     job = run(service, request(**FOUR))
     assert (job["status"], numbers(job), job["cost"]) == ("failed", [1, 3, 4], 40_000)
-    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 4} and "2.png" in job["error_message"]
+    assert said(job) == {"key": "job.error.download", "failed": 1, "total": 4,
+                         "cause": {"key": "job.error.download_status", "service": "reAPI", "status": 404}}
+    assert job["error_message"] is None and "2.png" in caplog.text
     client.gone.clear()
     client.downloads.clear()
     assert service.recheck(job["id"])
@@ -1312,7 +1377,8 @@ def test_a_lost_image_is_named_beside_a_missing_file(settings, db, project, hand
     assert service.recheck(job["id"])
     job = service.get_job(job["id"])
     assert (job["status"], said(job)) == (
-        "failed", {"key": "job.error.download", "failed": 1, "total": 1, "cause": LOST})
+        "failed", {"key": "job.error.download", "failed": 1, "total": 1,
+                   "cause": {"key": "job.error.download_status", "service": "reAPI", "status": 404, "cause": LOST}})
 
 
 def test_a_task_number_that_was_not_stored_is_named_again(settings, db, project, handover, clock):
@@ -1351,6 +1417,7 @@ def test_a_project_that_is_gone_can_be_checked_again(settings, db, project, hand
     service = make_service(settings, db, handover, client, clock)
     job = run(service)
     assert (job["status"], said(job)["key"]) == ("failed", "job.error.download")
+    assert (said(job)["cause"], job["error_message"]) == ({"key": "error.project", "name": "Film"}, None)
     away.rename(project)
     assert service.recheck(job["id"]) and numbers(service.get_job(job["id"])) == [1]
 

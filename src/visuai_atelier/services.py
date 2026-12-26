@@ -20,6 +20,7 @@ RETRYABLE_STATUS = {429, 502, 503, 504}
 # Errors raised before any byte of the request left this machine.
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError,
             httpx.UnsupportedProtocol, httpx.LocalProtocolError)
+NETWORK_ERRORS = (httpx.HTTPError, httpx.InvalidURL)
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,8 @@ class ServiceError(Exception):
         self.message = message
         self.request_id = request_id
         self.retry_after = retry_after
-        super().__init__(f"HTTP {http_status}, code {code}: {message}")
+        named = "" if code is None else f", code {code}"
+        super().__init__(f"HTTP {http_status}{named}: {message}")
 
 
 class SubmitOutcomeUnknown(Exception):

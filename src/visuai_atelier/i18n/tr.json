@@ -148,6 +148,8 @@
   "job.error.no_file": "{service} “tamamlandı” bildiriyor ama dosya belirtmiyor.",
   "job.error.fewer": "{service} sipariş edilenden daha az görsel teslim etti.",
   "job.error.download": "{total} dosyadan {failed} tanesi indirilemedi. “Tekrar kontrol et” yeniden dener.",
+  "job.error.download_status": "{service} dosyayı teslim etmedi (HTTP {status}).",
+  "job.error.download_connection": "{service} indirme sunucusuyla bağlantı başarısız oldu.",
   "job.to_inbox": "Gelen kutusunda adlandır ve kaydet",
   "job.again": "Yeni iş",
   "job.repeat": "Bu ayarlarla tekrarla",

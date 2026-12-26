@@ -31,8 +31,8 @@ from .models import GenerationSpec, get_adapter, shown_model
 from .models.sizes import SizeOption, find_size
 from .models.video import FRAMES, VideoSpec
 from .projects import NotFound, ensure_structure, project_dir, resolve_inside
-from .services import (MICROS_PER_USD, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState, service_label,
-                       stop_waiting)
+from .services import (MICROS_PER_USD, NETWORK_ERRORS, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState,
+                       service_label, stop_waiting)
 
 logger = logging.getLogger("visuai_atelier.jobs")
 
@@ -64,6 +64,34 @@ def own_message(key: str, cause: str | None = None, **values: Any) -> str:
     """What the app says about a job, for message_json: translation key, its values and the own_message behind it."""
     reason = {"cause": json.loads(cause)} if cause else {}
     return json.dumps({"key": key, **values, **reason}, ensure_ascii=False, default=str)
+
+
+def _own_reason(exc: Exception, cause: str | None = None) -> str | None:
+    """The own_message for an exception, with `cause` behind it; only `cause` for one that has just its text."""
+    if isinstance(exc, UserError):
+        return own_message(exc.key, cause, **exc.params)
+    if isinstance(exc, OSError):
+        return own_message("error.file_system", cause)
+    return cause
+
+
+def _page_text(exc: Exception) -> str:
+    """The text of an exception for the page, without paths of the server and the words of httpx; the log has it all."""
+    if isinstance(exc, OSError):
+        return exc.strerror or ""
+    if isinstance(exc, (UserError, *NETWORK_ERRORS)) or isinstance(exc.__cause__, NETWORK_ERRORS):
+        return ""  # the own message says it
+    return exc.message if isinstance(exc, ServiceError) else str(exc)
+
+
+def _missing_file(label: str, exc: Exception, cause: str | None) -> tuple[str | None, str]:
+    """Own message, with `cause` behind it, and text for a result that could not be downloaded or stored."""
+    status = exc.http_status if isinstance(exc, ServiceError) else None
+    if status == 0 or isinstance(exc, NETWORK_ERRORS):
+        return own_message("job.error.download_connection", cause, service=label), ""
+    if status not in (None, 200):  # 200: the downloader itself refused the file and says why
+        return own_message("job.error.download_status", cause, service=label, status=status), ""
+    return _own_reason(exc, cause), _page_text(exc)
 
 
 def _maybe_sent(job: Mapping[str, Any]) -> str | None:
@@ -318,7 +346,8 @@ class JobService:
                 return
             logger.exception("job %s: unexpected error", job_id)
             try:
-                self._finish(job_id, "unknown", message=own_message("job.error.unexpected"), detail=str(exc))
+                self._finish(job_id, "unknown", message=own_message("job.error.unexpected", _own_reason(exc)),
+                             detail=_page_text(exc))
             except (_Stopped, sqlite3.Error) as failed:
                 logger.error("job %s stays open until the next start: %r", job_id, failed)
 
@@ -349,8 +378,8 @@ class JobService:
             raise
         except Exception as exc:
             logger.exception("job %s: preparing failed", job_id)
-            cause = own_message(exc.key, **exc.params) if isinstance(exc, UserError) else None
-            self._finish(job_id, "failed", message=own_message("job.error.prepare", cause), detail="" if cause else str(exc))
+            self._finish(job_id, "failed", message=own_message("job.error.prepare", _own_reason(exc)),
+                         detail=_page_text(exc))
             self._release(job_id)
             return None
 
@@ -416,7 +445,8 @@ class JobService:
             try:
                 task_id = client.submit_video(payload) if job["kind"] == "video" else client.submit_image(payload)
             except SubmitOutcomeUnknown as exc:
-                self._lose(job, payloads[sent:], lost, str(exc))
+                logger.warning("job %s: submit outcome unknown: %s", job_id, exc)
+                self._lose(job, payloads[sent:], lost, _page_text(exc))
                 return False  # the task may exist: keep the references, never resubmit
             except ServiceError as exc:
                 if exc.http_status == 0 and self._stopping.is_set():  # it waited for a slot, or had no connection
@@ -432,7 +462,7 @@ class JobService:
                 return False
             except Exception as exc:
                 logger.exception("job %s: submit outcome unknown", job_id)
-                self._lose(job, payloads[sent:], lost, str(exc))
+                self._lose(job, payloads[sent:], lost, _page_text(exc))
                 return False
             logger.info("job %s: submitted %s task %s", job_id, label, task_id)
             try:
@@ -478,7 +508,7 @@ class JobService:
                        error: ServiceError | None = None) -> None:
         """Store images without a task number as failed; `message` is one of MAYBE_SENT only for the first of them."""
         error = error or ServiceError(0)
-        first = rest = (message, error.code, error.message or None, error.request_id)
+        first = rest = (message, error.code, _page_text(error) or None, error.request_id)
         if message and json.loads(message)["key"] in MAYBE_SENT:  # the images are sent one after the other
             rest = (own_message("job.error.interrupted_before"), None, None, None)
         self._save(
@@ -545,8 +575,9 @@ class JobService:
             self._finish(job_id, "unknown", message=message, error=error)
             return  # the open task may still read the references
         if lost:
-            self._finish(job_id, "failed", detail=str(lost[0]),
-                         message=own_message("job.error.download", maybe_sent, failed=len(lost), total=delivered))
+            reason, detail = _missing_file(service_label(job["service"]), lost[0], maybe_sent)
+            self._finish(job_id, "failed", detail=detail,
+                         message=own_message("job.error.download", reason, failed=len(lost), total=delivered))
         elif not delivered:
             message, error = self._reason(job, states)
             self._finish(job_id, "unknown" if maybe_sent else "failed", message=message, error=error)
@@ -664,7 +695,7 @@ class JobService:
         return lost
 
     def _store_result(self, job: dict[str, Any], index: int, task_id: str, state: TaskState, url: str) -> None:
-        project = ensure_structure(self.settings, job["project"])
+        project = ensure_structure(self.settings, self._project(job["project"]).name)
         base = f"{job['id'][:8]}_{index}"
         store = self._store_clip if job["kind"] == "video" else self._store_image
         original, inbox, size, facts = store(job, project, base, url)
@@ -713,9 +744,9 @@ class JobService:
         with self._picture_slot():
             try:
                 extension = image_extension(download)
-            except ValueError:
+            except ValueError as exc:
                 download.unlink(missing_ok=True)
-                raise
+                raise UserError(str(exc), "error.upload_not_media", name=base) from exc
             original = folder / f"{base}.{extension}"
             download.replace(original)
             with Image.open(original) as source:
@@ -733,7 +764,7 @@ class JobService:
         facts = self.clips.facts(download)
         if facts is None:
             download.unlink(missing_ok=True)
-            raise ValueError("the downloaded file is not a readable video")
+            raise UserError("the downloaded file is not a readable video", "error.upload_not_media", name=base)
         inbox = project / self.settings.folder_inbox / f"{base}.{clip_extension(download)}"
         download.replace(inbox)
         size = (facts.width, facts.height)
@@ -816,7 +847,8 @@ class JobService:
             """UPDATE jobs SET status = ?, message_json = ?, error_code = ?, error_message = ?, request_id = ?,
                    finished_at = ?, cost = (SELECT SUM(cost) FROM job_tasks WHERE job_id = jobs.id)
                WHERE id = ?""",
-            (status, message, error.code, error.message or None, error.request_id, self.clock().isoformat(), job_id),
+            (status, message, error.code, _page_text(error) or None, error.request_id, self.clock().isoformat(),
+             job_id),
             note=f"job {job_id}",
         )
 

@@ -87,6 +87,7 @@ class BeatClient:
         headers = {"Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex}
         deadline = self._monotonic() + MAX_CREATE_SECONDS
         lost = ""  # why a task may exist although its id is unknown
+        cause: Exception | None = None  # the broken connection behind `lost`
         refused: ServiceError | None = None
         for wait in (*RESEND_WAITS, None):
             try:
@@ -95,7 +96,7 @@ class BeatClient:
                 if not lost:
                     raise ServiceError(http_status=0, message=f"connection failed: {exc}") from exc
             except httpx.TransportError as exc:
-                lost = f"no answer from BeatAPI: {exc}"
+                lost, cause = f"no answer from BeatAPI: {exc}", exc
             else:
                 task_id = answer_part(response, "data").get("id") if response.is_success else None
                 if isinstance(task_id, str) and task_id:
@@ -104,15 +105,16 @@ class BeatClient:
                 own = refused.code and refused.request_id  # in every error of BeatAPI, not in those of a gateway
                 if refused.http_status == 500:
                     # Only 2xx answers are stored under the key: if a task exists, a repeat would create a second one.
-                    raise SubmitOutcomeUnknown(f"{refused} (request_id {refused.request_id})")
+                    request = f" (request_id {refused.request_id})" if refused.request_id else ""
+                    raise SubmitOutcomeUnknown(f"{refused}{request}")
                 elif (response.is_success or refused.code == "idempotency_conflict"
                         or (refused.http_status > 500 and not own)):
-                    lost = f"unclear answer from BeatAPI ({refused})"
+                    lost, cause = f"unclear answer from BeatAPI ({refused})", None
                 elif refused.http_status == 429:
                     if wait is not None and refused.retry_after is not None:
                         wait = min(refused.retry_after, MAX_RATE_WAIT_SECONDS)
                 elif lost:
-                    raise SubmitOutcomeUnknown(f"{lost}; asked again: {refused}")
+                    raise SubmitOutcomeUnknown(f"{lost}; asked again: {refused}") from cause
                 else:
                     raise refused
             if wait is None or self._monotonic() + wait > deadline:
@@ -121,7 +123,7 @@ class BeatClient:
             if self._stopping.is_set():
                 break
         if lost:
-            raise SubmitOutcomeUnknown(lost)
+            raise SubmitOutcomeUnknown(lost) from cause
         raise refused
 
     def get_task(self, task_id: str) -> TaskState:

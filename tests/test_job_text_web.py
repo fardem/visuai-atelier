@@ -145,6 +145,25 @@ def test_the_reason_behind_a_message_has_its_own_line(web):
     assert "References/&lt;b&gt;.png" in reason
 
 
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+@pytest.mark.parametrize("error, key, values, more", [
+    (ServiceError(404, message="download failed: https://cdn.test/0.png?sig=1"), "job.error.download_status",
+     {"service": "reAPI", "status": 404}, ""),
+    (PermissionError(13, "Permission denied", "/data/projects/Film/Inbox"), "error.file_system", {},
+     " Permission denied")])
+def test_a_result_that_could_not_be_stored_is_told_without_technical_text(web, lang, error, key, values, more):
+    web.reapi.download_error = error
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    web.client.post("/language", data={"lang": lang})
+    t = web.app.state.translator.t
+    said = [t(lang, "job.error.download", failed=1, total=1), t(lang, key, **values) + more]
+    [text] = re.findall(r'<p class="error" role="alert">(.*?)</p>', job_page(web, job_id), re.S)
+    assert text_of(text) == " ".join(said)
+    row = job_row(web.client.get("/projects/Film/jobs").text, job_id)
+    assert not re.search("code None|Errno|/data/|cdn.test", job_page(web, job_id) + row)
+
+
 def details(client, project: str, path: str) -> str:
     response = client.get(f"/projects/{project}/details", params={"path": path})
     assert response.status_code == 200
