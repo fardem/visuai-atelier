@@ -9,6 +9,7 @@ from starlette.responses import RedirectResponse
 
 from ..conftest import TEST_PASSWORD, TEST_USER
 from ..test_generate_web import png_bytes
+from .test_layout import add_preset
 from .test_roles import open_page, sent_jobs
 
 pytestmark = pytest.mark.browser
@@ -115,4 +116,73 @@ def test_the_gallery_leads_back_after_a_session_has_ended(page, studio, problems
     expect(page).to_have_url(re.compile("/login"))
     expect(page.locator("input[name=next]")).to_have_value("/projects/Film/gallery?path=References")
     expect(page.locator(".error")).to_have_text(SIGNED_OUT)
+    problems.clear()  # the browser logs the 401
+
+
+def test_an_upload_without_a_session_leads_back(page, problems):
+    open_page(page, "?mode=image")
+    page.locator("#prompt").fill("Night at the harbour.")
+    page.context.clear_cookies()
+    page.locator("#library-files").set_input_files({"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
+    expect_sign_in(page)
+    problems.clear()  # the browser logs the 401
+
+
+def test_a_preset_without_a_session_leads_back(page, problems):
+    add_preset(page, "Film still")
+    open_page(page, "?mode=image")
+    page.context.clear_cookies()
+    page.locator("#preset-row .tag", has_text="Film still").click()
+    expect_sign_in(page)
+    problems.clear()  # the browser logs the 401
+
+
+GALLERY = "/projects/Film/gallery?path=References"
+
+
+def expect_way_back_to_the_gallery(page: Page) -> None:
+    expect(page).to_have_url(re.compile("/login"))
+    expect(page.locator("input[name=next]")).to_have_value(GALLERY)
+    expect(page.locator(".error")).to_have_text(SIGNED_OUT)
+
+
+def delete_a(page: Page) -> None:
+    tile = page.locator('.tile[data-name="a.png"]')
+    tile.hover()
+    tile.locator("form.delete button").click()
+    page.locator("#confirm-dialog").get_by_role("button", name="Delete").click()
+
+
+def test_deleting_at_a_tile_without_a_session_leads_back(page, studio, problems):
+    page.goto(GALLERY)
+    page.context.clear_cookies()
+    delete_a(page)
+    expect_way_back_to_the_gallery(page)
+    assert (studio.project / "References" / "a.png").exists()
+    problems.clear()  # the browser logs the 401
+
+
+def test_undo_of_a_delete_without_a_session_leads_back(page, studio, problems):
+    page.goto(GALLERY)
+    delete_a(page)
+    undo = page.locator(".toast").get_by_role("button", name="Undo")
+    undo.wait_for()
+    page.wait_for_load_state("networkidle")
+    page.context.clear_cookies()
+    undo.click()
+    expect_way_back_to_the_gallery(page)
+    problems.clear()  # the browser logs the 401
+
+
+def test_a_typed_name_outlasts_an_ended_session(page, problems):
+    page.goto(GALLERY)
+    page.locator("[data-lightbox]").first.click()
+    dialog = page.locator("#lightbox")
+    dialog.locator("[data-rename-open]").click()
+    name = dialog.locator("input[name=new_name]")
+    name.fill("boat")
+    page.context.clear_cookies()
+    name.press("Enter")
+    expect(dialog.locator(".rename-error")).to_have_text(SIGNED_OUT)
+    expect(name).to_have_value("boat")
     problems.clear()  # the browser logs the 401

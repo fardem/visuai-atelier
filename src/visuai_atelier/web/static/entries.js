@@ -52,13 +52,18 @@
     }
   }
 
+  // The card is a draft, so the way over the sign-in page loses nothing but the text of an open dialog.
   function fail(error) {
-    window.atelierToast(error.text, { error: true });
+    if (error.signedOut && !document.querySelector("dialog[open]")) {
+      window.atelierSignIn();
+    } else {
+      window.atelierToast(error.text, { error: true });
+    }
   }
 
   /* ---- Requests ---- */
 
-  // Rejects with { text, reason, entries }.
+  // Rejects with { text, signedOut, reason, entries }.
   function request(path, body) {
     var options = { credentials: "same-origin", headers: { Accept: "application/json" } };
     if (body) {
@@ -75,6 +80,7 @@
         }
         throw {
           text: answer.error || fill(region.getAttribute("data-request-failed"), { status: response.status }),
+          signedOut: response.status === 401,
           reason: answer.reason,
           entries: answer.entries,
         };
