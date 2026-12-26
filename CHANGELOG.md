@@ -4,6 +4,82 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.20.0] - 2026-12-26
+
+Storage folders for any kind of file, projects that can be renamed, and costs across all projects. The database changes from version 10 to 11. `.env` and `docker-compose.yml` stay as they are.
+
+### Added
+
+- Storage folders: in Settings under Folder order and storage folders, each top folder can take chosen kinds of files: images, clips, audio, text files or any file. The gallery shows such a folder as a list or as tiles, with Open, Download, Rename, Move and Delete in a menu.
+- The Large view plays audio files and shows the start of TXT, SRT and MD files. PDF files open in a new tab.
+- Projects: the pencil on a card renames the project and its folder on the NAS. Jobs, costs, presets and drafts stay with it, and addresses with the old name lead to the new one.
+- Costs: All projects shows the sum of every project, also of those whose folder no longer exists.
+- Inbox: ticked images can be saved together, each with its own name and folder.
+- Trash: ticked files can be restored or deleted for good together.
+- Gallery: Undo after Move to, for up to 20 files.
+- Large view: Use as start frame opens Generate for a clip with the image. A click on an image shows it in its own size (1:1). The space bar starts and stops a clip.
+- Image model FLUX 3.1 Image on reAPI, in the exact pixel size.
+- Generate: a note if the prompt names an image number that is not chosen.
+- Generate: the line Last job links to the images in the Inbox and gives the reason of a failed job.
+- Size list: "cropped from 16:9" marks 21:9 on models that do not have this ratio. For clips, "upscaled" marks 1080p and 4K on Gemini Omni at reAPI.
+- Daily check: at BeatAPI it compares the models and their fields as well. A model of kie.ai counts as no longer offered when its price list has no row for it.
+- A page of its own for a missing NAS share, an unknown address and an error of the app.
+
+### Changed
+
+- The app does not start with the database of a newer version. The log names the copy to put back. This applies from 0.20.0 on: 0.19.0 and older start without a message.
+- Generate: the menu Service lists only services that have a key and are active. Instead of a dash it names the reason why a service cannot do the job, for example "no 1080p".
+- Generate is blocked while files are uploaded, and the size of an upload is checked before sending.
+- Generate: settings such as Quality keep their value when a model or service in between does not have them. Texts typed for a new preset apply to the form at once.
+- Gemini Omni starts at BeatAPI instead of kie.ai. Once any model group has been assigned in Settings, the stored assignment stays; a click on Gemini Omni at BeatAPI changes it.
+- Inbox: File name shows the name without its extension, which stays as it is.
+- Images that are renamed, moved within the project or saved from the Inbox stay in drafts and earlier jobs. "missing" marks only deleted images, those in another project and changes on the NAS.
+- Up to 32 jobs run at the same time. After a restart no job waits for another.
+- Gallery and Library also show files whose name starts with `_`, `@` or `#`. An uploaded file keeps more of its name: `_MG_1234.jpg` becomes `MG_1234.jpg` instead of `image.jpg`, and the notice names the changed names.
+- Gallery: after Rename and Delete at a tile the page keeps its place.
+- Costs: the line below the table counts every job whose cost is not fully known, and its amount is only the missing part. The balances load after the page.
+- The message when a job ends is left out only if the job is visible in the window. The number at the Inbox and the tab Recent follow without a new page.
+- Settings: the card Server shows every setting from `.env`. Projects names the reason why a folder cannot be used.
+- A project in which the app may not create folders opens with a note instead of an error page.
+- Texts of the interface are shorter. The limits of a model stand only under `i`.
+- Log: messages of the app appear without a time, `docker compose logs -t` shows it. Requests to `/healthz` are left out. A wrong value in `.env` ends the start with one line that names it. Recent public access keeps at most 10,000 requests.
+
+### Removed
+
+- `REAPI_API_KEY`, `REAPI_BASE_URL` and `REAPI_MCP_URL` are no longer taken over from `.env`. After an update straight from 0.8, the key has to be entered in Settings.
+- `HANDOVER_BACKEND`: references are always handed over through the folder `_webtemp`. The line in an older `.env` has no effect.
+- The command `python -m visuai_atelier.reapi.mcp`. Test connection in Settings checks the key.
+- Seedance at kie.ai. It is on reAPI and BeatAPI; presets and earlier jobs open there.
+- FLUX 3 Image. Presets, drafts and earlier jobs open with FLUX 3.1 Image.
+
+### Fixed
+
+- GPT Image at BeatAPI in standard: the service refused every job since it no longer takes pixel sizes there. Sizes up to HD are now ordered in 1K, larger ones in 4K, with the new prices and at most 10 references.
+- GPT Image 2.5 standard on reAPI: a job with several images brought only one. Now all arrive, and all are charged.
+- A second click on Generate could send a second paid job.
+- A job keeps its finished images if another one gets no final status or cannot be downloaded. Check again then fetches only the missing ones.
+- A gateway error while sending ends as Outcome unknown instead of Failed, because the service may have taken the job.
+- Images that were never sent no longer count as possibly charged.
+- Messages of the app about a job appear in the chosen language.
+- An expired sign-in is named as such, also behind Authelia, and signing in leads back to the open page.
+- A renamed or replaced image no longer shows its former content.
+- Many references no longer make Generate fail because the address is too long.
+- A service that does not answer no longer holds up the prices of the others, and new thumbnails no longer hold up the rest of the app.
+- Filters find names with the Turkish letters ı and İ.
+- Generate no longer marks references as missing while the NAS share is not reachable, and a new project is refused then.
+- Leftovers of uploads that broke off are removed after a day.
+- Menus, long names and wide tables stay in the window on a phone.
+
+### Updating from 0.19.0
+
+In `docker-compose.yml`, set `image: fardem/visuai-atelier:0.20.0`, then download the image and start:
+
+```bash
+docker compose up -d
+```
+
+`.env` and `docker-compose.yml` need no other change. At the first start the app copies the database to `atelier.db.v10` in `HOST_DATA_DIR`. Going back to 0.19.0 needs this copy; the steps stand in the README under Updating.
+
 ## [0.19.0] - 2026-12-23
 
 BeatAPI is the third service, and Gemini Omni 1.2 Flash joins the video models. The database and `.env` stay as they are.

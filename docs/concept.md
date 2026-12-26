@@ -2,7 +2,7 @@
 
 Arbeitstitel vorher: reAPI-Bildstudio.
 
-Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI, kie.ai und BeatAPI. Grundlage für den Bau mit Claude Code. Stand: 23.12.2026.
+Eigene Web-Oberfläche für Bild- und Videogenerierung über reAPI, kie.ai und BeatAPI. Grundlage für den Bau mit Claude Code. Stand: 26.12.2026.
 
 Die Abschnitte 6, 7, 11 und 12 beschreiben reAPI. Was bei kie.ai anders ist, steht in Abschnitt 18, BeatAPI in Abschnitt 20. Video steht in Abschnitt 19.
 
@@ -40,6 +40,17 @@ Entscheidungen (23.12.2026):
 - Veo 3.1 Fast entfällt bei reAPI, weil der Dienst es ablehnt.
 - Hochrechnen von Clips aus Muse Video auf 1080p kommt als eigene Version.
 
+Entscheidungen (0.20.0, 25.12.2026):
+- Ein Ordner kann eine Dateiablage sein. Sie nimmt gewählte Dateiarten auf, z. B. Audio, Textdateien oder jede Datei (Abschnitt 4).
+- Projekte lassen sich in der App umbenennen, der Ordner auf der NAS wird mit umbenannt.
+- Im Eingang steht der Dateiname ohne Endung. Die Endung lässt sich nicht ändern.
+- Gemini Omni 1.2 Flash ist bei BeatAPI voreingestellt.
+- Seedance gibt es bei reAPI und BeatAPI, nicht mehr bei kie.ai.
+- FLUX 3.1 Image ersetzt FLUX 3 Image. FLUX 3 Video bleibt.
+- GPT Image geht bei BeatAPI zum Festpreis als Seitenverhältnis und Stufe hinaus: bis HD in 1K, alles darüber in 4K.
+- Bilder auf der NAS, deren Name mit `_`, `@` oder `#` beginnt, erscheinen in Galerie und Bibliothek.
+- Schlüssel und Adressen der Dienste stehen nur in den Einstellungen der App, nicht mehr in der `.env`.
+
 ## 1. Ziel
 
 - PNG in bester Qualität, exakt in der gewünschten Größe (z. B. 1920×1080).
@@ -68,15 +79,9 @@ Entscheidungen (23.12.2026):
 - Der Arbeitsordner liegt auf der NAS. Windows bindet ihn als Netzlaufwerk ein, damit sind die Dateien direkt im Explorer und in DaVinci sichtbar.
 - Desktop-Symbol: Die Seite in Edge oder Chrome als App installieren. Sie bekommt dann ein eigenes Fenster und ein Symbol auf dem Desktop.
 
-### Ausweichlösungen für die Bildübergabe
+### Bildübergabe
 
-Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
-- **ImgBB:** kostenloser API-Schlüssel, automatische Löschung von 60 Sekunden bis 180 Tagen, bis 32 MB pro Bild.
-- **Cloudflare R2:** signierte Links mit Ablaufzeit. Zahlungsmittel nötig, Freikontingent reicht.
-
-### Vorgabe für Claude Code
-
-- Die Bildübergabe ist ein austauschbares Modul: `webtemp` (Standard), `imgbb`, `r2`. Zuerst wird `webtemp` umgesetzt.
+- Die Übergabe ist ein Modul (`handover/`), gebaut ist `webtemp` (Abschnitt 8).
 
 ## 4. Ordner
 
@@ -85,21 +90,43 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
   _webtemp/       temporäre öffentliche Kopien für die Dienste, werden automatisch gelöscht
   <Projekt>/
     Inbox/        neue Ergebnisse, noch nicht benannt
-    Referenzen/   Start- und Endframes, Sheets, freigegebene Referenzbilder
+    Referenzen/   Start- und Endframes, Sheets, Referenzbilder
     Shots/        fertige Videodateien
     Assets/       Gegenstände, Locations, Schmuck
     Images/       aufgehobene Bilder, die keine Referenz sind, auch aus anderen Projekten
+    Extras/       Beispiel für eine Dateiablage: Audio, Texte und andere Dateien
     _original/    unbearbeitete Originale vom Modell (vor Zuschnitt/Skalierung)
     _meta/        JSON pro Bild: Modell, Kanal, Prompt, Einstellungen, Referenzen, Dienst, Kosten, Task-ID, Datum
+    _trash/       gelöschte Dateien, ein Ordner je Tag
 ```
 
-- Den Basisordner in der `.env` festlegen (`BASE_DIR`), die Einstellungsseite zeigt ihn nur an.
+- Den Basisordner in der `.env` festlegen (`HOST_BASE_DIR`, ohne Docker `BASE_DIR`), die Einstellungsseite zeigt ihn nur an.
 - Projekte in der Oberfläche neu anlegen oder einen vorhandenen Ordner im Basisordner wählen, auch einen, der z. B. im Windows-Explorer angelegt wurde. Fehlende Unterordner legt die App beim Wählen an, vorhandene Dateien bleiben unberührt.
+- Das Umbenennen eines Projekts ändert den Ordner auf der NAS und alle Einträge der Datenbank, oder nichts von beidem.
+  - Die Datenbank ändert ihre Einträge in einer Transaktion. Der Ordner wird als letzter Schritt vor deren Abschluss umbenannt.
+  - Der Vorgang ist vorher in der Datenbank vermerkt (`project_rename.pending`). Bricht er ab, beendet ihn die App beim Start oder beim stündlichen Aufräumen.
+  - Solange im Projekt ein Auftrag läuft, wird das Umbenennen abgelehnt.
+  - Die Tabelle `project_renames` hält die alten Namen. Alte Adressen führen damit zum neuen Namen.
 - Weitere Unterordner frei ergänzbar (z. B. `Shots/S01`).
 - Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
 - Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
 - Der Reiter „Gewählt“ der Bibliothek zeigt die Referenzen der Karte in ihrer Reihenfolge, aus jedem Ordner und aus dem Eingang. `generate.js` schickt ihre Pfade mit; dafür wird kein Ordner zusätzlich gelesen.
-- Die Karte „Ordnerreihenfolge“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen.
+- Wird eine Datei in der App umbenannt, innerhalb des Projekts verschoben oder aus dem Eingang gespeichert, folgen ihr die Referenzen in Entwürfen und Aufträgen. Die Tabelle `moved_files` hält die alten Pfade für offene Seiten. Nach einem Umzug in ein anderes Projekt oder einer Änderung auf der NAS steht an der Referenz „fehlt“.
+- Die Karte „Ordnerreihenfolge und Dateiablage“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen. Der Chip „Dateiablage“ wählt die Dateiarten. Beides gilt nach Ordnername in allen Projekten.
+
+### Dateiablage
+
+- Dateiarten nach Endung:
+  - Bild: PNG, JPG, JPEG, WebP
+  - Video: MP4, MOV
+  - Audio: WAV, MP3, FLAC, M4A, AIFF, AIF
+  - Textdateien: TXT, SRT, MD, PDF
+  - Sonstige Dateien: jede Datei
+- Hochladen, Verschieben und Speichern aus dem Eingang lehnen nicht gewählte Dateiarten ab. Beim Hochladen zählt bei Bild und Video der Inhalt, sonst die Endung.
+- Angezeigt wird jede Datei im Ordner, auch eine nicht gewählte Dateiart. Ausgeblendet sind Dateien mit einem Punkt am Anfang, `Thumbs.db` und `desktop.ini`.
+- Keine Dateiablage können sein: der Referenzordner, `Images/`, `Inbox/`, `_original/`, `_meta/` und `_trash/`.
+- Im Browser öffnen sich nur die Endungen einer festen Liste (`INLINE_TYPES` in `web/pages.py`): Bild, Video, Audio und PDF. Alles andere ist ein Download, weil SVG und HTML Skripte enthalten können.
+- TXT, SRT und MD zeigt die App als reinen Text, höchstens 200 KB. Den Zeichensatz bestimmt sie in dieser Reihenfolge: BOM (UTF-8 oder UTF-16), UTF-16 ohne BOM anhand der Nullbytes, UTF-8, Windows-1254, Windows-1252.
 
 ## 5. Ablauf in der Oberfläche
 
@@ -116,7 +143,6 @@ Nur falls `webtemp` nicht funktioniert (z. B. reAPI kommt nicht durch):
    - **Speichern:** benennen (Vorschlag nach dem zuletzt gespeicherten Namen), Zielordner wählen, speichern.
    - **Verwerfen.**
    - **Als Referenz übernehmen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
-8. Freigeben: Die Datei bekommt `_APPROVED` im Namen, wird schreibgeschützt und nie überschrieben. Eine neue Version bekommt eine neue Nummer.
 
 ## 6. Seitenverhältnis und Auflösung
 
@@ -150,14 +176,13 @@ Für Full HD die native Größe erzeugen, nicht 4K. Im Standard-Kanal ist 4K hoc
 
 - Nano Banana kennt keine Pixelgrößen, nur Stufen (1K, 2K, 4K, 8K) und Seitenverhältnisse.
 - Die App wählt die kleinste Stufe, die die Zielgröße in beiden Kanten erreicht, und skaliert dann hochwertig (Lanczos) mit mittigem Zuschnitt auf die exakte Zielgröße.
-- Option „Beste Qualität“: immer 4K erzeugen und herunterskalieren. Im Standard-Kanal kosten 1K bis 4K gleich viel.
 - Die tatsächliche Größe aus der gelieferten Datei auslesen, nicht annehmen. reAPI dokumentiert keine Pixelgrößen je Stufe (Stand 17.12.2026).
 
 ### Ausgabe
 
 - Immer als PNG speichern.
 - GPT liefert standardmäßig PNG. Nano Banana 3 mit `output_format: png` anfordern.
-- Modelle ohne Formatfeld (Nano Banana 2.1, Nano Banana Pro): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
+- Modelle ohne Formatfeld (Nano Banana 2.1; Nano Banana Pro, derzeit nicht im Katalog): Falls JPEG kommt, als PNG speichern (einheitliches Format, kein Qualitätsgewinn).
   - Nano Banana 2.1 liefert laut Doku JPEG.
   - Nano Banana Pro: Das Doku-Beispiel zeigt PNG, ausdrücklich beschrieben ist es nicht.
 - Das unbearbeitete Original in `_original/` behalten, damit man später anders zuschneiden kann. Es wird erst gelöscht, wenn die App das Bild endgültig löscht.
@@ -261,6 +286,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 ### Nano Banana Pro (bei reAPI: `gemini-3-pro-image-preview`)
 
+- Derzeit nicht im Katalog.
 - Felder:
   - `prompt` (Pflicht, bis 32.000 Zeichen)
   - `size` = Seitenverhältnis (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9), keine Pixelangabe
@@ -429,7 +455,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 ### Varianten
 
-- GPT: über `n` (jedes Bild wird einzeln berechnet).
+- GPT: über `n` (jedes Bild wird einzeln berechnet), außer GPT Image 2.5 `standard` sowie GPT Image 2 `standard` und `beta`. Dort geht ein Auftrag je Bild hinaus, weil der Kanal je Auftrag nur ein Bild liefert.
 - Nano Banana: mehrere Aufträge parallel abschicken. Scheitert einer (z. B. Inhaltssperre), behält der Auftrag die übrigen Bilder und nennt, wie viele fehlen.
 - Seedream: wie Nano Banana, ein Auftrag pro Bild.
 - MiniMax: über `n`, alle Bilder in einem Auftrag.
@@ -504,28 +530,38 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 
 ## 10. Dateinamen
 
-- Der Vorschlag folgt dem zuletzt gespeicherten Namen des Projekts: `boat_night_v2.png` → `boat_night_v3.png`, mit der nächsten freien Nummer im gewählten Ordner. Freigegeben: `boat_night_v2_APPROVED.png`.
+- Das Feld zeigt den Namen ohne Endung. Die Endung der Datei bleibt.
+- Der Vorschlag folgt dem zuletzt gespeicherten Namen des Projekts: `boat_night_v2` → `boat_night_v3`, mit der nächsten freien Nummer im gewählten Ordner.
 - Was hinter der Nummer steht, zählt als vergeben und wird nicht übernommen.
 - Überschrieben wird nie. Ist ein Name vergeben, trägt die App den nächsten freien ein.
 
 ## 11. Kosten und Kontrolle
 
 - Den Preis vor dem Senden anzeigen. Die App fragt ihn mit genau den Eingaben des Auftrags über das MCP-Tool `estimate_cost` ab. Bei Varianten (mehrere Aufträge oder `n`) wird der Gesamtpreis angezeigt.
+- Das Menü „Dienst“ zeigt nur eingeschaltete Dienste mit Schlüssel. Statt eines Preises steht dort der Grund, wenn ein Dienst den Auftrag nicht machen kann, z. B. „kein 1080p“ oder „Referenzen: max. 10“.
+- Jeder Dienst hat für die Preisabfrage eigene Threads, damit ein hängender Dienst die anderen nicht aufhält. Auf die Preise der nicht gewählten Dienste wartet die Seite höchstens 2 s.
 - Die tatsächlichen Kosten aus `usage.credits` nach jedem Auftrag in die JSON-Datei schreiben.
 - Guthaben anzeigen, über das MCP-Tool `get_balance`.
 - Hintergrund: Die OpenAPI-Spezifikation enthält für Preis und Guthaben keinen REST-Endpunkt (Stand 17.12.2026). Deshalb bekommt die App einen kleinen MCP-Client, siehe Abschnitt 12.
-- Kostenübersicht pro Projekt.
+- Kostenübersicht pro Projekt und über alle Projekte. Eine Zeile darunter zählt die Aufträge, deren Kosten nicht vollständig bekannt sind. Der Betrag dort ist nur die Schätzung für den fehlenden Teil.
 - Den Button nach dem Klick sperren. Aufträge werden sofort berechnet und dürfen nicht doppelt rausgehen.
-- Kein automatisches Wiederholen. Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
+- Kein automatisches Wiederholen, außer bei BeatAPI (Abschnitt 20). Fehler mit Meldung anzeigen (z. B. Code 80006 = Inhaltsrichtlinie). `usage.credits` = 0 heißt: erstattet.
 - Fehlgeschlagene Aufträge erstattet reAPI automatisch, außer ein Modell dokumentiert, dass eine blockierte Ausgabe trotzdem berechnet wird. Maßgeblich ist immer `usage.credits`.
 - Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
 - reAPI-Credits verfallen nicht (laut reAPI-Doku).
+- Ein Auftrag endet als „Ergebnis unbekannt“ (`unknown`), wenn die Antwort beim Senden verloren geht, der Dienst die Statusabfrage ablehnt oder nach 30 Minuten (Clips: 2 Stunden) kein Endstatus da ist. Fertige Bilder bleiben. „Erneut prüfen“ holt nur die fehlenden und sendet nichts.
+- Antwortet beim Senden ein Gateway mit einem Status ab 500, kann die Aufgabe trotzdem bestehen. Als Ablehnung zählt ein solcher Status nur, wenn er vom Dienst selbst kommt:
+  - reAPI: mit fünfstelligem Fehlercode
+  - kie.ai: nie
+  - BeatAPI: mit `code` und `request_id`, außer bei 500
+- Bei mehreren Bildern je Auftrag kann höchstens eines unbemerkt berechnet sein, nämlich das, bei dem das Senden abbrach. Die folgenden werden nicht gesendet.
 
 ### Tägliche Prüfung der Dienste
 
 - Einmal am Tag (UTC) und nach jeder neuen Version, je Dienst mit Schlüssel und „Aktiv“. Den Lauf startet der erste Seitenaufruf nach dem Anmelden; er läuft im Hintergrund. Ohne Seitenaufruf fragt die App nichts ab. Nach einem Fehler folgt der nächste Versuch frühestens eine Stunde später. Kein Auftrag, keine Kosten.
-- reAPI: neue und entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand.
-- reAPI: Für ein entfallenes Modell und für geänderte Felder warnt „Generate“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
+- reAPI und BeatAPI: entfallene Modelle für Bild und Video, dazu je eingebautem Modell die geänderten Felder des Schemas. Der erste Lauf ist der Vergleichsstand. Neue Modelle meldet die App nur bei reAPI.
+- kie.ai hat keine Modellliste. Fehlen alle Preiszeilen eines Modells, gilt es als entfallen.
+- Für ein entfallenes Modell und für geänderte Felder warnt „Generieren“, Senden bleibt möglich. Die Warnung zu Feldern entfällt mit „Als gelesen markieren“. Ein neues optionales Feld wird nur in den Einstellungen gemeldet.
 - kie.ai: die Preise in `kie/prices.py` gegen die öffentliche Preisliste. Ein geänderter Preis wird in der Datenbank gespeichert (`kie.prices`) und gilt ab der nächsten Schätzung. Nur gemeldet werden die Token-Preise von GPT Image 2.6, ein Preis über dem Dreifachen oder unter einem Drittel des bisher verwendeten und eine Zeile ohne eindeutigen Preis.
 - BeatAPI: die Preise in `beatapi/prices.py` gegen die öffentliche Preisliste, mit denselben Regeln (`beatapi.prices`). Token-Preise werden hier übernommen.
 - Wortlaut, Vorgabewerte und Reihenfolge in einem Schema zählen nicht. Aus einer Beschreibung zählen nur die Zahlen, weil manche Schemas ihre Grenzen nur dort nennen.
@@ -561,11 +597,13 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 ## 14. Technik (Vorschlag)
 
 - Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
-- Konfiguration über `.env`: `BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Sie liegen im Klartext in der Datenbank, deshalb haben die Datenbank und ihre Kopien die Rechte 600. Für die Ausweichlösungen später `IMGBB_API_KEY` bzw. R2-Zugangsdaten.
+- Konfiguration über `.env`: `HOST_BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Sie liegen im Klartext in der Datenbank, deshalb haben die Datenbank und ihre Kopien die Rechte 600.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
 - Eigene Anmeldung (vorerst ein Benutzer, Sitzungen 30 Tage); Authelia bleibt davor.
 - Docker-Image mit docker-compose (Volume auf den NAS-Ordner). Für Entwicklung und Test zusätzlich lokal startbar.
+- Vor einer Änderung der Datenbank legt die App eine Kopie an. Eine Datenbank einer neueren Version lehnt sie ab und nennt die Kopie, die zurückgelegt werden muss.
+- Beim Beenden wartet die App bis zu 4 s auf offene Anfragen und bis zu 4 s auf Aufträge, zusammen höchstens 8 s. Das gilt nicht, solange eine Anfrage auf einen Thread wartet, z. B. auf den Preis eines hängenden Dienstes. Docker beendet den Container dann nach 10 s. Offene Aufträge fragt der nächste Start weiter ab.
 - Web-Manifest, damit die Seite als App installiert werden kann.
 - Dunkel und ruhig: Hover und kurze Übergänge, nichts Verspieltes.
 
@@ -574,8 +612,8 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 1. Grundgerüst: Einstellungen, Projekte, Ordner, Galerie, Sprachumschaltung, Übergabeordner `webtemp` mit automatischer Löschung.
 2. GPT Image 2.6 Sunburst und Flare mit Referenzen, Größenauswahl samt Zuschnitt, Eingang (benennen, speichern), JSON, Kosten.
 3. Presets, Standardwerte, Prompt-Bausteine, Rollen je Referenz.
-4. Nano Banana 3, Pro und 2.1.
-5. Freigabe mit Schreibschutz, Bearbeitung in Etappen („Als Referenz übernehmen“).
+4. Nano Banana 3 und 2.1.
+5. Bearbeitung in Etappen („Als Referenz nutzen“).
 6. Später: Nano-Banana-Upscale, Masken.
 7. Weitere Modelle (Wunsch vom 18.12.2026), erledigt am 18.12.2026: Alibaba (Qwen Image 3.0 Pro, 3.0, 2.1 und 2, Wan 2.7 Image Pro und Image, Z-Image Pro und Z-Image) und Kuaishou (Kling Image 4). Werte und Messungen in §7.
 
@@ -584,7 +622,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
 - Welche Pixelgrößen gibt es je Stufe bei Nano Banana? `2k` ist gemessen (§7); `1k`, `4k` und `8k` dokumentiert reAPI nicht, nur mit Testaufträgen klärbar.
 - Nur falls Nano Banana Pro (`gemini-3-pro-image-preview`) in den Katalog kommt (derzeit nicht): Liefert es per API wirklich Bilder, und in welchem Format (PNG oder JPEG)? Nur mit Testauftrag klärbar.
-- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit `docker compose exec atelier python -m visuai_atelier.reapi.mcp` (kostenlos, legt keinen Auftrag an).
+- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit „Verbindung testen“ in den Einstellungen (kostenlos, legt keinen Auftrag an).
 
 Erledigt (18.12.2026):
 - Seedream 5.5, 5.0 Pro und Flash sowie MiniMax H3 liefern die angefragte Pixelgröße exakt, alle als PNG; Seedream 5.0 Lite `2K` bei 16:9 liefert 2848×1600 (§7).
@@ -601,6 +639,14 @@ Erledigt (17.12.2026):
 - reAPI-Credits verfallen nicht.
 - Ergebnis der MCP-Werkzeuge (geprüft über den MCP-Connector): `estimate_cost` liefert `{"credits": 10, "model": …, "usd": 0.01}` für `gpt-image-2.6-sunburst` 1920×1088; bei ungültiger Eingabe `credits: null` mit Hinweis. `get_balance` liefert `{"balance": <Credits>}`.
 - Antwortformat der REST-API (OpenAPI): Auftrag anlegen liefert `id`; Status `processing`, `completed` oder `failed`; Bilder in `output.image_urls`, Kosten in `usage.credits`, Fehler unter `error` mit `code` und `message`.
+
+### Nicht gebaut
+
+- Freigabe: Die Datei bekommt `_APPROVED` im Namen (`boat_night_v2_APPROVED.png`), wird schreibgeschützt und nie überschrieben. Eine neue Version bekommt eine neue Nummer.
+- Option „Beste Qualität“ bei Nano Banana: immer 4K erzeugen und herunterskalieren. Im Standard-Kanal kosten 1K bis 4K gleich viel.
+- Ausweichlösungen für die Bildübergabe, falls ein Dienst nicht an `webtemp` kommt:
+  - ImgBB: kostenloser API-Schlüssel, automatische Löschung von 60 Sekunden bis 180 Tagen, bis 32 MB pro Bild.
+  - Cloudflare R2: signierte Links mit Ablaufzeit. Zahlungsmittel nötig, Freikontingent reicht.
 
 ## 17. Quellen für den Bau mit Claude Code
 
@@ -647,7 +693,7 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 
 ### Modelle
 
-23 der 27 Bildmodelle; es fehlen FLUX 3 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen stehen in der README unter „Models on kie.ai“.
+23 der 27 Bildmodelle und 10 der 15 Videomodelle, einzeln in der README unter „Models“. Bei den Bildmodellen fehlen FLUX 3.1 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen zeigt die App unter „i“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -669,11 +715,12 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 - Wan 2.7 beachtet das Seitenverhältnis auch mit Referenzen, obwohl die Doku es ausschließt. Ohne die Angabe übernimmt das Bild die Form der Referenz.
 - MiniMax H3 nimmt „Prompt-Verbesserung aus“ auch mit Referenzen.
 - Kling Image 4 nutzt Referenzen ohne `@Image1` im Prompt.
+- Qwen Image 2 nimmt die Referenz an (Testauftrag vom 25.12.2026).
 - Offen: Kommt kie.ai durch CrowdSec und Authelia an die `webtemp`-Links? Das zeigt nur ein Auftrag mit Referenz auf dem eigenen Server.
 
 ## 19. Video und FLUX
 
-Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Modelle, Längen und Grenzen stehen in der README unter „Video models“.
+Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Welcher Dienst welches Modell hat, steht in der README unter „Models“. Längen und Grenzen zeigt die App.
 
 - Ergebnisse landen in `Inbox/`. Beim Speichern ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
 - Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080 px kurzer Kante oder 1.800.000 Pixeln, weil 21:9 in 1080p bei manchen Modellen weniger Zeilen hat.
@@ -703,8 +750,10 @@ Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der S
 
 - Alle Clips kamen als MP4 mit H.264 und 24 Bildern je Sekunde.
 - HappyWan bei reAPI nimmt Bilder nur über die Liste `media`. Die Felder `first_frame_url` und `reference_image_urls` aus der `llms.txt` nimmt die API ohne Fehler an und ignoriert sie.
-- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 bei kie.ai, HappyWan Prime, Seedance 2.6, Seedance 2.5 bei kie.ai, Veo 3.1 bei reAPI, die Stufen mit H.265 bei HappyWan Prime und Seedance.
+- Ohne Testauftrag, nur nach Doku und Schema: PixVerse V7 bei kie.ai, HappyWan Prime, Seedance 2.6, Veo 3.1 bei reAPI, die Stufen mit H.265 bei HappyWan Prime und Seedance.
 - Veo 3.1 bei reAPI liefert laut Doku ohne Ton. Veo 3.1 Quality ist ungetestet (4,95 $ je Clip); ein Test ist nicht geplant (Entscheidung vom 22.12.2026).
+
+Testauftrag vom 25.12.2026: FLUX 3.1 Image bei reAPI, `size: "1920x1080"` mit `output_format: png`, lieferte 1920×1080 PNG für 0,047 $.
 
 Testaufträge vom 22.12.2026 zu Muse, Vidu und Grok, zusammen 2,68 $. Die Berechnung entspricht der Schätzung.
 
@@ -759,7 +808,7 @@ Entwurf: [docs/superpowers/specs/2026-12-23-0.19.0-design.md](superpowers/specs/
 
 ### Modelle
 
-16 der 27 Bildmodelle und 11 der 15 Videomodelle. Grenzen und Einstellungen stehen in der README unter „Models on BeatAPI“ und „Video models“.
+16 der 27 Bildmodelle und 11 der 15 Videomodelle. Welche es sind, steht in der README unter „Models“. Grenzen und Einstellungen zeigt die App unter „i“.
 
 Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
 
@@ -776,5 +825,6 @@ Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
 | Kling 4.5 Preview | 480p, 4 s, Startframe 9:16 | 480×848 mit Ton | 0,196 $ |
 | Veo 3.1 Fast | 720p, 8 s, 2 Referenzen | 720×1280 mit Ton | 0,300 $ |
 
+- GPT Image zum Festpreis nimmt seit dem 25.12.2026 keine Pixelgrößen mehr an, nur Seitenverhältnis und Stufe, dazu höchstens 10 Referenzen. Testaufträge vom 25.12.2026 mit GPT Image 2.6 Sunburst in 16:9: `1K` lieferte 1672×941, `4K` 3840×2160 mit mehr Detail. `1K` reicht für HD, nicht für Full HD. `2K` kostet so viel wie `4K` und wird nicht gesendet.
 - Kling 4.5 folgt ohne `aspect_ratio` der Form des Startframes. 480p geht nur mit `draft: true`.
-- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, GPT Image 2.6 und Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.
+- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.

@@ -14,6 +14,8 @@ from packaging.utils import canonicalize_name
 from visuai_atelier import __version__
 from visuai_atelier.config import Settings
 from visuai_atelier.main import WORKER_WAIT_SECONDS
+from visuai_atelier.models import services_with
+from visuai_atelier.models.catalog import all_models, channels_at, providers_of
 
 ROOT = Path(__file__).parent.parent
 APP_PORT = "3060"
@@ -210,9 +212,75 @@ def test_docker_hub_description_fits():
     assert len((ROOT / "DOCKERHUB.md").read_bytes()) < 25_000
 
 
-@pytest.mark.parametrize("doc", ["README.md", "DOCKERHUB.md"])
-def test_docs_show_the_compose_example(doc):
-    assert f"```yaml\n{COMPOSE.read_text('utf-8')}```" in (ROOT / doc).read_text("utf-8")
+def test_docs_show_the_compose_example():
+    assert f"```yaml\n{COMPOSE.read_text('utf-8')}```" in (ROOT / "DOCKERHUB.md").read_text("utf-8")
+
+
+def headings(path: str) -> list[tuple[int, str, str]]:
+    """Level, heading and the text up to the next heading; a # in a code block is no heading."""
+    parts, in_code = [], False
+    for line in (ROOT / path).read_text("utf-8").splitlines():
+        in_code ^= line.lstrip().startswith("```")
+        if not in_code and (found := re.match(r"(#+) (.+)$", line)):
+            parts.append((len(found[1]), found[2], ""))
+        elif parts:
+            level, heading, text = parts[-1]
+            parts[-1] = (level, heading, f"{text}{line}\n")
+    return parts
+
+
+def chapter(path: str, name: str) -> str:
+    """The text below a heading with its sections."""
+    parts = headings(path)
+    [start] = [index for index, (_, heading, _) in enumerate(parts) if heading == name]
+    texts = [parts[start][2]]
+    for level, heading, text in parts[start + 1:]:
+        if level <= parts[start][0]:
+            break
+        texts += [heading, text]
+    return "\n".join(texts)
+
+
+def test_readme_models_match_the_catalog():
+    rows = [tuple(cell.strip() for cell in line.strip("|").split("|"))
+            for line in chapter("README.md", "Models").splitlines() if line.startswith("|")]
+    head = ("Provider", "Model", "reAPI", "kie.ai", "BeatAPI")
+    assert rows.count(head) == 2  # images and video
+
+    def cell(model, service):
+        if service not in services_with(model.family, model.variant):
+            return "–"
+        channels = channels_at(model, service)
+        return "✓" if channels == ("standard",) else ", ".join(channels)
+
+    expected = [(provider.label, model.label, *(cell(model, service) for service in ("reapi", "kie", "beatapi")))
+                for kind in ("image", "video") for provider in providers_of(kind) for model in provider.models]
+    assert len(expected) == len(all_models())
+    assert [row for row in rows if row != head and set(row[0]) != {"-"}] == expected
+
+
+def test_the_model_chapter_names_no_prices():
+    assert not re.search(r"\$\s?\d|\d\s?\$|\d\s(?:US )?dollars?\b", chapter("README.md", "Models"))
+
+
+def test_readme_links_lead_to_a_heading():
+    marks = [re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for _, heading, _ in headings("README.md")]
+    assert len(marks) == len(set(marks))  # GitHub would number the second one
+    links = re.findall(r"\]\(#([^)]+)\)", (ROOT / "README.md").read_text("utf-8"))
+    assert links and [link for link in links if link not in marks] == []
+
+
+@pytest.mark.parametrize("doc", ["README.md", "DOCKERHUB.md", ".env.example", "docs/concept.md"])
+def test_the_docs_name_no_removed_parts(doc):
+    text = (ROOT / doc).read_text("utf-8")
+    removed = ["REAPI_BASE_URL", "HANDOVER_BACKEND", "Upgrading from 0.8", "visuai_atelier.reapi.mcp"]
+    assert [name for name in removed if name in text] == []
+
+
+def test_the_concept_marks_what_is_not_built():
+    for name in ("_APPROVED", "Beste Qualität"):
+        assert [heading for _, heading, text in headings("docs/concept.md") if name in text] == ["Nicht gebaut"]
+    assert "_trash/" in chapter("docs/concept.md", "4. Ordner")
 
 
 def test_image_carries_the_license():
