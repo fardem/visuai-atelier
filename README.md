@@ -46,7 +46,7 @@ The screenshot at the top shows this page.
 - A line below the model says if the service no longer offers it, has changed its fields or refused the last job with it for that reason. The job can still be sent. The line about changed fields goes away with Mark as read in Settings.
 - Generate or Ctrl/⌘+Enter sends exactly one job, also on a double click: the button is blocked for one second after the start. It is also blocked while files are uploaded.
 - The line Last job names model, service and state, links to the job and to its images in the Inbox, and gives the reason if the job failed.
-- A reference shows "missing" if it was deleted, moved to another project or changed outside the app. Generate stays blocked until it is removed. An image that the app renamed, moved within the project or saved from the Inbox stays in the draft and in earlier jobs.
+- A reference shows "missing" if it was deleted, moved to another project, or renamed or moved on the NAS. Generate stays blocked until it is removed. An image that the app renamed, moved within the project or saved from the Inbox stays in the draft and in earlier jobs.
 - From 1100 px window width, the line between the card and the Library can be dragged. A double click restores the default width; ← and → move the line by 2 %, with Shift by 10 %.
 
 Prompt, the texts around it, references, roles, chip values, the chosen preset and the Library folder are saved on the server within 3 seconds, per user, project and kind of job, so another device goes on with them; without a connection they stay in the browser until the server has them. If a prompt was changed in two places, a line above the card offers both versions. A second tab of the same browser does not change the text in the first. The width of the card is kept in the browser.
@@ -174,10 +174,10 @@ A storage folder also holds other files than images and clips, for example music
 | Text files | TXT, SRT, MD, PDF | the Large view with the first 200 KB; PDF in a new tab |
 | Other files (any file) | all files | the menu of the file |
 
-- Upload and Save in the Inbox refuse files of other kinds; if one file of an upload is refused, none is stored. Move to leaves such files where they are and names them. Images and clips are checked by content, other files by their extension.
+- Upload and Save in the Inbox refuse files of other kinds; if one file of an upload is refused, none is stored. Move to leaves such files where they are and names them. Images and clips are checked by content, other files by their extension. A folder that takes any file also stores unreadable images and clips.
 - The folder shows every file in it, also kinds that it does not take. Only files starting with a dot, `Thumbs.db` and `desktop.ini` are left out. The view of the whole project shows only its images and clips.
 - View: List (default) or Tiles. A click on Name, Type, Size or Date (UTC) sorts the list, a second click turns the order round.
-- The menu ⋯ of a file holds Open, Download, Rename, Move and Delete. A click on a name never downloads the file.
+- The menu ⋯ of a file holds Download, Rename, Move and Delete, and Open for files that the app or the browser can show. A click on a name never downloads the file.
 
 ### Jobs and costs
 
@@ -188,14 +188,14 @@ A storage folder also holds other files than images and clips, for example music
 - Processing time runs from sending until the results are stored on the server, or until the job ends with an error. After Check again it runs until that fetch.
 - Up to 32 jobs run at the same time; further ones wait.
 - A job keeps its finished images if others are missing, for example because a content filter blocked them, a file could not be downloaded or a task got no final status. It says how many are missing and why.
-- Outcome unknown has three causes: the answer from the service was lost while sending, the service refused the status request, or there was no final status after 30 minutes (clips: 2 hours). The app never sends such a job again. If the answer was lost, check the task list at the service before sending the job anew.
+- Outcome unknown usually has one of these causes: the answer from the service was lost or the app restarted while sending, the service refused the status request, or there was no final status after 30 minutes (clips: 2 hours). The app never sends such a job again. If the answer was lost, check the task list at the service before sending the job anew.
 - Check again, on a failed or unknown job with a task ID, asks the service once more and fetches only the images that are missing. It sends nothing. Images without a task are then shown as failed.
 - Results are fetched only from public `https://` addresses, also after a redirect. If a service names another address, the job fails and shows its host.
 - After a restart, all open jobs with a task ID are polled again at once. Jobs without one are marked failed or unknown and never sent again.
 
 ![Costs page](docs/screenshots/costs.webp)
 
-Costs shows what the services charged in US dollars: Today (UTC), Last 30 days, All time, the balance of each service, and a table per month, service, model and channel. This project | All projects switches between the project and the sum of all; All projects also counts projects whose folder no longer exists. 1 credit is $0.001 at reAPI, $0.005 at kie.ai and $1 at BeatAPI. A line below counts the jobs whose cost is not fully known and gives the estimate for the missing part.
+Costs is the second tab of the Jobs page. It shows what the services charged in US dollars: Today (UTC), Last 30 days, All time, the balance of each service, and a table per month, service, model and channel. This project | All projects switches between the project and the sum of all; All projects also counts projects whose folder no longer exists. 1 credit is $0.001 at reAPI, $0.005 at kie.ai and $1 at BeatAPI. A line below counts the jobs whose cost is not fully known and gives the estimate for the missing part.
 
 ### Message when a job ends
 
@@ -312,7 +312,7 @@ Everything else needs the app's own login ([Sign-in](#sign-in)). Authelia in fro
   thumbs/                    thumbnail cache
 ```
 
-`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, `Extras` is an example of a further folder, the other names come from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text. The app gives them mode 600, whatever `UMASK` says: only `PUID` and root can read them. Protect backups of `DATA_DIR` like a password.
+`Referenzen`, `Shots` and `Assets` come from the Folder template on the [Settings](#settings) page, `Extras` is an example of a further folder, the other names come from `.env` (`FOLDER_*`). `atelier.db` and its copies hold the keys of the services in plain text. The app gives them mode 600, whatever `UMASK` says: only `PUID` and root can read them. Protect every [backup](#backup) of `DATA_DIR` like a password.
 
 ## Installation
 
@@ -453,13 +453,23 @@ access_control:
       policy: two_factor
 ```
 
-If the sign-in of Authelia or of the app ends while a page is open, the page says "The sign-in has expired. Reload the page."
+If the sign-in of Authelia ends while a page is open, the page says "The sign-in has expired. Reload the page." If the app's own sign-in ends, the sign-in page opens at the next request, and signing in leads back to the open page.
 
 NPMplus sends the client IP in `X-Forwarded-For`. The app accepts that header from the private ranges, which covers NPMplus on the shared Docker network. To narrow it, set `FORWARDED_ALLOW_IPS` to the subnet that `docker network inspect npm_external-net` shows.
 
 ### Install as an app
 
 In Edge or Chrome, open the Atelier and choose "Install app". It then has its own window and a desktop icon. This also works behind Authelia.
+
+### Backup
+
+Before an update, copy the data folder (`HOST_DATA_DIR`, here `./data`), `.env` and `docker-compose.yml` while the app is stopped. `<folder>` is a new folder outside this one; as root, leave out `sudo`:
+
+```bash
+docker compose stop && sudo mkdir -m 700 <folder> && sudo cp -a data .env docker-compose.yml <folder>/; docker compose start
+```
+
+The subfolder `thumbs/` can be left out; the app makes the thumbnails again. The images and clips are on the NAS share (`HOST_BASE_DIR`) and need a backup of their own. To restore, move the present data folder away first and do not copy over it: a leftover `atelier.db-wal` would damage the database.
 
 ### Updating
 
@@ -472,11 +482,7 @@ Read [CHANGELOG.md](CHANGELOG.md) first: each version says whether `.env` or `do
    docker compose up -d
    ```
 
-If `docker-compose.yml` has `build: .` instead of an image, both steps are:
-
-```bash
-git pull && docker compose up -d --build
-```
+If `docker-compose.yml` has `build: .` instead of an image, `git pull && docker compose up -d --build` replaces both steps.
 
 `curl -fsS http://127.0.0.1:3060/healthz` shows the running version, `docker compose logs -t atelier` the log with the time of each line.
 
@@ -484,14 +490,14 @@ If a version changes the database, the app first copies it to `atelier.db.v<numb
 
 Going back to an older version: if the database has not changed since then, set the old version and start. Otherwise the older version needs the copy. From 0.20.0 on, the app does not start with a newer database and names the copy in the log. 0.19.0 and older start without a message and need the copy all the same. Jobs since the update are then missing from the database; their images stay on the share.
 
-1. Stop the app, move the newer database away and put the copy back (`HOST_DATA_DIR` is `./data` here, `<number>` the number of the copy; as root, leave out `sudo`):
+1. Stop the app, move the newer database away and put the copy back (`HOST_DATA_DIR` is `./data` here, `<number>` the number of the copy, `<version>` the version you leave; as root, leave out `sudo`). If the folder `from-<version>` exists already, nothing is moved; take another name:
 
    ```bash
    docker compose stop
    ```
 
    ```bash
-   sudo mkdir data/newer && sudo mv data/atelier.db* data/newer/ && sudo cp -a data/newer/atelier.db.v<number> data/atelier.db
+   sudo mkdir data/from-<version> && sudo mv data/atelier.db* data/from-<version>/ && sudo cp -a data/from-<version>/atelier.db.v<number> data/atelier.db
    ```
 
 2. In `docker-compose.yml`, set the old version, then start with `docker compose up -d`.
@@ -578,7 +584,8 @@ Video:
 | Vidu | Vidu Q4 | ✓ | ✓ | – |
 | xAI | Grok Imagine Video 1.5 | ✓ | ✓ | ✓ |
 
-- Billing: standard is a fixed price per image, adobe is priced by quality level, official is billed by tokens, on Seedream 5.5 per image and reference. MiniMax at reAPI and BeatAPI and GPT Image 2.6 at kie.ai are billed by tokens, too. Official at a high quality can cost much more than standard; check the price before sending.
+- Billing: standard is a fixed price per image, beta on GPT Image 2 a higher one with the same settings, adobe is priced by quality level, official is billed by tokens, on Seedream 5.5 per image and reference. MiniMax at reAPI and BeatAPI and GPT Image 2.6 at kie.ai are billed by tokens, too. Official at a high quality can cost much more than standard; check the price before sending.
+- Seedance 2.5 at reAPI: the channel pr offers 480p to 1080p, eco 720p and 1080p, face 480p to 4K.
 - Charged per reference as well: Qwen Image 3.0, 3.0 Pro and Kling Image 4 at reAPI and kie.ai, Seedream 5.5, 5.0 Pro and MiniMax H3 at kie.ai, Seedream 5.0 Pro, 5.0 Lite and Kling Image 4 at BeatAPI. Seedream 5.0 Pro at reAPI charges an image even when its content filter blocks it.
 - GPT Image standard at BeatAPI is asked for sizes up to HD at the level 1K and for everything larger at 4K. 2K and 4K cost the same there.
 - The size goes to the model as exact pixels or as aspect ratio and level. The Atelier then scales the result to cover the target size and crops the centre. Models that take only multiples of 16 pixels, such as GPT Image 2.6, are asked for 1920×1088 instead of 1920×1080.
@@ -611,14 +618,7 @@ The Docker Hub page shows `DOCKERHUB.md`. `.github/workflows/dockerhub-descripti
 
 Both workflows need the repository secret `DOCKERHUB_TOKEN`: a Docker Hub access token of `fardem` with Read, Write, Delete. GitHub: Settings → Secrets and variables → Actions.
 
-After the release commit is on `main`, create the tag in one of two ways:
-
-- GitHub: Releases → Draft a new release → tag `v<version>`, target `main` → Publish release. The workflow then writes the text.
-- Command line:
-
-  ```bash
-  git tag v<version> && git push origin v<version>
-  ```
+After the release commit is on `main`, create the tag with `git tag v<version> && git push origin v<version>`, or on GitHub: Releases → Draft a new release → tag `v<version>`, target `main` → Publish release. The workflow then writes the text.
 
 GitHub → Actions → Release shows the run. If it fails because `DOCKERHUB_TOKEN` is missing or wrong, set the secret and click Re-run all jobs.
 
