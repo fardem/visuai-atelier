@@ -143,22 +143,24 @@ def _folder_now(settings: Settings, db: Database, old: str, new: str, between: s
     if noted == [old]:  # not renamed; a copy of it may have the files too
         return old
     with db.connect() as conn:
-        rows = conn.execute("SELECT original_path, meta_path FROM results JOIN jobs ON jobs.id = job_id"
+        rows = conn.execute("SELECT job_id, original_path, meta_path FROM results JOIN jobs ON jobs.id = job_id"
                             " WHERE project = ?", (old,)).fetchall()
-    # The original_path of a clip is its file in the inbox, which leaves it when it is saved.
-    marks = {(original if original.startswith(f"{settings.folder_original}/") else meta).rpartition("/")[2]
-             for original, meta in rows}
+    folders = (settings.folder_original, settings.folder_meta)
+    own, typed = set(), set()  # names with the id of the job, and those the user gave
+    for job_id, *paths in rows:
+        for path in paths:
+            folder, _, name = path.rpartition("/")
+            if folder in folders:  # neither in the trash nor in the inbox, where the original_path of a clip leads
+                (own if name.startswith(job_id[:8]) else typed).add(name)
 
     def names_in(project: str, folder: str = "") -> set[str]:
         return {entry.name for entry in read_existing(settings.base_dir / project / folder)}
 
-    def matches(project: str) -> int:
-        return len(marks & (names_in(project, settings.folder_original) | names_in(project, settings.folder_meta)))
-
     others = [name for name in projects if name not in noted]  # a name given on the share since then
-    for names in (noted, others) if marks else ():
-        # The most, as the meta file of a saved clip has the name the user gave it, which another project can have too.
-        found = {name: matches(name) for name in names}
+    # A typed name can stand in any project, so it only decides between the names of the rename.
+    for marks, names in ((own, noted), (own, others), (typed, noted)):
+        found = {name: len(marks & set().union(*(names_in(name, folder) for folder in folders)))
+                 for name in names} if marks else {}
         if any(found.values()):
             return max(found, key=found.__getitem__)
     return next((name for name in noted if settings.folder_meta in names_in(name)), noted[0] if noted else old)

@@ -9,6 +9,7 @@ from visuai_atelier.service_choice import set_active
 
 from .conftest import open_with_draft
 from .test_layout import add_preset, add_snippet, draft, narrowest_row, shelf_at
+from .test_pages import rename
 from .test_roles import sent_jobs
 
 pytestmark = pytest.mark.browser
@@ -189,6 +190,29 @@ def test_duplicate(page):
     apply(page, "Film still copy")
     assert value(page, "tier") == "QHD"
     expect(page.locator("#around-before .line")).to_have_text("Film still.")
+
+
+@pytest.mark.parametrize("kind", ["preset", "snippet"])
+def test_an_old_tab_edits_and_duplicates_after_the_project_was_renamed(page, studio, kind):
+    if kind == "preset":
+        add_preset(page, "Night", values=GPT, project="Film")
+    else:
+        add_snippet(page, "Night", "red boat", project="Film")
+    open_page(page)
+    rename(page, "Film", "Kino")
+    dialog = page.locator(f"#{kind}-dialog")
+    for old, new in (("Night", "Dawn"), ("Dawn", "Dusk"), ("Dusk", "Dusk copy")):
+        page.locator(f"#{kind}-row [data-all]").click()
+        page.locator(f"#{kind}-row .list-row", has_text=old).locator(".edit").click()
+        expect(dialog.locator(f"[name={kind}-project]:checked")).to_have_value("Film")
+        if new == "Dusk copy":
+            dialog.get_by_role("button", name="Duplicate").click()
+        dialog.locator(f"#{kind}-name").fill(new)
+        dialog.get_by_role("button", name="Save").click()
+        expect(dialog).to_be_hidden()
+    stores = studio.app.state
+    stored = stores.presets.listed("Kino", "image") if kind == "preset" else stores.snippets.listed("Kino", "")
+    assert [(entry.name, entry.project) for entry in stored] == [("Dusk", "Kino"), ("Dusk copy", "Kino")]
 
 
 def test_drag_to_sort(page):

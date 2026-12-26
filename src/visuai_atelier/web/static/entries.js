@@ -617,7 +617,8 @@
       button("delete").hidden = !edited;
       button("duplicate").hidden = !edited || !!edited.gone; // the server takes no new preset with a model that is gone
       name.value = values.name;
-      check(dialog, kind + "-project", values.orphan ? "" : values.project);
+      // An entry with a project is one of this page; after a rename only the entry has the new name.
+      check(dialog, kind + "-project", values.orphan || !values.project ? "" : card.project);
       own.write(values, edited);
       if (!dialog.open) {
         dialog.showModal();

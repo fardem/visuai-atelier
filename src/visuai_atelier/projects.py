@@ -150,10 +150,12 @@ def list_projects(settings: Settings) -> list[str]:
 
 
 def projects_on_share(settings: Settings) -> list[str]:
-    """list_projects; ShareMissing if there is none: check_share knows an empty mount point only by the marker file."""
+    """list_projects; ShareMissing for an empty mount point, or if there is no project and no marker file is set."""
     projects = list_projects(settings)
     if not projects:
-        raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
+        check_share(settings)
+        if not settings.base_dir_marker:
+            raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
     return projects
 
 

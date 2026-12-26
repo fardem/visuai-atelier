@@ -152,6 +152,12 @@ def _result_or_404(request: Request, result_id: str) -> dict:
     return result
 
 
+def _refused(request: Request, result_id: str, status_code: int, error: str,
+             error_params: dict[str, object] | None = None) -> HTMLResponse:
+    """The inbox page with the reason; the project can have a new name since the request came."""
+    return inbox_page(request, _result_or_404(request, result_id)["project"], status_code, error, error_params)
+
+
 @router.post("/results/{result_id}/save", response_model=None)
 def save(
     request: Request,
@@ -169,21 +175,21 @@ def save(
     except FileExistsError:
         if htmx:
             return toast(request, 409, "inbox.error.exists", error=True)
-        return inbox_page(request, project, 409, error="inbox.error.exists")
+        return _refused(request, result_id, 409, error="inbox.error.exists")
     except UserError as exc:
         if htmx:
             return toast(request, 400, exc.key, error=True, **exc.params)
-        return inbox_page(request, project, 400, error=exc.key, error_params=exc.params)
+        return _refused(request, result_id, 400, error=exc.key, error_params=exc.params)
     except NotInInbox as exc:
         status, key = (410, "inbox.error.missing") if isinstance(exc, FileGone) else (400, "inbox.error.gone")
         if htmx:
             return toast(request, status, key, error=True)
-        return inbox_page(request, project, status, error=key)
+        return _refused(request, result_id, status, error=key)
     except OSError as exc:
         logger.warning("saving result %s failed: %s", result_id, exc)
         if htmx:
             return toast(request, 500, "error.file_system", error=True)
-        return inbox_page(request, project, 500, error="error.file_system")
+        return _refused(request, result_id, 500, error="error.file_system")
     finally:
         request.app.state.overview.forget(project)
     saved = get_result(request.app.state.db, result_id)["saved_path"]
@@ -207,14 +213,14 @@ def discard(request: Request, result_id: str) -> Response:
             return json_error(request, 400, "inbox.error.gone")
         if from_htmx(request):
             return toast(request, 400, "inbox.error.gone", error=True)
-        return inbox_page(request, project, 400, error="inbox.error.gone")
+        return _refused(request, result_id, 400, error="inbox.error.gone")
     except OSError as exc:
         logger.warning("discarding result %s failed: %s", result_id, exc)
         if wants_json(request):
             return json_error(request, 500, "error.file_system")
         if from_htmx(request):
             return toast(request, 500, "error.file_system", error=True)
-        return inbox_page(request, project, 500, error="error.file_system")
+        return _refused(request, result_id, 500, error="error.file_system")
     finally:
         state.overview.forget(project)
     undo = [] if trash_id is None else [trash_id]
