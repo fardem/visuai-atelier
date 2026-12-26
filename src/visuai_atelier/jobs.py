@@ -46,6 +46,8 @@ MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
 MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
 PICTURE_SLOTS = 2  # pictures converted at the same time: one in 4K takes about 190 MB
+# Own messages of an image without a task number that the service may have made and charged all the same
+MAYBE_SENT = ("job.unknown_hint", "job.error.interrupted", "job.error.not_stored")
 # How a service says that a model is gone: the code of BeatAPI, the wording of both
 MODEL_GONE_CODE = "model_retired"
 MODEL_GONE_RE = re.compile(

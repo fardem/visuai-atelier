@@ -24,7 +24,8 @@ from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..imaging import image_extension
 from ..inbox import count_inbox
-from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, takes_roles
+from ..jobs import (ACTIVE, FINAL, MAYBE_SENT, FormAlreadySent, JobRequest, JobService, sent_roles,
+                    takes_roles)
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import Capabilities, GenerationSpec, get_adapter, services_with
@@ -82,6 +83,13 @@ MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
+# SQL on jobs: ended, and the service may have charged for an image without naming the amount
+COST_UNKNOWN = f"""(status = 'unknown' OR status IN ('completed', 'failed') AND EXISTS (
+    SELECT 1 FROM job_tasks AS task WHERE task.job_id = jobs.id
+        AND (task.status = 'completed' AND task.cost IS NULL OR task.task_id IS NULL
+             AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))))"""
+# SQL on jobs: the estimate to show while the cost is not known; none when a failed job was not charged
+ESTIMATE = f"CASE WHEN status != 'failed' OR {COST_UNKNOWN} THEN estimated_cost END"
 
 
 def run_in_worker(app, func, *args) -> None:
@@ -699,7 +707,10 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
+    with request.app.state.db.connect() as conn:
+        estimate = conn.execute(f"SELECT {ESTIMATE} FROM jobs WHERE id = ?", (job["id"],)).fetchone()[0]
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
+            "estimate": estimate}
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
@@ -791,8 +802,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
             dict(row)
             for row in conn.execute(
                 f"""SELECT id, status, service, channel, model_id, kind, count, duration,
-                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, message_json, error_message,
-                           created_at, finished_at
+                           COALESCE(typed_prompt, prompt) AS prompt, cost, {ESTIMATE} AS estimate, message_json,
+                           error_message, created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),
@@ -837,11 +848,12 @@ def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
 
 
 def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
-    """The jobs whose cost is not known, and the estimate for them in micro-USD."""
+    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing."""
     with db.connect() as conn:
         row = conn.execute(
-            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_cost), 0) AS estimate
-               FROM jobs WHERE (:project IS NULL OR project = :project) AND status = 'unknown' AND cost IS NULL""",
+            f"""SELECT COUNT(*) AS jobs,
+                       COALESCE(SUM(MAX(COALESCE(estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
+                FROM jobs WHERE (:project IS NULL OR project = :project) AND {COST_UNKNOWN}""",
             {"project": project},
         ).fetchone()
     return dict(row)

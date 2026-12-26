@@ -16,7 +16,7 @@ from PIL import Image
 
 from visuai_atelier import __version__, main
 from visuai_atelier.i18n import Translator
-from visuai_atelier.jobs import JobRequest
+from visuai_atelier.jobs import JobRequest, own_message
 from visuai_atelier.main import create_app
 from visuai_atelier.models import get_adapter, services_with
 from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
@@ -1249,6 +1249,57 @@ def test_costs_page_counts_jobs_with_unknown_cost(web):
 # --- job list, cost cards, job page --------------------------------------------------------
 
 
+NOON = "2026-12-17T10:00:00+00:00"
+
+
+def test_costs_count_every_job_without_a_known_amount(web):
+    insert_job(web, "known", NOON, credits=10, estimated=10)
+    insert_task(web, "known", "completed", credits=10)
+    insert_job(web, "running", NOON, status="processing", estimated=10)
+    insert_task(web, "running", "completed")
+    insert_job(web, "blocked", NOON, status="failed", estimated=10)
+    insert_task(web, "blocked", "failed")
+    assert unknown_cost(web) is None
+    insert_job(web, "no-amount", NOON, estimated=10)
+    insert_task(web, "no-amount", "completed")
+    insert_job(web, "partly", NOON, status="unknown", credits=30, estimated=40)
+    assert unknown_cost(web) == "2 (estimated $0.020)"
+    insert_job(web, "dearer", NOON, status="unknown", credits=50, estimated=40)
+    insert_job(web, "no-estimate", NOON, status="unknown")
+    assert unknown_cost(web) == "4 (estimated $0.020)"  # a job that cost more than estimated takes nothing off
+
+
+def test_a_finished_task_without_a_file_and_amount_counts_as_unknown(web):
+    insert_job(web, "no-file", NOON, status="failed", estimated=10)
+    insert_task(web, "no-file", "completed")
+    assert unknown_cost(web) == "1 (estimated $0.010)"
+    assert "~$0.010" in job_row(web.client.get("/projects/Film/jobs").text, "no-file")
+    assert "Estimate ~$0.010" in text_of(web.client.get("/jobs/no-file").text)
+
+
+@pytest.mark.parametrize("status, credits", [("unknown", None), ("failed", None), ("completed", 10)])
+@pytest.mark.parametrize("message", ["job.unknown_hint", "job.error.interrupted", "job.error.not_stored"])
+def test_an_image_without_an_answer_counts_as_unknown(web, message, status, credits):
+    insert_job(web, "lost", NOON, status=status, credits=credits, estimated=20)
+    insert_task(web, "lost", "completed" if credits else "failed", credits=credits)
+    insert_task(web, "lost", "failed", lost=message)
+    assert unknown_cost(web) == f"1 (estimated ${(20 - (credits or 0)) / 1000:.3f})"
+    if credits is None:
+        assert "~$0.020" in job_row(web.client.get("/projects/Film/jobs").text, "lost")
+
+
+def test_a_failed_job_shows_no_estimate(web):
+    insert_job(web, "refused", NOON, status="failed", estimated=10)
+    insert_job(web, "blocked", NOON, status="failed", estimated=10)
+    insert_task(web, "blocked", "failed")
+    page = web.client.get("/projects/Film/jobs").text
+    for job_id in ("refused", "blocked"):
+        assert '<span class="job-cost muted">—</span>' in job_row(page, job_id)
+        text = web.client.get(f"/jobs/{job_id}").text
+        assert "Failed" in text and "Estimate" not in text and "$0.010" not in text
+    assert unknown_cost(web) is None
+
+
 def insert_job(web, job_id: str, created: str, credits: int | None = None, status: str = "completed",
                project: str = "Film", estimated: int | None = None) -> None:
     with web.app.state.db.connect() as conn:
@@ -1261,6 +1312,23 @@ def insert_job(web, job_id: str, created: str, credits: int | None = None, statu
             (job_id, job_id, project, status, None if credits is None else credits * 1000,
              None if estimated is None else estimated * 1000, created),
         )
+
+
+def insert_task(web, job_id: str, status: str, credits: int | None = None, lost: str | None = None) -> None:
+    """A task of insert_job's job; `lost`: the message of one without a number."""
+    with web.app.state.db.connect() as conn:
+        conn.execute(
+            """INSERT INTO job_tasks (job_id, service, task_id, payload_json, status, cost, message_json)
+               VALUES (?, 'reapi', ?, '{}', ?, ?, ?)""",
+            (job_id, None if lost else uuid.uuid4().hex, status, None if credits is None else credits * 1000,
+             lost and own_message(lost, service="reAPI")),
+        )
+
+
+def unknown_cost(web) -> str | None:
+    """"<jobs> (estimated <amount>)" of the line below the table of the costs page; None without the line."""
+    line = re.search(r'<p class="unknown-cost">Jobs with unknown cost: (.*?)\. ', web.client.get("/costs").text)
+    return line and line[1]
 
 
 def text_of(html: str) -> str:

@@ -9,7 +9,7 @@
     <time datetime="{{ job.created_at }}">{{ job.created_at[:16] | replace('T', ' ') }} UTC</time>
     {% set time = job_time_text(job) %}{% if time %}<span class="job-took">{{ time }}</span>{% endif %}
     {% if job.cost is not none %}<span title="{{ t('job.cost') }}">{{ job.cost | usd(3) }}</span>
-    {% elif job.estimated_cost is not none %}<span class="muted">{{ t('job.estimate') }} ~{{ job.estimated_cost | usd(3) }}</span>{% endif %}
+    {% elif estimate is not none %}<span class="muted">{{ t('job.estimate') }} ~{{ estimate | usd(3) }}</span>{% endif %}
   </header>
   {% set texts = own_texts(t, job.message_json) %}
   {% if texts or job.error_code or job.error_message %}
