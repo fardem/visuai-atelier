@@ -195,7 +195,9 @@
         stepValue(chip, key === "ArrowDown" ? 1 : -1);
         return;
       }
-      open(chip);
+      if (!isOpen) {
+        open(chip);
+      }
       var list = entries(chip);
       var target = key === "ArrowUp" && !valueGroup(chip).length ? list[list.length - 1] : startEntry(chip);
       if (target) {

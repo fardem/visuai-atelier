@@ -123,6 +123,17 @@ def test_the_menu_works_with_the_keyboard(page, extras):
     expect(file.locator(".chip-button")).to_be_focused()
 
 
+@pytest.mark.parametrize("key", ["ArrowDown", "ArrowUp"])
+def test_the_menu_stays_in_its_place_on_the_first_arrow_key(page, extras, key):
+    show(page)
+    file = file_of(page, "e.docx")
+    file.locator(".file-title").click()
+    place = file.locator(".chip-panel").bounding_box()
+    page.keyboard.press(key)
+    expect(file.locator(".chip-panel :focus")).to_have_count(1)
+    assert file.locator(".chip-panel").bounding_box() == place
+
+
 def test_one_file_is_moved_from_its_menu(page, extras):
     (extras / "Old").mkdir()
     show(page)
