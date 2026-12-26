@@ -482,7 +482,7 @@ def test_a_fixed_service_comes_and_goes_with_its_preset(page):
     assert value(page, "service") == "kie.ai"
     page.reload()
     expect(tag(page, "Kie")).to_have_class(re.compile("is-on"))
-    assert value(page, "service") == "kie.ai"
+    expect(page.locator('[data-chip="service"] .chip-value')).to_have_text("kie.ai")  # comes with the values of the draft
     expect(tag(page, "Kie")).not_to_have_class(re.compile("is-changed"))
     apply(page, "Settings")
     assert value(page, "service") == "reAPI"
