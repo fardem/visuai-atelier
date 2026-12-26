@@ -77,6 +77,16 @@ def expect_stored(page: Page, text: str, **where) -> dict:
     raise AssertionError(found)
 
 
+def expect_saved(page: Page, **where) -> None:
+    """Waits until the server has the card as it stands, and the page knows."""
+    for _ in range(50):
+        found, card = stored(page, **where), json.loads(page.evaluate("JSON.stringify(atelierCard.draft())"))
+        if found and found["draft"] == card and unconfirmed(page) == []:
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError((found, card, unconfirmed(page)))
+
+
 def unconfirmed(page: Page) -> list[str]:
     """The prompts that localStorage keeps for the server."""
     return page.evaluate("""Object.keys(localStorage).filter(key => /draft\\./i.test(key))
@@ -134,7 +144,7 @@ def test_nothing_is_sent_while_nothing_changes(page, kind):
     prompt(page).fill("0–3 s: night. 3–6 s: a lake.")
     page.locator(".tile.pick[data-path='References/a.png']").click()
     expect_stored(page, "0–3 s: night. 3–6 s: a lake.", kind=kind)
-    page.wait_for_timeout(500)
+    expect_saved(page, kind=kind)
     before = stored(page, kind)
     page.reload()
     ready(page)
@@ -191,7 +201,7 @@ def test_generate_waits_after_the_text_was_replaced(page, phone, studio):
     prompt(page).fill("Night.")
     page.clock.run_for(1000)
     expect_stored(page, "Night.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     open_page(phone)
     prompt(phone).fill("Night at the lake.")
     expect_stored(phone, "Night at the lake.")
@@ -213,7 +223,7 @@ def test_a_change_while_the_rows_of_the_new_draft_load_is_saved(page, phone):
     page.locator(".ref-tile .role").fill("red boat")
     prompt(page).fill("Night.")
     expect_stored(page, "Night.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     open_page(phone)
     prompt(phone).fill("Night at the lake.")
     expect_stored(phone, "Night at the lake.")
@@ -222,7 +232,7 @@ def test_a_change_while_the_rows_of_the_new_draft_load_is_saved(page, phone):
     expect(prompt(page)).to_have_value("Night at the lake.")
     page.evaluate("document.getElementById('roles-on').click()")
     assert page.evaluate("atelierCard.loading")
-    page.wait_for_timeout(500 + SAVED_MS + 300)
+    expect_saved(page)
     assert stored(page)["draft"]["sendRoles"] is False and unconfirmed(page) == []
 
 
@@ -350,7 +360,7 @@ def test_without_a_connection_the_text_stays_here_until_the_server_has_it(page, 
     assert stored(page) is None
     come_back(page)
     expect_stored(page, "Night.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     assert unconfirmed(page) == []
     problems.clear()  # the browser logs the request without an answer
 
@@ -406,7 +416,7 @@ def test_an_answer_after_the_user_typed_on(page, studio, monkeypatch):
     monkeypatch.setattr(studio.app.state.drafts, "save", save)
     expect_stored(page, "Night at the lake.")
     expect(prompt(page)).to_have_value("Night at the lake.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     assert unconfirmed(page) == []
 
 
@@ -454,7 +464,7 @@ def test_a_page_restored_by_back_does_not_wait_for_its_last_answer(page):
     page.unroute_all()
     page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
     expect_stored(page, "Night.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     assert unconfirmed(page) == []
 
 
@@ -521,7 +531,7 @@ def both(page, phone, problems):
     open_page(page)
     prompt(page).fill("Night.")
     expect_stored(page, "Night.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     open_page(phone)
     page.context.set_offline(True)
     prompt(page).fill("Night on the PC.")
@@ -564,7 +574,7 @@ def test_keep_this_one(both):
     expect(note(page)).to_be_hidden()
     expect(prompt(page)).to_have_value("Night on the PC.")
     expect_stored(page, "Night on the PC.")
-    page.wait_for_timeout(300)
+    expect_saved(page)
     assert unconfirmed(page) == []
 
 
@@ -620,7 +630,7 @@ def test_a_text_before_the_prompt_that_is_replaced_comes_back_with_undo(page, ph
     open_page(phone)
     phone.evaluate("atelierCard.setTexts({before: 'Other.'})")
     expect(phone.locator("#around-before .line")).to_have_text("Other.")
-    phone.wait_for_timeout(SAVED_MS + 300)
+    expect_saved(phone)
     come_back(page)
     page.wait_for_function("atelierCard.texts().before === 'Other.'")
     undo(page, "Newer version loaded.")
@@ -740,7 +750,7 @@ def test_a_role_from_the_pc_comes_back_with_its_image_on_the_phone(page, phone):
     page.get_by_role("button", name="Generate").click()
     expect(page.locator(".toast", has_text="Job started")).to_be_visible()
     page.wait_for_function("atelierCard.draft().typedRoles.length === 0")
-    page.wait_for_timeout(SAVED_MS)
+    expect_saved(page)
     come_back(phone)
     role = phone.locator(".ref-tile .role")
     expect(role).to_have_value("red boat")
@@ -755,7 +765,7 @@ def send_with_role(page: Page, role: str) -> None:
     page.locator(".ref-tile .role").fill(role)
     page.get_by_role("button", name="Generate").click()
     page.wait_for_function("atelierCard.draft().typedRoles.length === 0")
-    page.wait_for_timeout(SAVED_MS)
+    expect_saved(page)
 
 
 @pytest.mark.parametrize("role", ["blue boat", ""])
@@ -798,7 +808,7 @@ def test_the_service_of_a_repeated_job_stays_when_a_newer_version_is_loaded(page
     link = page.locator(".toast", has_text="Job started").get_by_role("link").get_attribute("href")
     page.goto(f"/projects/Film/generate?from={link.rsplit('/', 1)[1]}")
     ready(page)
-    page.wait_for_timeout(SAVED_MS)
+    expect_saved(page)
     open_page(phone)
     prompt(phone).fill("Night.")
     expect_stored(phone, "Night.")
@@ -991,7 +1001,7 @@ def test_drafts_of_an_earlier_version_are_taken_over_once(page, phone):
     expect_stored(page, "Night.")
     open_page(page, "video")
     expect_stored(page, "Clip.", kind="video")
-    page.wait_for_timeout(300)
+    expect_saved(page, kind="video")
     assert unconfirmed(page) == []
     keep_old(phone, "image", OLD | {"prompt": "Old text of the phone."})
     open_page(phone)
