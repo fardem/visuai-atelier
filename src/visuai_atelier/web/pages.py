@@ -1,6 +1,7 @@
 """User interface pages (behind the login, see web/auth.py)."""
 
 import logging
+import sqlite3
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -30,6 +31,8 @@ from ..models import offers_resolution
 from ..models.catalog import model_by_key, model_key_for
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
+from ..project_rename import finish_rename, rename_project, renamed_to, reuse_name
+from ..project_use import project_in_use
 from ..projects import (
     RESERVED_PREFIXES,
     InvalidName,
@@ -61,8 +64,36 @@ def not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="not found")
 
 
+class ProjectMoved(Exception):
+    """The address names a project by a former name; `url` is the same address with `name`, the one of today."""
+
+    def __init__(self, name: str, url: str) -> None:
+        super().__init__(url)
+        self.name = name
+        self.url = url
+
+
+async def same_page_today(request: Request, exc: ProjectMoved) -> RedirectResponse:
+    """307 keeps method and body, so that open pages, htmx and fetch go on."""
+    return RedirectResponse(exc.url, status_code=307)
+
+
+def follow_rename(request: Request, name: str) -> None:
+    """ProjectMoved for a former name in the address, 404 for one that a form or the query names."""
+    now = renamed_to(request.app.state.settings, request.app.state.db, name)
+    if now is None:
+        return
+    if request.path_params.get("name") != name:
+        raise not_found()
+    _, area, _, *rest = request.scope["path"].split("/", 3)  # /projects, /files or /thumbs, then the name
+    url = "/".join(["", area, quote(now, safe=""), *map(quote, rest)])
+    raise ProjectMoved(now, url + (f"?{request.url.query}" if request.url.query else ""))
+
+
 def project_or_404(request: Request, name: str) -> Path:
     """Async routes take it with Depends, which calls it in a thread: a hanging share would stop the event loop."""
+    finish_rename(request.app.state.settings, request.app.state.db)
+    follow_rename(request, name)
     try:
         return project_dir(request.app.state.settings, name)
     except NotFound:
@@ -144,9 +175,11 @@ def with_query(url: str, **values: object) -> str:
 
 
 def _projects_page(request: Request, status_code: int = 200, new_error: str | None = None,
-                   new_name: str = "", use_template: bool = True) -> HTMLResponse:
-    """The project cards; with `new_error`, the "New project" dialog opens again with what was sent."""
+                   new_name: str = "", use_template: bool = True, **renaming: str) -> HTMLResponse:
+    """The project cards; with `new_error`, the "New project" dialog opens again with what was sent, and with
+    `rename_error`, `rename_of` and `rename_to` the one for renaming."""
     state = request.app.state
+    finish_rename(state.settings, state.db)
     now = state.clock()
     cards = []
     for name in list_projects(state.settings):
@@ -166,6 +199,8 @@ def _projects_page(request: Request, status_code: int = 200, new_error: str | No
         new_error=new_error,
         new_name=new_name,
         use_template=use_template,
+        renamed=request.query_params.get("renamed"),
+        **renaming,
     )
 
 
@@ -196,21 +231,57 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
     """`template=1` also creates the folders of the folder template."""
     name = name.strip()
     use_template = template == "1"
-    folders = folder_template(request.app.state.db, request.app.state.settings) if use_template else ()
+    settings, db = request.app.state.settings, request.app.state.db
+    folders = folder_template(db, settings) if use_template else ()
+    finish_rename(settings, db)
     try:
-        create_project(request.app.state.settings, name, folders, references_name(request.app.state.db))
+        with project_in_use():
+            create_project(settings, name, folders, references_name(db))
+            reuse_name(db, name)
+            db.set_setting("ui.current_project", name)
     except InvalidName:
         return _projects_page(request, 400, new_error="projects.error.invalid_name", new_name=name,
                               use_template=use_template)
     except FileExistsError:
         return _projects_page(request, 409, new_error="projects.error.exists", new_name=name, use_template=use_template)
     except OSError as exc:
-        check_share(request.app.state.settings)
+        check_share(settings)
         logger.warning("creating project %s failed: %s", name, exc)
         return _projects_page(request, 500, new_error="error.file_system", new_name=name, use_template=use_template)
     request.app.state.overview.forget(name)  # the cache may hold a removed project of the same name
-    request.app.state.db.set_setting("ui.current_project", name)
     return RedirectResponse(f"/projects/{quote(name)}/generate", status_code=303)
+
+
+@router.post("/projects/{name}/rename", response_model=None)
+def rename_project_route(request: Request, name: str, new_name: str = Form("")) -> HTMLResponse | RedirectResponse:
+    state = request.app.state
+    project_or_404(request, name)
+    new_name = new_name.strip()
+    try:
+        with state.service_lock:
+            rename_project(state.settings, state.db, name, new_name)
+    except NotFound:
+        raise not_found() from None
+    except InvalidName:
+        status, error = 400, "projects.error.invalid_name"
+    except FileExistsError:
+        status, error = 409, "projects.error.exists"
+    except UserError as exc:
+        status, error = 409, exc.key
+    except (TimeoutError, sqlite3.OperationalError) as exc:
+        logger.warning("renaming project %s failed: %s", name, exc)
+        status, error = 503, "projects.error.rename_later"
+    except OSError as exc:
+        check_share(state.settings)
+        logger.warning("renaming project %s failed: %s", name, exc)
+        status, error = 500, "projects.error.rename_refused"
+    else:
+        state.overview.forget(name)
+        state.overview.forget(new_name)
+        done = "" if new_name == name else f"?renamed={quote(new_name)}"
+        return RedirectResponse(f"/projects{done}", status_code=303)
+    return _projects_page(request, status, rename_error=error, rename_of=name, rename_to=new_name,
+                          active_nav="projects")
 
 
 @router.post("/projects/{name}/select")
@@ -218,15 +289,19 @@ def select_project(request: Request, name: str, next_url: str | None = Form(None
     """To `next_url` if it is a path on this site, else back to the page the form was on; `folders=<name>` there tells
     base.html that a standard folder of this project is missing and cannot be created."""
     refused = False
-    try:
-        ensure_structure(request.app.state.settings, name)
-    except NotFound:
-        raise not_found() from None
-    except OSError as exc:
-        check_share(request.app.state.settings)
-        logger.warning("creating the folders of project %s failed: %s", name, exc)
-        refused = True
-    request.app.state.db.set_setting("ui.current_project", name)
+    settings, db = request.app.state.settings, request.app.state.db
+    finish_rename(settings, db)
+    with project_in_use():
+        follow_rename(request, name)
+        try:
+            ensure_structure(settings, name)
+        except NotFound:
+            raise not_found() from None
+        except OSError as exc:
+            check_share(settings)
+            logger.warning("creating the folders of project %s failed: %s", name, exc)
+            refused = True
+        db.set_setting("ui.current_project", name)
     target = safe_next(next_url)
     if target != next_url:
         target = safe_back_url(request)

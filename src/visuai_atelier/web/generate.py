@@ -35,6 +35,7 @@ from ..models.sizes import aspects, closest_ratio, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
+from ..project_rename import former_names, renamed_to
 from ..projects import NotFound, project_dir, references_folder
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
 from ..reference_roles import remember_roles
@@ -405,7 +406,8 @@ def generate_page(
         end_frame=end_frame,
         job_inputs=job_inputs,
         entry_data=page_entries(request, name, fields["kind"]),
-        draft_data={"user": request.state.user.id, "stored": draft and draft.as_json()},
+        draft_data={"user": request.state.user.id, "stored": draft and draft.as_json(),
+                    "former": former_names(request.app.state.settings, request.app.state.db, name)},
     )
     response.headers["Cache-Control"] = "no-store"  # Back would show the presets and roles of the first visit
     return response
@@ -706,6 +708,7 @@ async def upload_references(request: Request, name: str, project: Path = Depends
         status = 413 if exc.key == "error.upload_too_large" else 400
         return await run_in_threadpool(_upload_refusal, request, name, status, exc)
     except OSError as exc:
+        await run_in_threadpool(project_or_404, request, name)  # renamed meanwhile: the browser sends the files again
         return await run_in_threadpool(_upload_refusal, request, name, 500, file_system_error(exc))
     paths: list[str] = []
     try:
@@ -715,6 +718,8 @@ async def upload_references(request: Request, name: str, project: Path = Depends
             paths.append(placed.relative_to(project).as_posix())
     except OSError as exc:
         await remove_staged([temp for temp, _, _ in staged[len(paths):]])
+        if not paths:
+            await run_in_threadpool(project_or_404, request, name)
         return await run_in_threadpool(_placing_refused, request, name, exc, paths, len(staged))
     finally:
         request.app.state.overview.forget(name)
@@ -788,7 +793,8 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
             ids,
         ).fetchall()
     t = partial(request.app.state.translator.t, current_language(request))
-    return {"inbox": count_inbox(request.app.state.db, project),
+    shown = renamed_to(request.app.state.settings, request.app.state.db, project) or project
+    return {"inbox": count_inbox(request.app.state.db, shown),
             "jobs": dict.fromkeys(ids) | {row["id"]: _job_state(row, t) for row in rows}}
 
 

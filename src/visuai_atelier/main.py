@@ -198,6 +198,7 @@ def create_app(
     app.middleware("http")(same_origin_middleware)
     app.middleware("http")(page_headers_middleware)  # outermost: also on refusals of the checks above
     error_pages.install(app)
+    app.add_exception_handler(pages.ProjectMoved, pages.same_page_today)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(webtemp_routes.router)
     app.include_router(auth.router)

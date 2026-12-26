@@ -378,6 +378,26 @@ def test_a_text_the_server_could_not_save_survives_leaving_the_page(page, broken
     problems.clear()  # the browser logs the 500
 
 
+def test_a_text_the_server_does_not_have_is_found_under_the_new_name(page, broken, problems):
+    keep_old(page, "video", OLD | {"fields": {"kind": "video"}, "prompt": "Clip."})
+    open_page(page)
+    with broken():
+        prompt(page).fill("Night.")
+        page.goto("/projects")
+    assert page.request.post("/projects/Film/rename", form={"new_name": "Kino"}).ok
+    assert page.request.post("/projects", form={"name": "Other"}).ok
+    open_page(page, project="Other")
+    expect(prompt(page)).to_have_value("")
+    open_page(page, project="Kino")
+    expect(prompt(page)).to_have_value("Night.")
+    expect_stored(page, "Night.", project="Kino")
+    open_page(page, "video", project="Kino")
+    expect(prompt(page)).to_have_value("Clip.")
+    expect_saved(page, kind="video", project="Kino")
+    assert unconfirmed(page) == []
+    problems.clear()  # the browser logs the 500
+
+
 def test_a_failed_save_is_repeated_without_a_new_change(page, problems):
     page.clock.install()
     open_page(page)

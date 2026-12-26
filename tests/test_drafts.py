@@ -5,7 +5,9 @@ import json
 import pytest
 
 from visuai_atelier import drafts as drafts_module
+from visuai_atelier import project_use
 from visuai_atelier.drafts import MAX_DRAFT_CHARS, Draft, Drafts
+from visuai_atelier.project_rename import PENDING
 
 from .conftest import TEST_USER
 from .test_file_access import access  # noqa: F401
@@ -113,16 +115,17 @@ def test_the_routes(web):
         "version": 1, "draft": {"prompt": "a"}, "page": "pc", "pages": {"pc": 1}}
 
 
-def test_the_draft_stands_in_the_page_of_its_kind(web):
-    def data(mode: str) -> dict:
-        page = web.client.get(f"/projects/Film/generate?mode={mode}").text
-        start = page.index('id="draft-data">') + len('id="draft-data">')
-        return json.loads(page[start:page.index("</script>", start)])
+def draft_data(web, project: str, mode: str = "image") -> dict:
+    page = web.client.get(f"/projects/{project}/generate?mode={mode}").text
+    start = page.index('id="draft-data">') + len('id="draft-data">')
+    return json.loads(page[start:page.index("</script>", start)])
 
+
+def test_the_draft_stands_in_the_page_of_its_kind(web):
     post(web, draft={"prompt": "</script> ümit"})
     user = web.app.state.users.find_user(TEST_USER).id
-    assert data("image") == {"user": user, "stored": web.client.get(URL).json()}
-    assert data("video") == {"user": user, "stored": None}
+    assert draft_data(web, "Film") == {"user": user, "former": [], "stored": web.client.get(URL).json()}
+    assert draft_data(web, "Film", "video") == {"user": user, "former": [], "stored": None}
 
 
 @pytest.mark.parametrize("changes", [
@@ -147,6 +150,49 @@ def test_half_an_emoji_is_kept(web):
     assert web.client.post(URL, content=body, headers=headers).status_code == 200
     assert web.client.get(URL).content.endswith(rb'"\ud83d"}, "page": "pc", "pages": {"pc": 1}}')
     assert web.client.get("/projects/Film/generate").status_code == 200
+
+
+def test_an_open_page_saves_its_draft_under_the_new_name(web):
+    post(web)
+    web.client.post("/projects/Film/rename", data={"new_name": "Kino"})
+    assert post(web, base=1, pages={"pc": 2}, draft={"prompt": "ab"}).json() == {"version": 2}
+    assert web.client.get(URL).json() == web.client.get("/projects/Kino/drafts/image").json() == {
+        "version": 2, "draft": {"prompt": "ab"}, "page": "pc", "pages": {"pc": 2}}
+    with web.app.state.db.connect() as conn:
+        assert [row["project"] for row in conn.execute("SELECT project FROM drafts")] == ["Kino"]
+
+
+def test_the_page_names_the_former_names_for_the_drafts_in_the_browser(web):
+    for old, new in (("Film", "Kino"), ("Kino", "Drama")):
+        web.client.post(f"/projects/{old}/rename", data={"new_name": new})
+    assert sorted(draft_data(web, "Drama")["former"]) == ["Film", "Kino"]
+    (web.settings.base_dir / "Film").mkdir()  # its drafts are those of another project now
+    assert draft_data(web, "Drama")["former"] == ["Kino"] and draft_data(web, "Film")["former"] == []
+
+
+def test_a_draft_is_saved_before_or_after_a_rename(web, monkeypatch):
+    save, held = web.app.state.drafts.save, []
+
+    def watched(*args):
+        held.append(project_use._running)
+        return save(*args)
+
+    monkeypatch.setattr(web.app.state.drafts, "save", watched)
+    assert post(web).json() == {"version": 1} and held == [1]
+
+
+def test_no_draft_is_saved_while_a_rename_is_not_finished(web, monkeypatch):
+    """The draft that the rename brings along would take its place."""
+    db = web.app.state.db
+    post(web, draft={"prompt": "Night."})
+    db.set_setting(PENDING, ["Film", "Kino", "Kino-12345678"])
+    web.project.rename(web.settings.base_dir / "Kino")
+    monkeypatch.setattr(project_use, "WAIT_SECONDS", 0.05)
+    kino = "/projects/Kino/drafts/image"
+    with project_use.project_in_use():
+        assert post(web, kino, page="phone", pages={"phone": 1}).status_code == 503
+    refused = post(web, kino, page="phone", pages={"phone": 1})
+    assert refused.status_code == 409 and refused.json()["draft"] == {"prompt": "Night."}
 
 
 def test_signed_out_nothing_is_read_or_stored(web):
