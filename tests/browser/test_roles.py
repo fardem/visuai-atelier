@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from .conftest import open_with_draft
+from .conftest import open_with_draft, wait_for_missing
 
 pytestmark = pytest.mark.browser
 
@@ -404,4 +404,5 @@ def test_the_caret_stays_when_a_job_is_refused(page, studio, problems):
     expect(page.locator(".alert, .error").locator("visible=true").first).to_be_visible()
     page.keyboard.type(" and rain")
     expect(page.locator("#prompt")).to_have_value("Night fog and rain at the lake.")
+    wait_for_missing(page, "a.png")
     problems.clear()  # the browser logs the 400 and the missing image

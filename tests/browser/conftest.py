@@ -153,3 +153,9 @@ def open_with_draft(page, draft: dict) -> None:
     page.goto(f"/projects/Film/generate?mode={kind}")
     page.wait_for_function("window.atelierCard && !atelierCard.loading")
     page.locator("#price > span:not(.muted)").wait_for()
+
+
+def wait_for_missing(page, name: str) -> None:
+    """Until both requests for a deleted reference have failed: its picture and verifyTiles in generate.js."""
+    page.wait_for_function("""name => performance.getEntriesByType("resource")
+      .filter(entry => entry.name.endsWith(name) && entry.responseStatus === 404).length > 1""", arg=name)
