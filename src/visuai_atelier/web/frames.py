@@ -35,10 +35,10 @@ async def save_clip_frame(request: Request, name: str, path: str = Form(...), se
     folder = (references_folder(state.db, state.settings, project) if use == "start" else state.settings.folder_images)
     try:
         saved = await run_in_threadpool(save_frame, state.settings, project, path, at, folder, state.clock())
+    except (ClipError, InvalidName, NotFound):  # before UserError, which InvalidName is too
+        return json_error(request, 400, "error.frame_failed")
     except UserError as exc:
         return json_error(request, 400, exc.key, **exc.params)
-    except (ClipError, InvalidName, NotFound):
-        return json_error(request, 400, "error.frame_failed")
     except OSError:
         return json_error(request, 500, "error.file_system")
     finally:

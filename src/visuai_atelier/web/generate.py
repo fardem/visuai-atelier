@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import logging
 import uuid
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -21,7 +23,7 @@ from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..inbox import count_inbox
-from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
+from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import Capabilities, GenerationSpec, get_adapter, services_with
@@ -36,8 +38,8 @@ from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text
 from ..reference_roles import remember_roles
 from ..service_choice import pick_service
 from ..services import SERVICES, AccountError, service_label
-from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, render, service_and_channel, usable_services,
-                   wants_json)
+from .deps import (TEMPLATES, age_parts, current_language, decimal, json_error, own_texts, render, service_and_channel,
+                   usable_services, wants_json)
 from .entry_view import page_entries
 from .gallery_actions import file_system_error
 from .generate_video import VIDEO_DEFAULTS, fit_video_values, video_context, video_job_request
@@ -45,6 +47,7 @@ from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
+logger = logging.getLogger("visuai_atelier.jobs")
 
 DEFAULTS = {
     "provider": "openai",
@@ -81,10 +84,21 @@ COST_DAYS = 30
 
 
 def run_in_worker(app, func, *args) -> None:
-    """Run job work in a worker thread; the app waits for these briefly on shutdown."""
-    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    """Run job work in a thread of the job pool; the app waits for these briefly on shutdown."""
+    def ended(future: Future) -> None:
+        app.state.workers.discard(future)
+        if not future.cancelled() and (error := future.exception()):
+            logger.error("a job worker failed", exc_info=error)
+
+    future = app.state.job_pool.submit(func, *args)
     app.state.workers.add(future)
-    future.add_done_callback(app.state.workers.discard)
+    future.add_done_callback(ended)
+
+
+def resume_jobs(app, service: str) -> None:
+    """After a restart: a worker for each open job of the service, so that none waits for another."""
+    for job_id in app.state.jobs.resume_pending(service):
+        run_in_worker(app, app.state.jobs.continue_job, job_id)
 
 
 def start_job(app, job_id: str) -> None:
@@ -100,6 +114,13 @@ def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, b
             return None
         known = app.state.jobs.job_id_for_token(client_token)
         return app.state.jobs.create_job(req, client_token), known is None
+
+
+def claim_recheck(app, job: dict[str, Any]) -> bool | None:
+    """JobService.claim_recheck under the lock of create_job_with_key; None when the job's service has no key."""
+    jobs = app.state.jobs
+    with app.state.service_lock:
+        return None if jobs.clients.get(job["service"]) is None else jobs.claim_recheck(job["id"])
 
 
 @dataclass
@@ -676,8 +697,7 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
-            "partly_failed": partly_failed(job["error_message"])}
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
@@ -705,8 +725,7 @@ def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
         kind = t("jobs.clip", seconds=row["duration"])
     else:
         kind = t("jobs.image") if count == 1 else t("jobs.images", count=count)
-    part = partly_failed(row["error_message"])
-    missing = t("job.partly_failed", failed=part[0], total=part[1]) if part else ""
+    missing = "".join(own_texts(t, row["message_json"])[:1]) if row["status"] == "completed" else ""
     prompt = " ".join(row["prompt"].split())
     if len(prompt) > MESSAGE_PROMPT_CHARS:
         prompt = prompt[:MESSAGE_PROMPT_CHARS - 1].rstrip() + "…"
@@ -723,7 +742,7 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
     with request.app.state.db.connect() as conn:
         rows = conn.execute(
             f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
-                       error_message, finished_at,
+                       message_json, finished_at,
                        (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results
                 FROM jobs WHERE id IN ({",".join("?" * len(ids))})""",
             ids,
@@ -752,12 +771,12 @@ def job_status(request: Request, job_id: str) -> HTMLResponse:
 async def recheck_job(request: Request, job_id: str) -> Response:
     """Ask the job's service again for a failed or unknown job and fetch its images. Never resends."""
     job = _job_or_404(request, job_id)
-    jobs = request.app.state.jobs
-    if jobs.clients.get(job["service"]) is None:
+    claimed = await run_in_threadpool(claim_recheck, request.app, job)
+    if claimed is None:
         raise HTTPException(status_code=503, detail=f"no {service_label(job['service'])} key is set")
-    if not await run_in_threadpool(jobs.claim_recheck, job_id):
+    if not claimed:
         raise HTTPException(status_code=409, detail="this job cannot be checked again")
-    run_in_worker(request.app, jobs.continue_job, job_id)
+    run_in_worker(request.app, request.app.state.jobs.continue_job, job_id)
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -770,8 +789,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
             dict(row)
             for row in conn.execute(
                 f"""SELECT id, status, service, channel, model_id, kind, count, duration,
-                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, error_message, created_at,
-                           finished_at
+                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, message_json, error_message,
+                           created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

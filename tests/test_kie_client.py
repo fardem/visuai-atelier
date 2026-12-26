@@ -8,7 +8,7 @@ from pydantic import SecretStr
 
 from visuai_atelier.kie.account import KieAccount
 from visuai_atelier.kie.client import KieClient
-from visuai_atelier.services import AccountError, ServiceError, SubmitOutcomeUnknown
+from visuai_atelier.services import AccountError, ServiceError, SubmitOutcomeUnknown, TaskState
 
 KEY = SecretStr("kie-secret-1234")
 BASE = "https://api.kie.test"
@@ -106,10 +106,14 @@ def test_success_with_urls_and_credits(result):
 
 
 @pytest.mark.parametrize("result", ["", "{}", "not json", '{"resultUrls": []}', "[]"])
-def test_success_without_a_file_is_failed(result):
+def test_success_without_a_file_has_no_urls(result):
     client, _ = client_for(envelope({"state": "success", "resultJson": result, "creditsConsumed": 1}))
-    state = client.get_task("t")
-    assert state.status == "failed" and "without a file" in state.error.message
+    assert client.get_task("t") == TaskState("completed", [], 1)
+
+
+def test_a_failure_without_a_reason_has_an_empty_message():
+    client, _ = client_for(envelope({"state": "fail", "failMsg": None}))
+    assert client.get_task("t").error.message == ""
 
 
 @pytest.mark.parametrize("fail_code,code", [("422", 422), (500, 500), ("", None), (None, None)])
