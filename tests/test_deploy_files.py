@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import uvicorn
 import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -66,6 +67,18 @@ def test_the_app_stops_before_docker_kills_it():
     # Docker sends SIGKILL 10 s after SIGTERM; uvicorn waits for open requests, then the app for its jobs.
     requests = re.search(r"--timeout-graceful-shutdown (\d+)", (ROOT / "Dockerfile").read_text("utf-8")).group(1)
     assert int(requests) + WORKER_WAIT_SECONDS < 10
+
+
+def test_long_addresses_reach_the_app():
+    # Generate asks with the paths of all references; h11 takes 16 KB of address and headers by itself.
+    found = re.search(r"--h11-max-incomplete-event-size (\d+)", (ROOT / "Dockerfile").read_text("utf-8"))
+    assert found and int(found.group(1)) == 64 * 1024
+
+
+def test_uvicorn_knows_every_option_of_the_image():
+    command = (ROOT / "Dockerfile").read_text("utf-8").rsplit("\nCMD ", 1)[1]
+    known = {option for parameter in uvicorn.main.params for option in (*parameter.opts, *parameter.secondary_opts)}
+    assert set(re.findall(r"--[\w-]+", command)) <= known
 
 
 def test_the_image_sets_the_mount_points():

@@ -19,4 +19,5 @@ EXPOSE 3060
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3060/healthz', timeout=4).status == 200 else 1)"]
 
-CMD ["sh", "-c", "exec uvicorn visuai_atelier.main:create_app --factory --host 0.0.0.0 --port 3060 --timeout-graceful-shutdown 4 --proxy-headers --forwarded-allow-ips \"$FORWARDED_ALLOW_IPS\""]
+# The h11 option: Generate asks with the paths of all references; the default for address and headers is 16 KB.
+CMD ["sh", "-c", "exec uvicorn visuai_atelier.main:create_app --factory --host 0.0.0.0 --port 3060 --timeout-graceful-shutdown 4 --h11-max-incomplete-event-size 65536 --proxy-headers --forwarded-allow-ips \"$FORWARDED_ALLOW_IPS\""]

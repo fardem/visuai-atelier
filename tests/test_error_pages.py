@@ -50,10 +50,11 @@ def test_reload_after_a_form_leads_to_the_projects(film, settings):
     assert response.status_code == 503 and f'href="/projects">{shown("error_page.reload")}</a>' in response.text
 
 
-def test_a_file_on_a_missing_share_is_not_reported_as_deleted(film, settings):
-    assert film.get("/files/Film/References/a.png").status_code == 404
+@pytest.mark.parametrize("place", ["files", "thumbs"])
+def test_a_file_on_a_missing_share_is_not_reported_as_deleted(film, settings, place):
+    assert film.get(f"/{place}/Film/References/a.png").status_code == 404
     take_away(settings.base_dir)
-    response = film.get("/files/Film/References/a.png")
+    response = film.get(f"/{place}/Film/References/a.png")
     assert response.status_code == 503 and response.json() == {"error": Translator().t("en", "error_page.share")}
 
 

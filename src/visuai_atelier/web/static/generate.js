@@ -96,7 +96,9 @@
 
   function fill(text, values) {
     Object.keys(values).forEach(function (key) {
-      text = text.replace("{" + key + "}", String(values[key]));
+      text = text.replace("{" + key + "}", function () { // as a string "$&" in a name would stand for the match
+        return String(values[key]);
+      });
     });
     return text;
   }
@@ -546,39 +548,33 @@
     refresh(false);
   });
 
-  // A thumbnail that does not load belongs to a moved or deleted file; image errors do not bubble,
-  // so the listener captures them.
-  function markMissing(tile) {
-    if (tile && !tile.classList.contains("is-missing")) {
-      tile.classList.add("is-missing");
-      checkLimits();
+  // The browser shows a cached thumbnail of a deleted file without asking, so each tile in the row asks the server
+  // once. Only 404 stands for a moved or deleted file; the share or the connection can be gone too.
+  function verifyTile(tile) {
+    var src = tile.querySelector("img").getAttribute("src");
+    if (!src || tile.hasAttribute("data-verified")) {
+      return;
     }
+    tile.setAttribute("data-verified", "");
+    fetch(src, { cache: "no-cache", credentials: "same-origin" }).then(function (response) {
+      if (response.status === 404) {
+        tile.classList.add("is-missing");
+        checkLimits();
+      }
+    }, function () {}); // without a connection nothing is known
   }
 
+  function verifyTiles() {
+    tiles().forEach(verifyTile);
+  }
+
+  // Image errors do not bubble, so the listener captures them.
   document.addEventListener("error", function (event) {
-    if (event.target.tagName === "IMG" && event.target.getAttribute("src")) {
-      markMissing(event.target.closest(".ref-tile"));
+    var tile = event.target.tagName === "IMG" ? event.target.closest(".ref-tile") : null;
+    if (tile) {
+      verifyTile(tile);
     }
   }, true);
-
-  // The browser shows a cached thumbnail of a deleted file without asking, so each tile in the row
-  // asks the server once.
-  function verifyTiles() {
-    tiles().forEach(function (tile) {
-      var src = tile.querySelector("img").getAttribute("src");
-      if (!src || tile.hasAttribute("data-verified")) {
-        return;
-      }
-      tile.setAttribute("data-verified", "");
-      fetch(src, { cache: "no-cache", credentials: "same-origin" }).then(function (response) {
-        if (response.status === 404) {
-          markMissing(tile);
-        }
-      }, function () {
-        // offline: the image error, if any, marks the tile
-      });
-    });
-  }
 
   /* ---- Dragging references with mouse, pen or finger ---- */
   // The mouse drags at once, a finger only after a short hold, so a swipe over the row scrolls the page.
