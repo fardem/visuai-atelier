@@ -265,6 +265,22 @@ MIGRATIONS: list[str] = [
             CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI' ELSE service END)
         WHERE status = 'unknown'
             AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NOT NULL);
+    INSERT INTO job_tasks (job_id, service, payload_json, status, error_message)
+        SELECT id, service, '{}', 'failed', error_message FROM jobs
+        WHERE status = 'unknown' AND (error_message GLOB 'no answer from * after sending*'
+                OR error_message GLOB 'error while sending*' OR error_message GLOB 'interrupted by a restart while sending*')
+            AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NULL);
+    UPDATE job_tasks SET message_json = json_object(
+            'key', CASE WHEN error_message GLOB 'interrupted*' THEN 'job.error.interrupted' ELSE 'job.unknown_hint' END,
+            'service', CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI'
+                ELSE service END)
+        WHERE task_id IS NULL AND (error_message GLOB 'no answer from * after sending*'
+            OR error_message GLOB 'error while sending*' OR error_message GLOB 'interrupted by a restart while sending*');
+    -- As JobService._store_refused: only the first image without a task number may have been sent.
+    UPDATE job_tasks SET message_json = json_object('key', 'job.error.interrupted_before'), error_message = NULL
+        WHERE message_json IS NOT NULL AND EXISTS (SELECT 1 FROM job_tasks AS earlier
+            WHERE earlier.job_id = job_tasks.job_id AND earlier.task_id IS NULL AND earlier.rowid < job_tasks.rowid);
+    UPDATE job_tasks SET error_message = NULL WHERE error_message GLOB 'interrupted by a restart while sending*';
     CREATE TABLE moved_files (
         project TEXT NOT NULL,
         path TEXT NOT NULL,

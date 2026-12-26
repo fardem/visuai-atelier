@@ -207,7 +207,7 @@
   "jobs.empty": "Henüz iş yok.",
   "job.recheck": "Tekrar kontrol et",
   "job.recheck_hint": "{service} servisine durumu tekrar sorar ve hazır sonuçları indirir. Hiçbir şey yeniden gönderilmez, ek ücret yoktur.",
-  "costs.unknown": "Maliyeti bilinmeyen işler: {count} (tahmini {usd}). Serviste kontrol edin.",
+  "costs.unknown": "Maliyeti tam olarak bilinmeyen işler: {count} (tahminen {usd} eksik). Serviste kontrol edin.",
   "files.new_folder": "Yeni klasör",
   "files.create_folder": "Oluştur",
   "files.upload": "Yükle",

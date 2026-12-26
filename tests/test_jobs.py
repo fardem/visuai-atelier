@@ -25,6 +25,7 @@ from .conftest import make_settings, save_key, signed_in
 CDN = "https://cdn.reapi.test/media"
 LOST = {"key": "job.unknown_hint", "service": "reAPI"}
 INTERRUPTED = {"key": "job.error.interrupted", "service": "reAPI"}
+NOT_SENT = {"key": "job.error.interrupted_before"}
 BLOCKED = TaskState("failed", [], 0, ServiceError(200, 80006, "content blocked", "req_1"))
 
 
@@ -157,6 +158,11 @@ def wait_final(app, job_id: str) -> dict:
 def said(job: dict) -> dict | None:
     """What the app itself says about the end of the job."""
     return json.loads(job["message_json"]) if job["message_json"] else None
+
+
+def unsent(job: dict) -> list[tuple[dict | None, str | None]]:
+    """The app's message and the words of every image without a task number."""
+    return [(said(task), task["error_message"]) for task in job["tasks"] if not task["task_id"]]
 
 
 def test_happy_path_creates_inbox_original_meta(settings, db, project, handover, clock):
@@ -371,6 +377,7 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
     job = service.get_job(job_id)
     assert after_restart.submits == [] and after_restart.polls == ["task_1"]
     assert [task["status"] for task in job["tasks"]] == ["completed", "failed", "failed"]
+    assert unsent(job) == [(INTERRUPTED, None), (NOT_SENT, None)]
     assert len(job["results"]) == 1 and job["error_message"] is None
     assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3,
                          "cause": {"key": "job.error.interrupted", "service": "reAPI"}}
@@ -425,11 +432,27 @@ def test_check_again_names_the_images_after_a_lost_answer(settings, db, project,
     job = run(service, request(family="nano-banana-3", variant="", count=4))
     lost = {"key": "job.unknown_hint", "service": "reAPI"}
     assert (job["status"], said(job), job["error_message"]) == ("unknown", lost, str(error))
+    assert unsent(job) == [(lost, str(error)), (NOT_SENT, None), (NOT_SENT, None)]
     assert service.recheck(job["id"])
     job = service.get_job(job["id"])
     assert (job["status"], len(job["results"])) == ("completed", 1)
     assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4, "cause": lost}
     assert job["error_message"] == str(error)
+
+
+def test_only_the_first_image_of_a_lost_first_answer_may_have_been_sent(settings, db, project, handover, clock):
+    client = FakeClient(submit_error=SubmitOutcomeUnknown("no answer"))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR))
+    assert (job["status"], unsent(job)) == ("unknown", [(LOST, "no answer")] + [(NOT_SENT, None)] * 3)
+    assert not service.can_recheck(job)
+    job_id = service.create_job(request(**FOUR), "tok-2")
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
+    assert make_service(settings, db, handover, client, clock).resume_pending("reapi") == []
+    job = service.get_job(job_id)
+    assert (job["status"], said(job)) == ("unknown", INTERRUPTED)
+    assert unsent(job) == [(INTERRUPTED, None)] + [(NOT_SENT, None)] * 3
 
 
 def test_interrupted_before_submit_becomes_failed(settings, db, project, handover, clock):

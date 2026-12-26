@@ -198,6 +198,76 @@ def test_old_job_messages_become_keys(tmp_path):
         "failed": (None, "insufficient credits"), "fine": (None, None)}
 
 
+INTERRUPTED = "interrupted by a restart while sending; check reAPI before retrying"
+NO_ANSWER = "no answer from kie.ai after sending: timed out; check kie.ai before retrying"
+FAILED_SENDING = "error while sending: closed; check BeatAPI before retrying"
+NO_KEY = "reAPI key removed while sending; check reAPI before retrying"
+# Job, service, status and message as earlier releases left them, then the messages of its images without a task number
+LOST_JOBS = [("interrupted", "reapi", "completed", "3 of 4 images failed: " + INTERRUPTED, [INTERRUPTED] * 3),
+             ("no-answer", "kie", "unknown", NO_ANSWER, [NO_ANSWER] * 2),
+             ("error", "beatapi", "failed", "blocked", [FAILED_SENDING]),
+             ("no-key", "reapi", "unknown", NO_KEY, [NO_KEY] * 2),
+             ("refused", "reapi", "completed", "1 of 2 images failed: blocked", ["blocked"]),
+             ("no-row", "kie", "unknown", "no answer from kie.ai after sending: timed out", []),
+             ("hangs", "kie", "unknown", "no final status from kie.ai after 30 minutes", [])]
+
+
+def with_lost_images(path) -> Database:
+    db = old_database(path, 10)
+    with db.connect() as conn:
+        for job_id, service, status, message, lost in LOST_JOBS:
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, service, model_id, channel, prompt,
+                       references_json, options_json, aspect, tier, target_width, target_height, count, status,
+                       error_message, created_at)
+                   VALUES (?, ?, 'Film', 'nano-banana-3', '', ?, 'nano-banana-3', 'standard', 'p', '[]', '{}', '16:9',
+                       'Full HD', 1920, 1080, 4, ?, ?, 'then')""", (job_id, job_id, service, status, message))
+            conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status, cost) "
+                         "VALUES (?, ?, ?, '{}', 'completed', 10000)", (job_id, service, job_id))
+            conn.executemany("INSERT INTO job_tasks (job_id, service, payload_json, status, error_message) "
+                             "VALUES (?, ?, '{}', 'failed', ?)", [(job_id, service, text) for text in lost])
+    return db
+
+
+def lost_images(db: Database) -> dict[str, list]:
+    """Per job of LOST_JOBS the message and the words of every image without a task number."""
+    found = {job[0]: [] for job in LOST_JOBS}
+    with db.connect() as conn:
+        for row in conn.execute("SELECT * FROM job_tasks WHERE task_id IS NULL ORDER BY rowid"):
+            found[row["job_id"]].append((json.loads(row["message_json"] or "null"), row["error_message"]))
+    return found
+
+
+def test_the_lost_images_of_earlier_releases_get_their_message(tmp_path):
+    unsent = {"key": "job.error.interrupted_before"}
+    hint = {"key": "job.unknown_hint"}
+    after = {
+        "interrupted": [({"key": "job.error.interrupted", "service": "reAPI"}, None), (unsent, None), (unsent, None)],
+        "no-answer": [(hint | {"service": "kie.ai"}, NO_ANSWER), (unsent, None)],
+        "error": [(hint | {"service": "BeatAPI"}, FAILED_SENDING)],
+        "no-key": [(None, NO_KEY)] * 2, "refused": [(None, "blocked")],
+        "no-row": [(hint | {"service": "kie.ai"}, "no answer from kie.ai after sending: timed out")], "hangs": []}
+    db = with_lost_images(tmp_path / "atelier.db")
+    db.migrate()
+    assert lost_images(db) == after
+    db.migrate()
+    assert lost_images(db) == after
+
+
+def test_a_migration_of_the_lost_images_that_breaks_changes_nothing(tmp_path, monkeypatch):
+    db = with_lost_images(tmp_path / "atelier.db")
+    with monkeypatch.context() as patched:
+        patched.setattr("visuai_atelier.db.MIGRATIONS", [*MIGRATIONS[:10], MIGRATIONS[10] + "SELECT no_such_function();"])
+        with pytest.raises(sqlite3.OperationalError):
+            db.migrate()
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM job_tasks").fetchone()[0] == len(LOST_JOBS) + 9
+        assert "message_json" not in conn.execute("SELECT * FROM job_tasks").fetchone().keys()
+    assert version_of(db) == 10
+    db.migrate()
+    assert [len(images) for images in lost_images(db).values()] == [3, 2, 1, 2, 1, 1, 0]
+
+
 def test_presets_of_flux_3_image_name_the_successor(tmp_path):
     db = old_database(tmp_path / "atelier.db", 10)
     values = [("image", {"model": "flux-3-image", "channel": "", "aspect": "16:9", "tier": "Full HD", "count": "2"}),

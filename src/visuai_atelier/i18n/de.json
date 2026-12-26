@@ -207,7 +207,7 @@
   "jobs.empty": "Noch keine Aufträge.",
   "job.recheck": "Erneut prüfen",
   "job.recheck_hint": "Fragt {service} erneut nach dem Status und holt fertige Ergebnisse. Es wird nichts erneut gesendet, nichts kostet extra.",
-  "costs.unknown": "Aufträge mit unbekannten Kosten: {count} (geschätzt {usd}). Bitte beim Dienst prüfen.",
+  "costs.unknown": "Aufträge, deren Kosten nicht vollständig bekannt sind: {count} (es fehlen geschätzt {usd}). Bitte beim Dienst prüfen.",
   "files.new_folder": "Neuer Ordner",
   "files.create_folder": "Anlegen",
   "files.upload": "Hochladen",

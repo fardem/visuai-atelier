@@ -85,11 +85,13 @@ MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
+# SQL on job_tasks AS task: an image without a task number that may have been charged
+IMAGE_LOST = f"""(task.task_id IS NULL
+    AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))"""
 # SQL on jobs: ended, and the service may have charged for an image without naming the amount
 COST_UNKNOWN = f"""(status = 'unknown' OR status IN ('completed', 'failed') AND EXISTS (
     SELECT 1 FROM job_tasks AS task WHERE task.job_id = jobs.id
-        AND (task.status = 'completed' AND task.cost IS NULL OR task.task_id IS NULL
-             AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))))"""
+        AND (task.status = 'completed' AND task.cost IS NULL OR {IMAGE_LOST})))"""
 # SQL on jobs: the estimate to show while the cost is not known; none when a failed job was not charged
 ESTIMATE = f"CASE WHEN status != 'failed' OR {COST_UNKNOWN} THEN estimated_cost END"
 
@@ -871,11 +873,17 @@ def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
 
 
 def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
-    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing."""
+    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing.
+
+    Images that were not sent, refused or not made cost nothing and leave the estimate.
+    """
     with db.connect() as conn:
         row = conn.execute(
             f"""SELECT COUNT(*) AS jobs,
-                       COALESCE(SUM(MAX(COALESCE(estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
+                       COALESCE(SUM(MAX(COALESCE(
+                           (SELECT jobs.estimated_cost * COUNT(*) FILTER (WHERE task.status != 'failed' OR task.cost > 0
+                                OR {IMAGE_LOST}) / COUNT(*) FROM job_tasks AS task WHERE task.job_id = jobs.id),
+                           estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
                 FROM jobs WHERE (:project IS NULL OR project = :project) AND {COST_UNKNOWN}""",
             {"project": project},
         ).fetchone()

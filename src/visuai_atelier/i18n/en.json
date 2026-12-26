@@ -207,7 +207,7 @@
   "jobs.empty": "No jobs yet.",
   "job.recheck": "Check again",
   "job.recheck_hint": "Asks {service} for the status again and fetches finished results. Nothing is sent again, nothing costs extra.",
-  "costs.unknown": "Jobs with unknown cost: {count} (estimated {usd}). Check them at the service.",
+  "costs.unknown": "Jobs whose cost is not fully known: {count} (estimated {usd} missing). Check them at the service.",
   "files.new_folder": "New folder",
   "files.create_folder": "Create",
   "files.upload": "Upload",
