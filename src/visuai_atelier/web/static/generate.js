@@ -1051,7 +1051,7 @@
 
   // A 413 without an answer of the app comes from the proxy in front of it: the size is checked before sending.
   function uploadFailed(result) {
-    if (result.status === 401) {
+    if (result.status === 401 && !document.querySelector("dialog[open]")) { // its text would be lost
       window.atelierSignIn();
       return;
     }

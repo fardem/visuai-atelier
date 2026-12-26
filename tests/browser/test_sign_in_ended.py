@@ -128,6 +128,22 @@ def test_an_upload_without_a_session_leads_back(page, problems):
     problems.clear()  # the browser logs the 401
 
 
+def test_an_upload_without_a_session_keeps_the_text_of_a_dialog(page, studio, problems):
+    open_page(page, "?mode=image")
+    held = []
+    page.route("**/references", held.append)
+    with page.expect_request("**/references"):
+        page.locator("#library-files").set_input_files({"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
+    page.locator("#snippet-row [data-first]").click()
+    text = page.locator("#snippet-text")
+    text.fill("slow push-in")
+    studio.app.state.users.end_all_sessions(1)
+    held[0].continue_()
+    expect(message(page, SIGNED_OUT)).to_be_visible()
+    expect(text).to_have_value("slow push-in")
+    problems.clear()  # the browser logs the 401
+
+
 def test_a_preset_without_a_session_leads_back(page, problems):
     add_preset(page, "Film still")
     open_page(page, "?mode=image")
@@ -160,6 +176,23 @@ def test_deleting_at_a_tile_without_a_session_leads_back(page, studio, problems)
     expect_way_back_to_the_gallery(page)
     assert (studio.project / "References" / "a.png").exists()
     problems.clear()  # the browser logs the 401
+
+
+def test_the_way_back_after_a_refused_upload_is_the_gallery(page, problems):
+    page.goto(GALLERY)
+    page.locator("input[type=file]").first.set_input_files({"name": "d.png", "mimeType": "image/png", "buffer": b"no image"})
+    expect(page).to_have_url(re.compile("/gallery/upload"))
+    page.context.clear_cookies()
+    delete_a(page)
+    expect_way_back_to_the_gallery(page)
+    problems.clear()  # the browser logs the 400 and the 401
+
+
+def test_deleting_at_a_tile_names_a_sign_in_in_front_of_the_app(page, gate):
+    page.goto(GALLERY)
+    gate()
+    delete_a(page)
+    expect(message(page, "The sign-in has expired. Reload the page.")).to_be_visible()
 
 
 def test_undo_of_a_delete_without_a_session_leads_back(page, studio, problems):

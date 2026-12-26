@@ -519,7 +519,9 @@
           return { error: failed };
         });
       }, function () {
-        return { error: failed };
+        return window.atelierNoAnswer().then(function (text) {
+          return { error: text };
+        });
       });
   }
 

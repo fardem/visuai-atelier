@@ -326,6 +326,19 @@ def test_a_column_head_sorts_in_place(page, extras):
     expect(sort).to_contain_text("Smallest first")
 
 
+def test_a_second_click_on_a_new_column_head_sorts_in_place(page, extras):
+    show(page)
+    page.evaluate("""() => {
+      window.same = true;
+      document.addEventListener("htmx:afterSwap", () => setTimeout(() => document.querySelector("th.file-size a").click()),
+        { once: true });
+    }""")
+    page.locator("th.file-size a").click()
+    expect(page.locator("th.file-size")).to_have_attribute("aria-sort", "ascending")
+    expect(page.locator("th.file-size a")).to_be_focused()
+    assert page.evaluate("window.same") is True
+
+
 def test_a_column_head_sorts_what_the_filter_shows(page, extras):
     show(page)
     page.locator("#gallery-search").fill("doc")  # its answer is still to come

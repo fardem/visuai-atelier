@@ -249,6 +249,20 @@ def test_the_menus_below_the_prompt_open_where_they_fit(page, many, width, heigh
         assert box["y"] >= 0 and box["y"] + box["height"] <= end + 1, chip.get_attribute("data-chip")
 
 
+@pytest.mark.parametrize("kind, name", [("image", "aspect"), ("video", "inputs")])
+def test_a_menu_open_upwards_stays_there_with_the_arrow_keys(page, many, kind, name):
+    page.set_viewport_size({"width": 1240, "height": 800})
+    open_with_draft(page, draft(2, kind))
+    page.evaluate(AT_THE_BOTTOM)
+    page.locator(f"#output-row [data-chip={name}] .chip-button").click()
+    page.locator(f"#output-row [name={name}]:checked").focus()
+    with page.expect_response(re.compile("/model-fields")):
+        page.keyboard.press("ArrowDown")
+    page.wait_for_timeout(100)  # htmx settles 20 ms after the swap
+    box = page.locator(f"#output-row [data-chip={name}] .chip-panel").bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 800
+
+
 def test_an_empty_prompt_has_no_menu_with_the_text_sent(page):
     open_with_draft(page, {"prompt": "Lake", "references": [], "fields": {"kind": "image"}})
     counter = page.locator(".count-chip > .chip-button")

@@ -46,7 +46,7 @@
 </div>
 {% else %}
 <table class="file-list">
-  <thead hx-include="#gallery-search" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML" hx-select-oob="#sort-panel,#sort-value,#density-panel,#size-panel" hx-replace-url="true" hx-sync=".gallery-search:replace">
+  <thead hx-include="#gallery-search" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML settle:0ms" hx-select-oob="#sort-panel,#sort-value,#density-panel,#size-panel" hx-replace-url="true" hx-sync=".gallery-search:replace">
     <tr>
       <td></td>
       {% for column, label, first, second in (('name', t('details.name'), 'name', 'name_desc'), ('type', t('files.type'), 'type', 'type_desc'), ('size', t('files.size'), 'largest', 'smallest'), ('date', t('details.date'), 'newest', 'oldest')) %}

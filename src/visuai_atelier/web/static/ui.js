@@ -467,9 +467,12 @@
       });
   };
 
-  // The sign-in page with the reason; afterwards the open page comes back.
+  // The sign-in page with the reason; afterwards the open page comes back. After a refused upload the address of the
+  // gallery takes only POST, so its list names the way back.
   window.atelierSignIn = function () {
-    location.assign("/login?next=" + encodeURIComponent(location.pathname + location.search) + "&code=ended");
+    var results = document.getElementById("gallery-results");
+    var here = results ? results.getAttribute("data-url") : location.pathname + location.search;
+    location.assign("/login?next=" + encodeURIComponent(here) + "&code=ended");
   };
 
   // The reason that error_pages.py and json_error give in a JSON answer, else "".
