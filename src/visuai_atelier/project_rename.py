@@ -5,7 +5,6 @@ import logging
 import os
 import sqlite3
 import uuid
-from pathlib import Path
 
 from .config import Settings
 from .db import Database
