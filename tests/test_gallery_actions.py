@@ -762,7 +762,7 @@ def test_gallery_shows_delete_controls(web):
             'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
     assert re.search(r'<button type="submit" class="btn btn-danger" formaction="/projects/Film/gallery/delete"\s+'
-                     r'data-confirm-selected="Move \{count\} files to the trash\?" data-confirm-yes="Delete">'
+                     r'data-confirm-selected="Move the selection \(\{count\}\) to the trash\?" data-confirm-yes="Delete">'
                      r'Delete</button>', bar)
 
 

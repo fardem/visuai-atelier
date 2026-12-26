@@ -53,6 +53,8 @@ def test_trash_page_lists_deleted_images(web):
     assert 'action="/projects/Film/trash/1/discard"' in a
     assert 'data-confirm="Delete a.png for good? This cannot be undone."' in a
     assert "Deleted for good after 30 days." in page
+    web.settings.trash_days = 1
+    assert "Deleted for good after 1 day." in web.client.get("/projects/Film/trash").text
 
 
 def delete_files(web, *names):
@@ -272,7 +274,7 @@ def test_the_trash_page_offers_a_selection(web):
     bar = page[page.index('<form id="trash-form"'):page.index("</form>", page.index('<form id="trash-form"'))]
     assert 'action="/projects/Film/trash/restore"' in bar and 'name="next" value="/projects/Film/trash"' in bar
     assert 'formaction="/projects/Film/trash/discard"' in bar
-    assert 'data-confirm-selected="Delete {count} files for good? This cannot be undone."' in bar
+    assert 'data-confirm-selected="Delete the selection ({count}) for good? This cannot be undone."' in bar
 
 
 def test_restore_from_the_selection_returns_to_the_trash(web):

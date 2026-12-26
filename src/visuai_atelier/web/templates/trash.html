@@ -15,7 +15,7 @@
 {% endif %}
 
 {% if items %}
-<p class="muted">{{ t('trash.hint', days=trash_days) }}</p>
+<p class="muted">{% if trash_days == 1 %}{{ t('trash.hint_one') }}{% else %}{{ t('trash.hint', days=trash_days) }}{% endif %}</p>
 <div class="trash">
 <label class="select-all" hidden><input type="checkbox"> {{ t('files.select_all') }}</label>
 <div class="grid trash-grid">
