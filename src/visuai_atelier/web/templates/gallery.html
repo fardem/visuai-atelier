@@ -58,6 +58,7 @@
         {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}
+        {% if notice.refused %}<br>{{ t('files.done.refused', names=notice.refused | join(', ')) }}{% endif %}
         {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
         {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}

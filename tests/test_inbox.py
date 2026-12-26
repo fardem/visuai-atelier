@@ -13,6 +13,7 @@ from visuai_atelier.fileops import list_trash, restore_trashed
 from visuai_atelier.inbox import (FileGone, NotInInbox, discard_result, get_result, save_folders, save_result,
                                   suggest_name)
 from visuai_atelier.projects import create_project
+from visuai_atelier.storage import STORAGE_SETTING
 
 from .conftest import make_settings
 
@@ -547,6 +548,19 @@ def test_save_names_what_is_wrong(client, db, project, target, filename, text):
         answer = client.post(f"/results/{result_id}/save", data={"target": target, "filename": filename}, headers=headers)
         assert answer.status_code == 400 and text in html.unescape(answer.text)
     assert get_result(db, result_id)["status"] == "inbox"
+
+
+@pytest.mark.parametrize("headers", [{}, {"HX-Request": "true"}])
+def test_save_into_a_storage_folder_that_takes_no_images_is_refused(client, db, project, headers):
+    db.set_setting(STORAGE_SETTING, {"Extras": ["audio"], "Mixed": ["audio", "image"]})
+    result_id = add_result(db, project)
+    for target in ("Extras/Night", "extras"):
+        answer = client.post(f"/results/{result_id}/save", data={"target": target, "filename": "F1_v1"}, headers=headers)
+        assert answer.status_code == 400
+        assert "This folder is a storage folder and does not take this kind of file." in answer.text
+    assert not (project / "Extras").exists() and get_result(db, result_id)["status"] == "inbox"
+    assert client.post(f"/results/{result_id}/save", data={"target": "Mixed", "filename": "F1_v1"}).status_code == 200
+    assert (project / "Mixed" / "F1_v1.png").is_file()
 
 
 @pytest.mark.parametrize("headers", [{}, {"HX-Request": "true"}])

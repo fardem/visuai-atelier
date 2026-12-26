@@ -16,13 +16,14 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
+from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key, split_name
 from .meta import free_meta_path, write_meta
 from .moved_files import follow_file, forget_path
 from .project_use import project_in_use
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
                        project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
+from .storage import FileFolders, file_folders
 
 NAME_ATTEMPTS = 100
 logger = logging.getLogger("visuai_atelier.files")
@@ -152,14 +153,15 @@ def target_folders(settings: Settings, project: Path, top_key: Callable[[str], A
     return found[:MAX_TARGET_FOLDERS]
 
 
-# --- move and rename images -------------------------------------------------------------
+# --- move and rename files -------------------------------------------------------------
 
 
 @dataclass
 class MoveReport:
     moved: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # name taken in the target folder
-    missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
+    refused: list[str] = field(default_factory=list)  # a kind of file the target folder does not take
+    missing: list[str] = field(default_factory=list)  # gone, not shown there, or not a plain name
 
 
 @dataclass(frozen=True)
@@ -175,8 +177,8 @@ class TrashItem:
 @dataclass
 class DeleteReport:
     deleted: list[str] = field(default_factory=list)
-    missing: list[str] = field(default_factory=list)  # gone, not an image, or not a plain name
-    trash_ids: list[int] = field(default_factory=list)  # rows of the trash list, one per deleted image
+    missing: list[str] = field(default_factory=list)  # gone, not shown there, or not a plain name
+    trash_ids: list[int] = field(default_factory=list)  # rows of the trash list, one per deleted file
 
 
 @dataclass
@@ -188,8 +190,11 @@ class _Companion:
     db_meta_path: str | None = None  # meta_path stored in the result row
 
 
-def _is_plain_image(folder: Path, name: str) -> bool:
-    if not name or "/" in name or "\\" in name or is_hidden_file(name) or not is_media_name(name):
+def _is_shown_file(files: FileFolders, project: Path, folder: Path, name: str) -> bool:
+    """Whether the gallery lists a file `name` in the folder; False for a path, a hidden file and a link."""
+    if not name or "/" in name or "\\" in name or is_hidden_file(name):
+        return False
+    if not files.shows(folder.relative_to(project).as_posix(), name):
         return False
     path = folder / name
     return path.is_file() and not path.is_symlink()
@@ -215,10 +220,13 @@ def _read_meta(path: Path) -> dict[str, Any] | None:
 
 
 def _find_companion(settings: Settings, db: Database, project_name: str, project: Path, rel: str) -> _Companion:
-    """The result row (saved at rel in this project) and the meta file whose saved_path is rel.
+    """The result row (saved at rel in this project) and the meta file whose saved_path is rel; only images and clips
+    have them.
 
     A meta file that cannot be read is left alone.
     """
+    if not is_media_name(rel):
+        return _Companion(None, None)
     with db.connect() as conn:
         found = conn.execute(
             """SELECT results.id, results.meta_path FROM results JOIN jobs ON jobs.id = results.job_id
@@ -437,8 +445,11 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
 
 @project_in_use()
 def move_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
-                target_project: str, target_rel: str) -> MoveReport:
-    """Move images from one gallery folder to another, also into another project. Never overwrites."""
+                target_project: str, target_rel: str, any_kind: bool = False) -> MoveReport:
+    """Move files from one gallery folder to another, also into another project. Never overwrites.
+
+    `any_kind` also moves a kind of file that the target folder does not take.
+    """
     project = project_dir(settings, project_name).resolve()
     source = managed_folder(settings, project, rel)
     target_root = project_dir(settings, target_project).resolve()
@@ -448,10 +459,15 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
     if source == target:
         raise UserError("source and target are the same folder", "error.same_folder")
     report = MoveReport()
+    files = file_folders(db, settings)
+    own_rel = target.relative_to(target_root).as_posix()
     taken = {name_key(entry.name) for entry in target.iterdir()}
     for name in dict.fromkeys(names):
-        if not _is_plain_image(source, name):
+        if not _is_shown_file(files, project, source, name):
             report.missing.append(name)
+            continue
+        if not any_kind and not files.accepts(own_rel, name):
+            report.refused.append(name)
             continue
         if name_key(name) in taken:
             report.skipped.append(name)
@@ -486,7 +502,8 @@ def move_images(settings: Settings, db: Database, project_name: str, rel: str, n
 
 def rename_limit(name: str) -> int:
     """Characters left for the new name of `name`, whose extension stays."""
-    return MAX_NAME_LENGTH - len(name.rsplit(".", 1)[-1]) - 1
+    extension = split_name(name)[1]
+    return MAX_NAME_LENGTH - len(f".{extension}" if extension else "")
 
 
 def typed_stem(typed: str, extension: str) -> str:
@@ -498,25 +515,28 @@ def typed_stem(typed: str, extension: str) -> str:
 
 
 def check_file_name(name: str) -> str:
-    """Return name if a file can have it, else UserError with the reason."""
+    """Return name if a file can have it and the app shows it, else UserError with the reason."""
     if len(name) > MAX_NAME_LENGTH:
         raise UserError("name too long", "error.file_name_length", max=rename_limit(name))
     try:
-        validate_name(name.rpartition(".")[0])
-        return validate_name(name)
+        validate_name(split_name(name)[0])
+        validate_name(name)
     except InvalidName as exc:
         raise UserError(str(exc), "error.file_name") from exc
+    if is_hidden_file(name):
+        raise UserError("a system file of Windows has this name", "error.file_name")
+    return name
 
 
 @project_in_use()
 def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
-    """Rename an image in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
+    """Rename a file in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
     project = project_dir(settings, project_name).resolve()
     folder = managed_folder(settings, project, rel)
-    if not _is_plain_image(folder, name):
+    if not _is_shown_file(file_folders(db, settings), project, folder, name):
         raise NotFound(name)
-    stem, _, extension = name.rpartition(".")
-    new_name = f"{typed_stem(new_stem, extension)}.{extension}"
+    stem, extension = split_name(name)
+    new_name = typed_stem(new_stem, extension) + name[len(stem):]
     if new_stem == stem or new_name == name:  # typed_stem would shorten the stem of a.jpg.png
         return name
     check_file_name(new_name)
@@ -604,10 +624,10 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
 @project_in_use()
 def delete_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
                   now: datetime) -> DeleteReport:
-    """Move images from a gallery folder into the project's trash. Never overwrites.
+    """Move files from a gallery folder into the project's trash. Never overwrites.
 
     They go to `<trash>/<YYYY-MM-DD>/<folder path>/` (UTC day), so the housekeeping can remove a whole day
-    after trash_days and a person on the share can see where each image belongs.
+    after trash_days and a person on the share can see where each file belongs.
     """
     project = project_dir(settings, project_name).resolve()
     source = managed_folder(settings, project, rel)
@@ -616,14 +636,15 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
     day = project / settings.folder_trash / now.date().isoformat()
     folder = day / source.relative_to(project)
     report = DeleteReport()
+    files = file_folders(db, settings)
     for name in dict.fromkeys(names):
-        if not _is_plain_image(source, name):
+        if not _is_shown_file(files, project, source, name):
             report.missing.append(name)
             continue
         old_rel = (source / name).relative_to(project).as_posix()
         companion = _find_companion(settings, db, project_name, project, old_rel)
         folder.mkdir(parents=True, exist_ok=True)
-        stem, extension = name.rsplit(".", 1)
+        stem, extension = split_name(name)
         try:
             trashed = place_without_overwrite(source / name, folder, stem, extension)
         except FileNotFoundError:
@@ -650,7 +671,7 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
     source = resolve_inside(project, inbox_rel)
     folder = project / settings.folder_trash / now.date().isoformat() / rel.parent
     folder.mkdir(parents=True, exist_ok=True)
-    stem, extension = rel.name.rsplit(".", 1)
+    stem, extension = split_name(rel.name)
     try:
         trashed = place_without_overwrite(source, folder, stem, extension)
     except FileNotFoundError:
@@ -765,7 +786,7 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
         raise NotFound(str(found["id"]))
     folder = resolve_inside(project, settings.folder_inbox)
     folder.mkdir(exist_ok=True)
-    stem, extension = PurePosixPath(found["original_path"]).name.rsplit(".", 1)
+    stem, extension = split_name(PurePosixPath(found["original_path"]).name)
     restored = place_without_overwrite(source, folder, stem, extension)
     new_rel = restored.relative_to(project).as_posix()
     undo: list[Callable[[], object]] = [lambda: put_back(restored, source)]
@@ -781,7 +802,8 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
 
 @project_in_use()
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
-    """Put a deleted image back where it was (the folder is made again if missing); returns its path.
+    """Put a deleted file back where it was, whatever kinds the folder takes now (it is made again if missing);
+    returns its path.
 
     Never overwrites: a taken name gets -2, -3 ... Its meta file goes back to the meta folder with
     saved_path set, and its result counts as saved again if its status is "deleted". The role it was deleted with
@@ -808,7 +830,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
         if not folder.exists():
             folder.mkdir(parents=True)
     folder = managed_folder(settings, project, folder_rel)  # the gallery's checks, also for a folder made above
-    stem, extension = original.name.rsplit(".", 1)
+    stem, extension = split_name(original.name)
     restored = place_without_overwrite(source, folder, stem, extension)
     new_rel = restored.relative_to(project).as_posix()
     undo: list[Callable[[], object]] = [lambda: put_back(restored, source)]

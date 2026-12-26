@@ -106,13 +106,14 @@ def _shown(rel: str, folder: str, name: str) -> str:
 
 def move_selection(settings, db, project: str, rel: str, names: list[str], target_project: str,
                    target_rel: str) -> MoveReport:
-    """move_images for a selection across folders; images already in the target folder count as skipped."""
+    """move_images for a selection across folders; files already in the target folder count as skipped."""
     groups, bad = split_selection(rel, names)
     if len(groups) <= 1 and not bad:
         folder, files = next(iter(groups.items()), (rel, []))
         report = move_images(settings, db, project, folder, files, target_project, target_rel)
         return MoveReport(moved=[_shown(rel, folder, n) for n in report.moved],
                           skipped=[_shown(rel, folder, n) for n in report.skipped],
+                          refused=[_shown(rel, folder, n) for n in report.refused],
                           missing=[_shown(rel, folder, n) for n in report.missing])
     total = MoveReport(missing=list(bad))
     for folder, files in groups.items():
@@ -122,6 +123,7 @@ def move_selection(settings, db, project: str, rel: str, names: list[str], targe
         report = move_images(settings, db, project, folder, files, target_project, target_rel)
         total.moved.extend(_shown(rel, folder, n) for n in report.moved)
         total.skipped.extend(_shown(rel, folder, n) for n in report.skipped)
+        total.refused.extend(_shown(rel, folder, n) for n in report.refused)
         total.missing.extend(_shown(rel, folder, n) for n in report.missing)
     return total
 
@@ -182,7 +184,7 @@ def move_back_selection(settings, db, project: str, marks: dict[str, str], from_
         total.missing.extend(_shown("", folder, n) for n in names if n not in files)
         if not files:
             continue
-        report = move_images(settings, db, from_project, from_rel, files, project, folder)
+        report = move_images(settings, db, from_project, from_rel, files, project, folder, any_kind=True)
         total.moved.extend(_shown("", folder, n) for n in report.moved)
         total.skipped.extend(_shown("", folder, n) for n in report.skipped)
         total.missing.extend(_shown("", folder, n) for n in report.missing)
@@ -345,7 +347,8 @@ async def move(request: Request, name: str) -> Response:
         state.overview.forget(target_project)
     notice = {"done": "move", "count": len(report.moved), "to_project": target_project, "to_path": target_rel,
               "moved": undo,
-              **short_lists(_length("moved", undo), skipped=report.skipped, missing=report.missing)}
+              **short_lists(_length("moved", undo), refused=report.refused, skipped=report.skipped,
+                            missing=report.missing)}
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 

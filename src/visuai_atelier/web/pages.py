@@ -254,6 +254,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
         "done": done,
         "count": _int(query.get("count")),
         "item": query.get("item", ""),
+        "refused": query.getlist("refused"),
         "skipped": query.getlist("skipped"),
         "missing": query.getlist("missing"),
         "renamed": query.getlist("renamed"),

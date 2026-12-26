@@ -29,6 +29,7 @@ from visuai_atelier.fileops import (
 from visuai_atelier.inbox import discard_result, save_result
 from visuai_atelier.maintenance import housekeeping
 from visuai_atelier.projects import NotFound, create_project
+from visuai_atelier.storage import STORAGE_SETTING
 from visuai_atelier.web.uploads import upload_stem
 
 from .test_inbox import add_result
@@ -1094,6 +1095,124 @@ def test_restore_never_makes_a_folder_the_gallery_may_not_change(settings, db, p
     assert not (project / "_evil").exists() and not (project / "Inbox" / "new").exists()
     assert listing(other) == sorted(entry.name for entry in other.iterdir()) and not (other / "a.png").exists()
     assert (project / DAY / "Images" / "a.png").is_file()
+
+
+# --- files of storage folders -------------------------------------------------------------
+
+
+def storage(db, **kinds):
+    db.set_setting(STORAGE_SETTING, kinds)
+
+
+def put(path, content=b"content"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+FILES = ["boat.srt", "Take 1.WAV", "README", "Notes of 3. May", "_MG_1.jpg", "archive.tar.gz"]
+
+
+@pytest.mark.parametrize("target_project, target_rel", [("Film", "Extras/Old"), ("Other", "Extras")])
+def test_any_file_of_a_storage_folder_moves_and_keeps_its_name(settings, db, project, other, target_project, target_rel):
+    storage(db, Extras=["other"])
+    for name in FILES:
+        put(project / "Extras" / name, name.encode())
+    target = settings.base_dir / target_project / target_rel
+    target.mkdir(parents=True)
+    report = move_images(settings, db, "Film", "Extras", FILES, target_project, target_rel)
+    assert report.moved == FILES and report.refused == report.skipped == report.missing == []
+    assert {name: (target / name).read_bytes() for name in listing(target)} == {name: name.encode() for name in FILES}
+
+
+def test_a_file_beside_a_clip_stays_when_the_clip_goes(settings, db, project):
+    storage(db, Extras=["other"])
+    for name in ("boat.mp4", "boat.srt"):
+        put(project / "Extras" / name)
+    (project / "Extras" / "Old").mkdir()
+    assert move_images(settings, db, "Film", "Extras", ["boat.mp4"], "Film", "Extras/Old").moved == ["boat.mp4"]
+    assert listing(project / "Extras") == ["Old", "boat.srt"]
+
+
+@pytest.mark.parametrize("name", ["README", "F1_v1.srt"])
+def test_other_files_leave_the_description_of_an_image_alone(settings, db, project, name):
+    storage(db, Extras=["other"])
+    saved_result(settings, db, project, "Images/F1_v1.png")
+    put(project / "Extras" / name)
+    meta = snapshot(project / "_meta")
+    renamed = rename_image(settings, db, "Film", "Extras", name, "F1_v2")
+    delete_images(settings, db, "Film", "Extras", [renamed], NOW)
+    assert snapshot(project / "_meta") == meta
+    assert not (project / DAY / "_meta").exists()
+
+
+@pytest.mark.parametrize("target_project, target_rel, moved", [
+    ("Film", "Shots", ["c.png"]), ("Film", "", ["c.png"]), ("Film", "Extras", ["b.txt"]), ("Other", "Extras", ["b.txt"]),
+    ("Other", "Sounds/Old", ["a.wav"])])
+def test_a_kind_the_target_does_not_take_stays(settings, db, project, other, target_project, target_rel, moved):
+    storage(db, Sounds=["audio"], Extras=["text"])
+    names = ["a.wav", "b.txt", "c.png"]
+    for name in names:
+        put(project / "Sounds" / name)
+    (settings.base_dir / target_project / target_rel).mkdir(parents=True, exist_ok=True)
+    report = move_images(settings, db, "Film", "Sounds", names, target_project, target_rel)
+    refused = [name for name in names if name not in moved]
+    assert (report.moved, report.refused, report.skipped, report.missing) == (moved, refused, [], [])
+    assert listing(project / "Sounds") == refused
+
+
+def test_files_without_an_extension_are_renamed_deleted_and_restored(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "README", b"one")
+    assert rename_image(settings, db, "Film", "Extras", "README", "Notes of 3. May") == "Notes of 3. May"
+    assert rename_image(settings, db, "Film", "Extras", "Notes of 3. May", "Notes of 4. May") == "Notes of 4. May"
+    report = delete_images(settings, db, "Film", "Extras", ["Notes of 4. May"], NOW)
+    assert report.deleted == ["Notes of 4. May"]
+    assert listing(project / DAY / "Extras") == ["Notes of 4. May"]
+    put(project / "Extras" / "Notes of 4. May", b"two")
+    assert restore_trashed(settings, db, "Film", report.trash_ids[0]) == "Extras/Notes of 4. May-2"
+    assert (project / "Extras" / "Notes of 4. May-2").read_bytes() == b"one"
+
+
+@pytest.mark.parametrize("name, typed, renamed", [
+    ("a.WAV", "b", "b.WAV"), ("a.WAV", "b.wav", "b.WAV"), ("a.tar.gz", "b.tar", "b.tar.gz"), ("a.md", "b.txt", "b.txt.md"),
+    ("README", "Read me.", "Read me"), ("README", "x" * 64, "x" * 64), ("README", "x" * 65, None), ("a.db", "Thumbs", None),
+    ("a.docx", "x" * 59, "x" * 59 + ".docx"), ("a.docx", "x" * 60, None)])
+def test_a_rename_keeps_the_extension_of_any_file(settings, db, project, name, typed, renamed):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / name)
+    if renamed is None:
+        with pytest.raises(UserError):
+            rename_image(settings, db, "Film", "Extras", name, typed)
+    else:
+        assert rename_image(settings, db, "Film", "Extras", name, typed) == renamed
+    assert listing(project / "Extras") == [renamed or name]
+
+
+def test_restore_returns_to_a_folder_that_is_no_longer_storage(settings, db, project):
+    storage(db, Extras=["other"])
+    put(project / "Extras" / "notes.txt")
+    report = delete_images(settings, db, "Film", "Extras", ["notes.txt"], NOW)
+    storage(db)
+    assert restore_trashed(settings, db, "Film", report.trash_ids[0]) == "Extras/notes.txt"
+    assert (project / "Extras" / "notes.txt").is_file()
+
+
+@pytest.mark.parametrize("folder, name", [("Shots", "notes.txt"), ("Extras", ".DS_Store"), ("Extras", "Thumbs.db"),
+                                          ("Extras", "link.txt"), ("Extras", "Old")])
+def test_a_crafted_name_in_a_gallery_folder_is_missing(settings, db, project, folder, name):
+    storage(db, Extras=["other"])
+    (project / "Extras" / "Old").mkdir(parents=True)
+    if name == "link.txt":
+        (project / "Extras" / name).symlink_to(put(project / "Images" / "notes.txt"))
+    elif name != "Old":
+        put(project / folder / name)
+    before = listing(project / folder)
+    assert move_images(settings, db, "Film", folder, [name], "Film", "Images").missing == [name]
+    assert delete_images(settings, db, "Film", folder, [name], NOW).missing == [name]
+    with pytest.raises(NotFound):
+        rename_image(settings, db, "Film", folder, name, "b")
+    assert listing(project / folder) == before
 
 
 def test_rename_to_the_same_long_name_is_no_change(settings, db, project):
