@@ -1360,6 +1360,37 @@ def test_the_estimate_counts_only_images_of_unknown_cost(web, paid):
     assert unknown_cost(web) == "4 (estimated $0.070 missing)"  # 30 + 2 of 3 images: 40
 
 
+@pytest.mark.parametrize("status, credits, state", [("unknown", 0, "failed"), ("unknown", 10, "completed"),
+                                                    ("completed", 10, "completed"), ("failed", 0, "failed")])
+def test_a_cost_that_is_not_known_in_full_is_shown_as_the_estimate(web, status, credits, state):
+    insert_job(web, "lost", NOON, status=status, credits=credits, estimated=20)
+    insert_task(web, "lost", state, credits=credits)
+    insert_task(web, "lost", "failed", lost="job.unknown_hint")
+    insert_job(web, "no-estimate", NOON, status=status, credits=10)  # the paid part is all there is to show
+    insert_task(web, "no-estimate", "completed", credits=10)
+    insert_task(web, "no-estimate", "failed", lost="job.unknown_hint")
+    rows = web.client.get("/projects/Film/jobs").text
+    assert '<span class="job-cost muted" title="Estimate">~$0.020</span>' in job_row(rows, "lost")
+    assert '<span class="job-cost">$0.010</span>' in job_row(rows, "no-estimate")
+    for address in ("/jobs/lost", "/jobs/lost/status"):
+        page = web.client.get(address).text
+        assert '<span class="muted">Estimate ~$0.020</span>' in page and 'title="Cost"' not in page
+    assert '<span title="Cost">$0.010</span>' in web.client.get("/jobs/no-estimate").text
+
+
+def test_a_job_that_is_checked_again_shows_the_estimate_until_it_ends(web):
+    insert_job(web, "checked", NOON, status="processing", credits=0, estimated=20)
+    insert_task(web, "checked", "failed", credits=0)
+    insert_task(web, "checked", "processing")
+    insert_job(web, "nothing", NOON, status="unknown", credits=0)  # no estimate, and the 0 is only of the failed image
+    insert_task(web, "nothing", "failed", credits=0)
+    insert_task(web, "nothing", "processing")
+    rows = web.client.get("/projects/Film/jobs").text
+    assert "~$0.020" in job_row(rows, "checked") and "—" in job_row(rows, "nothing")
+    assert "Estimate ~$0.020" in text_of(web.client.get("/jobs/checked").text)
+    assert "$0.000" not in web.client.get("/jobs/nothing").text + rows
+
+
 def test_a_failed_job_shows_no_estimate(web):
     insert_job(web, "refused", NOON, status="failed", estimated=10)
     insert_job(web, "blocked", NOON, status="failed", estimated=10)
