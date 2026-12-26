@@ -10,6 +10,7 @@ from visuai_atelier.web.deps import file_size
 
 from .conftest import make_clip
 from .test_generate_web import JSON, form, generate, png_bytes, wait_final, web  # noqa: F401
+from .test_storage_web import put
 
 
 def test_details_of_a_result_show_prompt_and_actions(web):
@@ -71,6 +72,37 @@ def test_details_refuse_paths_outside(web, path):
     (web.project / "_meta").mkdir(exist_ok=True)
     (web.project / "_meta" / "a.png").write_bytes(png_bytes())
     assert web.client.get("/projects/Film/details", params={"path": path}).status_code == 404
+
+
+def file_details(web, path, **params):
+    return web.client.get("/projects/Film/details", params={"path": path, **params})
+
+
+@pytest.mark.parametrize("name, stem, limit, line", [
+    ("Take 1.WAV", "Take 1", 60, "WAV · 2.0\u00a0KB"), ("Notes.md", "Notes", 61, "MD · 2.0\u00a0KB"),
+    ("Plan.pdf", "Plan", 60, "PDF · 2.0\u00a0KB"), ("Notes of 3. May", "Notes of 3. May", 64, "2.0\u00a0KB")])
+def test_details_of_audio_and_text(web, name, stem, limit, line):
+    put(web.project, f"Extras/Ton/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/Ton/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["audio", "text"]})
+    response = file_details(web, f"Extras/Ton/{name}", **{"from": "gallery"})
+    assert response.status_code == 200
+    panel = response.text
+    assert f'<span class="details-name-text">{name}</span>' in panel and "<dd>Extras/Ton</dd>" in panel
+    assert f"<dt>File</dt><dd>{line}</dd>" in panel and "×" not in panel and "None" not in panel
+    assert f'<input name="new_name" value="{stem}" required maxlength="{limit}"' in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+
+
+def test_details_show_no_file_that_a_storage_folder_hides(web, tmp_path):
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["text"]})
+    for path in ("Extras/_old/a.txt", "Extras/.a.txt", "Extras/Thumbs.db", "_meta/a.txt", "Shots/a.txt", "a.txt"):
+        put(web.project, path)
+        assert file_details(web, path).status_code == 404, path
+    (web.project / "Extras" / "link.txt").symlink_to(web.project / "Shots" / "a.txt")
+    (web.project / "Extras" / "out.txt").symlink_to(put(tmp_path, "outside.txt"))
+    for path in ("Extras/link.txt", "Extras/out.txt", "Extras/a\0.txt", "Extras/../Shots/a.txt", "Extras/_old"):
+        assert file_details(web, path).status_code == 404, path
 
 
 def test_details_unknown_project(web):

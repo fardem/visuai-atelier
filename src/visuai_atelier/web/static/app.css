@@ -959,11 +959,11 @@ button.danger:not(.icon):hover {
 }
 
 .tile:focus-visible,
-.tile:has(> input:focus-visible, > .tile-image > a:focus-visible) {
+.tile:has(> input:focus-visible, > .tile-image > :is(a, button):focus-visible) {
   --tile-focus: 0 0 0 4px var(--accent-ring);
 }
 
-.tile-image > a:focus-visible {
+.tile-image > :is(a, button):focus-visible {
   box-shadow: none;
 }
 
@@ -986,9 +986,16 @@ button.danger:not(.icon):hover {
   position: relative;
 }
 
-.tile-image > a {
+.tile-image > :is(a, button) {
   display: block;
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.tile-image > button {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
 }
 
 .tile > .name,
@@ -1396,6 +1403,39 @@ dialog.lightbox::backdrop {
   opacity: 0;
 }
 
+.lightbox-stage:is([data-kind="audio"], [data-kind="text"]) {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lightbox-audio {
+  width: min(100%, 560px);
+}
+
+.lightbox-text {
+  flex: 1;
+  width: min(100%, 860px);
+  min-height: 0;
+  margin: 0;
+  padding: 18px 22px;
+  overflow: auto;
+  font: 400 13px/1.6 var(--font-mono);
+  font-variant-ligatures: none; /* else --> in subtitles shows as an arrow */
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.lightbox-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 .lightbox-step {
   position: absolute;
   top: 50%;
@@ -1416,6 +1456,18 @@ dialog.lightbox::backdrop {
 .lightbox-step[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Where the stage is narrow, the arrows stand below the player or the text, which take its width. */
+@media (max-width: 1099px) {
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) {
+    padding: 24px 24px 64px;
+  }
+
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) > .lightbox-step {
+    top: auto;
+    bottom: 12px;
+  }
 }
 
 .lightbox-details {
@@ -5165,7 +5217,12 @@ tr.total > th {
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
-.file-tile .file-badge {
+.trash-grid .file-face {
+  aspect-ratio: 1;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+:is(.file-tile, .trash-grid) .file-badge {
   font-size: 17px;
 }
 
@@ -6251,6 +6308,16 @@ body.row-dragging * {
     width: 36px;
     height: 36px;
     margin-top: -18px;
+  }
+
+  .lightbox-text {
+    flex: none;
+    height: 62dvh;
+    padding: 12px 14px;
+  }
+
+  .lightbox-stage:is([data-kind="audio"], [data-kind="text"]) {
+    padding: 12px 8px 60px;
   }
 
   .lightbox-step.is-previous {

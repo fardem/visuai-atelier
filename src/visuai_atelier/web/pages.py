@@ -477,8 +477,8 @@ def clip_frames(app, project: Path, info: ImageDetails, job: dict[str, Any] | No
 
 @router.get("/projects/{name}/details", response_class=HTMLResponse)
 def details(request: Request, name: str, path: str = "", origin: str = Query("", alias="from")) -> HTMLResponse:
-    """Fragment with the facts about one image or clip, for the lightbox. `from` names the page it was opened on (gallery,
-    inbox, job, trash; none is the gallery) and decides the actions; images in the trash need from=trash."""
+    """Fragment with the facts about one file, for the lightbox. `from` names the page it was opened on (gallery, inbox,
+    job, trash; none is the gallery) and decides the actions; files in the trash need from=trash."""
     project = project_or_404(request, name)
     state = request.app.state
     in_trash = origin == "trash"
@@ -500,7 +500,7 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
     folders = save_folders(state.settings, project, folder_order(state.db, state.settings).key) if keep else []
     return render(request, "_details.html", project=name, info=info, keep=keep, folders=folders, can_rename=can_rename,
-                  rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
+                  rename_max=rename_limit(info.name), use_reference=not in_trash and info.kind == "image",
                   frames=clip_frames(request.app, project, info, own_job) if info.clip and not in_trash else None,
                   repeat=not in_trash and own_job is not None, has_job=job is not None and not on_job_page,
                   to_inbox=on_job_page and info.result_status == "inbox",

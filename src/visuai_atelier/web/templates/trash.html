@@ -20,12 +20,21 @@
 <label class="select-all" hidden><input type="checkbox"> {{ t('files.select_all') }}</label>
 <div class="grid trash-grid">
   {% for item in items %}{% set file_url = '/files/' ~ (project | urlencode) ~ '/' ~ (item.trash_path | urlencode) %}
+  {% set details_url = '/projects/' ~ (project | urlencode) ~ '/details?path=' ~ (item.trash_path | urlencode) ~ '&from=trash' %}
+  {% set view = opens_as(item.name) %}
   <figure class="tile managed">
     <input type="checkbox" name="ids" value="{{ item.id }}" form="trash-form" aria-label="{{ t('files.select') }}: {{ item.name }}">
     <div class="tile-image">
-      <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="trash" data-src="{{ file_url }}" data-details="/projects/{{ project | urlencode }}/details?path={{ item.trash_path | urlencode }}&amp;from=trash">
+      {% set badge %}<span class="file-face"><span class="file-badge" aria-hidden="true">{{ split_name(item.name)[1] | upper or '—' }}</span></span>{% endset %}
+      {% if view in ('image', 'video') %}
+      <a href="{{ file_url }}" target="_blank" rel="noopener" data-lightbox="trash" data-src="{{ file_url }}" data-details="{{ details_url }}">
         <img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ item.trash_path | urlencode }}" alt="{{ item.name }}">{{ clip_mark(project, item.trash_path) }}
       </a>
+      {% elif view == 'audio' %}
+      <a href="{{ file_url }}" target="_blank" rel="noopener" aria-label="{{ item.name }}" data-lightbox="trash" data-kind="audio" data-src="{{ file_url }}" data-details="{{ details_url }}">{{ badge }}</a>
+      {% elif view == 'text' %}
+      <button type="button" aria-label="{{ item.name }}" data-lightbox="trash" data-kind="text" data-text="/projects/{{ project | urlencode }}/text?path={{ item.trash_path | urlencode }}" data-src="{{ file_url }}" data-details="{{ details_url }}">{{ badge }}</button>
+      {% else %}{{ badge }}{% endif %}
       <div class="tile-tools">
         <form method="post" action="/projects/{{ project | urlencode }}/trash/{{ item.id }}/discard" data-confirm="{{ t('trash.discard_confirm', name=item.name) }}" data-confirm-yes="{{ t('trash.discard') }}">
           <button type="submit" class="icon danger" title="{{ t('trash.discard') }}" aria-label="{{ t('trash.discard') }}: {{ item.name }}">{{ icon_trash() }}</button>

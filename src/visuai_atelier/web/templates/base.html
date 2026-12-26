@@ -118,7 +118,7 @@
       <button type="button" class="confirm-yes">{{ t('files.delete') }}</button>
     </div>
   </dialog>
-  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}" data-frame-failed="{{ t('error.frame_failed') }}" data-rename-failed="{{ t('lightbox.rename_failed') }}">
+  <dialog id="lightbox" class="lightbox" aria-label="{{ t('lightbox.title') }}" data-deleted="{{ t('lightbox.deleted', name='{name}') }}" data-delete-failed="{{ t('lightbox.delete_failed') }}" data-undo="{{ t('undo') }}" data-restored="{{ t('lightbox.restored', name='{name}') }}" data-restore-failed="{{ t('lightbox.restore_failed') }}" data-renamed="{{ t('lightbox.renamed', name='{name}') }}" data-frame-failed="{{ t('error.frame_failed') }}" data-rename-failed="{{ t('lightbox.rename_failed') }}" data-audio-unplayable="{{ t('lightbox.audio_unplayable') }}" data-text-shortened="{{ t('lightbox.text_shortened') }}" data-text-empty="{{ t('lightbox.text_empty') }}">
     <div class="lightbox-bar">
       <span class="lightbox-count mono" aria-live="polite"></span>
       <a class="icon lightbox-download" download title="{{ t('lightbox.download') }}" aria-label="{{ t('lightbox.download') }}">{{ icon_download() }}</a>
@@ -128,6 +128,9 @@
     <div class="lightbox-stage">
       <div class="lightbox-fit"><img class="lightbox-image" alt=""></div>
       <video class="lightbox-video" controls playsinline preload="auto" hidden></video>
+      <audio class="lightbox-audio" controls preload="metadata" hidden></audio>
+      <pre class="lightbox-text" tabindex="0" role="region" hidden></pre>
+      <p class="lightbox-note" role="status" hidden></p>
       <button type="button" class="icon lightbox-step is-previous" data-step="-1" title="{{ t('lightbox.previous') }}" aria-label="{{ t('lightbox.previous') }}">{{ icon_previous() }}</button>
       <button type="button" class="icon lightbox-step is-next" data-step="1" title="{{ t('lightbox.next') }}" aria-label="{{ t('lightbox.next') }}">{{ icon_next() }}</button>
     </div>

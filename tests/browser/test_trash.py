@@ -5,7 +5,9 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.fileops import delete_images
 
+from ..conftest import make_sound
 from ..test_gallery import make_image
+from ..test_storage_web import put
 
 pytestmark = pytest.mark.browser
 
@@ -64,3 +66,34 @@ def test_restore_the_selected(trash, studio):
     expect(trash.locator(".notice")).to_contain_text("Restored: 1.")
     expect(trash.locator(".trash-grid .tile")).to_have_count(2)
     assert left(studio) == ["F1.png", "F3.png"] and (studio.project / "Images" / "F2.png").is_file()
+
+
+def test_sound_and_text_open_and_other_files_do_not(page, studio):
+    state, names = studio.app.state, ["a.wav", "b.txt", "c.pdf", "d.svg"]
+    state.db.set_setting("ui.storage_folders", {"Extras": ["other"]})
+    make_sound(studio.project / "Extras" / "a.wav")
+    for name in names[1:]:
+        put(studio.project, f"Extras/{name}")
+    delete_images(state.settings, state.db, "Film", "Extras", names, state.clock())
+    page.goto("/projects/Film/trash")
+    lightbox = page.locator("#lightbox")
+
+    def face(name: str):
+        return page.locator(".tile", has_text=name).locator(".file-face")
+
+    for name in ("c.pdf", "d.svg"):
+        face(name).click()
+        expect(lightbox).to_be_hidden()
+    face("b.txt").click()
+    expect(page.locator(".lightbox-text")).to_have_text("0123456789abcdefghijklmnopqrstuvwxyz")
+    expect(page.locator(".lightbox-count")).to_have_text("1 / 2")
+    expect(page.locator(".lightbox-delete")).to_be_hidden()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("document.querySelector('.lightbox-audio').duration > 0")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("link", name="a.wav")).to_be_focused()
+    page.get_by_role("checkbox", name="Select: a.wav").check()
+    for name in ("b.txt", "d.svg"):
+        face(name).click()
+    expect(page.locator(".selection-count")).to_have_text("3 selected")
+    expect(lightbox).to_be_hidden()

@@ -164,6 +164,19 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
     return path
 
 
+def make_sound(path: Path, seconds: float = 5) -> Path:
+    """Silence as .wav or .aiff."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w") as out:
+        sound = out.add_stream("pcm_s16be" if path.suffix == ".aiff" else "pcm_s16le", rate=8000, layout="mono")
+        silence = av.AudioFrame(format="s16", layout="mono", samples=int(8000 * seconds))
+        silence.planes[0].update(bytes(silence.planes[0].buffer_size))
+        silence.sample_rate, silence.pts = 8000, 0
+        out.mux(sound.encode(silence))
+        out.mux(sound.encode(None))
+    return path
+
+
 @pytest.fixture
 def png(settings: Settings) -> Path:
     """A small PNG in the project "Film"."""

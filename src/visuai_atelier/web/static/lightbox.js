@@ -1,4 +1,5 @@
 // Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
+// data-kind (image, video, audio, text) is needed for audio and text, data-text (URL of the text) for text;
 // data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
 // Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
 // lightbox:renamed (old, path, src). window.atelierLightbox: open, post and remove for the files of the gallery.
@@ -14,6 +15,9 @@
   var frame = dialog.querySelector(".lightbox-fit");
   var image = dialog.querySelector(".lightbox-image");
   var video = dialog.querySelector(".lightbox-video");
+  var audio = dialog.querySelector(".lightbox-audio");
+  var textBox = dialog.querySelector(".lightbox-text");
+  var note = dialog.querySelector(".lightbox-note");
   var counter = dialog.querySelector(".lightbox-count");
   var download = dialog.querySelector(".lightbox-download");
   var remove = dialog.querySelector(".lightbox-delete");
@@ -29,6 +33,7 @@
   var opener = null; // the element clicked to open the lightbox
   var current = null; // the group member shown: the opener, then the member stepped to
   var src = "";
+  var kind = ""; // of the file shown
   var index = 0;
   var detailsUrl = "";
   var pressedBackground = false;
@@ -93,8 +98,9 @@
     return Promise.resolve();
   }
 
-  function isClip() {
-    return /\.(mp4|mov)$/i.test(src);
+  function kindOf(member) {
+    return member.getAttribute("data-kind") ||
+      (/\.(mp4|mov)$/i.test(member.getAttribute("data-src")) ? "video" : "image");
   }
 
   // Fits the image into the stage, and says whether it is larger in the file than shown.
@@ -102,7 +108,7 @@
     frame.classList.remove("is-actual");
     stage.style.minHeight = "";
     image.style.width = "";
-    frame.classList.toggle("can-zoom", !!src && !isClip() && actualWidth() > image.offsetWidth);
+    frame.classList.toggle("can-zoom", kind === "image" && actualWidth() > image.offsetWidth);
   }
 
   // One pixel of the file on one pixel of the screen, in CSS pixels.
@@ -134,11 +140,47 @@
     video.style.setProperty("--ratio", String(ratio));
   }
 
-  function dropVideo() {
-    setHidden(video, true);
-    video.pause();
-    video.removeAttribute("src");
-    video.load(); // ends the download
+  function drop(player) {
+    setHidden(player, true);
+    player.pause();
+    player.removeAttribute("src");
+    player.load(); // ends the download
+  }
+
+  function showNote(message) {
+    note.textContent = message;
+    note.hidden = false;
+  }
+
+  // The answer may come after a step to another file.
+  function loadText(url) {
+    var shown = src;
+    fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" }).then(function (response) {
+      if (!response.ok) {
+        throw toasts.getAttribute("data-request-failed").replace("{status}", String(response.status));
+      }
+      return response.json();
+    }, function () {
+      return window.atelierNoAnswer().then(function (message) {
+        throw message;
+      });
+    }).then(function (answer) {
+      if (src !== shown) {
+        return;
+      }
+      textBox.textContent = answer.text;
+      if (answer.shortened) {
+        showNote(dialog.getAttribute("data-text-shortened"));
+      } else if (!answer.text) {
+        setHidden(textBox, true);
+        showNote(dialog.getAttribute("data-text-empty"));
+      }
+    }).catch(function (message) {
+      if (src === shown) {
+        setHidden(textBox, true);
+        showNote(String(message));
+      }
+    });
   }
 
   // The tile's thumbnail shows at once; this one replaces it, also where the browser cannot play the clip.
@@ -159,16 +201,39 @@
   }
 
   function showMedia(member) {
+    kind = kindOf(member);
+    stage.setAttribute("data-kind", kind);
     unplayable = false;
+    note.hidden = true;
     fitImage();
-    if (!isClip()) {
-      dropVideo();
+    if (kind !== "video") {
+      drop(video);
+    }
+    if (kind !== "audio") {
+      drop(audio);
+    }
+    setHidden(textBox, kind !== "text");
+    textBox.textContent = "";
+    if (kind === "image") {
       showImage(src);
       return;
     }
-    var thumb = member.querySelector("img");
     frame.hidden = true;
     image.removeAttribute("src");
+    if (kind === "video") {
+      showClip(member);
+    } else if (kind === "audio") {
+      audio.hidden = false;
+      audio.setAttribute("aria-label", fileName(src));
+      audio.src = src;
+    } else {
+      textBox.setAttribute("aria-label", fileName(src));
+      loadText(member.getAttribute("data-text"));
+    }
+  }
+
+  function showClip(member) {
+    var thumb = member.querySelector("img");
     video.hidden = false;
     video.poster = thumb ? thumb.src : "";
     setRatio(thumb && thumb.naturalWidth ? thumb.naturalWidth / thumb.naturalHeight : 16 / 9);
@@ -178,10 +243,11 @@
     }
   }
 
-  // The browser plays and pauses the focused video with the space bar.
-  function focusVideo() {
-    if (!video.hidden) {
-      video.focus({ preventScroll: true });
+  // With the focus the browser plays and pauses a clip or sound by the space bar, and scrolls a text by its keys.
+  function focusMedia() {
+    var media = { video: video, audio: audio, text: textBox }[kind];
+    if (media && !media.hidden) {
+      media.focus({ preventScroll: true });
     }
   }
 
@@ -205,7 +271,7 @@
       return false;
     }
     show(list[target], target, list.length);
-    focusVideo();
+    focusMedia();
     return true;
   }
 
@@ -218,7 +284,7 @@
       dialog.appendChild(toasts); // the top layer covers everything else: messages show and work only in here
     }
     dialog.showModal();
-    focusVideo();
+    focusMedia();
   }
 
   /* ---- Clips: frame steps and saving a frame (.clip-tools in the details) ---- */
@@ -246,7 +312,7 @@
     }
     var poster = video.poster;
     unplayable = true;
-    dropVideo();
+    drop(video);
     if (poster) {
       showImage(poster);
     }
@@ -327,6 +393,12 @@
       setRatio(video.videoWidth / video.videoHeight);
     } else {
       markUnplayable();
+    }
+  });
+  audio.addEventListener("error", function () {
+    if (!audio.hidden && audio.hasAttribute("src")) {
+      drop(audio);
+      showNote(dialog.getAttribute("data-audio-unplayable"));
     }
   });
   video.addEventListener("timeupdate", showTime);
@@ -437,6 +509,8 @@
     if (!current) {
       return;
     }
+    video.pause();
+    audio.pause();
     removeMember(current).then(function (removed) {
       if (removed && dialog.open && src === shown && !step(1) && !step(-1)) {
         dialog.close();
@@ -453,6 +527,13 @@
     return encodeURIComponent(name).replace(/[!'()*]/g, function (character) {
       return "%" + character.charCodeAt(0).toString(16).toUpperCase();
     });
+  }
+
+  // The address of the details or the text, for the file at another path.
+  function withPath(address, path) {
+    var url = new URL(address, window.location.href);
+    url.searchParams.set("path", path);
+    return url.pathname + url.search;
   }
 
   function showRename(open) {
@@ -497,11 +578,15 @@
         return;
       }
       var fresh = shown.slice(0, shown.lastIndexOf("/") + 1) + quoteName(answer.name);
-      var url = new URL(member.getAttribute("data-details"), window.location.href);
-      url.searchParams.set("path", answer.path);
       member.setAttribute("data-src", fresh);
-      member.setAttribute("href", fresh);
-      member.setAttribute("data-details", url.pathname + url.search);
+      if (member.hasAttribute("href")) {
+        member.setAttribute("href", fresh);
+      }
+      ["data-details", "data-text"].forEach(function (name) {
+        if (member.hasAttribute(name)) {
+          member.setAttribute(name, withPath(member.getAttribute(name), answer.path));
+        }
+      });
       if (dialog.open && src === shown) {
         src = fresh;
         showMedia(member);
@@ -579,7 +664,7 @@
     if (!dialog.open || details.querySelector("dialog[open]")) {
       return;
     }
-    if ((event.key === "," || event.key === ".") && isClip() && !event.target.closest("input, textarea, select")) {
+    if ((event.key === "," || event.key === ".") && kind === "video" && !event.target.closest("input, textarea, select")) {
       event.preventDefault();
       event.stopPropagation();
       stepFrame(event.key === "," ? -1 : 1);
@@ -651,10 +736,13 @@
     opener = null;
     current = null;
     src = "";
+    kind = "";
     detailsUrl = "";
     image.removeAttribute("src");
     fitImage();
-    dropVideo();
+    drop(video);
+    drop(audio);
+    textBox.textContent = "";
     details.textContent = "";
     if (back) {
       back.focus();

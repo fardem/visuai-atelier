@@ -9,6 +9,7 @@ from visuai_atelier.projects import create_project
 from .conftest import make_settings, signed_in
 from .test_gallery_actions import image, listing
 from .test_inbox import JOB, add_result
+from .test_storage_web import put
 
 DAY = "_trash/2026-12-17"  # the test clock's day
 
@@ -51,6 +52,51 @@ def test_trash_page_lists_deleted_images(web):
     assert 'action="/projects/Film/trash/1/discard"' in a
     assert 'data-confirm="Delete a.png for good? This cannot be undone."' in a
     assert "Deleted files stay here for 30 days" in page
+
+
+def delete_files(web, *names):
+    """Delete files of the storage folder Extras, the first one last."""
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["other"]})
+    for name in reversed(names):
+        put(web.project, f"Extras/{name}", f"Text of {name}".encode())
+        response = web.client.post("/projects/Film/gallery/delete", data={"path": "Extras", "names": name})
+        assert response.status_code == 200
+
+
+def test_files_without_a_picture_show_their_extension(web):
+    delete_files(web, "Take.wav", "notes.txt", "plan.pdf", "page.html", "README")
+    page = web.client.get("/projects/Film/trash").text
+    for name, badge in (("Take.wav", "WAV"), ("notes.txt", "TXT"), ("plan.pdf", "PDF"), ("page.html", "HTML"),
+                        ("README", "—")):
+        file = tile(page, name)
+        assert f">{badge}</span>" in file and "<img" not in file and "/thumbs/" not in file
+        assert "/restore" in file and "/discard" in file
+        assert ("data-lightbox" in file) == (name in ("Take.wav", "notes.txt")), name
+        assert f'href="/files/Film/{DAY}/Extras/{name}"' not in file or name == "Take.wav", name
+    delete(web, ["a.png"])
+    a = tile(web.client.get("/projects/Film/trash").text, "a.png")
+    assert "/thumbs/Film/" in a and "file-badge" not in a
+
+
+def test_a_deleted_text_opens_from_the_trash(web):
+    delete_files(web, "notes.txt", "Take.wav")
+    web.app.state.db.set_setting("ui.storage_folders", {})  # the trash shows it all the same
+    page = web.client.get("/projects/Film/trash").text
+    path = f"{DAY}/Extras/notes.txt"
+    file = tile(page, "notes.txt")
+    link = re.search(r'<button type="button"[^>]* data-lightbox="trash"[^>]*>', file).group(0)
+    assert 'data-kind="text"' in link and 'aria-label="notes.txt"' in link
+    text = re.search(r'data-text="([^"]+)"', link).group(1)
+    assert web.client.get(text).json() == {"text": "Text of notes.txt", "shortened": False}
+    details = web.client.get(re.search(r'data-details="([^"]+)"', link).group(1).replace("&amp;", "&"))
+    assert details.status_code == 200
+    assert '<span class="details-name-text">notes.txt</span>' in details.text and "<dd>Extras</dd>" in details.text
+    assert "TXT · 0.0" in details.text and "data-rename-open" not in details.text
+    assert 'data-kind="audio"' in tile(page, "Take.wav")
+    put(web.project, f"{DAY}/Extras/stray.txt")
+    for params in ({"path": path}, {"path": f"{DAY}/Extras/stray.txt", "from": "trash"},
+                   {"path": f"{DAY}/_meta/notes.txt", "from": "trash"}):
+        assert web.client.get("/projects/Film/details", params=params).status_code == 404, params
 
 
 def test_trash_page_empty(web):

@@ -1,10 +1,11 @@
-"""Storage folders in the gallery."""
+"""Storage folders in the gallery, and their files in the large view."""
 
 import re
 
 import pytest
 from playwright.sync_api import Page, expect
 
+from ..conftest import make_sound
 from ..test_gallery import make_image
 from ..test_gallery_actions import listing
 from ..test_storage_web import put
@@ -22,9 +23,10 @@ def extras(studio):
     """The storage folder Extras for any kind, with one file of each sort."""
     studio.app.state.db.set_setting("ui.storage_folders", {"Extras": ["image", "video", "audio", "text", "other"]})
     folder = studio.project / "Extras"
-    for name in SHORT[1:]:
+    for name in SHORT[2:]:
         put(folder, name)
     make_image(folder / "a.png", size=(64, 36))
+    make_sound(folder / "b.wav")
     return folder
 
 
@@ -66,7 +68,7 @@ def test_dropped_audio_lands_in_the_open_storage_folder(page, studio, problems):
 
 
 @pytest.mark.parametrize("view", ["list", "tiles"])
-def test_a_click_opens_or_shows_the_menu_and_never_downloads(page, extras, view, problems):
+def test_a_click_opens_or_shows_the_menu_and_never_downloads(page, extras, view):
     downloads = []
     page.on("download", downloads.append)
     show(page, view)
@@ -94,7 +96,6 @@ def test_a_click_opens_or_shows_the_menu_and_never_downloads(page, extras, view,
         file_of(page, "d.pdf").locator(".file-title").click()
     assert opened.value.url.endswith("/files/Film/Extras/d.pdf")
     assert downloads == [] and page.url.endswith(f"path=Extras&view={view}")
-    problems.clear()  # the large view does not know sound and text yet
 
 
 def test_the_menu_opens_and_downloads(page, extras):
@@ -246,3 +247,172 @@ def test_the_filter_keeps_list_and_menus(page, extras):
     page.locator(".file-list th.file-size a").click()
     page.wait_for_url("**/gallery?path=Extras&q=doc&sort=largest")
     assert names(page) == ["e.docx"]
+
+
+# --- the large view --------------------------------------------------------------------------
+
+
+def large(page: Page, name: str) -> None:
+    """Open the file in the large view."""
+    file_of(page, name).locator(".file-title").click()
+    expect(page.locator("#lightbox")).to_be_visible()
+    expect(page.locator(".details-name-text")).to_have_text(name)
+
+
+def sound(page: Page) -> dict:
+    return page.locator(".lightbox-audio").evaluate("""audio => ({
+        src: audio.getAttribute("src"), paused: audio.paused, loads: audio.networkState === audio.NETWORK_LOADING})""")
+
+
+def play(page: Page) -> None:
+    """Space plays the sound shown, which has the focus."""
+    page.wait_for_function("document.querySelector('.lightbox-audio').readyState >= 1")
+    expect(page.locator(".lightbox-audio")).to_be_focused()
+    page.keyboard.press("Space")
+    page.wait_for_function("document.querySelector('.lightbox-audio').currentTime > 0")
+
+
+def test_audio_plays_and_stops_with_the_next_file(page, extras):
+    make_sound(extras / "bb.wav")
+    show(page)
+    large(page, "b.wav")
+    expect(page.locator(".lightbox-count")).to_have_text("2 / 4")  # a.png, b.wav, bb.wav and c.txt
+    play(page)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".details-name-text")).to_have_text("bb.wav")
+    assert sound(page)["src"] == "/files/Film/Extras/bb.wav" and sound(page)["paused"]
+    stopped = {"src": None, "paused": True, "loads": False}
+    play(page)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lightbox-text")).to_be_focused()
+    expect(page.locator(".lightbox-audio")).to_be_hidden()
+    assert sound(page) == stopped
+    page.keyboard.press("ArrowLeft")
+    play(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#lightbox")).to_be_hidden()
+    page.wait_for_function("!document.querySelector('.lightbox-audio').hasAttribute('src')")  # on the close event
+    assert sound(page) == stopped
+
+
+def test_unplayable_audio_says_so(page, extras):
+    make_sound(extras / "b.aiff")  # only Safari plays it
+    show(page)
+    large(page, "b.aiff")
+    note = page.locator(".lightbox-note")
+    expect(note).to_have_text("This browser does not play the file. Download it.")
+    expect(page.locator(".lightbox-audio")).to_be_hidden()
+    expect(page.locator(".lightbox-close")).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lightbox-audio")).to_be_visible()
+    expect(note).to_be_hidden()
+
+
+def test_text_is_never_html(page, extras):
+    text = ('<img src="x" onerror="window.ran = true"><script>window.ran = true</script>\n<b>Çekim</b> &amp; '
+            + "x" * 3000)
+    (extras / "c.txt").write_text(text, "utf-8")
+    show(page)
+    large(page, "c.txt")
+    shown = page.locator(".lightbox-text")
+    expect(shown).to_have_text(text, use_inner_text=False)
+    assert shown.evaluate("text => [text.textContent, text.childElementCount]") == [text, 0]
+    assert page.evaluate("window.ran") is None
+    assert shown.evaluate("text => text.scrollWidth <= text.clientWidth")
+    expect(page.locator(".lightbox-note")).to_be_hidden()
+
+
+def test_a_long_text_is_shortened_and_an_empty_one_named(page, extras):
+    (extras / "c.txt").write_bytes(b"Line\n" * 50_000)
+    (extras / "cc.txt").write_bytes(b"")
+    show(page)
+    large(page, "c.txt")
+    text, note = page.locator(".lightbox-text"), page.locator(".lightbox-note")
+    expect(note).to_have_text("The first 200 KB are shown. The download has the whole file.")
+    expect(note).to_be_in_viewport(ratio=1)
+    assert text.evaluate("text => text.textContent.length") == 200 * 1024
+    page.keyboard.press("PageDown")
+    page.wait_for_function("document.querySelector('.lightbox-text').scrollTop > 0")
+    page.keyboard.press("ArrowRight")
+    expect(note).to_have_text("The file is empty.")
+    expect(text).to_be_hidden()
+    page.keyboard.press("ArrowLeft")
+    expect(text).to_contain_text("Line")
+    assert text.evaluate("text => text.scrollTop") == 0
+
+
+def test_a_late_text_does_not_replace_the_next_one(page, extras):
+    put(extras, "cc.txt", b"the second")
+    held = []
+    first = re.compile(r"/text\?path=Extras/c\.txt$")
+    page.route(first, held.append)
+    show(page)
+    large(page, "c.txt")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".lightbox-text")).to_have_text("the second")
+    with page.expect_response(first):
+        held[0].continue_()
+    page.wait_for_timeout(100)
+    expect(page.locator(".lightbox-text")).to_have_text("the second")
+
+
+def test_a_text_that_cannot_be_read_says_why(page, extras, problems):
+    show(page)
+    page.route(re.compile(r"/text\?"), lambda route: route.fulfill(status=500, body="{}"))
+    large(page, "c.txt")
+    expect(page.locator(".lightbox-note")).to_have_text("Request failed: the server answered with error 500.")
+    problems.clear()  # the browser logs the 500
+
+
+def test_a_text_is_renamed_in_the_large_view(page, extras):
+    show(page)
+    large(page, "c.txt")
+    page.get_by_role("button", name="Rename").click()
+    page.locator(".rename-inline [name=new_name]").fill("Çekim 1")
+    page.keyboard.press("Enter")
+    expect(page.locator(".details-name-text")).to_have_text("Çekim 1.txt")
+    expect(page.locator(".lightbox-text")).to_contain_text("0123456789")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".details-name-text")).to_have_text("Çekim 1.txt")
+    expect(page.locator(".lightbox-text")).to_contain_text("0123456789")
+    page.keyboard.press("Escape")
+    expect(file_of(page, "Çekim 1.txt").locator(".file-link")).to_be_focused()
+
+
+@pytest.mark.parametrize("view", ["list", "tiles"])
+def test_delete_in_the_large_view_removes_the_row_and_undo_brings_it_back(page, extras, view):
+    show(page, view)
+    large(page, "b.wav")
+    play(page)
+    page.locator(".lightbox-delete").click()
+    expect(page.locator(".details-name-text")).to_have_text("c.txt")
+    assert sound(page)["paused"] and sound(page)["src"] is None
+    expect(file_of(page, "b.wav")).to_have_count(0)
+    expect(page.locator(".lightbox-count")).to_have_text("2 / 2")
+    page.locator(".toast").get_by_role("button", name="Undo").click()
+    expect(file_of(page, "b.wav")).to_have_count(1)
+    expect(page.locator(".lightbox-count")).to_have_text("3 / 3")
+    assert "b.wav" in listing(extras)
+
+
+@pytest.mark.parametrize("lang", ["de", "tr"])
+def test_sound_and_text_fit_the_large_view(page, studio, extras, lang):
+    studio.app.state.db.set_setting("ui.language", lang)
+    long = LONG.removesuffix(".docx")
+    make_sound(extras / f"{long}.wav")
+    put(extras, f"{long}.txt", "\n".join(f"{number} {'Sahne ' * 40}" for number in range(300)).encode())
+    for width in (360, 390, 768, 1440):
+        page.set_viewport_size({"width": width, "height": 800})
+        show(page)
+        for name, shown in ((f"{long}.wav", ".lightbox-audio"), (f"{long}.txt", ".lightbox-text")):
+            large(page, name)
+            media = page.locator(shown).bounding_box()
+            assert media["x"] >= 0 and media["x"] + media["width"] <= width and media["width"] >= 280
+            for arrow in page.locator(".lightbox-step").all():
+                box = arrow.bounding_box()
+                beside = box["x"] + box["width"] <= media["x"] or box["x"] >= media["x"] + media["width"]
+                assert beside or box["y"] >= media["y"] + media["height"] or box["y"] + box["height"] <= media["y"]
+                expect(arrow).to_be_in_viewport(ratio=1)
+            assert page.locator("#lightbox").evaluate("dialog => dialog.scrollWidth <= dialog.clientWidth")
+            page.keyboard.press("Escape")
