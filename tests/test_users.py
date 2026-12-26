@@ -1,7 +1,6 @@
 import re
 import threading
 import time
-from datetime import timedelta
 
 import pytest
 
