@@ -54,20 +54,27 @@
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
         {% elif notice.done == 'restore' %}{{ t('files.done.restore', count=notice.count) }}
-        {% elif notice.done == 'delete' %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}
-        {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
+        {% elif notice.done == 'delete' %}{% if notice.count %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}{% endif %}
+        {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-        {% elif notice.done == 'move' %}{{ t('files.done.move', count=notice.count) }}
+        {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}
         {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
         {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-        {% if notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
+        {% if notice.done == 'move' and notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
         {% endif %}
       </p>
       {% if notice.done == 'delete' and notice.undo %}
       <form class="undo" method="post" action="{{ project_url }}/trash/restore">
         {% for id in notice.undo %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
         <input type="hidden" name="next" value="{{ here }}{% if page.number > 1 %}&amp;page={{ page.number }}{% endif %}">
+        <button type="submit" class="btn">{{ t('undo') }}</button>
+      </form>
+      {% elif notice.done == 'move' and notice.moved %}
+      <form class="undo" method="post" action="{{ gallery_url }}/move/undo">
+        {% for path in notice.moved %}<input type="hidden" name="paths" value="{{ path }}">{% endfor %}
+        <input type="hidden" name="from_project" value="{{ notice.to_project }}">
+        <input type="hidden" name="from_path" value="{{ notice.to_path }}">
         <button type="submit" class="btn">{{ t('undo') }}</button>
       </form>
       {% endif %}

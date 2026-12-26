@@ -216,6 +216,7 @@
   "files.rename": "Rename",
   "files.rename_button": "Save name",
   "files.done.move": "Moved: {count}.",
+  "files.done.move_back": "Moved back: {count}.",
   "files.done.skipped": "Skipped, already in the target folder: {names}",
   "files.done.missing": "Not found: {names}",
   "files.done.more": "… and {count} more",

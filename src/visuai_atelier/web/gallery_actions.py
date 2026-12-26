@@ -21,7 +21,7 @@ from ..fileops import (
     target_folders,
 )
 from ..folders import folder_order
-from ..projects import NotFound
+from ..projects import NotFound, project_dir
 from .deps import json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, media_extension, sent_name, stage_uploads, upload_stem
@@ -111,6 +111,26 @@ def move_selection(settings, db, project: str, rel: str, names: list[str], targe
         total.moved.extend(_shown(rel, folder, n) for n in report.moved)
         total.skipped.extend(_shown(rel, folder, n) for n in report.skipped)
         total.missing.extend(_shown(rel, folder, n) for n in report.missing)
+    return total
+
+
+def move_back_selection(settings, db, project: str, paths: list[str], from_project: str, from_rel: str) -> MoveReport:
+    """Undo of a move: the files at `from_rel` go back to their former `paths`, which the report names.
+
+    NotFound before anything moves if one of their folders is gone.
+    """
+    groups, bad = split_selection("", paths)
+    if not paths:
+        raise UserError("no images selected", "error.nothing_selected")
+    root = project_dir(settings, project)
+    for folder in groups:
+        managed_folder(settings, root, folder)
+    total = MoveReport(missing=list(bad))
+    for folder, files in groups.items():
+        report = move_images(settings, db, from_project, from_rel, files, project, folder)
+        total.moved.extend(_shown("", folder, n) for n in report.moved)
+        total.skipped.extend(_shown("", folder, n) for n in report.skipped)
+        total.missing.extend(_shown("", folder, n) for n in report.missing)
     return total
 
 
@@ -231,7 +251,36 @@ async def move(request: Request, name: str) -> Response:
         state.overview.forget(target_project)
     notice = {"done": "move", "count": len(report.moved), "to_project": target_project, "to_path": target_rel,
               **short_lists(skipped=report.skipped, missing=report.missing)}
+    undo = short_lists(moved=[f"{rel}/{shown}" if rel else shown for shown in report.moved])
+    if "more" not in undo:  # Undo brings all moved files back, never a part
+        notice |= undo
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
+
+
+@router.post("/projects/{name}/gallery/move/undo", response_model=None)
+async def move_back(request: Request, name: str) -> Response:
+    """Undo in the notice of `move`."""
+    project_or_404(request, name)
+    form = await request.form()
+    paths = [str(item) for item in form.getlist("paths")]
+    rel = paths[0].rpartition("/")[0] if paths else ""
+    from_project = str(form.get("from_project", ""))
+    from_rel = str(form.get("from_path", "")).strip("/")
+    state = request.app.state
+    try:
+        report = await run_in_threadpool(move_back_selection, state.settings, state.db, name, paths, from_project,
+                                         from_rel)
+    except NotFound:
+        raise not_found() from None
+    except UserError as exc:
+        return _refused(request, name, rel, _status(exc), exc)
+    except OSError as exc:
+        return _refused(request, name, rel, 500, file_system_error(exc))
+    finally:
+        state.overview.forget(name)
+        state.overview.forget(from_project)
+    return back_to_gallery(name, rel, gallery_view(request, name, rel), done="move_back", count=len(report.moved),
+                           **short_lists(skipped=report.skipped, missing=report.missing))
 
 
 @router.post("/projects/{name}/gallery/delete", response_model=None)

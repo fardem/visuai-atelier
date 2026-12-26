@@ -1,5 +1,6 @@
 import io
 import re
+from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
 from .conftest import make_clip, make_settings, signed_in
+from .test_fileops import row, saved_result
 
 
 JSON = {"Accept": "application/json"}
@@ -439,6 +441,105 @@ def test_move_from_inbox_is_403(web):
     assert listing(web.project / "Inbox") == ["a.png"]
 
 
+# --- undo of a move ---------------------------------------------------------------------
+
+
+def undo_data(page):
+    """What the button Undo in the notice of a move sends, None without the button."""
+    form = re.search(r'<form class="undo" method="post" action="/projects/Film/gallery/move/undo">(.*?)</form>', page, re.S)
+    if form is None:
+        return None
+    assert ">Undo</button>" in form.group(1)
+    data = {}
+    for name, value in re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form.group(1)):
+        data.setdefault(name, []).append(unescape(value))
+    return data
+
+
+def undo_move(web, page, **kwargs):
+    return web.client.post("/projects/Film/gallery/move/undo", data=undo_data(page), **kwargs)
+
+
+def test_undo_after_moving_from_several_folders(web):
+    image(web.project / "References" / ODD)
+    image(web.project / "References" / "S01" / "b.png")
+    view = referer("References", "&q=png&page=1")
+    page = move(web, [ODD, "S01/b.png"], target_project="Film", target_path="Images", headers=view).text
+    assert listing(web.project / "Images") == [ODD, "b.png"]
+    assert undo_data(page) == {"paths": [f"References/{ODD}", "References/S01/b.png"], "from_project": ["Film"],
+                               "from_path": ["Images"]}
+    response = undo_move(web, page, headers=view, follow_redirects=False)
+    location = response.headers["location"]
+    assert response.status_code == 303
+    assert location == "/projects/Film/gallery?path=References&q=png&page=1&done=move_back&count=2"
+    assert "Moved back: 2." in web.client.get(location).text
+    assert listing(web.project / "Images") == [] and listing(web.project / "References" / "S01") == ["b.png"]
+    assert (web.project / "References" / ODD).is_file()
+
+
+def test_undo_after_moving_to_another_project(web):
+    state = web.client.app.state
+    result_id = saved_result(web.settings, state.db, web.project, "Images/F1_v1.png")
+
+    def pictures():
+        return [state.overview.summary(web.settings, state.db, name).image_count for name in ("Film", "Other")]
+
+    page = move(web, ["F1_v1.png"], path="Images", target_path="References").text
+    assert row(state.db, result_id)["status"] == "moved" and pictures() == [0, 1]
+    assert "Moved back: 1." in undo_move(web, page).text
+    result = row(state.db, result_id)
+    assert (result["status"], result["saved_path"]) == ("saved", "Images/F1_v1.png") and pictures() == [1, 0]
+    assert listing(web.project / "Images") == ["F1_v1.png"] and listing(web.other / "References") == []
+
+
+def test_undo_of_a_move_never_overwrites(web):
+    for name in ("a.png", "b.png", "c.png"):
+        image(web.project / "References" / name)
+    page = move(web, ["a.png", "b.png", "c.png"]).text
+    image(web.project / "References" / "a.png", "red")
+    (web.other / "Images" / "c.png").unlink()
+    page = undo_move(web, page).text
+    assert "Moved back: 1." in page and "Open target folder" not in page and undo_data(page) is None
+    assert "Skipped, already in the target folder: References/a.png" in page and "Not found: References/c.png" in page
+    assert (web.project / "References" / "a.png").read_bytes() == png_bytes("red")
+    assert listing(web.other / "Images") == ["a.png"] and listing(web.project / "References") == ["a.png", "b.png"]
+
+
+@pytest.mark.parametrize("count, stem, offered", [(20, "n", True), (21, "n", False), (20, "\u00fc" * 20, False)])
+def test_no_undo_for_more_than_20_moved_files(web, count, stem, offered):
+    """Nor for paths too long for the address: Undo never brings back only a part."""
+    names = [f"{stem}{number:02}.png" for number in range(count)]
+    for name in names:
+        image(web.project / "References" / name)
+    location = move(web, names, follow_redirects=False).headers["location"]
+    page = web.client.get(location).text
+    assert f"Moved: {count}." in page and "more=" not in location and len(location) < 2300
+    assert location.count("moved=") == (count if offered else 0) and (undo_data(page) is not None) == offered
+
+
+def test_no_undo_when_nothing_was_moved(web):
+    assert undo_data(move(web, ["gone.png"]).text) is None
+
+
+def test_undo_of_a_move_into_a_folder_that_is_gone_moves_nothing(web):
+    image(web.project / "References" / "a.png")
+    image(web.project / "References" / "S01" / "b.png")
+    page = move(web, ["a.png", "S01/b.png"]).text
+    (web.project / "References" / "S01").rmdir()
+    assert undo_move(web, page).status_code == 404
+    assert listing(web.other / "Images") == ["a.png", "b.png"] and listing(web.project / "References") == []
+
+
+@pytest.mark.parametrize("paths, from_path, status", [
+    ([], "Images", 400), (["References/a.png"], "../Other", 404), (["Inbox/a.png"], "Images", 403),
+    (["_meta/a.png"], "Images", 404), (["../Other/a.png"], "Images", 404)])
+def test_undo_of_a_move_with_crafted_paths_does_nothing(web, paths, from_path, status):
+    image(web.project / "Images" / "a.png")
+    data = {"paths": paths, "from_project": "Film", "from_path": from_path}
+    assert web.client.post("/projects/Film/gallery/move/undo", data=data).status_code == status
+    assert listing(web.project / "Images") == ["a.png"]
+
+
 # --- rename -----------------------------------------------------------------------------
 
 
@@ -645,6 +746,9 @@ def test_delete_reports_missing_names(web):
     assert "Moved to the trash: 1." in response.text
     assert "Not found: gone #1.png" in response.text
     assert (web.project / TRASH_DAY / "References" / ODD).is_file()
+    page = delete(web, ["gone.png"]).text
+    notice = re.search(r'<div class="notice" role="status">\s*<p>(.*?)</p>', page, re.S).group(1)
+    assert " ".join(notice.split()) == "Not found: gone.png"
 
 
 def test_delete_report_caps_long_lists(web):

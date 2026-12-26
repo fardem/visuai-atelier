@@ -216,6 +216,7 @@
   "files.rename": "Yeniden adlandır",
   "files.rename_button": "Adı kaydet",
   "files.done.move": "Taşınan: {count}.",
+  "files.done.move_back": "Geri taşınan: {count}.",
   "files.done.skipped": "Hedefte zaten olduğu için atlandı: {names}",
   "files.done.missing": "Bulunamadı: {names}",
   "files.done.more": "… ve {count} tane daha",

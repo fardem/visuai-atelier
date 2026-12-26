@@ -9,6 +9,7 @@ from visuai_atelier.fileops import delete_images, move_images, rename_image
 from visuai_atelier.inbox import save_result
 from visuai_atelier.moved_files import current_paths, follow_file
 from visuai_atelier.reference_roles import roles_of
+from visuai_atelier.web.gallery_actions import move_back_selection
 
 from .conftest import TEST_USER
 from .test_drafts import URL
@@ -77,6 +78,16 @@ def test_to_another_project_and_back(settings, db, project, other, named):
     assert current_paths(db, project, ["Images/a.png", "Images/b.png"]) == {}
     move_images(settings, db, "Other", "Images", ["b.png"], "Film", "Images")
     assert named() == ("Images/b.png",) * 2 and (project / "Images" / "b.png").is_file()
+
+
+def test_undo_of_a_move_brings_the_references_back(settings, db, project, named):
+    saved_result(settings, db, project, "Images/a.png")
+    named("Images/a.png")
+    move_images(settings, db, "Film", "Images", ["a.png"], "Film", "References")
+    assert named() == ("References/a.png",) * 2
+    report = move_back_selection(settings, db, "Film", ["Images/a.png"], "Film", "References")
+    assert report.moved == ["Images/a.png"] and named() == ("Images/a.png",) * 2
+    assert current_paths(db, project, ["Images/a.png", "References/a.png"]) == {"References/a.png": "Images/a.png"}
 
 
 def test_a_new_file_at_the_old_path_counts(settings, db, project):

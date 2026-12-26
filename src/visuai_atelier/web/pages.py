@@ -180,7 +180,7 @@ def select_project(request: Request, name: str, next_url: str | None = Form(None
     return RedirectResponse(target, status_code=303)
 
 
-NOTICES = frozenset({"folder", "upload", "move", "rename", "delete", "restore"})
+NOTICES = frozenset({"folder", "upload", "move", "move_back", "rename", "delete", "restore"})
 DENSITIES = ("large", "small")  # first = default
 
 
@@ -204,6 +204,7 @@ def _notice(request: Request) -> dict[str, Any] | None:
         "more": _int(query.get("more")),
         "to_project": query.get("to_project", ""),
         "to_path": query.get("to_path", ""),
+        "moved": query.getlist("moved"),
         "undo": [value for value in query.getlist("undo") if value.isdecimal()],
     }
 

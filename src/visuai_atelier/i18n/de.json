@@ -216,6 +216,7 @@
   "files.rename": "Umbenennen",
   "files.rename_button": "Namen speichern",
   "files.done.move": "Verschoben: {count}.",
+  "files.done.move_back": "Zurück verschoben: {count}.",
   "files.done.skipped": "Übersprungen, weil im Ziel schon vorhanden: {names}",
   "files.done.missing": "Nicht gefunden: {names}",
   "files.done.more": "… und {count} weitere",
