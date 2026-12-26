@@ -391,6 +391,7 @@
   "template.error.references": "This name cannot be used as a folder for references.",
   "settings.server.title": "Server",
   "settings.server.hint": "These values are in .env and apply after a restart.",
+  "settings.server.older": "older projects",
   "account.error.username": "The username must be 1 to 64 characters without spaces or control characters.",
   "account.error.username_taken": "This username is already taken.",
   "account.error.password_short": "The password needs at least {min} characters.",

@@ -391,6 +391,7 @@
   "template.error.references": "Dieser Name ist als Ordner für Referenzen nicht verwendbar.",
   "settings.server.title": "Server",
   "settings.server.hint": "Diese Werte stehen in .env und gelten nach einem Neustart.",
+  "settings.server.older": "ältere Projekte",
   "account.error.username": "Der Benutzername muss 1 bis 64 Zeichen lang sein, ohne Leer- oder Steuerzeichen.",
   "account.error.username_taken": "Dieser Benutzername ist schon vergeben.",
   "account.error.password_short": "Das Passwort braucht mindestens {min} Zeichen.",

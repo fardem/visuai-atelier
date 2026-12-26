@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
 
-from .. import __version__, totp
+from .. import totp
 from ..config import Settings
 from ..db import Database
 from ..errors import UserError
@@ -52,7 +52,6 @@ TEST_IMAGE_LIMIT = 500
 
 def server_rows(settings: Settings) -> list[tuple[str, str]]:
     return [
-        ("VERSION", __version__),
         ("BASE_DIR", str(settings.base_dir)),
         ("DATA_DIR", str(settings.data_dir)),
         ("PUBLIC_BASE_URL", settings.public_base_url),
@@ -64,12 +63,15 @@ def server_rows(settings: Settings) -> list[tuple[str, str]]:
         ("FOLDER_IMAGES", settings.folder_images),
         ("FOLDER_ORIGINAL", settings.folder_original),
         ("FOLDER_META", settings.folder_meta),
+        ("FOLDER_TRASH", settings.folder_trash),
         ("DEFAULT_LANGUAGE", settings.default_language),
         ("BASE_DIR_MARKER", settings.base_dir_marker or "—"),
         ("ACCESS_LOG_DAYS", str(settings.access_log_days)),
         ("THUMB_CACHE_DAYS", str(settings.thumb_cache_days)),
+        ("TRASH_DAYS", str(settings.trash_days)),
         ("THUMBNAIL_WORKERS", str(settings.thumbnail_workers)),
         ("UPLOAD_MAX_MB", str(settings.upload_max_mb)),
+        ("UMASK", "—" if settings.umask is None else f"{settings.umask:03o}"),
     ]
 
 

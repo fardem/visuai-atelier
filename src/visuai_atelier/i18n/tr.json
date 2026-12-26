@@ -391,6 +391,7 @@
   "template.error.references": "Bu ad referans klasörü olarak kullanılamaz.",
   "settings.server.title": "Sunucu",
   "settings.server.hint": "Bu değerler .env dosyasındadır ve yeniden başlatmadan sonra geçerli olur.",
+  "settings.server.older": "eski projeler",
   "account.error.username": "Kullanıcı adı 1 ile 64 karakter arasında olmalı; boşluk veya denetim karakteri içermemeli.",
   "account.error.username_taken": "Bu kullanıcı adı zaten alınmış.",
   "account.error.password_short": "Parola en az {min} karakter olmalı.",

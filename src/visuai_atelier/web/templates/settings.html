@@ -165,7 +165,7 @@
     {% for column in server_rows | slice(2) %}
     <table class="values">
       {% for name, value in column %}
-      <tr><th>{{ name }}</th><td class="mono">{{ value }}</td></tr>
+      <tr><th>{{ name }}</th><td class="mono">{{ value }}{% if name == 'FOLDER_REFERENCES' %} <span class="muted">{{ t('settings.server.older') }}</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
     {% endfor %}

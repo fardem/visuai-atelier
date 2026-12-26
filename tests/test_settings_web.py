@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from visuai_atelier.config import Settings
 from visuai_atelier.db import Database
 from visuai_atelier.kie.settings import load_kie_config
 from visuai_atelier.main import create_app
@@ -462,7 +463,7 @@ def test_no_answer_holds_the_key(web, factory):
 def test_server_card_has_no_reapi_rows(client):
     page = client.get("/settings").text
     assert "REAPI_BASE_URL" not in page and "REAPI_MCP_URL" not in page
-    assert "VERSION" in page
+    assert "VERSION" not in page  # stands in the footer
     assert "These values are in .env and apply after a restart." in page
 
 
@@ -473,14 +474,38 @@ def test_cards_in_order(client):
     assert positions == sorted(positions)
 
 
-def test_server_values_stand_in_two_tables(client):
-    page = client.get("/settings").text
+def server_card(page: str) -> str:
     card = page[page.index('<section class="card wide" id="server">'):]
-    card = card[:card.index("</section>")]
+    return card[:card.index("</section>")]
+
+
+def test_the_server_card_lists_every_setting(tmp_path):
+    rows = settings_page.server_rows(make_settings(tmp_path, folder_trash="_bin", trash_days=7))
+    names = [name for name, _ in rows]
+    assert sorted(names) == sorted(field.upper() for field in Settings.model_fields)
+    assert names[names.index("FOLDER_META") + 1] == "FOLDER_TRASH"
+    assert names[names.index("THUMB_CACHE_DAYS") + 1] == "TRASH_DAYS"
+    values = dict(rows)
+    assert (values["FOLDER_TRASH"], values["TRASH_DAYS"]) == ("_bin", "7")
+
+
+@pytest.mark.parametrize("umask, shown", [(None, "—"), ("", "—"), ("0", "000"), ("002", "002"), ("0027", "027")])
+def test_the_umask_is_shown_as_an_octal_mask(tmp_path, umask, shown):
+    assert dict(settings_page.server_rows(make_settings(tmp_path, umask=umask)))["UMASK"] == shown
+
+
+def test_the_server_card_says_whom_the_references_folder_concerns(client):
+    card = server_card(client.get("/settings").text)
+    assert '<th>FOLDER_REFERENCES</th><td class="mono">References <span class="muted">older projects</span></td>' in card
+    assert card.count("older projects") == 1
+
+
+def test_server_values_stand_in_two_tables(client):
+    card = server_card(client.get("/settings").text)
     tables = re.findall(r'<table class="values">(.*?)</table>', card, re.S)
     names = [re.findall(r"<th>([A-Z_]+)</th>", table) for table in tables]
     assert len(names) == 2 and len(names[0]) - len(names[1]) in (0, 1)
-    assert names[0][0] == "VERSION" and names[1][-1] == "UPLOAD_MAX_MB"
+    assert names[0][0] == "BASE_DIR" and names[1][-1] == "UMASK"
 
 
 def add_access(client, count):
