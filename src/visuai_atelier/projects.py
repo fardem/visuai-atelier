@@ -23,8 +23,8 @@ REFERENCES_SETTING = "ui.references_folder"
 FOLDER_TEMPLATE_SETTING = "ui.folder_template"
 
 
-class InvalidName(ValueError):
-    pass
+class InvalidName(UserError):
+    """A name that no project, folder or file can have; the key names the reason."""
 
 
 class NotFound(LookupError):
@@ -38,15 +38,15 @@ class ShareMissing(OSError):
 def validate_name(name: str) -> str:
     """Return name if it is a safe folder name, else raise InvalidName."""
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
-        raise InvalidName(f"name must be 1 to {MAX_NAME_LENGTH} characters")
+        raise InvalidName(f"name must be 1 to {MAX_NAME_LENGTH} characters", "projects.invalid.length", max=MAX_NAME_LENGTH)
     if any(char in INVALID_CHARS or ord(char) < 32 for char in name):
-        raise InvalidName('name must not contain < > : " / \\ | ? * or control characters')
+        raise InvalidName('name must not contain < > : " / \\ | ? * or control characters', "projects.invalid.characters")
     if name.startswith(RESERVED_PREFIXES) or name[0] == " ":
-        raise InvalidName("name must not start with _ . @ # or a space")
+        raise InvalidName("name must not start with _ . @ # or a space", "projects.invalid.start")
     if name[-1] in ". ":
-        raise InvalidName("name must not end with a dot or a space")
+        raise InvalidName("name must not end with a dot or a space", "projects.invalid.end")
     if name.split(".")[0].upper() in WINDOWS_RESERVED:
-        raise InvalidName("name is reserved on Windows")
+        raise InvalidName("name is reserved on Windows", "projects.invalid.reserved")
     return name
 
 
@@ -117,19 +117,19 @@ def list_projects(settings: Settings) -> list[str]:
     return sorted(filter(_is_valid, folder_names(read_folder(settings.base_dir))), key=str.casefold)
 
 
-def list_unusable_folders(settings: Settings) -> list[tuple[str, str]]:
-    """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB.
+def list_unusable_folders(settings: Settings) -> list[tuple[str, InvalidName]]:
+    """Folders in BASE_DIR that look like projects but have names invalid on Windows/SMB, with the reason.
 
     Folders starting with _ . @ # are internal on purpose and not listed.
     """
-    unusable: list[tuple[str, str]] = []
+    unusable: list[tuple[str, InvalidName]] = []
     for name in folder_names(read_folder(settings.base_dir)):
         if name.startswith(RESERVED_PREFIXES):
             continue
         try:
             validate_name(name)
         except InvalidName as exc:
-            unusable.append((name, str(exc)))
+            unusable.append((name, exc))
     return sorted(unusable, key=lambda item: item[0].casefold())
 
 

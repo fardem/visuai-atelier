@@ -12,7 +12,7 @@ from PIL import Image
 from visuai_atelier.inbox import get_result
 from visuai_atelier.jobs import MAX_VIDEO_BYTES, MAX_VIDEO_POLL_SECONDS
 from visuai_atelier.main import create_app
-from visuai_atelier.projects import create_project
+from visuai_atelier.projects import InvalidName, create_project
 from visuai_atelier.reference_roles import remember_roles, roles_of
 from visuai_atelier.service_choice import set_active
 from visuai_atelier.services import TaskState
@@ -431,6 +431,16 @@ def test_save_frame_refuses(web, clip_file, data, status):
     before = sorted((web.project / "Images").iterdir())
     assert web.client.post("/projects/Film/frames", data=data).status_code == status
     assert sorted((web.project / "Images").iterdir()) == before
+
+
+def test_a_folder_name_that_cannot_be_used_is_no_message_for_a_frame(web, clip_file, monkeypatch):
+    def refuse(*args):
+        raise InvalidName("name is reserved on Windows", "projects.invalid.reserved")
+
+    monkeypatch.setattr("visuai_atelier.web.frames.save_frame", refuse)
+    put_clip(web, clip_file)
+    response = web.client.post("/projects/Film/frames", data={"path": "Shots/S01.mp4"})
+    assert (response.status_code, response.json()) == (400, {"error": "The frame could not be saved."})
 
 
 def test_image_jobs_are_unchanged_by_the_migration(web):

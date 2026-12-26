@@ -343,7 +343,7 @@ def save_folder_template(request: Request, references: str | None = Form(None),
     references = references_name(state.db) if references is None else references.strip()
     try:
         if references.casefold() in {name.casefold() for name in standard_folders(state.settings)}:
-            raise InvalidName(references)
+            raise InvalidName(references, "projects.error.invalid_name")
         validate_name(references)
     except InvalidName:
         return settings_page_response(request, 400, template_text=folders, references_text=references,

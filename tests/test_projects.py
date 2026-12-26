@@ -1,6 +1,7 @@
 import re
 import shutil
 import os
+from html import unescape
 
 import pytest
 from PIL import Image
@@ -200,14 +201,30 @@ def test_unusable_folders_listed_with_reason(settings):
         (settings.base_dir / name).mkdir()
     (settings.base_dir / "file.txt").write_text("x")
     unusable = list_unusable_folders(settings)
-    assert [name for name, _ in unusable] == ["CON", "trailing."]
-    assert all(reason for _, reason in unusable)
+    assert [(name, reason.key) for name, reason in unusable] == [("CON", "projects.invalid.reserved"),
+                                                                 ("trailing.", "projects.invalid.end")]
 
 
 def test_projects_page_names_unusable_folders(client, settings):
     (settings.base_dir / "Shot.").mkdir()
     page = client.get("/").text
     assert "Shot." in page
+
+
+@pytest.mark.parametrize("name,reason", [
+    ("CON", "unter Windows reserviert"), ("Shot.", "endet mit einem Punkt oder Leerzeichen"),
+    (" Shot", "beginnt mit _ . @ # oder einem Leerzeichen"), ("x" * 65, "länger als 64 Zeichen"),
+    ("a:b", "enthält eines der Zeichen < > : \" / \\ | ? * oder ein Steuerzeichen")])
+def test_the_reason_of_an_unusable_folder_follows_the_language(client, settings, name, reason):
+    (settings.base_dir / name).mkdir()
+    client.post("/language", data={"lang": "de"})
+    page = client.get("/projects").text
+    [section] = re.findall(r"<h2>Ordner, die nicht nutzbar sind</h2>(.*?)</section>", page, re.S)
+    [entry] = re.findall(r"<li>(.*?)</li>", section)
+    assert unescape(re.sub(r"<[^>]+>", "", entry)) == f"{name} – {reason}"
+    client.post("/language", data={"lang": "tr"})
+    turkish = unescape(client.get("/projects").text)
+    assert reason not in turkish and "reserved on Windows" not in page + turkish
 
 
 def test_start_page_without_project_shows_the_project_list(client):
