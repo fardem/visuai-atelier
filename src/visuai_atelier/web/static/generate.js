@@ -191,6 +191,26 @@
     }
   }
 
+  // Names the highest number in the sent text that no chosen image has; it blocks nothing, since a text can mean
+  // something else by it.
+  function mentionNote() {
+    if (asFrames()) {
+      return "";
+    }
+    var mention = modelRow().getAttribute("data-mention");
+    var numbers = mention.split("{n}").map(function (part) {
+      return part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+    }).join("(\\d+)");
+    var found = Array.from(window.promptText.compose(window.promptCard.data()).matchAll(new RegExp(numbers, "gi")),
+      function (match) {
+        return Number(match[1]);
+      });
+    var highest = Math.max.apply(null, [0].concat(found));
+    var count = tiles().length;
+    return highest <= count ? ""
+      : fill(texts.mentionMissing, { name: window.promptText.mentionName(mention, highest), count: count });
+  }
+
   // References past the model's limit, missing references and a prompt longer than the model takes
   // are marked and block Generate, as does a missing image that the model needs; nothing is removed or shortened.
   function checkLimits() {
@@ -205,6 +225,7 @@
       tile.classList.toggle("over-limit", index >= max);
     });
     showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    showNote("mention-over", mentionNote());
     var needed = list.length ? "" : fields.getAttribute("data-needed-text");
     showNote("reference-needed", needed);
     var missing = list.some(function (tile) {

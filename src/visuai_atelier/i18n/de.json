@@ -240,6 +240,7 @@
   "generate.model_info_one": "bis 1 Referenz · bis {count} Bilder · Prompt bis {prompt} Zeichen",
   "generate.over_references": "Dieses Modell nimmt höchstens {max} Referenzen. Nimm {extra} heraus.",
   "generate.over_references_one": "Dieses Modell nimmt höchstens 1 Referenz. Nimm {extra} heraus.",
+  "generate.mention_missing": "Der Prompt nennt {name}. Gewählte Bilder: {count}.",
   "generate.no_references": "Dieses Modell nimmt keine Referenzbilder.",
   "generate.over_no_references": "Dieses Modell nimmt keine Referenzbilder. Nimm {extra} heraus.",
   "generate.model_info_no_references": "keine Referenzen · bis {count} Bilder · Prompt bis {prompt} Zeichen",

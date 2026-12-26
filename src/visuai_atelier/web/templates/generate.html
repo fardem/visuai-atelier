@@ -58,6 +58,7 @@
     </div>
     <template id="ref-tile-template">{% with path='', number='', role='', cleared=False %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
+    <p id="mention-over" class="job-hint" role="status" hidden></p>
     {% if kind == 'video' %}<p id="reference-needed" class="job-hint" role="status" hidden></p>
     <p id="reference-meaning" class="job-hint" role="status" hidden></p>{% endif %}
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
@@ -101,6 +102,7 @@
   'priceLoading': t('generate.price_loading'),
   'priceUnknown': t('generate.price_unknown'),
   'overLength': t('generate.over_length', length='{length}', max='{max}'),
+  'mentionMissing': t('generate.mention_missing', name='{name}', count='{count}'),
   'overSent': t('generate.over_sent', length='{length}', added='{added}', max='{max}'),
   'roleOf': t('generate.role_of', number='{number}'),
   'sendRolesHint': t('generate.send_roles_hint', line='{line}'),

@@ -57,6 +57,15 @@ def test_a_required_image_blocks_the_button_and_not_the_price(page):
     expect(submit(page)).to_be_disabled()
 
 
+def test_frames_have_no_numbers_to_miss(page):
+    open_model(page, MUSE, "a")
+    page.locator("#prompt").fill("@Image2 walks in.")
+    note = page.locator("#mention-over")
+    expect(note).to_be_hidden()
+    choose(page, "[data-chip=inputs]", "References")
+    expect(note).to_have_text("The prompt names @Image2. Images chosen: 1.")
+
+
 def test_a_switch_that_gives_the_images_another_meaning_says_so(page):
     open_model(page, MUSE, "a", "b")
     expect(page.locator(MEANING)).to_be_hidden()

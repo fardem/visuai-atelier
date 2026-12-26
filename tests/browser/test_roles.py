@@ -285,6 +285,35 @@ def test_frames_have_no_roles_and_references_get_them_back(page):
     expect_count(page, "@Image 1: red boat, 5 s clip\n\nNight.")
 
 
+def test_a_number_without_an_image_is_named(page):
+    open_page(page)
+    for name in "abc":
+        pick(page, name)
+    page.locator("#prompt").fill("image 3 beside Image 1")
+    note = page.locator("#mention-over")
+    expect(note).to_be_hidden()
+    tile(page, "b").hover()
+    tile(page, "b").locator(".ref-remove").click()
+    expect(note).to_have_text("The prompt names Image 3. Images chosen: 2.")
+    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
+    page.locator("#prompt").fill("Image 2 beside Image 1")
+    expect(note).to_be_hidden()
+
+
+def test_the_number_is_found_in_the_texts_and_in_the_name_of_the_model(page):
+    open_with_draft(page, {"prompt": "Night.", "references": ["References/a.png"], "fields": {
+        "kind": "image", "provider": "minimax", "model": "minimax-h3-image"}})
+    note = page.locator("#mention-over")
+    set_texts(page, "Look of <picture 2>.")
+    expect(note).to_have_text("The prompt names <Picture 2>. Images chosen: 1.")
+    set_texts(page, "Look of <Picture 1>, not of Image 2.")
+    expect(note).to_be_hidden()
+    set_texts(page, "", "Light of <Picture 12>.")
+    expect(note).to_have_text("The prompt names <Picture 12>. Images chosen: 1.")
+    page.evaluate("atelierCard.setTexts(Object.assign(atelierCard.texts(), { omitAfter: true }))")
+    expect(note).to_be_hidden()
+
+
 def test_repeat_brings_the_roles_of_the_job(page, studio):
     open_page(page)
     pick(page, "a")
