@@ -251,8 +251,9 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, project, kind)
     );
     """,
-    # 11: the app's own messages as keys with values, error_message keeps the words of the service; where renamed files
-    # and projects are now, for pages opened before; FLUX 3.1 Image in the presets of its predecessor
+    # 11: the app's own messages as keys with values, error_message keeps the words of the service; what the finished
+    # images of an unknown job cost; where renamed files and projects are now, for pages opened before; FLUX 3.1 Image
+    # in the presets of its predecessor
     """
     ALTER TABLE jobs ADD COLUMN message_json TEXT;
     ALTER TABLE job_tasks ADD COLUMN message_json TEXT;
@@ -265,6 +266,8 @@ MIGRATIONS: list[str] = [
             CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI' ELSE service END)
         WHERE status = 'unknown'
             AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NOT NULL);
+    UPDATE jobs SET cost = (SELECT SUM(cost) FROM job_tasks WHERE job_id = jobs.id)
+        WHERE status = 'unknown' AND cost IS NULL;
     INSERT INTO job_tasks (job_id, service, payload_json, status, error_message)
         SELECT id, service, '{}', 'failed', error_message FROM jobs
         WHERE status = 'unknown' AND (error_message GLOB 'no answer from * after sending*'

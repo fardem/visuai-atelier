@@ -96,6 +96,9 @@ COST_UNKNOWN = f"""(status = 'unknown' OR status IN ('completed', 'failed') AND 
         AND (task.status = 'completed' AND task.cost IS NULL OR {IMAGE_LOST})))"""
 # SQL on jobs: the estimate to show while the cost is not known; none when a failed job was not charged
 ESTIMATE = f"CASE WHEN status != 'failed' OR {COST_UNKNOWN} THEN estimated_cost END"
+# SQL on jobs: the cost to show; a part of it only where there is no estimate to show instead
+KNOWN_COST = f"""CASE WHEN status IN ('completed', 'failed') AND NOT {COST_UNKNOWN} THEN cost
+    WHEN estimated_cost IS NULL THEN NULLIF(cost, 0) END"""
 
 
 def run_in_worker(app, func, *args) -> None:
@@ -744,8 +747,10 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
     with request.app.state.db.connect() as conn:
-        estimate = conn.execute(f"SELECT {ESTIMATE} FROM jobs WHERE id = ?", (job["id"],)).fetchone()[0]
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
+        cost, estimate = conn.execute(f"SELECT {KNOWN_COST}, {ESTIMATE} FROM jobs WHERE id = ?",
+                                      (job["id"],)).fetchone()
+    return {"job": job | {"cost": cost}, "final": job["status"] in FINAL,
+            "can_recheck": request.app.state.jobs.can_recheck(job),
             "has_key": request.app.state.jobs.clients.get(job["service"]) is not None, "estimate": estimate}
 
 
@@ -839,8 +844,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
             dict(row)
             for row in conn.execute(
                 f"""SELECT id, status, service, channel, model_id, kind, count, duration,
-                           COALESCE(typed_prompt, prompt) AS prompt, cost, {ESTIMATE} AS estimate, message_json,
-                           error_message, created_at, finished_at
+                           COALESCE(typed_prompt, prompt) AS prompt, {KNOWN_COST} AS cost, {ESTIMATE} AS estimate,
+                           message_json, error_message, created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),

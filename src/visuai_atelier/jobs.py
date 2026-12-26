@@ -14,7 +14,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from PIL import Image, ImageOps
 
@@ -402,11 +402,8 @@ class JobService:
         self._update(job_id, status="submitting")
         lost = own_message("job.unknown_hint", service=label)
         for sent, payload in enumerate(payloads):
-            if self._stopping.is_set():  # the next start must see that the rest was not sent
-                if sent:
-                    self._store_refused(job, payloads[sent:], own_message("job.error.interrupted_rest"))
-                self._update(job_id, status="processing" if sent else "publishing")
-                raise _Stopped
+            if self._stopping.is_set():
+                self._stop_sending(job, payloads, sent)
             client = self.clients.get(service)  # the key may be removed at any time: read once
             if client is None:
                 message = own_message("job.error.no_key", service=label)
@@ -422,6 +419,8 @@ class JobService:
                 self._lose(job, payloads[sent:], lost, str(exc))
                 return False  # the task may exist: keep the references, never resubmit
             except ServiceError as exc:
+                if exc.http_status == 0 and self._stopping.is_set():  # it waited for a slot, or had no connection
+                    self._stop_sending(job, payloads, sent)
                 message = self._message_of(label, exc, rest=sent > 0)
                 if sent:
                     logger.warning("job %s: submit failed: %s (request_id %s)", job_id, exc, exc.request_id)
@@ -449,6 +448,13 @@ class JobService:
                 return False
         self._update(job_id, status="processing")
         return True
+
+    def _stop_sending(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], sent: int) -> NoReturn:
+        """Leave the job so that the next start sees that the images after the first `sent` were not sent."""
+        if sent:
+            self._store_refused(job, payloads[sent:], own_message("job.error.interrupted_rest"))
+        self._update(job["id"], status="processing" if sent else "publishing")
+        raise _Stopped
 
     @staticmethod
     def _message_of(label: str, error: ServiceError | None, rest: bool = False) -> str | None:

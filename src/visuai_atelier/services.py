@@ -2,7 +2,6 @@
 
 import ipaddress
 import re
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,7 +51,7 @@ def service_label(key: str) -> str:
 
 
 def stop_waiting(client: object) -> None:
-    """End the waits of a client that repeats requests; the others have no stop()."""
+    """End the waits of a client that has a stop()."""
     stop = getattr(client, "stop", None)
     if callable(stop):
         stop()
@@ -106,8 +105,8 @@ def _require_public(request: httpx.Request) -> None:
 class FileDownloader:
     """Fetches result files with a client of its own: the API key never goes to the file host."""
 
-    def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], None] = time.sleep,
-                 ) -> None:
+    def __init__(self, transport: httpx.BaseTransport | None, timeout: float, sleep: Callable[[float], object]) -> None:
+        """`sleep` returns True once the app stops, as Event.wait does; then nothing is tried again."""
         # The hook runs before each request, so also before each redirect is followed.
         self._files = httpx.Client(transport=transport, timeout=timeout, follow_redirects=True,
                                    event_hooks={"request": [_require_public]})
@@ -125,7 +124,8 @@ class FileDownloader:
         error: ServiceError | None = None
         for attempt in range(GET_ATTEMPTS):
             if attempt:
-                self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS))
+                if self._sleep(min(2.0**attempt, MAX_WAIT_SECONDS)):
+                    break
             try:
                 return self._download_once(url, dest, max_bytes)
             except ServiceError as exc:

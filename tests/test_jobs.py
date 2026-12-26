@@ -913,6 +913,28 @@ def test_stop_between_two_images_sends_no_more(settings, db, project, handover, 
                          "cause": {"key": "job.error.interrupted_rest"}}
 
 
+@pytest.mark.parametrize("sent", [0, 2])
+def test_a_client_that_stops_before_sending_leaves_the_job_to_the_next_start(settings, db, project, handover, clock, sent):
+    client = ByTask(task_1=done(1), task_2=done(2))
+    service = make_service(settings, db, handover, client, clock)
+    submit = client.submit_image
+
+    def wait_for_a_slot(payload):
+        if len(client.submits) == sent:
+            service.stop()
+            raise ServiceError(0, message="the app stopped before sending")
+        return submit(payload)
+
+    client.submit_image = wait_for_a_slot
+    job = run(service, request(**FOUR))
+    assert (job["status"], job["message_json"]) == ("processing" if sent else "publishing", None)
+    restart(make_service(settings, db, handover, client, clock))
+    job = service.get_job(job["id"])
+    assert (len(client.submits), numbers(job), job["error_message"]) == (sent, [1, 2][:sent], None)
+    rest = {"key": "job.partly_failed", "failed": 2, "total": 4, "cause": {"key": "job.error.interrupted_rest"}}
+    assert (job["status"], said(job)) == (("completed", rest) if sent else ("failed", NOT_SENT))
+
+
 def test_stop_right_before_the_first_image_sends_nothing(settings, db, project, handover, clock, monkeypatch):
     client = FakeClient()
     service = make_service(settings, db, handover, client, clock)
