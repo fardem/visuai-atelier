@@ -182,8 +182,38 @@ def test_a_click_still_waiting_is_saved_when_the_page_is_left(page, studio, monk
 def test_the_folder_order_is_saved(page):
     page.goto("/settings")
     rows = page.locator(".folder-order li")
-    names = rows.locator("label").all_text_contents()
+    names = rows.locator("label.check").all_text_contents()
     rows.nth(1).get_by_role("button", name="Move up").click()
     page.locator("#folder-order").get_by_role("button", name="Save").click()
-    expect(page.locator("#folder-order .notice")).to_have_text("Folder order saved.")
-    assert rows.locator("label").all_text_contents() == [names[1], names[0], *names[2:]]
+    expect(page.locator("#folder-order .notice")).to_have_text("Folders saved.")
+    assert rows.locator("label.check").all_text_contents() == [names[1], names[0], *names[2:]]
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_storage_kinds_are_chosen_in_the_row_of_a_folder(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/settings")
+    rows = page.locator(".folder-order li")
+    names = rows.locator("label.check").all_text_contents()
+    row = page.locator(".folder-order li", has=page.locator("[name=order][value=Assets]"))
+    chip, panel = row.locator(".folder-kinds .chip-button"), row.locator(".folder-kinds .chip-panel")
+    expect(chip).to_have_text(re.compile(r"Storage folder\s+off"))
+    chip.click()
+    panel.get_by_text("Audio", exact=True).click()
+    panel.get_by_text("Text files", exact=True).click()
+    expect(row.locator(".chip-value")).to_have_text("Audio, Text files")
+    for name in ("Image", "Video", "Other files (any file)"):
+        panel.get_by_text(name, exact=True).click()
+    frame, inside = page.locator("#folder-order").bounding_box(), panel.bounding_box()
+    assert frame["x"] <= inside["x"] and inside["x"] + inside["width"] <= frame["x"] + frame["width"]
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+    panel.get_by_text("Other files (any file)", exact=True).click()
+    box = panel.get_by_text("Text files", exact=True).bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 5, box["y"] - 200, steps=5)
+    expect(page.locator(".folder-order .dragging")).to_have_count(0)
+    page.mouse.up()
+    assert rows.locator("label.check").all_text_contents() == names
+    page.locator("#folder-order").get_by_role("button", name="Save").click()
+    expect(row.locator(".chip-value")).to_have_text("Image, Video, Audio, Text files")

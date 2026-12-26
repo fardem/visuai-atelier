@@ -22,7 +22,7 @@ class FileFolders:
         return self.kinds.get(name_key(rel.partition("/")[0]))
 
     def shows(self, rel: str, name: str) -> bool:
-        """Whether a file in the folder `rel` is listed: in a storage folder each one, also of a kind it does not take."""
+        """Whether a file in the folder `rel` is listed. A storage folder also lists kinds that it does not take."""
         return self.kinds_of(rel) is not None or is_media_name(name)
 
     def accepts(self, rel: str, name: str) -> bool:
@@ -59,6 +59,13 @@ def saved_storage(db: Database, settings: Settings) -> dict[str, frozenset[str]]
         if kinds and possible(name):
             found[name] = kinds
     return found
+
+
+def ticked_storage(db: Database, settings: Settings, names: list[str], ticked: list[str]) -> dict[str, list[str]]:
+    """The setting for ticks such as `Extras/audio`, for the folders among `names` that can be a storage folder."""
+    possible = storage_test(db, settings)
+    chosen = {name: [kind for kind in KINDS if f"{name}/{kind}" in ticked] for name in names if possible(name)}
+    return {name: kinds for name, kinds in chosen.items() if kinds}
 
 
 def file_folders(db: Database, settings: Settings) -> FileFolders:

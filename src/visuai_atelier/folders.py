@@ -10,6 +10,7 @@ from .fileops import is_inbox
 from .gallery import list_folder, natural_key
 from .projects import (InvalidName, NotFound, folder_template, list_projects, project_dir, references_name,
                        validate_name)
+from .storage import file_folders, saved_storage, storage_test
 
 ORDER_SETTING = "ui.folder_order"
 LIBRARY_FOLDERS_SETTING = "ui.library_folders"
@@ -65,9 +66,18 @@ def clean_folder_names(names: list[str], inbox: str) -> list[str]:
     return usable
 
 
-def folder_rows(db: Database, settings: Settings) -> list[tuple[str, bool]]:
-    """Rows of the folder order card: name, and whether it is ticked for the Library. The rows are the top folders of
-    the template and of all projects, and ticked names that no project has, so that they can be unticked."""
+@dataclass(frozen=True)
+class FolderRow:
+    """A row of the folder order card."""
+
+    name: str
+    ticked: bool  # for the Library
+    kinds: frozenset[str] | None  # what it takes as a storage folder; None if it cannot be one
+
+
+def folder_rows(db: Database, settings: Settings) -> list[FolderRow]:
+    """The top folders of the template and of all projects, and names that are ticked or a storage folder but in no
+    project, so that they can be unticked."""
     order = folder_order(db, settings)
     chosen = chosen_folders(db)
     names = [references_name(db), settings.folder_images]
@@ -78,8 +88,11 @@ def folder_rows(db: Database, settings: Settings) -> list[tuple[str, bool]]:
         except NotFound:
             continue
     rows: dict[str, str] = {}
-    for name in names + chosen:
+    for name in [*names, *chosen, *saved_storage(db, settings)]:
         if not is_inbox(settings, name):
             rows.setdefault(order.same(name), name)
     ticked = {order.same(name) for name in chosen}
-    return [(name, order.same(name) in ticked) for name in sorted(rows.values(), key=order.key)]
+    storage, possible = file_folders(db, settings), storage_test(db, settings)
+    return [FolderRow(name, order.same(name) in ticked,
+                      (storage.kinds_of(name) or frozenset()) if possible(name) else None)
+            for name in sorted(rows.values(), key=order.key)]

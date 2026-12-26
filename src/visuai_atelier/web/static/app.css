@@ -5522,6 +5522,18 @@ form.inline.is-wide select {
   cursor: inherit;
 }
 
+.folder-kinds {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+}
+
+.folder-kinds .chip-button {
+  max-width: 100%;
+  min-height: 28px;
+  font-size: 12px;
+}
+
 .folder-order .icon-btn {
   width: 28px;
   height: 28px;
@@ -5534,6 +5546,20 @@ form.inline.is-wide select {
 
 .folder-order .icon-btn:disabled:hover {
   background: transparent;
+}
+
+@media (max-width: 639px) {
+  .folder-order li {
+    flex-wrap: wrap;
+  }
+
+  /* below the name, in line with it */
+  .folder-kinds {
+    flex: 0 0 calc(100% - 1.6rem);
+    order: 1;
+    max-width: none;
+    margin-left: 1.6rem;
+  }
 }
 
 body.row-dragging,

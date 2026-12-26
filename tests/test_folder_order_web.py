@@ -4,9 +4,10 @@ import re
 
 import pytest
 
-from visuai_atelier.folders import clean_folder_names, folder_order, folder_rows
+from visuai_atelier.folders import FolderRow, clean_folder_names, folder_order, folder_rows
 from visuai_atelier.gallery import folder_tree
 from visuai_atelier.projects import create_project
+from visuai_atelier.storage import file_folders
 
 from .test_generate_web import png_bytes
 
@@ -71,12 +72,60 @@ def test_saved_library_order_counts_until_an_order_is_saved(client, settings):
     names = ["Images", "References", "Referenzen", "Shots", "Assets", "Zzz"]
     assert sorted(names, key=folder_order(db, settings).key) == [
         "Assets", "References", "Referenzen", "Shots", "Images", "Zzz"]
-    assert [row for row in folder_rows(db, settings) if row[1]] == [("Assets", True), ("Referenzen", True)]
+    assert [row for row in folder_rows(db, settings) if row.ticked] == [
+        FolderRow("Assets", True, frozenset()), FolderRow("Referenzen", True, None)]
 
 
 def test_folder_that_no_project_has_can_be_unticked(client, settings):
     client.app.state.db.set_setting("ui.library_folders", ["Gone"])
-    assert ("Gone", True) in folder_rows(client.app.state.db, settings)
+    assert FolderRow("Gone", True, frozenset()) in folder_rows(client.app.state.db, settings)
+
+
+def kinds_field(page, name):
+    """The kinds offered in the row of a folder, each with its tick; None without the chip."""
+    row = re.search(rf'<li>(?:(?!</li>).)*name="order" value="{name}".*?</li>', page, re.S).group(0)
+    found = re.findall(rf'<input type="checkbox" name="kinds" value="{name}/([a-z]+)"[^>]*?( checked)?>', row)
+    return {kind: bool(tick) for kind, tick in found} or None
+
+
+def test_a_folder_becomes_a_storage_folder_with_its_kinds(client, settings):
+    page = client.post("/settings/folder-order", data={"order": ["Assets", "Shots"], "folders": ["Shots"],
+                                                       "kinds": ["Assets/text", "Assets/audio"]}).text
+    assert "Folders saved." in page
+    assert kinds_field(page, "Assets") == {"image": False, "video": False, "audio": True, "text": True, "other": False}
+    assert not any(kinds_field(page, "Shots").values())
+    assert ">Audio, Text files<" in page
+    db = client.app.state.db
+    assert db.get_setting("ui.storage_folders") == {"Assets": ["audio", "text"]}
+    assert file_folders(db, settings).kinds_of("assets/Ton") == {"audio", "text"}
+    assert db.get_setting("ui.library_folders") == ["Shots"]
+
+
+def test_no_kind_ends_the_storage_folder(client, settings):
+    db = client.app.state.db
+    db.set_setting("ui.storage_folders", {"Assets": ["audio"], "Gone": ["text"]})
+    assert FolderRow("Gone", False, frozenset({"text"})) in folder_rows(db, settings)
+    client.post("/settings/folder-order", data={"order": ["Assets", "Gone"]})
+    assert db.get_setting("ui.storage_folders") == {}
+    assert file_folders(db, settings).kinds_of("Assets") is None
+    assert "Gone" not in [row.name for row in folder_rows(db, settings)]
+
+
+def test_references_and_images_offer_no_storage(client, settings):
+    create_project(settings, "Film")
+    page = client.post("/settings/folder-order", data={
+        "order": ["Referenzen", "Images", "Assets"], "kinds": ["Referenzen/audio", "Images/other", "Assets/other"]}).text
+    assert kinds_field(page, "Referenzen") is None and kinds_field(page, "Images") is None
+    assert kinds_field(page, "Assets")["other"]
+    assert client.app.state.db.get_setting("ui.storage_folders") == {"Assets": ["other"]}
+
+
+def test_unknown_kinds_and_folders_are_dropped(client):
+    client.post("/settings/folder-order", data={
+        "order": ["Assets", "Shots", "Inbox", "_x", "a:b"],
+        "kinds": ["Assets/film", "Assets/audio", "Assets/audio", "Shots/", "Other/audio", "Inbox/audio", "_x/other",
+                  "a:b/other", "Shots/Sub/audio", "audio"]})
+    assert client.app.state.db.get_setting("ui.storage_folders") == {"Assets": ["audio"]}
 
 
 def test_clean_folder_names_drops_repeats_and_unusable_names():
