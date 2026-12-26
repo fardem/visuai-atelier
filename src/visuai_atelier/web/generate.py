@@ -271,9 +271,8 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
                          untouched: Collection[str] = ()) -> dict[str, Any]:
     """What _model_row.html and _image_row.html or _video_row.html need; corrects `values` in place.
 
-    They get a valid service, choice, size and count, and all CARD_FIELDS. `service`, if given, is shown as long as
-    it takes jobs, whatever `values` and the settings name. `untouched` are the settings that stand at the default
-    of the model shown before.
+    `service`, if given, is shown as long as it takes jobs, whatever `values` and the settings name.
+    `untouched` are the settings that stand at the default of the model shown before.
     """
     values.update(CARD_FIELDS | values)
     kind = "video" if is_video(values) else "image"

@@ -10,7 +10,7 @@ from ..conftest import make_sound
 from ..test_gallery import make_image
 from ..test_gallery_actions import listing
 from ..test_storage_web import put
-from .test_gallery import counts, scroll_place
+from .test_gallery import scroll_place
 from .test_upload import DROP
 
 pytestmark = pytest.mark.browser

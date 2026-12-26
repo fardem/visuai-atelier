@@ -1,7 +1,6 @@
 """Minimal client for reAPI's MCP endpoint: price estimate, balance, models and their schemas.
 
-The OpenAPI spec has no REST endpoint for these, so the app calls four MCP
-tools. The server is stateless Streamable HTTP: one JSON-RPC message per
+The OpenAPI spec has no REST endpoint for these. The server is stateless Streamable HTTP: one JSON-RPC message per
 request, answered as JSON or as an SSE stream. Jobs never go through MCP.
 """
 

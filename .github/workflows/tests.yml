@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1]  # every second file of tests/browser
+        part: [0, 1, 2]  # every third file of tests/browser
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -33,4 +33,4 @@ jobs:
           python-version: "3.13"
       - run: pip install -c constraints.txt -e '.[dev,browser]'
       - run: playwright install --with-deps chromium
-      - run: timeout 600 pytest -m browser $(ls tests/browser/test_*.py | awk 'NR % 2 == ${{ matrix.part }}')
+      - run: timeout 600 pytest -m browser $(ls tests/browser/test_*.py | awk 'NR % 3 == ${{ matrix.part }}')
