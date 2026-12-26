@@ -2447,7 +2447,7 @@ def test_limit_counts_the_whole_sent_text(web):
     model = {"provider": "alibaba", "model": "qwen-image-2", "references": ["References/sheet.png"]}
     page = refusal(web, **model, prompt="a" * 790, roles=["red boat"])  # "Image 1: red boat" and a blank line: 19
     assert "has 809 characters, 19 of them from roles and preset. This model takes 800 at most." in page
-    assert "809" not in refusal(web, **model, prompt="a" * 801, roles=[""])
+    assert "The prompt is longer than 800 characters." in refusal(web, **model, prompt="a" * 801, roles=[""])
     job = wait_final(web.app, generate(web, **model, prompt="a" * 781, roles=["red boat"]))
     assert len(job["prompt"]) == 800
 
