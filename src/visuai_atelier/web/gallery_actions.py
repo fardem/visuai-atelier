@@ -2,12 +2,14 @@
 
 import logging
 from functools import partial
+from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..clips import ClipCache
 from ..errors import UserError
 from ..fileops import (
     DeleteReport,
@@ -21,8 +23,10 @@ from ..fileops import (
     target_folders,
 )
 from ..folders import folder_order
+from ..gallery import KINDS, file_kind, split_name
 from ..projects import NotFound
-from .deps import json_error, render, wants_json
+from ..storage import FileFolders, file_folders
+from .deps import current_language, json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
 from .uploads import length_refusal, media_extension, sent_name, stage_uploads, upload_stem
 
@@ -164,6 +168,33 @@ async def new_folder(request: Request, name: str, path: str = Form(""), folder_n
     return back_to_gallery(name, rel, done="folder", item=folder_name)
 
 
+FALLBACK_STEMS = {"image": "image", "video": "clip", "audio": "audio", "text": "text", "other": "file"}
+
+
+def storage_extension(clips: ClipCache, folders: FileFolders, rel: str, kind_names: str, temp: Path,
+                      filename: str) -> str:
+    """Extension of a file uploaded into the storage folder `rel`; UserError if the folder does not take its kind.
+
+    An image or clip gets the one of its content. If that is unreadable, ValueError, unless the folder takes any file.
+    """
+    name = sent_name(filename)
+    extension = split_name(name)[1]
+    refused = UserError(f"kind of file not taken: {name}", "error.upload_kind", name=name, kinds=kind_names)
+    if not folders.accepts(rel, name):
+        raise refused
+    if file_kind(name) not in ("image", "video"):
+        return extension
+    try:
+        found = media_extension(clips, temp)
+    except ValueError:
+        if "other" in (folders.kinds_of(rel) or ()):
+            return extension
+        raise
+    if not folders.accepts(rel, f"{name}.{found}"):
+        raise refused
+    return found
+
+
 @router.post("/projects/{name}/gallery/upload", response_model=None)
 async def upload(request: Request, name: str, path: str = "") -> Response:
     settings = request.app.state.settings
@@ -180,10 +211,16 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     if refusal is not None:
         status, error = refusal
         return _refused(request, name, rel, status, error)
+    clips, storage = request.app.state.jobs.clips, file_folders(request.app.state.db, settings)
+    kinds = storage.kinds_of(rel)
+    if kinds is None:
+        extension_of = partial(media_extension, clips)
+    else:
+        t = partial(request.app.state.translator.t, current_language(request))
+        kind_names = ", ".join(t(f"storage.kind_{kind}") for kind in KINDS if kind in kinds)
+        extension_of = partial(storage_extension, clips, storage, rel, kind_names)
     try:
-        staged = await stage_uploads(request, folder, limit,
-                                     partial(media_extension, request.app.state.jobs.clips),
-                                     "error.upload_not_media")
+        staged = await stage_uploads(request, folder, limit, extension_of, "error.upload_not_media")
     except UserError as exc:
         return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
@@ -191,11 +228,10 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     renamed: list[str] = []
     try:
         for index, (temp, filename, extension) in enumerate(staged):
-            placed = await run_in_threadpool(place_without_overwrite, temp, folder,
-                                             upload_stem(filename, "clip" if extension in ("mp4", "mov") else "image"),
-                                             extension)
+            stem = upload_stem(filename, FALLBACK_STEMS[file_kind(f"x.{extension}")])
+            placed = await run_in_threadpool(place_without_overwrite, temp, folder, stem, extension)
             sent = sent_name(filename)
-            if placed.stem != sent.rsplit(".", 1)[0]:
+            if split_name(placed.name)[0] != split_name(sent)[0]:
                 renamed.append(f"{sent} → {placed.name}")
     except OSError as exc:
         for temp, _, _ in staged[index:]:

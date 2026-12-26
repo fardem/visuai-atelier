@@ -18,8 +18,9 @@ from ..clips import ClipError
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
-from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, cached_thumbnail, filter_sections, folder_tree,
-                       is_image_name, is_media_name, list_tree, page_sections, split_name, thumbnail)
+from ..gallery import (AUDIO_EXTS, KINDS, POSTER_MAX_EDGE, SORTS, TEXT_EXTS, THUMB_MAX_EDGE, cached_thumbnail,
+                       filter_sections, folder_tree, is_image_name, is_media_name, list_tree, page_sections,
+                       split_name, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
@@ -213,6 +214,9 @@ def select_project(request: Request, name: str, next_url: str | None = Form(None
 
 NOTICES = frozenset({"folder", "upload", "move", "rename", "delete", "restore"})
 DENSITIES = ("large", "small")  # first = default
+# What the file field offers per kind; a folder that also takes other files offers every file.
+ACCEPT = {"image": "image/png,image/jpeg,image/webp", "video": "video/mp4,video/quicktime,.mp4,.mov",
+          "audio": ",".join(sorted(AUDIO_EXTS)), "text": ",".join(sorted(TEXT_EXTS))}
 
 
 def _int(value: str | None) -> int:
@@ -239,6 +243,12 @@ def _notice(request: Request) -> dict[str, Any] | None:
     }
 
 
+def upload_accept(kinds: frozenset[str] | None) -> str | None:
+    """The accept attribute for a folder with these kinds, None for a gallery folder; None if it takes every file."""
+    offered = ("image", "video") if kinds is None else kinds
+    return None if "other" in offered else ",".join(ACCEPT[kind] for kind in KINDS if kind in offered)
+
+
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
                      error: UserError | None = None, query: str = "", number: object = 1) -> HTMLResponse:
     settings = request.app.state.settings
@@ -263,6 +273,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     segments = view.rel.split("/") if view.rel else []
     crumbs = [(segment, "/".join(segments[:index + 1])) for index, segment in enumerate(segments)]
     subfolders = [sub for sub in view.subfolders if view.rel or not is_inbox(settings, sub)]
+    storage = file_folders(db, settings)
     can_manage, in_inbox = True, False
     try:
         managed_folder(settings, project, view.rel)
@@ -278,7 +289,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         view=view,
         crumbs=crumbs,
         subfolders=subfolders,
-        tree=folder_tree(project, inbox, top_key, read, file_folders(db, settings).shows),
+        tree=folder_tree(project, inbox, top_key, read, storage.shows),
         open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
         targets=target_folders(settings, project, top_key, read) if can_manage and view.sections else [],
@@ -296,6 +307,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         trash_count=count_trash(db, name),
         trash_days=settings.trash_days,
         upload_max_mb=settings.upload_max_mb,
+        accept=upload_accept(storage.kinds_of(view.rel)),
         notice=_notice(request) if error is None else None,
         error=error,
     )

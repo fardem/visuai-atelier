@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile
 
 from ..clips import ClipCache, clip_extension
 from ..errors import UserError
+from ..gallery import split_name
 from ..imaging import image_extension
 from ..projects import INVALID_CHARS, MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, validate_name
 
@@ -30,8 +31,11 @@ def sent_name(filename: str) -> str:
 
 def upload_stem(filename: str, fallback: str) -> str:
     """Name for an uploaded file without extension and what validate_name refuses; fallback if nothing is left."""
-    stem = FORBIDDEN_RUN.sub(" ", sent_name(filename).rsplit(".", 1)[0]).lstrip("".join(RESERVED_PREFIXES) + " ")
-    stem = stem[:STEM_LENGTH].rstrip(". ")
+    stem, extension = split_name(sent_name(filename))
+    if not extension and stem.startswith("."):
+        return fallback
+    stem = FORBIDDEN_RUN.sub(" ", stem).lstrip("".join(RESERVED_PREFIXES) + " ")
+    stem = stem[:min(STEM_LENGTH, MAX_NAME_LENGTH - len(f"-999.{extension}"))].rstrip(". ")
     try:
         return validate_name(stem)
     except InvalidName:
@@ -52,8 +56,8 @@ def length_refusal(request: Request, limit: int) -> tuple[int, UserError] | None
     return None
 
 
-def media_extension(clips: ClipCache, path: Path) -> str:
-    """Extension of an image, MP4 or MOV by its content; ValueError for anything else."""
+def media_extension(clips: ClipCache, path: Path, filename: str = "") -> str:
+    """Extension of an image, MP4 or MOV by its content, whatever `filename` says; ValueError for anything else."""
     with path.open("rb") as file:
         is_clip = file.read(8)[4:] == b"ftyp"
     if not is_clip:
@@ -69,17 +73,17 @@ def _store(source: BinaryIO, target: Path) -> None:
         shutil.copyfileobj(source, out, UPLOAD_CHUNK)
 
 
-async def stage_uploads(request: Request, folder: Path, limit: int,
-                        extension_of: Callable[[Path], str] = image_extension,
-                        refusal: str = "error.upload_not_image") -> list[tuple[Path, str, str]]:
+async def stage_uploads(request: Request, folder: Path, limit: int, extension_of: Callable[[Path, str], str],
+                        refusal: str) -> list[tuple[Path, str, str]]:
     """Write all uploaded files to hidden temp files and check them; UserError leaves nothing behind.
 
-    `extension_of` checks the content and raises ValueError, `refusal` is the message then.
+    `extension_of(temp file, original filename)` raises UserError, or ValueError for the message `refusal`.
     Returns (temp file, original filename, extension) per file.
     """
     staged: list[tuple[Path, str, str]] = []
     try:
-        uploads = [item for item in (await request.form()).getlist("files") if isinstance(item, UploadFile)]
+        uploads = [item for item in (await request.form()).getlist("files")
+                   if isinstance(item, UploadFile) and (item.filename or item.size)]  # an empty field has neither
         if sum(upload.size or 0 for upload in uploads) > limit:
             raise _too_large(limit)
         for upload in uploads:
@@ -88,7 +92,9 @@ async def stage_uploads(request: Request, folder: Path, limit: int,
             staged.append((temp, filename, ""))
             await run_in_threadpool(_store, upload.file, temp)
             try:
-                extension = await run_in_threadpool(extension_of, temp)
+                extension = await run_in_threadpool(extension_of, temp, filename)
+            except UserError:
+                raise
             except ValueError as exc:
                 raise UserError(str(exc), refusal, name=filename) from exc
             staged[-1] = (temp, filename, extension)

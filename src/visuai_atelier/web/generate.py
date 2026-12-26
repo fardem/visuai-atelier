@@ -20,6 +20,7 @@ from ..db import Database
 from ..errors import UserError
 from ..fileops import place_without_overwrite
 from ..gallery import SORTS
+from ..imaging import image_extension
 from ..inbox import count_inbox
 from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, partly_failed, sent_roles, takes_roles
 from ..folders import chosen_folders, folder_order
@@ -637,7 +638,8 @@ async def upload_references(request: Request, name: str) -> Response:
     folder = project / references_folder(request.app.state.db, request.app.state.settings, project)
     folder.mkdir(exist_ok=True)
     try:
-        staged = await stage_uploads(request, folder, limit)
+        staged = await stage_uploads(request, folder, limit, lambda temp, _: image_extension(temp),
+                                     "error.upload_not_image")
     except UserError as exc:
         status = 413 if exc.key == "error.upload_too_large" else 400
         return _upload_refusal(request, name, status, exc)

@@ -1,11 +1,17 @@
-"""Files of a storage folder over HTTP: what opens in the browser, what is a download, and what stays closed."""
+"""Files of a storage folder over HTTP: what opens in the browser, what is a download, what stays closed, and what an
+upload takes."""
+
+import io
+import re
 
 import pytest
+from PIL import Image
 
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings, signed_in
+from .conftest import make_clip, make_settings, signed_in
 from .test_gallery import make_image
+from .test_gallery_actions import listing, png_bytes
 
 DOWNLOAD = "application/octet-stream"
 PDF_POLICY = "default-src 'none'; sandbox allow-scripts"
@@ -150,3 +156,109 @@ def test_storage_needs_a_sign_in(anon, settings):
                                  "/files/Film/Extras/%00.txt", "/projects/Film/text?path=Extras/%00.txt"])
 def test_a_null_character_in_the_address_is_not_found(client, project, url):
     assert client.get(url).status_code == 404
+
+
+# --- upload -----------------------------------------------------------------------------
+
+
+def send(client, *files, path="Extras"):
+    """Upload (name, content) pairs into a gallery folder."""
+    return client.post(f"/projects/Film/gallery/upload?path={path}",
+                       files=[("files", (name, content, "application/octet-stream")) for name, content in files])
+
+
+def storage(client, *kinds):
+    client.app.state.db.set_setting("ui.storage_folders", {"Extras": list(kinds)})
+
+
+def test_storage_folder_takes_its_kinds(client, project):
+    response = send(client, ("Ton 1.WAV", b"RIFF"), ("Szene.srt", b"1"), ("Skript.pdf", b"%PDF"), path="Extras/Ton")
+    assert response.status_code == 200 and "Files uploaded: 3." in response.text
+    assert "Saved under another name" not in response.text
+    assert listing(project / "Extras/Ton") == ["Skript.pdf", "Szene.srt", "Ton 1.WAV"]
+    assert (project / "Extras/Ton/Ton 1.WAV").read_bytes() == b"RIFF"
+
+
+@pytest.mark.parametrize("lang, text", [
+    ("en", "Ton.mp3 does not fit into this folder. It takes: Text files."),
+    ("de", "Ton.mp3 passt nicht in diesen Ordner. Er nimmt an: Textdateien."),
+])
+def test_a_kind_the_folder_does_not_take_is_refused_and_named(client, project, lang, text):
+    storage(client, "text")
+    client.app.state.db.set_setting("ui.language", lang)
+    response = send(client, ("Ton.mp3", b"ID3"))
+    assert response.status_code == 400 and text in response.text
+    assert listing(project / "Extras") == ["Ton"]
+
+
+def test_a_gallery_folder_still_takes_only_images_and_clips(client, project):
+    response = send(client, ("Ton.mp3", b"ID3"), path="Shots")
+    assert response.status_code == 400
+    assert "Ton.mp3 is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
+    assert listing(project / "Shots") == []
+
+
+def test_one_refused_file_stops_the_whole_upload(client, project):
+    response = send(client, ("a.wav", b"1"), ("b.docx", b"2"), ("c.txt", b"3"))
+    assert response.status_code == 400
+    assert "b.docx does not fit into this folder. It takes: Audio, Text files." in response.text
+    assert listing(project / "Extras") == ["Ton"]
+
+
+def test_other_takes_any_file_unchanged(client, project):
+    storage(client, "other")
+    files = {"Vertrag.docx": b"PK1", "logo.svg": b"<svg onload='x'/>", "a.ZIP": b"PK2", "README": b"read me",
+             "Notiz vom 3. Mai": b"note", "leer.txt": b"", "a.tar.gz": b"gz", "kaputt.PNG": b"no image",
+             "leer.mp4": b""}
+    response = send(client, *files.items())
+    assert response.status_code == 200 and "Files uploaded: 9." in response.text
+    assert "Saved under another name" not in response.text
+    assert {file.name: file.read_bytes() for file in (project / "Extras").iterdir() if file.is_file()} == files
+    page = send(client, ("README", b"second")).text
+    assert "README → README-2" in page and (project / "Extras/README").read_bytes() == b"read me"
+
+
+def test_an_image_in_storage_gets_the_extension_of_its_content(client, project, tmp_path):
+    storage(client, "image", "audio")
+    jpeg = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(jpeg, format="JPEG")
+    assert send(client, ("a.png", jpeg.getvalue()), ("b.PNG", png_bytes())).status_code == 200
+    assert listing(project / "Extras") == ["Ton", "a.jpg", "b.png"]
+    broken = send(client, ("c.png", b"no image"))
+    assert broken.status_code == 400 and "c.png is not a readable image" in broken.text
+    clip = make_clip(tmp_path / "clip.mp4").read_bytes()
+    disguised = send(client, ("d.png", clip))
+    assert disguised.status_code == 400 and "It takes: Image, Audio." in disguised.text
+    assert listing(project / "Extras") == ["Ton", "a.jpg", "b.png"]
+
+
+def test_a_name_with_nothing_left_gets_the_one_of_its_kind(client, project):
+    storage(client, "other")
+    send(client, ("CON.png", png_bytes()), ("___.wav", b"1"), ("AUX.md", b"2"), ("??.zip", b"3"), ("PRN", b"4"))
+    assert listing(project / "Extras") == ["Ton", "audio.wav", "file", "file.zip", "image.png", "text.md"]
+
+
+def test_a_form_without_a_file_uploads_nothing(client, project):
+    storage(client, "other")
+    body = (b'--x\r\nContent-Disposition: form-data; name="files"; filename=""\r\n'
+            b"Content-Type: application/octet-stream\r\n\r\n\r\n--x--\r\n")
+    response = client.post("/projects/Film/gallery/upload?path=Extras", content=body,
+                           headers={"content-type": "multipart/form-data; boundary=x"})
+    assert response.status_code == 400 and "Choose at least one file." in response.text
+    assert listing(project / "Extras") == ["Ton"]
+
+
+def test_the_file_field_offers_the_kinds_of_the_folder(client, project):
+    def offered(path):
+        page = client.get("/projects/Film/gallery", params={"path": path}).text
+        field = re.search(r'<input type="file" name="files"[^>]*>', page).group(0)
+        found = re.search(r'accept="([^"]*)"', field)
+        return found and set(found[1].split(","))
+
+    media = {"image/png", "image/jpeg", "image/webp", "video/mp4", "video/quicktime", ".mp4", ".mov"}
+    assert offered("") == offered("Shots") == media
+    assert offered("Extras/Ton") == {".wav", ".mp3", ".flac", ".m4a", ".aiff", ".aif", ".txt", ".srt", ".md", ".pdf"}
+    storage(client, "image")
+    assert offered("Extras") == {"image/png", "image/jpeg", "image/webp"}
+    storage(client, "image", "other")
+    assert offered("Extras") is None

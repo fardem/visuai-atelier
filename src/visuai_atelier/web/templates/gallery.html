@@ -121,7 +121,7 @@
       {% if can_manage %}
       <div class="gallery-actions">
         <form id="upload-form" method="post" enctype="multipart/form-data" action="{{ gallery_url }}/upload?path={{ view.rel | urlencode }}" data-max-mb="{{ upload_max_mb }}" data-too-large="{{ t('error.upload_too_large', mb=upload_max_mb) }}" data-uploading="{{ t('generate.uploading') }}">
-          <label class="btn">{{ icon_upload() }}{{ t('files.upload') }}<input type="file" name="files" multiple required accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,.mp4,.mov" class="visually-hidden"></label>
+          <label class="btn">{{ icon_upload() }}{{ t('files.upload') }}<input type="file" name="files" multiple required{% if accept %} accept="{{ accept }}"{% endif %} class="visually-hidden"></label>
           <noscript><button type="submit" class="btn">{{ t('library.upload_send') }}</button></noscript>
         </form>
         <button type="button" class="btn" data-dialog="folder-dialog">{{ icon_plus() }}{{ t('files.new_folder') }}</button>
