@@ -1,6 +1,6 @@
 // Settings: a button with data-default-for writes its data-default into the field with that id, one with data-copy
 // copies the text of the element with that id, one with data-dialog opens the dialog with that id. The form sends the
-// ticked folders of .folder-order in row order.
+// ticked folders of .folder-order in row order. The chip .folder-kinds of a row names its ticks.
 (function () {
   "use strict";
 
@@ -214,6 +214,17 @@
     showEnds(list);
   });
 
+  document.addEventListener("change", function (event) {
+    var chip = event.target.closest(".folder-kinds");
+    if (!chip) {
+      return;
+    }
+    var names = Array.prototype.map.call(chip.querySelectorAll("input:checked"), function (input) {
+      return input.getAttribute("data-label");
+    });
+    chip.querySelector(".chip-value").textContent = names.join(", ") || chip.getAttribute("data-off");
+  });
+
   var drag = null;
   var dropped = false; // the click that follows the end of a drag does not tick the checkbox
 
@@ -261,7 +272,7 @@
 
   document.addEventListener("pointerdown", function (event) {
     var row = event.target.closest(".folder-order li");
-    if (drag || !row || event.button !== 0 || event.target.closest("input, button")) {
+    if (drag || !row || event.button !== 0 || event.target.closest("input, button, .chip-panel")) {
       return;
     }
     drag = { row: row, pointerId: event.pointerId, touch: event.pointerType !== "mouse", startY: event.clientY,

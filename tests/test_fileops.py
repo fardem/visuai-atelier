@@ -124,6 +124,13 @@ def test_free_name_knows_both_spellings_of_an_umlaut(tmp_path):
     assert free_name(tmp_path, "\u00fcber", "png").name == "\u00fcber-2.png"
 
 
+def test_a_name_without_an_extension_gets_no_dot(tmp_path):
+    for expected in ("README", "README-2", "README-3"):
+        temp = tmp_path / ".temp"
+        temp.write_bytes(b"x")
+        assert place_without_overwrite(temp, tmp_path, "README", "").name == expected
+
+
 @pytest.mark.parametrize("filename,stem", [
     ("C:\\x\\F1 face.png", "F1 face"),
     ("_MG_1234.jpg", "MG_1234"),
@@ -134,6 +141,10 @@ def test_free_name_knows_both_spellings_of_an_umlaut(tmp_path):
     ("name. .png", "name"),
     ("x" * 54 + " y.png", "x" * 54),
     ("x" * 80 + ".png", "x" * 55),
+    ("x" * 80 + ".drpextra12", "x" * 49),
+    ("README", "README"),
+    ("Notiz vom 3. Mai", "Notiz vom 3. Mai"),
+    ("archiv.tar.gz", "archiv.tar"),
     ("CON.png", "reference"),
     ("___.png", "reference"),
     (".png", "reference"),

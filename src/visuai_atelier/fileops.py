@@ -28,12 +28,13 @@ logger = logging.getLogger("visuai_atelier.files")
 
 
 def free_name(folder: Path, stem: str, extension: str) -> Path:
-    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any spelling."""
+    """First of `stem.ext`, `stem-2.ext`, `stem-3.ext` … not taken in folder in any spelling; no dot without `ext`."""
+    ending = f".{extension}" if extension else ""
     taken = {name_key(entry.name) for entry in folder.iterdir()}
-    candidate, number = f"{stem}.{extension}", 1
+    candidate, number = f"{stem}{ending}", 1
     while name_key(candidate) in taken:
         number += 1
-        candidate = f"{stem}-{number}.{extension}"
+        candidate = f"{stem}-{number}{ending}"
     return folder / candidate
 
 

@@ -134,12 +134,20 @@
   </form>
 </section>
 
+{% macro storage_chip(row, number) %}<div class="chip folder-kinds" data-chip data-off="{{ t('storage.off') }}">
+        {% set chosen = namespace(names=[]) %}{% for kind in file_kinds if kind in row.kinds %}{% set kind_key = 'storage.kind_' ~ kind %}{% set chosen.names = chosen.names + [t(kind_key)] %}{% endfor %}
+        <button type="button" class="chip-button" aria-expanded="false" aria-controls="folder-kinds-{{ number }}"><span class="chip-label">{{ t('storage.label') }}</span> <span class="chip-value">{{ chosen.names | join(', ') or t('storage.off') }}</span></button>
+        <div class="chip-panel is-end" id="folder-kinds-{{ number }}" role="group" aria-label="{{ t('storage.label') }}: {{ row.name }}" hidden>
+          {% for kind in file_kinds %}{% set kind_key = 'storage.kind_' ~ kind %}<label><input type="checkbox" name="kinds" value="{{ row.name }}/{{ kind }}" data-label="{{ t(kind_key) }}"{% if kind in row.kinds %} checked{% endif %}>{{ t(kind_key) }}</label>
+          {% endfor %}
+        </div>
+      </div>{% endmacro %}
 <section class="card" id="folder-order">
   <h3>{{ t('settings.order.title') }}</h3>
   {% if order_saved %}<p class="notice is-ok" role="status">{{ t('settings.order.saved') }}</p>{% endif %}
   <form method="post" action="/settings/folder-order" class="template-form">
     <ol class="folder-order" aria-describedby="folder-order-hint">
-      {% for name, ticked in folder_rows %}<li><span class="folder-grip">{{ icon_grip() }}</span><input type="hidden" name="order" value="{{ name }}"><label class="check"><input type="checkbox" name="folders" value="{{ name }}"{% if ticked %} checked{% endif %}>{{ name }}</label><button type="button" class="icon-btn" data-move="-1" aria-label="{{ t('settings.order.up') }}: {{ name }}" title="{{ t('settings.order.up') }}"{% if loop.first %} disabled{% endif %}>{{ icon_up() }}</button><button type="button" class="icon-btn" data-move="1" aria-label="{{ t('settings.order.down') }}: {{ name }}" title="{{ t('settings.order.down') }}"{% if loop.last %} disabled{% endif %}>{{ icon_down() }}</button></li>
+      {% for row in folder_rows %}{% set name = row.name %}<li><span class="folder-grip">{{ icon_grip() }}</span><input type="hidden" name="order" value="{{ name }}"><label class="check"><input type="checkbox" name="folders" value="{{ name }}"{% if row.ticked %} checked{% endif %}>{{ name }}</label>{% if row.kinds is not none %}{{ storage_chip(row, loop.index) }}{% endif %}<button type="button" class="icon-btn" data-move="-1" aria-label="{{ t('settings.order.up') }}: {{ name }}" title="{{ t('settings.order.up') }}"{% if loop.first %} disabled{% endif %}>{{ icon_up() }}</button><button type="button" class="icon-btn" data-move="1" aria-label="{{ t('settings.order.down') }}: {{ name }}" title="{{ t('settings.order.down') }}"{% if loop.last %} disabled{% endif %}>{{ icon_down() }}</button></li>
       {% endfor %}
     </ol>
     <p class="muted" id="folder-order-hint">{{ t('settings.order.hint') }}</p>

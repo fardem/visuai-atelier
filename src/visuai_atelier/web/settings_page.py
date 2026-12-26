@@ -12,6 +12,7 @@ from ..config import Settings
 from ..db import Database
 from ..errors import UserError
 from ..folders import LIBRARY_FOLDERS_SETTING, ORDER_SETTING, clean_folder_names, folder_rows
+from ..gallery import KINDS
 from ..library import recent_library
 from ..projects import (FOLDER_TEMPLATE_SETTING, REFERENCES_SETTING, InvalidName, folder_template,
                         parse_folder_template, references_name, standard_folders, validate_name)
@@ -20,6 +21,7 @@ from ..models import services_with
 from ..models.catalog import GROUPS, all_models
 from ..service_choice import active_setting, group_services, is_active, save_choice, services_by_group, set_active
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
+from ..storage import STORAGE_SETTING, ticked_storage
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render, usable_services
 from .generate import resume_jobs, run_in_worker, service_balance
@@ -162,6 +164,7 @@ def settings_page_response(
         template_text="\n".join(folder_template(state.db, settings)) if template_text is None else template_text,
         template_saved=request.query_params.get("template") == "saved",
         folder_rows=folder_rows(state.db, settings),
+        file_kinds=KINDS,
         order_saved=request.query_params.get("order") == "saved",
         references_folder=references_name(state.db) if references_text is None else references_text,
         images_folder=settings.folder_images,
@@ -358,12 +361,15 @@ def save_folder_template(request: Request, references: str | None = Form(None),
 
 
 @router.post("/settings/folder-order")
-def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([])) -> RedirectResponse:
-    """`order` holds every row, `folders` the ones ticked for the Library."""
+def save_folder_order(request: Request, order: list[str] = Form([]), folders: list[str] = Form([]),
+                      kinds: list[str] = Form([])) -> RedirectResponse:
+    """`order` holds every row, `folders` the ones ticked for the Library, `kinds` ticks such as `Extras/audio`."""
     state = request.app.state
     inbox = state.settings.folder_inbox
-    state.db.set_settings({ORDER_SETTING: clean_folder_names(order, inbox),
-                           LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox)})
+    rows = clean_folder_names(order, inbox)
+    state.db.set_settings({ORDER_SETTING: rows,
+                           LIBRARY_FOLDERS_SETTING: clean_folder_names(folders, inbox),
+                           STORAGE_SETTING: ticked_storage(state.db, state.settings, rows, kinds)})
     return RedirectResponse("/settings?order=saved#folder-order", status_code=303)
 
 

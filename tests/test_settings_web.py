@@ -600,7 +600,7 @@ def test_save_folder_order(client):
     assert client.app.state.db.get_setting("ui.folder_order") == ["Images", "Assets", "Referenzen", "Shots"]
     assert client.app.state.db.get_setting("ui.library_folders") == ["Assets", "Referenzen"]
     page = client.get(response.headers["location"]).text
-    assert "Folder order saved." in page
+    assert "Folders saved." in page
     assert order_rows(page) == [("Images", ""), ("Assets", " checked"), ("Referenzen", " checked"), ("Shots", "")]
 
 

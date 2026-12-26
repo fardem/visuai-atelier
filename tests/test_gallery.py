@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -410,6 +411,17 @@ def test_folder_tree_order_and_counts(tmp_path):
         TreeNode(rel="Images/Scenes/F10", name="F10", depth=3, image_count=2),
         TreeNode(rel="References", name="References", depth=1, image_count=0),
     ]
+
+
+def test_tree_counts_every_file_of_a_storage_folder(client, settings, project):
+    client.app.state.db.set_setting("ui.storage_folders", {"Extras": ["audio"]})
+    make_image(project / "Extras" / "a.png")
+    for name in ("Extras/b.wav", "Extras/README", "Extras/.DS_Store", "Extras/Ton/c.txt", "Images/notes.txt"):
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_bytes(b"x")
+    tree = client.get("/projects/Film/gallery").text
+    counts = dict(re.findall(r'data-drop-target="([^"]*)".*?<span class="tree-count">(\d+)</span>', tree))
+    assert counts == {"": "0", "Extras": "3", "Extras/Ton": "1", "Images": "0", "References": "0"}
 
 
 def test_folder_tree_hides_hidden_and_inbox(tmp_path):

@@ -66,6 +66,18 @@ def test_summary_counts_every_folder_whatever_the_library_shows(settings, db):
     assert project_summary(settings, db, "Film").image_count == 2
 
 
+def test_card_counts_the_files_of_a_storage_folder(settings, db):
+    project = create_project(settings, "Film")
+    add(project, "Extras/a.png", 100)
+    for index, name in enumerate(("Extras/b.wav", "Extras/Ton/c.txt", "Images/notes.txt")):
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_bytes(b"x")
+        os.utime(project / name, (200 + index, 200 + index))
+    db.set_setting("ui.storage_folders", {"Extras": ["audio"]})
+    summary = project_summary(settings, db, "Film")
+    assert (summary.image_count, summary.previews, summary.last_activity) == (3, ["Extras/a.png"], 201)
+
+
 def test_last_activity_is_the_newest_image_without_jobs(settings, db):
     project = create_project(settings, "Film")
     add(project, "Images/a.png", 100)

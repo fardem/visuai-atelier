@@ -11,8 +11,8 @@ from .config import Settings
 from .db import Database
 from .fileops import image_record, is_inbox, trash_record
 from .folders import FolderOrder
-from .gallery import (SORTS, TREE_DEPTH, is_image_name, is_media_name, is_video_name, list_folder, search_key,
-                      sorted_images)
+from .gallery import (SORTS, TREE_DEPTH, Shows, is_image_name, is_media_name, is_video_name, list_folder, search_key,
+                      shows_media, sorted_images)
 from .projects import RESERVED_PREFIXES, NotFound, is_hidden_file, project_dir, resolve_inside
 
 RECENT_LIMIT = 60
@@ -44,18 +44,18 @@ class ImageDetails:
     clip: ClipFacts | None = None  # None for an image
 
 
-def _scan(settings: Settings, project: Path, top: str, clips: bool = False) -> list[LibraryImage]:
-    """Images (with `clips` also video files) in a top folder and below it down to TREE_DEPTH, newest first."""
+def _scan(settings: Settings, project: Path, top: str, shows: Shows | None = None) -> list[LibraryImage]:
+    """Images, or the files that `shows` lets through, in a top folder and below it down to TREE_DEPTH, newest first."""
     found: list[LibraryImage] = []
     in_inbox = is_inbox(settings, top)
 
     def collect(rel: str, depth: int) -> None:
         try:
-            view = list_folder(project, rel)
+            view = list_folder(project, rel, shows or shows_media)
         except NotFound:
             return
         found.extend(LibraryImage(entry.rel_path, entry.name, view.rel, entry.mtime, in_inbox)
-                     for entry in view.images if clips or is_image_name(entry.name))
+                     for entry in view.images if shows or is_image_name(entry.name))
         if depth < TREE_DEPTH:
             for sub in view.subfolders:
                 collect(f"{view.rel}/{sub}", depth + 1)
@@ -79,10 +79,10 @@ def _top_folders(settings: Settings, project: Path, order: FolderOrder | None, f
 
 
 def reference_library(settings: Settings, project: Path, sort: str = SORTS[0], order: FolderOrder | None = None,
-                      folders: list[str] | None = None, clips: bool = False) -> list[LibraryImage]:
-    """Images of the top folders in their order, sorted within each; with `clips` also video files."""
+                      folders: list[str] | None = None, shows: Shows | None = None) -> list[LibraryImage]:
+    """Images of the top folders in their order, sorted within each; with `shows` the files that it lets through."""
     return [image for top in _top_folders(settings, project, order, folders)
-            for image in sorted_images(_scan(settings, project, top, clips), sort)]
+            for image in sorted_images(_scan(settings, project, top, shows), sort)]
 
 
 def recent_library(settings: Settings, project: Path, limit: int = RECENT_LIMIT,
