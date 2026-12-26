@@ -88,7 +88,8 @@ def share_without_case(monkeypatch):
 def make_clips(db) -> None:
     """The results as those of clips, which have no file in the folder of the originals."""
     with db.connect() as conn:
-        conn.execute("UPDATE results SET original_path = 'Inbox/' || id || '.mp4'")
+        conn.execute("""UPDATE results
+                        SET original_path = replace(replace(original_path, '_original', 'Inbox'), 'png', 'mp4')""")
 
 
 @pytest.fixture
@@ -572,6 +573,32 @@ def test_a_new_project_gets_no_rows_of_a_folder_renamed_by_hand(settings, db, fi
     assert Drafts(db).get(user, "Film 2026", "image").content == {"prompt": "Night."}
 
 
+@pytest.mark.parametrize(("lost", "folder", "found"), [
+    ("clip", "Kino", "Kino"), ("meta folder", "Kino", "Kino"), ("nothing", "Kino", "Kino"),
+    ("nothing", "Film 2026", "Film")])
+def test_a_name_typed_for_a_clip_leads_to_no_other_project(settings, db, project, lost, folder, found):
+    """The meta file of a saved clip has that name too, and another project can have one of the same name."""
+    saved_result(settings, db, project, "Images/F1_v1.png")
+    make_clips(db)
+    (create_project(settings, "Dune") / "_meta" / "F1_v1.json").touch()
+    if lost == "clip":
+        delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    elif lost == "meta folder":
+        shutil.rmtree(project / "_meta")
+    db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])
+    project.rename(settings.base_dir / folder)
+    assert finish_rename(settings, db) and names_in(db)["jobs"] == {found}
+
+
+def test_a_name_typed_for_a_clip_tells_the_folder_from_a_new_project_under_the_old_name(settings, db, project):
+    saved_result(settings, db, project, "Images/F1_v1.png")
+    make_clips(db)
+    db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])
+    project.rename(settings.base_dir / "Kino")
+    create_project(settings, "Film")
+    assert finish_rename(settings, db) and names_in(db)["jobs"] == {"Kino"}
+
+
 def test_the_trash_is_emptied_only_after_the_rename_has_ended(settings, db, filled, power_cut, unmounted, clock,
                                                               monkeypatch):
     """Else the due rows of the former name are dropped, and the originals of their images stay for good."""
@@ -639,7 +666,7 @@ def test_a_former_name_given_to_another_project_leads_nowhere(settings, db, proj
     assert renamed_to(settings, db, "Film") is None and renamed_to(settings, db, "Other") is None
 
 
-def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, project, other):
+def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, project):
     rename_project(settings, db, "Film", "Kino")
     create_project(settings, "Film")
     assert renamed_to(settings, db, "Film") is None
@@ -725,7 +752,7 @@ def test_an_operation_that_comes_during_a_rename_makes_no_second_folder(settings
     def run():
         try:
             operation(settings, db, filled, clock)
-        except (LookupError, OSError, ValueError) as exc:
+        except (LookupError, OSError, ValueError, ProjectRenamed) as exc:
             errors.append(exc)
 
     late = threading.Thread(target=run)

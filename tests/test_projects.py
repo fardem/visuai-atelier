@@ -682,6 +682,14 @@ def test_unknown_projects_stay_404(web):
     assert rename(web.client, "Nope", "Other").status_code == 404
 
 
+def test_after_the_last_project_was_deleted_no_share_is_missing(web):
+    rename(web.client, "Film", "Kino")
+    shutil.rmtree(web.settings.base_dir / "Kino")
+    for url in ("/projects/Film/gallery", "/projects/Kino/gallery", "/projects/Film/drafts/image"):
+        assert location(web.client, url)[0] == (200 if "drafts" in url else 404)
+    assert web.client.get("/jobs/state?project=Film").json()["inbox"] == 0
+
+
 def test_the_inbox_count_of_an_open_page_goes_on(web):
     add_result(web.app.state.db, web.project)
     rename(web.client, "Film", "Kino")
@@ -765,6 +773,36 @@ def test_a_change_overtaken_by_a_rename_is_done_once_under_the_new_name(web, mon
     assert named == {"FILM"} or named == {"FILM", "Other"} and "Other" in url
     left = {file.name for file in (web.settings.base_dir / "FILM" / "References").iterdir()}
     assert left == ({"sheet.png"} if "Other" in url else {"x.png"} if step == "rename_image" else set())
+
+
+@pytest.mark.parametrize("step,data,status,key", [
+    ("save_result", {"target": "Inbox", "filename": "x"}, 400, "inbox.error.folder"),
+    ("save_result", {"target": "References", "filename": "sheet"}, 409, "inbox.error.exists"),
+    ("save_result", {"target": "Images", "filename": "x"}, 400, "inbox.error.gone"),
+    ("discard_result", {}, 400, "inbox.error.gone")])
+def test_a_refusal_overtaken_by_a_rename_is_shown_in_the_inbox(web, monkeypatch, step, data, status, key):
+    """Without JavaScript the address names the result only."""
+    result = add_result(web.app.state.db, web.project)
+    if key == "inbox.error.gone":
+        web.client.post(f"/results/{result}/discard")
+    overtake(web, monkeypatch, inbox, step)
+    response = web.client.post(f"/results/{result}/{step.partition('_')[0]}", data=data)
+    assert response.status_code == status and escape(Translator().t("en", key)) in response.text
+    assert 'data-suggest="/projects/Kino/suggest"' in response.text
+
+
+@pytest.mark.parametrize("step", ["save_result", "discard_result"])
+def test_an_error_of_the_share_after_a_rename_is_shown_in_the_inbox(web, monkeypatch, step):
+    result = add_result(web.app.state.db, web.project)
+
+    def refuse(*args):
+        rename_project(web.settings, web.app.state.db, "Film", "Kino")
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(inbox, step, refuse)
+    response = web.client.post(f"/results/{result}/{step.partition('_')[0]}",
+                               data={"target": "Images", "filename": "x"})
+    assert response.status_code == 500 and 'data-suggest="/projects/Kino/suggest"' in response.text
 
 
 def test_discarded_results_of_a_project_renamed_meanwhile(web, monkeypatch):
