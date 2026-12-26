@@ -523,6 +523,7 @@
   "lightbox.audio_unplayable": "This browser does not play the file. Download it.",
   "lightbox.text_shortened": "The first 200 KB are shown. The download has the whole file.",
   "lightbox.text_empty": "The file is empty.",
+  "lightbox.text_failed": "The text could not be loaded.",
   "error.session_ended": "You are signed out. Nothing was changed. Sign in again.",
   "error.request_failed": "Request failed: the server answered with error {status}.",
   "error.no_connection": "Request failed: no connection to the server.",

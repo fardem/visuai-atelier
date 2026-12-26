@@ -1,7 +1,6 @@
-// Gallery: folder tree, selection bar (#move-form), files dragged onto a tree folder, files dropped
-// from the file manager (uploaded into the shown folder), the menu of a file in a storage folder, dialogs New folder
-// and Rename. A delete (asked in confirm.js) and a rename at a file keep the place on the page.
-// .managed is one file: a tile, or a row of the list.
+// Gallery: folder tree, selection bar (#move-form), files dragged onto a tree folder or dropped from the file manager,
+// the menu of a file in a storage folder, dialogs New folder and Rename. .managed is one file: a tile, or a row of the
+// list. A delete (asked in confirm.js) and a rename at a file keep the place on the page.
 (function () {
   "use strict";
 

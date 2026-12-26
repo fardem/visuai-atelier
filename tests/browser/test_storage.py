@@ -1,6 +1,7 @@
 """Storage folders in the gallery, and their files in the large view."""
 
 import re
+import shutil
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -377,12 +378,154 @@ def test_unplayable_audio_says_so(page, extras):
     show(page)
     large(page, "b.aiff")
     note = page.locator(".lightbox-note")
-    expect(note).to_have_text("This browser does not play the file. Download it.")
+    expect(note).to_have_text(UNPLAYABLE)
     expect(page.locator(".lightbox-audio")).to_be_hidden()
     expect(page.locator(".lightbox-close")).to_be_focused()
     page.keyboard.press("ArrowRight")
     expect(page.locator(".lightbox-audio")).to_be_visible()
     expect(note).to_be_hidden()
+
+
+UNPLAYABLE = "This browser does not play the file. Download it."
+NO_CONNECTION = "Request failed: no connection to the server."
+
+
+def test_audio_that_is_gone_shows_the_answer_of_the_server(page, extras, problems):
+    show(page)
+    (extras / "b.wav").unlink()
+    file_of(page, "b.wav").locator(".file-title").click()
+    expect(page.locator(".lightbox-note")).to_have_text("Request failed: the server answered with error 404.")
+    expect(page.locator(".lightbox-audio")).to_be_hidden()
+    problems.clear()  # the browser logs the 404
+
+
+def test_audio_without_a_server_names_the_connection(page, extras, problems):
+    show(page)
+    page.route("**/*", lambda route: route.abort())
+    file_of(page, "b.wav").locator(".file-title").click()
+    expect(page.locator(".lightbox-note")).to_have_text(NO_CONNECTION)
+    problems.clear()  # the browser logs the failed requests
+
+
+def test_an_empty_audio_file_is_unplayable(page, extras, problems):
+    put(extras, "b.wav", b"")
+    show(page)
+    large(page, "b.wav")
+    expect(page.locator(".lightbox-note")).to_have_text(UNPLAYABLE)
+    problems.clear()  # the browser logs the 416
+
+
+def test_a_connection_lost_while_listening_keeps_the_player(page, extras, problems):
+    show(page)
+    large(page, "b.wav")
+    play(page)
+    place = page.locator(".lightbox-audio").evaluate("""audio => {
+        Object.defineProperty(audio, "error", {configurable: true, value: {code: MediaError.MEDIA_ERR_NETWORK}});
+        audio.addEventListener("emptied", () => delete audio.error, {once: true});
+        audio.dispatchEvent(new Event("error"));
+        return audio.currentTime;
+    }""")
+    expect(page.locator(".lightbox-note")).to_have_text(NO_CONNECTION)
+    expect(page.locator(".lightbox-audio")).to_be_visible()
+    assert place > 0 and page.locator(".lightbox-audio").evaluate("audio => audio.currentTime") == place
+    assert sound(page)["src"] == "/files/Film/Extras/b.wav" and sound(page)["paused"]
+    page.keyboard.press("Space")
+    page.wait_for_function("place => document.querySelector('.lightbox-audio').currentTime > place", arg=place)
+    expect(page.locator(".lightbox-note")).to_be_hidden()
+    assert page.locator(".lightbox-audio").evaluate("audio => audio.currentTime") < place + 1
+    problems.clear()  # the server refuses the HEAD request that asks for it
+
+
+def test_a_late_reason_does_not_stand_below_the_next_file(page, extras):
+    make_sound(extras / "b.aiff")
+    held = []
+
+    def hold(route):
+        if route.request.headers.get("range") == "bytes=0-0":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/b.aiff", hold)
+    show(page)
+    large(page, "b.aiff")
+    expect(page.locator(".lightbox-audio")).to_be_hidden()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".details-name-text")).to_have_text("b.wav")
+    with page.expect_response("**/b.aiff"):
+        held[0].continue_()
+    page.wait_for_timeout(100)
+    expect(page.locator(".lightbox-note")).to_be_hidden()
+
+
+def test_a_damaged_clip_has_its_details_and_says_why(page, extras, problems):
+    put(extras, "b.mp4")
+    show(page)
+    large(page, "b.mp4")
+    expect(page.locator(".lightbox-details")).to_contain_text("MP4 · 36 B")
+    expect(page.locator(".lightbox-note")).to_have_text(UNPLAYABLE)
+    expect(page.locator(".lightbox-image")).to_be_hidden()
+    expect(page.get_by_role("button", name="Rename")).to_be_visible()
+    problems.clear()  # the browser logs the missing thumbnail
+
+
+def rename_to(page: Page, name: str) -> None:
+    page.get_by_role("button", name="Rename").click()
+    page.locator(".rename-inline [name=new_name]").fill(name)
+    page.keyboard.press("Enter")
+    expect(page.locator(".details-name-text")).to_contain_text(name)
+
+
+def test_a_rename_keeps_what_plays(page, extras, studio):
+    shutil.copyfile(studio.project / "Shots" / "S01.mp4", extras / "a.mp4")
+    show(page)
+    large(page, "b.wav")
+    play(page)
+    page.locator(".lightbox-audio").evaluate("audio => { audio.playbackRate = 0.5; audio.currentTime = 2; }")
+    page.wait_for_function("document.querySelector('.lightbox-audio').currentTime > 2")
+    rename_to(page, "Ton")
+    page.wait_for_function("document.querySelector('.lightbox-audio').currentTime > 2.1")
+    assert sound(page)["src"] == "/files/Film/Extras/Ton.wav" and not sound(page)["paused"]
+    assert page.locator(".lightbox-audio").evaluate("audio => audio.playbackRate") == 0.5
+    page.keyboard.press("Escape")
+    large(page, "a.mp4")
+    page.wait_for_function("document.querySelector('.lightbox-video').readyState >= 2")
+    page.keyboard.press(".")
+    page.keyboard.press(".")
+    page.wait_for_function("document.querySelector('.lightbox-video').currentTime > 0.08")
+    place = page.locator(".lightbox-video").evaluate("video => video.currentTime")
+    rename_to(page, "Clip")
+    page.wait_for_function("document.querySelector('.lightbox-video').readyState >= 2")
+    after = page.locator(".lightbox-video").evaluate("video => [video.currentTime, video.paused, video.src]")
+    assert abs(after[0] - place) < 0.01 and after[1] and after[2].endswith("/files/Film/Extras/Clip.mp4")
+
+
+def test_a_rename_leaves_the_text_where_it_is(page, extras):
+    (extras / "c.txt").write_bytes(b"Line\n" * 5000)
+    asked = []
+    page.on("request", lambda request: "/text?" in request.url and asked.append(request.url))
+    show(page)
+    large(page, "c.txt")
+    text = page.locator(".lightbox-text")
+    expect(text).to_contain_text("Line")
+    text.evaluate("text => { text.scrollTop = 500; }")
+    rename_to(page, "Notes")
+    page.wait_for_timeout(100)
+    assert text.evaluate("text => text.scrollTop") == 500 and len(asked) == 1
+    assert text.get_attribute("aria-label") == "Notes.txt"
+
+
+def test_a_rename_keeps_the_zoom_of_an_image(page, extras):
+    make_image(extras / "a.png", size=(4000, 3000))
+    show(page)
+    large(page, "a.png")
+    page.locator(".lightbox-fit.can-zoom img").click()
+    expect(page.locator(".lightbox-fit")).to_have_class(re.compile("is-actual"))
+    with page.expect_response("**/files/Film/Extras/Hafen.png"):
+        rename_to(page, "Hafen")
+    page.wait_for_timeout(200)
+    expect(page.locator(".lightbox-fit")).to_have_class(re.compile("is-actual"))
+    expect(page.locator(".lightbox-image")).to_have_attribute("alt", "Hafen.png")
 
 
 def test_text_is_never_html(page, extras):
@@ -439,6 +582,15 @@ def test_a_text_that_cannot_be_read_says_why(page, extras, problems):
     large(page, "c.txt")
     expect(page.locator(".lightbox-note")).to_have_text("Request failed: the server answered with error 500.")
     problems.clear()  # the browser logs the 500
+
+
+def test_a_login_page_in_place_of_the_text_is_named(page, extras):
+    """A proxy with its own login answers with status 200."""
+    show(page)
+    page.route(re.compile(r"/text\?"), lambda route: route.fulfill(body="<html>Login</html>", content_type="text/html"))
+    large(page, "c.txt")
+    expect(page.locator(".lightbox-note")).to_have_text("The text could not be loaded.")
+    expect(page.locator(".lightbox-text")).to_be_hidden()
 
 
 def test_a_text_is_renamed_in_the_large_view(page, extras):

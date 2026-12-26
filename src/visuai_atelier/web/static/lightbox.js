@@ -1,8 +1,6 @@
-// Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
-// data-kind (image, video, audio, text) is needed for audio and text, data-text (URL of the text) for text;
-// data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
-// Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
-// lightbox:renamed (old, path, src). window.atelierLightbox: open, post and remove for the files of the gallery.
+// Large view of the files with data-lightbox (group), data-src and data-details; audio and text also have data-kind,
+// text data-text, and data-delete and data-restore offer Delete and Undo. Events on the document: lightbox:next,
+// lightbox:deleted, lightbox:restored and lightbox:renamed. For files.js: window.atelierLightbox.
 (function () {
   "use strict";
 
@@ -34,6 +32,7 @@
   var current = null; // the group member shown: the opener, then the member stepped to
   var src = "";
   var kind = ""; // of the file shown
+  var shows = 0; // files shown so far: tells whether an answer is still for the shown file, also after a rename
   var index = 0;
   var detailsUrl = "";
   var pressedBackground = false;
@@ -152,20 +151,26 @@
     note.hidden = false;
   }
 
+  function refusal(status) {
+    return toasts.getAttribute("data-request-failed").replace("{status}", String(status));
+  }
+
   // The answer may come after a step to another file.
   function loadText(url) {
-    var shown = src;
+    var shown = shows;
     fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" }).then(function (response) {
       if (!response.ok) {
-        throw toasts.getAttribute("data-request-failed").replace("{status}", String(response.status));
+        throw refusal(response.status);
       }
-      return response.json();
+      return response.json().catch(function () { // the login page of a proxy
+        throw dialog.getAttribute("data-text-failed");
+      });
     }, function () {
       return window.atelierNoAnswer().then(function (message) {
         throw message;
       });
     }).then(function (answer) {
-      if (src !== shown) {
+      if (shows !== shown) {
         return;
       }
       textBox.textContent = answer.text;
@@ -176,19 +181,55 @@
         showNote(dialog.getAttribute("data-text-empty"));
       }
     }).catch(function (message) {
-      if (src === shown) {
+      if (shows === shown) {
         setHidden(textBox, true);
         showNote(String(message));
       }
     });
   }
 
+  // With a lost connection the player keeps its place. Otherwise the answer to one byte tells a file that is gone from
+  // one that the browser cannot play.
+  function audioFailed() {
+    var shown = shows;
+    function tell(message) {
+      if (shows === shown) {
+        showNote(message);
+      }
+    }
+    if (audio.error.code === MediaError.MEDIA_ERR_NETWORK) {
+      audio.pause();
+      window.atelierNoAnswer().then(tell);
+      return;
+    }
+    drop(audio);
+    fetch(src, { headers: { Accept: "application/json", Range: "bytes=0-0" } }).then(function (response) {
+      var there = response.ok || response.status === 416; // 416: an empty file
+      tell(there ? dialog.getAttribute("data-audio-unplayable") : refusal(response.status));
+    }, function () {
+      window.atelierNoAnswer().then(tell);
+    });
+  }
+
+  // The player goes on in its place with another address, or after an error with the same.
+  function loadAgain(player) {
+    var place = player.currentTime;
+    var speed = player.playbackRate;
+    var plays = !player.paused;
+    player.src = src;
+    player.currentTime = place;
+    player.playbackRate = speed;
+    if (plays) {
+      player.play().catch(function () {}); // broken off by a step to another file
+    }
+  }
+
   // The tile's thumbnail shows at once; this one replaces it, also where the browser cannot play the clip.
   function loadPoster(thumbUrl) {
-    var clip = src;
+    var shown = shows;
     var large = new Image();
     large.addEventListener("load", function () {
-      if (src !== clip) {
+      if (shows !== shown) {
         return;
       }
       if (!video.hidden) {
@@ -201,6 +242,7 @@
   }
 
   function showMedia(member) {
+    shows += 1;
     kind = kindOf(member);
     stage.setAttribute("data-kind", kind);
     unplayable = false;
@@ -229,6 +271,20 @@
     } else {
       textBox.setAttribute("aria-label", fileName(src));
       loadText(member.getAttribute("data-text"));
+    }
+  }
+
+  // The shown file has another name: what is shown, its place and the playback stay.
+  function nameMedia() {
+    var player = { video: video, audio: audio }[kind];
+    [audio, textBox].forEach(function (element) {
+      element.setAttribute("aria-label", fileName(src));
+    });
+    image.alt = fileName(src);
+    if (kind === "image") {
+      image.src = src;
+    } else if (player && player.hasAttribute("src")) {
+      loadAgain(player);
     }
   }
 
@@ -322,6 +378,9 @@
   function showClipState() {
     var tools = clipTools();
     if (!tools) {
+      if (unplayable && details.firstElementChild) { // the details are there and name no reason
+        showNote(dialog.getAttribute("data-audio-unplayable"));
+      }
       return;
     }
     tools.querySelector(".clip-unplayable").hidden = !unplayable;
@@ -397,8 +456,13 @@
   });
   audio.addEventListener("error", function () {
     if (!audio.hidden && audio.hasAttribute("src")) {
-      drop(audio);
-      showNote(dialog.getAttribute("data-audio-unplayable"));
+      audioFailed();
+    }
+  });
+  audio.addEventListener("play", function () {
+    if (audio.error) {
+      note.hidden = true;
+      loadAgain(audio);
     }
   });
   video.addEventListener("timeupdate", showTime);
@@ -589,7 +653,7 @@
       });
       if (dialog.open && src === shown) {
         src = fresh;
-        showMedia(member);
+        nameMedia();
         download.href = fresh + "?download=1";
         // the new details replace the focused name field
         loadDetails(member.getAttribute("data-details")).then(function () {
@@ -684,13 +748,18 @@
 
   image.addEventListener("load", function () {
     image.classList.remove("is-loading");
-    fitImage();
+    if (!frame.classList.contains("is-actual")) { // after a rename the image loads again
+      fitImage();
+    }
   });
 
   window.addEventListener("resize", fitImage);
 
   image.addEventListener("error", function () {
     image.classList.remove("is-loading");
+    if (kind === "video") { // a clip without a thumbnail
+      frame.hidden = true;
+    }
   });
 
   details.addEventListener("htmx:beforeSwap", function (event) {
@@ -737,6 +806,7 @@
     current = null;
     src = "";
     kind = "";
+    shows += 1;
     detailsUrl = "";
     image.removeAttribute("src");
     fitImage();

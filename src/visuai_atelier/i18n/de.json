@@ -523,6 +523,7 @@
   "lightbox.audio_unplayable": "Dieser Browser spielt die Datei nicht ab. Lade sie herunter.",
   "lightbox.text_shortened": "Gezeigt werden die ersten 200 KB. Herunterladen liefert die ganze Datei.",
   "lightbox.text_empty": "Die Datei ist leer.",
+  "lightbox.text_failed": "Der Text konnte nicht geladen werden.",
   "error.session_ended": "Du bist abgemeldet. Es wurde nichts geändert. Bitte melde dich neu an.",
   "error.request_failed": "Anfrage fehlgeschlagen: Der Server hat mit Fehler {status} geantwortet.",
   "error.no_connection": "Anfrage fehlgeschlagen: keine Verbindung zum Server.",
