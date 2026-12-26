@@ -14,9 +14,9 @@ from urllib.parse import quote
 import pytest
 from PIL import Image
 
-from visuai_atelier import __version__
+from visuai_atelier import __version__, main
 from visuai_atelier.i18n import Translator
-from visuai_atelier.jobs import FINAL, JobRequest
+from visuai_atelier.jobs import JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.models import get_adapter, services_with
 from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
@@ -29,7 +29,7 @@ from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_clip, make_settings, save_key, signed_in
 from .fake_models import use_no_reference_model, use_small_model
-from .test_jobs import CDN, FakeClient
+from .test_jobs import CDN, FakeClient, wait_final
 
 TEMPLATES = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "templates"
 CATALOG = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n" / "en.json"
@@ -94,15 +94,6 @@ def form(**overrides) -> dict:
     }
     values.update(overrides)
     return values
-
-
-def wait_final(app, job_id: str) -> dict:
-    for _ in range(200):
-        job = app.state.jobs.get_job(job_id)
-        if job["status"] in FINAL:
-            return job
-        time.sleep(0.02)
-    raise AssertionError(f"job {job_id} did not finish")
 
 
 def generate(web, **overrides) -> str:
@@ -446,6 +437,76 @@ def test_estimate_shows_price(web):
     assert model == "gpt-image-2.6-sunburst"
     assert "model" not in payload
     assert payload["size"] == "1920x1088" and payload["n"] == 1
+
+
+def hang_in_get_task(web) -> tuple[threading.Event, list[str]]:
+    """Every job waits in get_task until the event is set; the list names the threads that do."""
+    go_on, names, answer = threading.Event(), [], web.reapi.get_task
+
+    def get_task(task_id):
+        names.append(threading.current_thread().name)
+        go_on.wait(30)
+        return answer(task_id)
+
+    web.reapi.get_task = get_task
+    return go_on, names
+
+
+def wait_until(condition, seconds: float = 5) -> None:
+    for _ in range(int(seconds / 0.02)):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("waited in vain")
+
+
+def test_the_price_comes_while_many_jobs_run(web):
+    go_on, names = hang_in_get_task(web)
+    count = min(32, (os.cpu_count() or 1) + 4)  # the threads of asyncio.to_thread, which the price needs
+    ids = [generate(web, client_token=f"tok-{number}") for number in range(count)]
+    answers = []
+    asking = threading.Thread(target=lambda: answers.append(web.client.post("/projects/Film/estimate", data=form())),
+                              daemon=True)
+    try:
+        wait_until(lambda: len(names) == count)
+        asking.start()
+        asking.join(5)
+        assert answers and "≈ $0.010" in answers[0].text
+        assert all(name.startswith("job") for name in names)
+    finally:
+        go_on.set()
+    for job_id in ids:
+        assert wait_final(web.app, job_id)["status"] == "completed"
+
+
+def test_an_error_in_a_worker_is_logged(web, caplog):
+    def broken(number):
+        raise RuntimeError(f"broken {number}")
+
+    generate_module.run_in_worker(web.app, broken, 7)
+    wait_until(lambda: not web.app.state.workers and "broken 7" in caplog.text)
+
+
+def test_a_job_without_a_free_worker_waits_for_the_next_start(tmp_path, clock, monkeypatch, caplog):
+    monkeypatch.setattr(main, "JOB_THREADS", 1)
+    monkeypatch.setattr(main, "WORKER_WAIT_SECONDS", 0.1)
+    settings = make_settings(tmp_path)
+    create_project(settings, "Film")
+    reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    app = create_app(settings, clock, connections={"reapi": (reapi, FakeMcp())})
+    with signed_in(app) as client:
+        web = SimpleNamespace(client=client, app=app, reapi=reapi)
+        go_on, names = hang_in_get_task(web)
+        running = generate(web, client_token="tok-1")
+        wait_until(lambda: names)
+        waiting = generate(web, client_token="tok-2")
+        stopping = time.monotonic()
+    assert time.monotonic() - stopping < 5
+    go_on.set()
+    assert app.state.jobs.get_job(waiting)["status"] == "queued" and len(reapi.submits) == 1
+    wait_until(lambda: not app.state.workers)
+    assert app.state.jobs.get_job(running)["status"] in ("processing", "completed")
+    assert "a job worker failed" not in caplog.text
 
 
 def test_estimate_passes_count_and_references(web):
@@ -1106,6 +1167,20 @@ def test_job_page_offers_recheck_and_route_runs_it(web):
     assert len(web.reapi.submits) == 1
 
 
+def test_check_again_waits_for_the_service_lock(web):
+    web.reapi.download_error = ServiceError(0, message="reset")
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    web.reapi.download_error = None
+    sending = threading.Thread(target=lambda: web.client.post(f"/jobs/{job_id}/recheck", follow_redirects=False))
+    with web.app.state.service_lock:
+        sending.start()
+        time.sleep(0.2)
+        assert web.app.state.jobs.get_job(job_id)["status"] == "failed"
+    sending.join(5)
+    assert wait_final(web.app, job_id)["status"] == "completed"
+
+
 def test_recheck_route_refuses_completed_job(web):
     job_id = generate(web)
     wait_final(web.app, job_id)
@@ -1707,7 +1782,7 @@ def test_model_fields_follow_the_model(web):
         "complexity": "high"})
     assert checked(response.text, "quality") == "max"
     assert 'type="radio" name="complexity"' not in response.text
-    assert '<input type="hidden" name="complexity" value="high">' in response.text
+    assert '<input type="hidden" name="complexity" value="high" data-kept>' in response.text
     page = model_fields(web, provider="openai", model="gpt-image-2", channel="standard")
     assert 'name="quality"' not in page
     assert radio_values(page, "channel") == ["standard", "adobe", "official", "beta"]
@@ -1717,11 +1792,21 @@ def test_model_fields_follow_the_model(web):
 
 def test_a_quality_survives_another_provider(web):
     page = model_fields(web, provider="google", model="nano-banana-3", quality="low", colour="red")
-    assert '<input type="hidden" name="quality" value="low">' in page and "colour" not in page
+    assert '<input type="hidden" name="quality" value="low" data-kept>' in page and "colour" not in page
     assert checked(model_fields(web, provider="openai", model="gpt-image-2.6:flare", quality="low"), "quality") == "low"
     job_id = generate(web, provider="google", model="nano-banana-3", quality="low")
     assert "quality" not in web.app.state.jobs.get_job(job_id)["options"]
     assert "quality" not in web.app.state.db.get_setting("ui.last_generation")
+
+
+def test_an_untouched_default_is_not_kept_for_another_model(web):
+    openai = {"provider": "openai", "model": "gpt-image-2.6:flare"}
+    page = model_fields(web, **openai, prompt_extend="on", thinking_level="low", untouched="prompt_extend")
+    assert "prompt_extend" not in page and "untouched" not in page
+    assert '<input type="hidden" name="thinking_level" value="low" data-kept>' in page
+    # Between two models that have the setting, its value goes on as before.
+    page = model_fields(web, provider="alibaba", model="z-image-pro", prompt_extend="on", untouched="prompt_extend")
+    assert checked(page, "prompt_extend") == "on"
 
 
 def test_model_fields_keep_size_and_count(web):
@@ -2084,6 +2169,15 @@ def test_nb3_count_two_sends_two_tasks(web):
         assert (payload["aspect_ratio"], payload["resolution"], payload["thinking_level"],
                 payload["output_format"]) == ("16:9", "2k", "high", "png")
     assert len(job["results"]) == 2
+
+
+def test_the_price_of_gpt25_standard_counts_the_images(web):
+    values = form(model="gpt-image-2.5:flare", count="4")
+    values.pop("complexity")
+    page = web.client.post("/projects/Film/estimate", data=values).text
+    assert "≈ $0.040" in page and 'name="estimated_cost" value="40000"' in page
+    [(model, payload)] = web.mcp.estimates
+    assert (model, payload["n"]) == ("gpt-image-2.5-flare", 1)
 
 
 def test_estimate_asks_once_for_equal_tasks(web):

@@ -356,7 +356,7 @@
       before: now.omitBefore ? "" : now.before,
       after: now.omitAfter ? "" : now.after,
     });
-    ["service_for", "service_from", "fixed_service"].forEach(function (key) {
+    ["service_for", "service_from", "fixed_service"].concat(card.kept()).forEach(function (key) {
       delete values[key];
     });
     return values;

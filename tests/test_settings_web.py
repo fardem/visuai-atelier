@@ -149,7 +149,12 @@ def test_failed_check_after_saving_keeps_the_new_key(web, factory):
 def test_first_key_resumes_pending_jobs(tmp_path, clock, factory):
     resumed = threading.Event()
     with signed_in(create_app(make_settings(tmp_path), clock, factories={"reapi": factory})) as client:
-        client.app.state.jobs.resume_pending = lambda service: service == "reapi" and resumed.set()
+        def resume_pending(service):
+            assert service == "reapi"
+            resumed.set()
+            return []
+
+        client.app.state.jobs.resume_pending = resume_pending
         assert client.post("/settings/services/reapi", data={"api_key": "sk-new-key-5678", **FORM}).status_code == 200
         assert resumed.wait(timeout=5)
 

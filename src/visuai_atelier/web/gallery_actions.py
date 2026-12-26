@@ -36,7 +36,9 @@ STATUS_BY_KEY = {
     "error.upload_too_large": 413,
 }
 REPORT_NAMES = 20  # names per list in a notice; the rest is a count
+NAMES_LENGTH = 2000  # characters of all names of a notice in the address of the redirect
 UNDO_IDS = 200  # more trash ids would make the redirect too long for a reverse proxy (nginx: 8 KB request line)
+SELECTION_FIELDS = 100_000  # ticked files a form may send; Starlette takes 1,000 by itself
 
 
 def _status(error: UserError) -> int:
@@ -47,6 +49,23 @@ def file_system_error(exc: OSError) -> UserError:
     """The NAS refused a change (e.g. no write permission on a folder made over SMB)."""
     logger.warning("file operation failed: %s", exc)
     return UserError(str(exc), "error.file_system")
+
+
+def short_lists(**lists: list[str]) -> dict[str, object]:
+    """The names for a notice within REPORT_NAMES and NAMES_LENGTH, by the parameter they are sent in; `more` counts
+    the rest."""
+    left, more = NAMES_LENGTH, 0
+    shown: dict[str, object] = {}
+    for key, names in lists.items():
+        kept = []
+        for name in names[:REPORT_NAMES]:
+            left -= len(f"&{key}={quote(name, safe='')}")
+            if left < 0:
+                break
+            kept.append(name)
+        shown[key] = kept
+        more += len(names) - len(kept)
+    return shown | ({"more": more} if more else {})
 
 
 def split_selection(rel: str, names: list[str]) -> tuple[dict[str, list[str]], list[str]]:
@@ -186,10 +205,7 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
         return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         request.app.state.overview.forget(name)
-    notice: dict[str, object] = {"done": "upload", "count": len(staged), "renamed": renamed[:REPORT_NAMES]}
-    if len(renamed) > REPORT_NAMES:
-        notice["more"] = len(renamed) - REPORT_NAMES
-    return back_to_gallery(name, rel, **notice)
+    return back_to_gallery(name, rel, done="upload", count=len(staged), **short_lists(renamed=renamed))
 
 
 @router.post("/projects/{name}/gallery/move", response_model=None)
@@ -213,12 +229,8 @@ async def move(request: Request, name: str) -> Response:
     finally:
         state.overview.forget(name)
         state.overview.forget(target_project)
-    more = max(0, len(report.skipped) - REPORT_NAMES) + max(0, len(report.missing) - REPORT_NAMES)
-    notice: dict[str, object] = {"done": "move", "count": len(report.moved), "skipped": report.skipped[:REPORT_NAMES],
-                                 "missing": report.missing[:REPORT_NAMES], "to_project": target_project,
-                                 "to_path": target_rel}
-    if more:
-        notice["more"] = more
+    notice = {"done": "move", "count": len(report.moved), "to_project": target_project, "to_path": target_rel,
+              **short_lists(skipped=report.skipped, missing=report.missing)}
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
@@ -240,11 +252,7 @@ async def delete(request: Request, name: str) -> Response:
         return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
-    notice: dict[str, object] = {"done": "delete", "count": len(report.deleted),
-                                 "missing": report.missing[:REPORT_NAMES]}
-    more = max(0, len(report.missing) - REPORT_NAMES)
-    if more:
-        notice["more"] = more
+    notice = {"done": "delete", "count": len(report.deleted), **short_lists(missing=report.missing)}
     if len(report.trash_ids) <= UNDO_IDS:
         notice["undo"] = report.trash_ids
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)

@@ -167,6 +167,45 @@ def test_upload_names_at_most_twenty_renamed_files(web):
     assert "\u2026 and 3 more" in page
 
 
+def test_the_address_after_an_upload_stays_short(web):
+    names = [f"_{'\u00fc' * 90}_{number:02}.png" for number in range(20)]
+    files = [("files", (name, png_bytes(), "image/png")) for name in names]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files, follow_redirects=False)
+    location = response.headers["location"]
+    assert 1000 < len(location) < 2300
+    shown = location.count("&renamed=")
+    assert 0 < shown < 20 and f"&more={20 - shown}" in location
+    assert f"\u2026 and {20 - shown} more" in web.client.get(location).text
+
+
+def test_one_name_too_long_for_the_address_is_counted(web):
+    files = [("files", ("_" + "\u6e2f" * 300 + ".png", png_bytes(), "image/png")),
+             ("files", ("_a.png", png_bytes(), "image/png"))]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files, follow_redirects=False)
+    assert len(response.headers["location"]) < 300 and "&more=2" in response.headers["location"]
+
+
+@pytest.mark.parametrize("action", ["move", "delete"])
+def test_the_address_after_missing_images_stays_short(web, action):
+    data = {"path": "Images", "names": [f"{'\u00fc' * 90}_{number:02}.png" for number in range(25)],
+            "target_project": "Film", "target_path": "References"}
+    response = web.client.post(f"/projects/Film/gallery/{action}", data=data, follow_redirects=False)
+    location = response.headers["location"]
+    shown = location.count("&missing=")
+    assert len(location) < 2300 and 0 < shown < 20 and f"&more={25 - shown}" in location
+
+
+def test_an_uploaded_name_fits_the_field_for_renaming(web):
+    webp = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(webp, format="WEBP")
+    for _ in range(11):
+        web.client.post("/projects/Film/gallery/upload?path=Images",
+                        files=[("files", ("x" * 80 + ".webp", webp.getvalue(), "image/webp"))])
+    names = listing(web.project / "Images")
+    assert len(names) == 11 and "x" * 50 + "-11.webp" in [name[-58:] for name in names]
+    assert max(map(len, names)) <= 64
+
+
 def test_upload_into_inbox_is_403_and_keeps_nothing(web):
     response = web.client.post("/projects/Film/gallery/upload?path=Inbox",
                                files=[("files", ("a.png", png_bytes(), "image/png"))])

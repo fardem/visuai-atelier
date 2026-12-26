@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -152,7 +153,8 @@ def test_key_removed_before_sending_fails_the_job_unsent(settings, db, project, 
     job_id = service.create_job(request(), "tok")
     service.run_job(job_id)
     job = service.get_job(job_id)
-    assert job["status"] == "failed" and "no reAPI key" in job["error_message"] and "nothing was sent" in job["error_message"]
+    assert (job["status"], job["error_message"]) == ("failed", None)
+    assert json.loads(job["message_json"]) == {"key": "job.error.no_key", "service": "reAPI"}
 
 
 def test_key_removed_while_polling_waits_for_a_client(settings, db, project, handover, clock):

@@ -18,7 +18,7 @@ from ..gallery import is_media_name
 from ..inbox import (FileGone, NotInInbox, discard_result, file_extension, get_result, save_folders, save_form,
                      save_result, suggest_name)
 from .deps import age_parts, decimal, json_error, render, service_and_channel, wants_json
-from .gallery_actions import UNDO_IDS
+from .gallery_actions import SELECTION_FIELDS, UNDO_IDS
 from .pages import not_found, project_or_404
 
 logger = logging.getLogger("visuai_atelier.inbox")
@@ -247,7 +247,7 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
 async def discard_several(request: Request, name: str) -> Response:
     """The ticked results into the trash; the notice on the inbox page offers Undo for all of them."""
     project_or_404(request, name)
-    result_ids = [str(value) for value in (await request.form()).getlist("ids")]
+    result_ids = [str(value) for value in (await request.form(max_fields=SELECTION_FIELDS)).getlist("ids")]
     if not result_ids:
         return inbox_page(request, name, 400, error="error.nothing_selected")
     try:

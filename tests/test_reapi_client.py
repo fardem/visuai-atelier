@@ -94,10 +94,27 @@ def test_submit_500_not_retried():
 
 def test_submit_non_json_error_body():
     recorder = Recorder(httpx.Response(502, text="<html>Bad gateway</html>"))
-    with pytest.raises(ServiceError) as info:
+    with pytest.raises(SubmitOutcomeUnknown, match="HTTP 502"):
         make_client(recorder).submit_image(PAYLOAD)
-    assert info.value.http_status == 502
-    assert info.value.code is None
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(502, text="<html>Bad gateway</html>"), httpx.Response(504), httpx.Response(520, text="unknown error"),
+    httpx.Response(503, json=["busy"]), httpx.Response(500, json={"error": None})])
+def test_a_gateway_answer_to_a_submit_is_unknown(answer):
+    recorder = Recorder(answer, accepted())
+    with pytest.raises(SubmitOutcomeUnknown):
+        make_client(recorder).submit_image(PAYLOAD)
+    assert len(recorder.requests) == 1
+
+
+@pytest.mark.parametrize("answer,code", [
+    (httpx.Response(500, json=error_body(60099, "Internal error")), 60099),
+    (httpx.Response(403, text="<html>Forbidden</html>"), None)])
+def test_a_refusal_by_reapi_stays_a_refusal(answer, code):
+    with pytest.raises(ServiceError) as info:
+        make_client(Recorder(answer)).submit_image(PAYLOAD)
+    assert (info.value.http_status, info.value.code) == (answer.status_code, code)
 
 
 def test_submit_timeout_is_unknown():
@@ -117,6 +134,11 @@ def test_submit_200_without_id_is_unknown():
     recorder = Recorder(httpx.Response(200, text="not json"))
     with pytest.raises(SubmitOutcomeUnknown):
         make_client(recorder).submit_image(PAYLOAD)
+
+
+def test_submit_reads_the_id_from_any_success():
+    recorder = Recorder(httpx.Response(202, json={"id": "task_7", "status": "processing"}))
+    assert make_client(recorder).submit_image(PAYLOAD) == "task_7"
 
 
 def test_submit_connect_error_is_reapi_error():
@@ -157,6 +179,32 @@ def test_get_task_failed_has_error():
     assert state.status == "failed"
     assert state.error.code == 80006
     assert "content policy" in state.error.message
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(200, text="<html>Checking your browser</html>"), httpx.Response(200, text="null"), httpx.Response(200, json=[1]),
+    httpx.Response(200, json={})])
+def test_an_unreadable_status_is_a_service_error(answer):
+    with pytest.raises(ServiceError) as info:
+        make_client(Recorder(answer)).get_task("t")
+    assert info.value.http_status == 200
+
+
+def test_an_error_as_text_is_the_message():
+    body = {"id": "t", "status": "failed", "output": "none", "usage": 3, "error": "blocked"}
+    state = make_client(Recorder(httpx.Response(200, json=body))).get_task("t")
+    assert (state.status, state.result_urls, state.credits) == ("failed", [], None)
+    assert (state.error.message, state.error.code, state.error.request_id) == ("blocked", None, None)
+
+
+@pytest.mark.parametrize("error,message,code,request_id", [
+    ({"code": "80006", "message": None, "request_id": 7}, "", None, None),
+    ({"code": 80006, "request_id": "req_7"}, "", 80006, "req_7")])
+def test_an_error_without_a_message_has_none(error, message, code, request_id):
+    body = {"id": "t", "status": "failed", "error": error, "output": {"image_urls": [None, 1]}, "usage": {"credits": "2"}}
+    state = make_client(Recorder(httpx.Response(200, json=body))).get_task("t")
+    assert (state.error.message, state.error.code, state.error.request_id) == (message, code, request_id)
+    assert (state.result_urls, state.credits) == ([], None)
 
 
 def test_get_task_429_waits_and_retries():

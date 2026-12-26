@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,16 @@ def test_catalogs_have_same_keys():
     assert keys["en"], "English catalog is empty"
     assert keys["de"] == keys["en"]
     assert keys["tr"] == keys["en"]
+
+
+def test_every_message_of_a_job_has_a_translation():
+    source = (CATALOG_DIR.parent / "jobs.py").read_text("utf-8")
+    keys = set(re.findall(r'own_message\(\s*"([^"]+)"', source))
+    assert {key for key in re.findall(r'"([\w.]+)"', source) if key.startswith("job.error.")} <= keys and len(keys) > 8
+    catalogs = {lang: json.loads((CATALOG_DIR / f"{lang}.json").read_text("utf-8")) for lang in SUPPORTED_LANGUAGES}
+    for key in keys:
+        [values] = {frozenset(re.findall(r"{(\w+)}", catalog[key])) for catalog in catalogs.values()}
+        assert values <= {"service", "failed", "total", "minutes", "task"}, key
 
 
 def test_translates(small_catalogs):

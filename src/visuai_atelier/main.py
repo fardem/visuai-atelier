@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 from collections.abc import AsyncIterator, Mapping
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -23,7 +24,7 @@ from .handover import ImageHandover, create_handover
 from .i18n import Translator
 from .jobs import JobService
 from .logs import start_logging
-from .maintenance import housekeeping
+from .maintenance import housekeeping, prune_partials
 from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .service_check import ServiceCheck
@@ -34,12 +35,14 @@ from .web import (auth, drafts, error_pages, frames, gallery_actions, generate, 
 from .web.auth import LoginThrottle, PendingLogins, auth_middleware, new_setup_code
 from .web.deps import STATIC_DIR, page_headers_middleware, same_origin_middleware
 from .web.deps import usable_services
-from .web.generate import run_in_worker
+from .web.generate import resume_jobs, run_in_worker
 
 PURGE_INTERVAL_SECONDS = 60
 HOUSEKEEPING_INTERVAL_SECONDS = 3600
+LEFTOVERS_INTERVAL_SECONDS = 24 * 3600  # it reads every folder on the share
 # With --timeout-graceful-shutdown in the Dockerfile below the 10 s after which Docker kills the app.
 WORKER_WAIT_SECONDS = 4
+JOB_THREADS = 32  # a job holds one until it ends, nearly always waiting for the service
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -61,6 +64,17 @@ async def housekeeping_loop(settings: Settings, db: Database, clock: Clock) -> N
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
             logger.exception("housekeeping failed")
+
+
+async def leftovers_loop(settings: Settings, clock: Clock) -> None:
+    """Run maintenance.prune_partials once a day until cancelled, first an hour after the start."""
+    await asyncio.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.to_thread(prune_partials, settings, clock())
+        except Exception:
+            logger.exception("removing leftover uploads failed")
+        await asyncio.sleep(LEFTOVERS_INTERVAL_SECONDS)
 
 
 def create_app(
@@ -104,14 +118,16 @@ def create_app(
             logger.exception("housekeeping failed")
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
-        workers: set[asyncio.Future] = app.state.workers
+        sweeper = asyncio.create_task(leftovers_loop(settings, clock))
+        # The default pool of asyncio.to_thread also asks for the prices, which must not wait for jobs.
+        app.state.job_pool = ThreadPoolExecutor(JOB_THREADS, thread_name_prefix="job")
         for key, client in jobs.clients.items():
             if client is not None:
-                run_in_worker(app, jobs.resume_pending, key)
+                run_in_worker(app, resume_jobs, app, key)
         try:
             yield
         finally:
-            for task in (purger, keeper):
+            for task in (purger, keeper, sweeper):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -119,8 +135,8 @@ def create_app(
             for replaced in app.state.retired_clients:  # a job may still be sending with it
                 stop_waiting(replaced)
             app.state.service_check.stop()
-            if workers:
-                await asyncio.wait(workers, timeout=WORKER_WAIT_SECONDS)
+            app.state.job_pool.shutdown(wait=False, cancel_futures=True)
+            await asyncio.to_thread(wait, list(app.state.workers), WORKER_WAIT_SECONDS)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
             for obj in (*app.state.retired_clients, *(o for o in current if o is not None and o not in injected)):
                 close_quietly(obj)
@@ -156,7 +172,7 @@ def create_app(
     app.state.retired_clients = []  # replaced clients, closed at shutdown: a worker may be using one
     app.state.balance_cache = {}  # service → (time read, credits)
     app.state.balance_lock = threading.Lock()
-    app.state.workers = set()  # job threads, awaited briefly on shutdown
+    app.state.workers = set()  # futures of the job pool, awaited briefly on shutdown
     app.state.translator = Translator()
     app.state.thumb_limiter = anyio.CapacityLimiter(settings.thumbnail_workers)  # memory on small machines
 

@@ -324,6 +324,25 @@ def test_two_tabs_in_the_background_show_one_message(tab, second, studio):
     assert [note[2] for note in messages(tab) + messages(second)] == [job_id]
 
 
+def test_the_other_tab_follows_a_job_that_was_reported_first(tab, second, studio):
+    job_id = make_job(studio)
+    tab.goto("/projects")
+    second.goto("/projects/Film/gallery")
+    settle(tab, second)
+    second.evaluate("window.ends = []; document.addEventListener('job-ended', event => ends.push(event.detail.id))")
+    second.evaluate("setFront(false)")
+    studio.app.state.jobs.run_job(job_id)
+    sent = requests(second)
+    tab.evaluate("setFront(true)")  # asks and reports before the next round of the other tab
+    expect(toasts(tab)).to_have_count(1)
+    expect(second.locator(".topbar .inbox-count")).to_have_text("1")
+    ask(tab, second)
+    assert second.evaluate("ends") == [job_id]
+    assert len(sent) == 1
+    expect(toasts(second)).to_have_count(0)
+    assert not second.title().startswith(MARK)
+
+
 def test_one_tab_in_front_and_one_in_the_background(tab, second, studio):
     allow(tab)
     job_id = make_job(studio)

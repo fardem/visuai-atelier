@@ -48,6 +48,15 @@
     return Array.isArray(value) ? value : [];
   }
 
+  // The ids in the old or new value of a storage event, which is null when the key did not exist.
+  function idsIn(text) {
+    try {
+      return JSON.parse(text) || [];
+    } catch (error) {
+      return [];
+    }
+  }
+
   function add(ids) {
     var open = list(OPEN_KEY);
     var fresh = ids.filter(function (id) {
@@ -235,7 +244,9 @@
     showInbox(answer.inbox);
     Object.keys(answer.jobs).forEach(function (id) {
       var job = answer.jobs[id];
-      if (job && !job.running) {
+      if (job && job.running) {
+        delete announced[id];
+      } else if (job) {
         announce(id, job);
       }
       if (!job || reported.indexOf(id + " " + job.finished_at) >= 0) {
@@ -329,6 +340,13 @@
       report();
     } else {
       round();
+    }
+    var now = idsIn(event.newValue);
+    var gone = idsIn(event.oldValue).filter(function (id) { // another tab has taken their answer
+      return now.indexOf(id) < 0 && !(id in announced);
+    }).slice(0, MAX_IDS);
+    if (gone.length && !stopped) {
+      ask(gone);
     }
   });
 

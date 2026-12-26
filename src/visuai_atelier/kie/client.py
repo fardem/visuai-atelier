@@ -152,12 +152,9 @@ def _task_state(data: dict[str, Any]) -> TaskState:
     credits = float(credits) if isinstance(credits, int | float) else None
     state = data.get("state")
     if state == "success":
-        urls = _result_urls(data)
-        if urls:
-            return TaskState("completed", urls, credits)
-        return TaskState("failed", [], credits, ServiceError(200, message="kie.ai reported success without a file"))
+        return TaskState("completed", _result_urls(data), credits)
     if state == "fail":
         code = data.get("failCode")
         code = int(code) if isinstance(code, int) or (isinstance(code, str) and code.isdecimal()) else None
-        return TaskState("failed", [], credits, ServiceError(200, code, str(data.get("failMsg") or "task failed")))
+        return TaskState("failed", [], credits, ServiceError(200, code, str(data.get("failMsg") or "")))
     return TaskState("processing", [], credits)

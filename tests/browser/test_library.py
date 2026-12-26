@@ -1,6 +1,7 @@
 """Library of the Generate page: Selected follows the references of the card, Recent the jobs that end."""
 
 import re
+from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -200,3 +201,54 @@ def test_references_are_not_loaded_again_when_a_job_ends(page, studio):
     expect(page.locator(".topbar .inbox-count")).to_be_visible()
     page.wait_for_timeout(300)
     assert seen == []
+
+
+@pytest.fixture
+def many(studio):
+    """Two pages in Recent, 50 images and the last 10 of the 60 that it holds."""
+    for number in range(60):
+        make_image(studio.project / "Images" / f"n{number}.png", size=(16, 9))
+
+
+@pytest.fixture
+def held(page):
+    """The requests for the library wait from start() to go()."""
+    waiting = []
+    return SimpleNamespace(
+        start=lambda: page.route(re.compile(r"/library\?"), waiting.append),
+        go=lambda: [route.continue_() for route in waiting], count=lambda: len(waiting))
+
+
+def end_a_job(page: Page, studio, job_id: str) -> None:
+    studio.app.state.jobs.run_job(job_id)
+    expect(page.locator(".topbar .inbox-count")).to_have_text("1")
+
+
+def test_a_page_on_its_way_comes_although_a_job_ends(page, studio, many, held):
+    job_id = make_job(studio)
+    open_with_draft(page, draft())
+    choose_view(page, "Recent")
+    expect(page.locator(".library .tile")).to_have_count(50)
+    held.start()
+    page.locator(".library button[data-page='2']").first.click()
+    end_a_job(page, studio, job_id)
+    page.wait_for_timeout(100)
+    assert held.count() == 2
+    held.go()
+    expect(page.locator(".library")).to_have_attribute("data-page", "2")
+    expect(page.locator(".library .tile")).to_have_count(10)
+
+
+def test_a_search_on_its_way_starts_at_its_first_page_although_a_job_ends(page, studio, many, held):
+    job_id = make_job(studio)
+    open_with_draft(page, draft())
+    choose_view(page, "Recent")
+    page.locator(".library button[data-page='2']").first.click()
+    expect(page.locator(".library .tile")).to_have_count(10)
+    held.start()
+    page.locator("#library-search").fill("n")
+    end_a_job(page, studio, job_id)
+    page.wait_for_timeout(100)
+    held.go()
+    expect(page.locator(".library .tile")).to_have_count(50)
+    expect(page.locator(".library")).to_have_attribute("data-page", "1")

@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from visuai_atelier.jobs import own_message
 from visuai_atelier.projects import create_project
 
 from .test_generate_web import make_job, web  # noqa: F401
@@ -25,10 +26,10 @@ def state_of(web, *ids: str) -> dict:
 
 
 def finished(web, status: str = "completed", message: str | None = None, results: int = 1, **job) -> dict:
-    """The state of a job that ended with this status and this many results."""
+    """The state of a job that ended with this status, own_message and number of results."""
     job_id = make_job(web, **job)
     with web.app.state.db.connect() as conn:
-        conn.execute("UPDATE jobs SET status = ?, error_message = ?, finished_at = ? WHERE id = ?",
+        conn.execute("UPDATE jobs SET status = ?, message_json = ?, finished_at = ? WHERE id = ?",
                      (status, message, END, job_id))
         conn.executemany(
             """INSERT INTO results (id, job_id, idx, original_path, meta_path, width, height, status, created_at)
@@ -70,12 +71,13 @@ def test_a_running_an_ended_and_an_unknown_job(web):
 
 @pytest.mark.parametrize("status,title", [("failed", "Failed · Film"), ("unknown", "Outcome unknown · Film")])
 def test_a_job_without_a_result(web, status, title):
-    state = finished(web, status, "blocked", results=0, count=4)
+    state = finished(web, status, own_message("job.error.no_reason", service="reAPI"), results=0, count=4)
     assert (state["title"], state["text"], state["failed"]) == (title, "4 images · F1 at the harbour", True)
 
 
 def test_a_partly_failed_job_counts_what_came(web):
-    state = finished(web, message="1 of 4 images failed: blocked", results=3, count=4)
+    message = own_message("job.partly_failed", own_message("job.error.no_reason", service="reAPI"), failed=1, total=4)
+    state = finished(web, message=message, results=3, count=4)
     assert (state["title"], state["failed"]) == ("Done · Film", False)
     assert state["text"] == "3 images · 1 of 4 images failed · F1 at the harbour"
 

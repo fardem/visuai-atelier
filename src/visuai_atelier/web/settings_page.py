@@ -22,7 +22,7 @@ from ..service_choice import active_setting, group_services, is_active, save_cho
 from ..services import SERVICES, AccountError, KeyConfig, validate_key, validate_service_url, without_key
 from ..users import MIN_PASSWORD_LENGTH
 from .deps import current_project, render, usable_services
-from .generate import run_in_worker, service_balance
+from .generate import resume_jobs, run_in_worker, service_balance
 from .pages import image_or_404, not_found
 
 router = APIRouter()
@@ -269,7 +269,7 @@ async def save_service(
         errors = {"remove_key": "settings.service.error.jobs_running"}
         return settings_page_response(request, 409, services={service: {"errors": errors}})
     if first_client:
-        run_in_worker(app, app.state.jobs.resume_pending, service)
+        run_in_worker(app, resume_jobs, app, service)
     if new_key:
         result = await run_in_threadpool(_balance_check, service, app.state.accounts[service], new_key)
         return settings_page_response(request, services={service: {"test": result | {"saved": True}}})
@@ -343,7 +343,7 @@ def save_folder_template(request: Request, references: str | None = Form(None),
     references = references_name(state.db) if references is None else references.strip()
     try:
         if references.casefold() in {name.casefold() for name in standard_folders(state.settings)}:
-            raise InvalidName(references)
+            raise InvalidName(references, "projects.error.invalid_name")
         validate_name(references)
     except InvalidName:
         return settings_page_response(request, 400, template_text=folders, references_text=references,

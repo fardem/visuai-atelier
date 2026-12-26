@@ -164,7 +164,9 @@ def test_states():
     done = state(status="succeeded", usage={"credits_settled": 0.035},
                  output={"media": [{"type": "image", "url": "https://media.beatapi.io/0.png"}], "url": "x"})
     assert (done.status, done.result_urls, done.credits) == ("completed", ["https://media.beatapi.io/0.png"], 0.035)
-    assert state(status="succeeded", output=None).status == "failed"
+    empty = state(status="succeeded", output=None, usage={"credits_settled": 0.01})
+    assert (empty.status, empty.result_urls, empty.credits, empty.error) == ("completed", [], 0.01, None)
+    assert state(status="failed").error.message == ""
     bad = state(status="failed", error_code="content_policy_violation", error_message="blocked",
                 usage={"credits_settled": 0.01})
     assert (bad.status, bad.credits, bad.error.code, bad.error.request_id) == (

@@ -453,7 +453,7 @@ def test_channels_of_beatapi(three):
 def test_a_quality_chosen_by_hand_survives_a_service_without_it(three):
     model = {"provider": "openai", "model": "gpt-image-2.6:flare", "service_for": "gpt-image", "quality": "low"}
     page = fields(three, **model, service="beatapi")
-    assert '<input type="hidden" name="quality" value="low">' in page and 'type="radio" name="quality"' not in page
+    assert '<input type="hidden" name="quality" value="low" data-kept>' in page and 'type="radio" name="quality"' not in page
     page = fields(three, **model, service="kie")
     assert checked(page, "quality") == "low" and 'type="hidden" name="quality"' not in page
     three.client.post("/projects/Film/estimate", data=form(**model, service="beatapi"))

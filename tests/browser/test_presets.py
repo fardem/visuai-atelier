@@ -8,7 +8,7 @@ from playwright.sync_api import Page, expect
 from visuai_atelier.service_choice import set_active
 
 from .conftest import open_with_draft
-from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
+from .test_layout import add_preset, add_snippet, draft, narrowest_row, shelf_at
 from .test_roles import sent_jobs
 
 pytestmark = pytest.mark.browser
@@ -509,6 +509,80 @@ def test_a_model_without_a_service_is_left_with_the_names_of_both(page, studio):
     page.keyboard.press("Escape")
     apply(page, "Look")
     expect(toast(page, "Service: reAPI → kie.ai.")).to_be_visible()
+
+
+def pick_model(page: Page, *names: str) -> None:
+    """Providers, models and channels in the panel of the model, one after the other."""
+    for name in names:
+        if page.locator("#model-panel").is_hidden():
+            page.locator('[data-chip="model"] > .chip-button').click()
+        page.locator("#model-row").evaluate("row => row.setAttribute('data-old', '')")
+        page.locator("#model-panel label").get_by_text(name, exact=True).click()
+        expect(page.locator("#model-row[data-old]")).to_have_count(0)
+    page.keyboard.press("Escape")
+
+
+def test_a_new_preset_holds_only_settings_of_its_model(page):
+    open_page(page)
+    choose(page, "quality", "low")
+    pick_model(page, "GPT Image 2")
+    assert page.evaluate("atelierCard.fields().quality") == "low"  # kept for the next model that has it
+    page.locator("#preset-row [data-first]").click()
+    dialog = page.locator("#preset-dialog")
+    expect(dialog.locator(".entry-values p")).to_contain_text("GPT Image 2")
+    expect(dialog.locator(".entry-values p")).not_to_contain_text("low")
+    dialog.locator("#preset-name").fill("Plain")
+    dialog.locator("[type=submit]").click()
+    expect(tag(page, "Plain")).to_have_class(re.compile("is-on"))
+    [entry] = page.request.get("/projects/Film/presets?kind=image").json()["entries"]
+    assert entry["values"]["model"] == "gpt-image-2" and not {"quality", "complexity"} & set(entry["values"])
+    assert "low" not in entry["summary"]
+
+
+def test_a_kept_setting_is_no_change_and_comes_back_with_undo(page):
+    add_preset(page, "Lite", values={"model": "nano-banana-2-lite", "aspect": "16:9", "tier": "Full HD", "count": "1"})
+    open_page(page)
+    choose(page, "quality", "low")
+    pick_model(page, "Google", "Nano Banana 2 Lite")
+    choose(page, "count", "2")
+    apply(page, "Lite")
+    toast(page, "Lite").get_by_role("button", name="Undo").click()
+    expect(page.locator('[data-chip="count"] .chip-value')).to_have_text("2")
+    assert page.evaluate("atelierCard.fields().quality") == "low"
+    expect(page.locator(".toast")).to_have_count(0)
+    choose(page, "count", "1")
+    apply(page, "Lite")
+    page.wait_for_timeout(300)
+    expect(page.locator(".toast")).to_have_count(0)
+
+
+def test_only_a_value_set_by_hand_is_kept_for_another_model(page):
+    open_page(page)
+    pick_model(page, "GPT Image 2", "adobe")
+    assert value(page, "quality") == "high"
+    pick_model(page, "Google", "OpenAI")
+    assert value(page, "quality") == "max"
+    pick_model(page, "GPT Image 2", "adobe")
+    choose(page, "quality", "medium")
+    pick_model(page, "Google", "OpenAI")
+    assert value(page, "quality") == "medium"
+    open_with_draft(page, draft(0, "image") | {"fields": {
+        "kind": "image", "provider": "alibaba", "model": "qwen-image-2.1", "aspect": "16:9", "tier": "Full HD"}})
+    assert value(page, "prompt_extend") == "on"
+    pick_model(page, "OpenAI", "Alibaba", "Z-Image Pro")
+    assert value(page, "prompt_extend") == "off"
+
+
+def test_a_default_chosen_over_a_preset_survives_a_service_without_the_setting(page):
+    add_preset(page, "Quick", values={"model": "nano-banana-3", "aspect": "16:9", "tier": "Full HD", "count": "1",
+                                      "thinking_level": "minimal"})
+    open_page(page)
+    apply(page, "Quick")
+    choose(page, "thinking_level", "high")
+    pick_service(page, "kie.ai")
+    expect(page.locator('[data-chip="thinking_level"]')).to_have_count(0)
+    pick_service(page, "reAPI")
+    expect(page.locator('[data-chip="thinking_level"] .chip-value')).to_have_text("high")
 
 
 # The chip and the tag change before the rows from the server are there.

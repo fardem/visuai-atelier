@@ -90,7 +90,7 @@ class AccountError(Exception):
 @dataclass
 class TaskState:
     status: str  # processing, completed or failed
-    result_urls: list[str] = field(default_factory=list)
+    result_urls: list[str] = field(default_factory=list)  # empty also when a service says completed without a file
     credits: float | None = None  # in the service's own credits
     error: ServiceError | None = None
 

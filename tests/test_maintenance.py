@@ -1,9 +1,13 @@
+import asyncio
 import os
 from datetime import timedelta
 
+import pytest
+
+from visuai_atelier import main
 from visuai_atelier.db import Database
 from visuai_atelier.main import create_app
-from visuai_atelier.maintenance import housekeeping, prune_access_log, purge_trash
+from visuai_atelier.maintenance import housekeeping, prune_access_log, prune_partials, purge_trash
 from visuai_atelier.projects import create_project
 
 from .conftest import signed_in
@@ -170,7 +174,7 @@ def test_housekeeping_removes_deleted_presets_and_snippets(settings, clock):
         assert [row["name"] for row in conn.execute("SELECT name FROM snippets")] == ["Recent"]
 
 
-def test_housekeeping_removes_leftover_uploads(settings, clock):
+def test_leftover_uploads_are_removed(settings, clock):
     project = create_project(settings, "Film")
     (project / "Shots" / "S01").mkdir(parents=True)
     (project / "@eaDir").mkdir()
@@ -185,17 +189,49 @@ def test_housekeeping_removes_leftover_uploads(settings, clock):
     recent = project / "Images" / ".upload-8b.partial"
     recent.write_bytes(b"half")
     os.utime(recent, (young, young))
-    assert housekeeping(settings, make_db(settings), clock)["partials"] == 4
+    with signed_in(create_app(settings, clock)):  # the start of the app does not wait for this walk over the share
+        assert all(path.exists() for path in gone)
+    assert prune_partials(settings, clock()) == 4
     assert not any(path.exists() for path in gone)
     assert all(path.exists() for path in (*kept, recent))
 
 
-def test_leftovers_a_share_refuses_do_not_stop_the_housekeeping(settings, clock, monkeypatch):
+def test_leftovers_a_share_refuses_do_not_stop_the_others(settings, clock, monkeypatch):
     from visuai_atelier import maintenance
 
-    create_project(settings, "Film")
-    monkeypatch.setattr(maintenance, "target_folders", lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError("no")))
-    assert housekeeping(settings, make_db(settings), clock)["partials"] == 0
+    left = create_project(settings, "Film") / "Images" / ".upload-1a.partial"
+    left.write_bytes(b"half")
+    os.utime(left, (0, 0))
+    create_project(settings, "Dunes")
+    walk = maintenance.target_folders
+
+    def refused(settings, project, **kwargs):
+        if project.name == "Dunes":
+            raise PermissionError("no")
+        return walk(settings, project, **kwargs)
+
+    monkeypatch.setattr(maintenance, "target_folders", refused)
+    assert prune_partials(settings, clock()) == 1 and not left.exists()
+
+
+def test_leftovers_are_looked_for_once_a_day(settings, clock, monkeypatch):
+    start, seen, waits = clock(), [], []
+
+    def walk(settings, now):
+        seen.append(now - start)
+        raise PermissionError("no")  # does not end the loop
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 4:
+            raise asyncio.CancelledError
+        clock.advance(seconds=seconds)
+
+    monkeypatch.setattr(main, "prune_partials", walk)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main.leftovers_loop(settings, clock))
+    assert seen == [timedelta(hours=1), timedelta(hours=25), timedelta(hours=49)]
 
 
 def test_housekeeping_purges_expired_sessions(settings, clock):
