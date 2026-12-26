@@ -251,6 +251,33 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, project, kind)
     );
     """,
+    # 11: the app's own messages as keys with values, error_message keeps the words of the service; where renamed files
+    # and projects are now, for pages opened before; FLUX 3.1 Image in the presets of its predecessor
+    """
+    ALTER TABLE jobs ADD COLUMN message_json TEXT;
+    ALTER TABLE job_tasks ADD COLUMN message_json TEXT;
+    UPDATE jobs SET
+        message_json = json_object('key', 'job.partly_failed', 'failed', CAST(error_message AS INTEGER),
+            'total', CAST(substr(error_message, instr(error_message, ' of ') + 4) AS INTEGER)),
+        error_message = NULLIF(substr(error_message, instr(error_message, ' images failed') + 16), '')
+        WHERE error_message GLOB '[0-9]* of [0-9]* images failed*';
+    UPDATE jobs SET message_json = json_object('key', 'job.unknown_hint', 'service',
+            CASE service WHEN 'reapi' THEN 'reAPI' WHEN 'kie' THEN 'kie.ai' WHEN 'beatapi' THEN 'BeatAPI' ELSE service END)
+        WHERE status = 'unknown'
+            AND NOT EXISTS (SELECT 1 FROM job_tasks WHERE job_id = jobs.id AND task_id IS NOT NULL);
+    CREATE TABLE moved_files (
+        project TEXT NOT NULL,
+        path TEXT NOT NULL,
+        new_path TEXT NOT NULL,
+        PRIMARY KEY (project, path)
+    );
+    CREATE TABLE project_renames (
+        old_name TEXT PRIMARY KEY,
+        new_name TEXT NOT NULL
+    );
+    UPDATE presets SET values_json = json_set(values_json, '$.model', 'flux-3.1-image')
+        WHERE kind = 'image' AND json_extract(values_json, '$.model') = 'flux-3-image';
+    """,
 ]
 
 

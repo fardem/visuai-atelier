@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -135,7 +136,7 @@ def test_jobs_and_trash_from_before_roles_keep_their_values(tmp_path):
     db.migrate()
     with db.connect() as conn:
         after = [dict(row) for table in ("jobs", "results", "trash") for row in conn.execute(f"SELECT * FROM {table}")]
-    unused = {"typed_prompt": None, "prompt_before": None, "prompt_after": None, "roles_json": None}
+    unused = {"typed_prompt": None, "prompt_before": None, "prompt_after": None, "roles_json": None, "message_json": None}
     assert after == [before[0] | unused, before[1], before[2] | {"role": None}]
 
 
@@ -160,6 +161,55 @@ def old_database(path, version: int) -> Database:
         conn.execute(f"PRAGMA user_version = {version}")
     db.set_setting("ui.test", "before")
     return db
+
+
+def test_old_job_messages_become_keys(tmp_path):
+    db = old_database(tmp_path / "atelier.db", 10)
+    lost = "no answer from the service after sending: timed out"
+    jobs = [("some", "reapi", "completed", "1 of 4 images failed: blocked: 2 of 3 rules"),
+            ("many", "reapi", "completed", "12 of 14 images failed"),
+            ("lost-reapi", "reapi", "unknown", lost), ("lost-kie", "kie", "unknown", lost),
+            ("lost-beatapi", "beatapi", "unknown", lost),
+            ("late", "kie", "unknown", "no final status from kie.ai after 30 minutes"),
+            ("failed", "reapi", "failed", "insufficient credits"), ("fine", "reapi", "completed", None)]
+    with db.connect() as conn:
+        for job_id, service, status, message in jobs:
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, service, model_id, channel, prompt,
+                       references_json, options_json, aspect, tier, target_width, target_height, count, status,
+                       error_message, created_at)
+                   VALUES (?, ?, 'Film', 'gpt-image-2', '', ?, 'gpt-image-2', 'standard', 'p', '[]', '{}', '16:9',
+                       'Full HD', 1920, 1080, 4, ?, ?, 'then')""",
+                (job_id, job_id, service, status, message))
+        conn.executemany("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) VALUES (?, 'kie', ?, '{}', ?)",
+                         [("late", "task_1", "processing"), ("lost-kie", None, "failed")])
+    db.migrate()
+    with db.connect() as conn:
+        after = {row["id"]: (row["message_json"] and json.loads(row["message_json"]), row["error_message"])
+                 for row in conn.execute("SELECT id, message_json, error_message FROM jobs")}
+        assert conn.execute("SELECT COUNT(*) FROM job_tasks WHERE message_json IS NULL").fetchone()[0] == 2
+    hint = {"key": "job.unknown_hint"}
+    assert after == {
+        "some": ({"key": "job.partly_failed", "failed": 1, "total": 4}, "blocked: 2 of 3 rules"),
+        "many": ({"key": "job.partly_failed", "failed": 12, "total": 14}, None),
+        "lost-reapi": (hint | {"service": "reAPI"}, lost), "lost-kie": (hint | {"service": "kie.ai"}, lost),
+        "lost-beatapi": (hint | {"service": "BeatAPI"}, lost),
+        "late": (None, "no final status from kie.ai after 30 minutes"),
+        "failed": (None, "insufficient credits"), "fine": (None, None)}
+
+
+def test_presets_of_flux_3_image_name_the_successor(tmp_path):
+    db = old_database(tmp_path / "atelier.db", 10)
+    values = [("image", {"model": "flux-3-image", "channel": "", "aspect": "16:9", "tier": "Full HD", "count": "2"}),
+              ("image", {"model": "gpt-image-2.6:flare", "aspect": "", "quality": "low"}),
+              ("video", {"model": "flux-3-video", "inputs": "frames", "tier": "720p"})]
+    with db.connect() as conn:
+        conn.executemany("INSERT INTO presets (kind, name, position, values_json) VALUES (?, 'a', 0, ?)",
+                         [(kind, json.dumps(preset)) for kind, preset in values])
+    db.migrate()
+    with db.connect() as conn:
+        rows = [(json.loads(row["values_json"]), row["version"]) for row in conn.execute("SELECT * FROM presets ORDER BY id")]
+    assert rows == [(values[0][1] | {"model": "flux-3.1-image"}, 1), (values[1][1], 1), (values[2][1], 1)]
 
 
 def version_of(db: Database) -> int:
