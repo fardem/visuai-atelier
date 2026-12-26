@@ -155,10 +155,13 @@ def counts(page: Page) -> tuple[str, str]:
     return (tree.locator("[data-rel=Images] .tree-count").text_content(), tree.locator(".trash-count").text_content())
 
 
-def delete_at(page: Page, name: str) -> None:
+def delete_at(page: Page, name: str) -> float:
+    """The place at the question: Playwright itself may scroll to reach a button that still slides in."""
     tile_of(page, name).hover()
     tile_of(page, name).locator("form.delete button").click()
+    place = scroll_place(page)
     page.locator("#confirm-dialog").get_by_role("button", name="Delete").click()
+    return place
 
 
 def open_rename(page: Page, name: str):
@@ -170,9 +173,9 @@ def open_rename(page: Page, name: str):
 
 
 def test_delete_at_a_tile_keeps_the_place(folder, studio):
-    before, place = names(folder), scroll_place(folder)
+    before = names(folder)
     assert len(before) == 50 and counts(folder) == ("60", "0")
-    delete_at(folder, "40.png")
+    place = delete_at(folder, "40.png")
     expect(tile_of(folder, "50.png")).to_be_visible()  # from the next page
     expect(tile_of(folder, "41.png").locator("a[data-lightbox]")).to_be_focused()
     assert names(folder) == [name for name in before if name != "40.png"] + ["50.png"]
@@ -205,8 +208,8 @@ def test_a_closed_folder_stays_closed_after_a_delete(page, studio):
 
 
 def test_rename_at_a_tile_keeps_the_place(folder, studio):
-    place, asked = scroll_place(folder), []
-    dialog = open_rename(folder, "40.png")
+    dialog, asked = open_rename(folder, "40.png"), []
+    place = scroll_place(folder)  # as in delete_at
     expect(dialog.get_by_label("New name")).to_have_value("40")
     folder.route("**/gallery/rename", asked.append)
     dialog.get_by_label("New name").fill("40 harbour")
