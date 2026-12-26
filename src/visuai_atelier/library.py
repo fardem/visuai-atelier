@@ -34,7 +34,7 @@ class ImageDetails:
     name: str
     folder: str
     kind: str  # one of gallery.KINDS
-    width: int | None  # None unless an image or clip
+    width: int | None  # None unless an image or clip that can be read
     height: int | None
     file_format: str  # from the content: PNG, JPEG (also for Pillow's MPO), WEBP or a codec; else the extension
     size_bytes: int
@@ -136,17 +136,33 @@ def library_folders(images: list[LibraryImage]) -> list[tuple[str, int]]:
     return list(counts.items())
 
 
+def _media_facts(db: Database, file: Path, kind: str) -> tuple[int, int, str, ClipFacts | None] | None:
+    """Width, height and format of an image or clip, and what is known of a clip; None for one that cannot be read and
+    for any other file."""
+    if kind == "video":
+        clip = ClipCache(db).facts(file)
+        return (clip.width, clip.height, clip.codec_label, clip) if clip else None
+    if kind != "image":
+        return None
+    try:
+        with Image.open(file) as image:
+            return *image.size, "JPEG" if image.format == "MPO" else image.format or "", None
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        return None
+
+
 def image_details(settings: Settings, db: Database, project_name: str, rel: str,
                   in_trash: bool = False) -> ImageDetails:
     """Size, date and, for a generated image or clip, its description. NotFound for a path the gallery does not list.
 
+    An image or clip that cannot be read has details in a storage folder only: there it is a file like the others.
     With in_trash only files of the trash list, named and placed as before they were deleted.
     """
     project = project_dir(settings, project_name)
     parts = rel.split("/")
     below = parts[1:] if in_trash else parts  # inside the trash only the trash folder itself is hidden
-    listed = (parts[0] == settings.folder_trash if in_trash
-              else file_folders(db, settings).shows("/".join(parts[:-1]), parts[-1]))
+    folders = file_folders(db, settings)
+    listed = parts[0] == settings.folder_trash if in_trash else folders.shows("/".join(parts[:-1]), parts[-1])
     if (not rel or not listed
             or any(part.startswith(RESERVED_PREFIXES) or part == ".." for part in below[:-1])
             or is_hidden_file(parts[-1])):
@@ -154,25 +170,15 @@ def image_details(settings: Settings, db: Database, project_name: str, rel: str,
     file = resolve_inside(project, rel)
     if not file.is_file() or file.relative_to(project.resolve()).as_posix() != rel:
         raise NotFound(rel)
-    kind = file_kind(parts[-1])
-    width = height = clip = None
-    file_format = split_name(parts[-1])[1].upper()
-    if kind == "video":
-        clip = ClipCache(db).facts(file)
-        if clip is None:
-            raise NotFound(rel)
-        width, height, file_format = clip.width, clip.height, clip.codec_label
-    elif kind == "image":
-        try:
-            with Image.open(file) as image:
-                width, height = image.size
-                file_format = "JPEG" if image.format == "MPO" else image.format or ""
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-            raise NotFound(rel) from None
     if in_trash:
         original, record = trash_record(settings, db, project_name, project, rel)
     else:
         original, record = rel, image_record(settings, db, project_name, project, rel)
+    kind = file_kind(parts[-1])
+    facts = _media_facts(db, file, kind)
+    if facts is None and kind in ("image", "video") and folders.kinds_of(original) is None:
+        raise NotFound(rel)
+    width, height, file_format, clip = facts or (None, None, split_name(parts[-1])[1].upper(), None)
     folder, _, name = original.rpartition("/")
     stat = file.stat()
     job_id = record.meta.get("job_id") if record.meta else None

@@ -94,6 +94,22 @@ def test_details_of_audio_and_text(web, name, stem, limit, line):
     assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
 
 
+@pytest.mark.parametrize("name", ["a.png", "a.mp4", "a.MOV"])
+def test_details_of_a_damaged_image_or_clip(web, name):
+    """Only a storage folder has them: a clip may still be on its way there."""
+    put(web.project, f"Extras/{name}", b"x" * 2048)
+    assert file_details(web, f"Extras/{name}").status_code == 404
+    web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["other"]})
+    response = file_details(web, f"Extras/{name}")
+    assert response.status_code == 200
+    panel, kind = response.text, name.partition(".")[2].upper()
+    assert f"<dt>File</dt><dd>{kind} · 2.0\u00a0KB</dd>" in panel and "data-rename-open" in panel
+    assert "data-use-reference" not in panel and "mode=video" not in panel and "clip-tools" not in panel
+    web.client.post("/projects/Film/images/delete", data={"path": f"Extras/{name}"}, headers=JSON)
+    [item] = list_trash(web.settings, web.app.state.db, "Film", web.clock())
+    assert file_details(web, item.trash_path, **{"from": "trash"}).status_code == 200
+
+
 def test_details_show_no_file_that_a_storage_folder_hides(web, tmp_path):
     web.app.state.db.set_setting("ui.storage_folders", {"Extras": ["text"]})
     for path in ("Extras/_old/a.txt", "Extras/.a.txt", "Extras/Thumbs.db", "_meta/a.txt", "Shots/a.txt", "a.txt"):

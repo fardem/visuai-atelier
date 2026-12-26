@@ -581,7 +581,8 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
     folders = save_folders(state.settings, project, folder_order(state.db, state.settings).key) if keep else []
     return render(request, "_details.html", project=name, info=info, keep=keep, folders=folders, can_rename=can_rename,
-                  rename_max=rename_limit(info.name), use_reference=not in_trash and info.kind == "image",
+                  rename_max=rename_limit(info.name),
+                  use_reference=not in_trash and info.kind == "image" and info.width is not None,
                   frames=clip_frames(request.app, project, info, own_job) if info.clip and not in_trash else None,
                   repeat=not in_trash and own_job is not None, has_job=job is not None and not on_job_page,
                   to_inbox=on_job_page and info.result_status == "inbox",
