@@ -9,6 +9,7 @@ from visuai_atelier.service_choice import set_active
 
 from .conftest import open_with_draft
 from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
+from .test_roles import sent_jobs
 
 pytestmark = pytest.mark.browser
 
@@ -694,6 +695,51 @@ def test_a_new_preset_takes_the_service_of_the_form(page):
     dialog.locator("[type=submit]").click()
     expect(tag(page, "Second")).to_have_class(re.compile("is-on"))
     expect(tag(page, "Second")).not_to_have_class(re.compile("is-changed"))
+
+
+def save_new(page: Page, name: str, **texts: str) -> None:
+    """The form as a new preset with these texts typed in the dialog."""
+    page.locator("#preset-row [data-new], #preset-row [data-first]").locator("visible=true").first.click()
+    dialog = page.locator("#preset-dialog")
+    dialog.locator("#preset-name").fill(name)
+    for part, text in texts.items():
+        dialog.locator(f"#preset-{part}").fill(text)
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    expect(tag(page, name)).to_have_class(re.compile("is-on"))
+    expect(tag(page, name)).not_to_have_class(re.compile("is-changed"))
+
+
+def test_texts_typed_for_a_new_preset_are_in_the_form(page, studio):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    page.evaluate("atelierCard.setTexts({ before: 'Old.', after: 'No text.', omitBefore: true, omitAfter: false })")
+    choose(page, "count", "2")
+    save_new(page, "Film still", before="  Film still.\n")
+    expect(page.locator("#around-before .line")).to_have_text("Film still.")
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-omitted"))
+    expect(page.locator("#around-after .line")).to_have_text("No text.")
+    assert value(page, "count") == "2"
+    page.get_by_role("button", name="Generate").click()
+    expect(toast(page, "Job started at")).to_be_visible()
+    assert sent_jobs(studio) == ["Film still.\n\nNight.\n\nNo text."]
+
+
+def test_a_new_preset_leaves_an_omitted_text_omitted(page):
+    open_page(page)
+    page.evaluate("atelierCard.setTexts({ before: 'Film still.', after: '', omitBefore: true, omitAfter: false })")
+    before = state(page)["texts"]
+    save_new(page, "Plain")
+    assert state(page)["texts"] == before
+    expect(page.locator("#around-before")).to_have_class(re.compile("is-omitted"))
+
+
+def test_a_time_typed_for_a_new_preset_sets_the_length(page):
+    open_page(page, "?mode=video")
+    expect(page.locator("#duration")).not_to_have_value("8")
+    save_new(page, "Clip", after="Duration: 8 seconds")
+    expect(page.locator("#duration")).to_have_value("8")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.080")
 
 
 def test_the_dialog_shows_the_length_it_saves(page):
