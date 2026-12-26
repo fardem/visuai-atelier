@@ -312,7 +312,7 @@ def login_page(
 ) -> Response:
     check = _check(request)
     if check is not None:
-        response = RedirectResponse("/", status_code=303)
+        response = RedirectResponse(safe_next(next_url), status_code=303)
         if check.renewed:
             set_session_cookie(response, request, request.cookies[COOKIE_NAME])
         return response

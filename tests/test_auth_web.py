@@ -130,6 +130,17 @@ def test_the_sign_in_page_names_the_ended_session(anon):
 SIGNED_OUT = "You are signed out. Nothing was changed. Sign in again."
 
 
+@pytest.mark.parametrize("wanted, target", [
+    ("/projects/Film/jobs", "/projects/Film/jobs"),
+    ("/projects/New%2520York/gallery%3Fpath%3DShots", "/projects/New%20York/gallery?path=Shots"),
+    ("https://evil.example/projects", "/"),
+    ("//evil.example", "/"),
+])
+def test_the_login_page_with_a_session_goes_on_to_next(client, wanted, target):
+    assert location(client.get(f"/login?next={wanted}&code=ended", follow_redirects=False)) == target
+    assert location(client.get(f"/login?next={wanted}", follow_redirects=False)) == target
+
+
 @pytest.mark.parametrize("method, headers", [
     ("POST", {"Accept": "application/json"}),
     ("POST", {"Sec-Fetch-Mode": "cors"}),
