@@ -620,7 +620,31 @@ def test_refused_files_of_one_folder_are_named_too(web):
     storage(web, Extras=["other"])
     put(web.project / "Extras" / "a.wav")
     page = move(web, ["a.wav"], path="Extras").text
-    assert "Moved: 0." in page and "does not take this kind of file: a.wav" in page and undo_data(page) is None
+    assert "does not take this kind of file: a.wav" in page and undo_data(page) is None
+
+
+def move_error(page: str) -> str:
+    """The message about a move that moved nothing."""
+    assert '<div class="notice"' not in page
+    return " ".join(re.search(r'<div class="error" role="alert">\s*<p>(.*?)</p>', page, re.S).group(1).split())
+
+
+def test_a_move_without_a_moved_file_shows_only_the_reasons(web):
+    storage(web, Extras=["other"])
+    put(web.project / "Extras" / "a.wav")
+    refused = "Not moved because the target folder does not take this kind of file: a.wav"
+    assert move_error(move(web, ["a.wav"], path="Extras").text) == refused
+    for folder in (web.project, web.other):
+        put(folder / "Extras" / "b.png")
+    page = move(web, ["b.png", "gone.png"], path="Extras", target_path="Extras").text
+    assert move_error(page) == "Skipped, already in the target folder: b.png<br>Not found: gone.png"
+
+
+def test_undo_of_a_move_without_a_file_shows_only_the_reason(web):
+    image(web.project / "References" / "a.png")
+    page = move(web, ["a.png"]).text
+    (web.other / "Images" / "a.png").unlink()
+    assert move_error(undo_move(web, page).text) == "Not found: References/a.png"
 
 
 @pytest.mark.parametrize("target_project", ["Film", "Other"])

@@ -46,7 +46,8 @@
 
     {% if error %}<p class="error" role="alert">{% if nothing_uploaded %}{{ t('generate.upload_error') }}: {% endif %}{{ t(error.key, **error.params) }}</p>{% endif %}
     {% if notice %}
-    <div class="notice" role="status">
+    {% set nothing_moved = not notice.count and notice.done in ('move', 'move_back') %}
+    <div class="{{ 'error' if nothing_moved else 'notice' }}" role="{{ 'alert' if nothing_moved else 'status' }}">
       <p>
         {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
         {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
@@ -57,11 +58,12 @@
         {% elif notice.done == 'delete' %}{% if notice.count %}{{ t('files.done.delete', count=notice.count) }}{% endif %}
         {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-        {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}
-        {% if notice.refused %}<br>{{ t('files.done.refused', names=notice.refused | join(', ')) }}{% endif %}
-        {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
-        {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
-        {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
+        {% elif notice.done in ('move', 'move_back') %}
+        {{ (t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) if notice.count else '',
+            t('files.done.refused', names=notice.refused | join(', ')) if notice.refused else '',
+            t('files.done.skipped', names=notice.skipped | join(', ')) if notice.skipped else '',
+            t('files.done.missing', names=notice.missing | join(', ')) if notice.missing else '',
+            t('files.done.more', count=notice.more) if notice.more else '') | select | join('<br>' | safe) }}
         {% if notice.done == 'move' and notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
         {% endif %}
       </p>

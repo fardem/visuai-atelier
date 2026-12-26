@@ -4985,8 +4985,12 @@ tr.total > th {
   gap: 0.5rem 1rem;
 }
 
-.notice > p {
+:is(.notice, .error) > p {
   margin: 0;
+}
+
+.gallery-main > .error {
+  margin: 0 0 1rem;
 }
 
 .notice > form.undo {
