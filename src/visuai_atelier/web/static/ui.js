@@ -472,6 +472,15 @@
     location.assign("/login?next=" + encodeURIComponent(location.pathname + location.search) + "&code=ended");
   };
 
+  // The reason that error_pages.py and json_error give in a JSON answer, else "".
+  function reasonIn(xhr) {
+    try {
+      return JSON.parse(xhr.responseText).error || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
   // One message per failed htmx request, except for a poll (hx-trigger "every …"), which asks again by itself;
   // a page that shows the answer itself sets isError to false.
   function requestFailed(event) {
@@ -482,7 +491,7 @@
     }
     var xhr = event.detail.xhr;
     var text = event.type === "htmx:sendError" ? window.atelierNoAnswer()
-      : region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
+      : reasonIn(xhr) || region.getAttribute("data-request-failed").replace("{status}", xhr ? String(xhr.status) : "");
     Promise.resolve(text).then(function (shown) {
       window.atelierToast(shown, { error: true });
     });

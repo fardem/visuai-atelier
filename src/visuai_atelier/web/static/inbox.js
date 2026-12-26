@@ -473,8 +473,11 @@
 
   // A refused file operation is answered with a message too: htmx swaps no 410 or 5xx answer by itself, and isError
   // false keeps ui.js from adding a second one (detail.elt is the target here, the form is in requestConfig).
+  // An error of the app itself is JSON, which ui.js reads.
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (isInboxForm(event.detail.requestConfig.elt) && [GONE, 500].indexOf(event.detail.xhr.status) !== -1) {
+    var xhr = event.detail.xhr;
+    if (isInboxForm(event.detail.requestConfig.elt) && [GONE, 500].indexOf(xhr.status) !== -1
+        && !/json/.test(xhr.getResponseHeader("Content-Type"))) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
     }

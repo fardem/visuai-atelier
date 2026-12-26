@@ -257,6 +257,36 @@ def test_another_error_leaves_name_and_image(page, film, monkeypatch, problems):
     problems.clear()
 
 
+def test_save_and_discard_without_the_share_name_the_reason(page, film, problems):
+    page.goto("/projects/Film/inbox")
+    base = film.app.state.settings.base_dir
+    base.rename(base.with_name("away"))
+    base.mkdir()  # the empty mount point
+    save(page, "r1")
+    expect(toast(page, "The folder with the projects cannot be reached.")).to_have_count(1)
+    page.locator(".tile[data-result=r2]").get_by_role("button", name="Discard").click()
+    expect(toast(page, "The folder with the projects cannot be reached.")).to_have_count(2)
+    expect(page.locator(".toast")).to_have_count(2)
+    base.rmdir()
+    base.with_name("away").rename(base)
+    save(page, "r1")
+    expect(toast(page, "Saved as References/boat_v2.png.")).to_be_visible()
+    expect(page.locator(".tile")).to_have_count(2)
+    problems.clear()  # the browser logs the refusals
+
+
+def test_an_error_of_the_app_is_shown_as_text(page, film, monkeypatch, problems):
+    def broken(*_):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(inbox_routes, "save_result", broken)
+    page.goto("/projects/Film/inbox")
+    save(page, "r1")
+    expect(toast(page, "That did not work. The reason is in the server log.")).to_be_visible()
+    expect(page.locator("#toasts")).to_have_text("That did not work. The reason is in the server log.")
+    problems.clear()  # the browser logs the 500
+
+
 def test_an_image_gone_from_the_share_is_marked_and_leaves_on_save(page, film, problems):
     (film.project / "Inbox" / f"{JOB[:8]}_1.png").unlink()
     page.goto("/projects/Film/inbox")

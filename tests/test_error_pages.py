@@ -7,12 +7,14 @@ import pytest
 from markupsafe import escape
 
 from visuai_atelier.i18n import Translator
+from visuai_atelier.inbox import get_result
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.web import error_pages
 from visuai_atelier.web.auth import COOKIE_NAME
 
 from .conftest import TEST_PASSWORD, TEST_USER, addresses, make_settings, signed_in
+from .test_inbox import add_result
 
 PAGE = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
 TO_PROJECTS = '<a class="btn btn-primary" href="/projects">'
@@ -57,6 +59,21 @@ def test_a_file_on_a_missing_share_is_not_reported_as_deleted(film, settings, pl
     take_away(settings.base_dir)
     response = film.get(f"/{place}/Film/References/a.png")
     assert response.status_code == 503 and response.json() == {"error": Translator().t("en", "error_page.share")}
+
+
+@pytest.mark.parametrize("action", ["save", "discard"])
+def test_an_inbox_image_on_a_missing_share_is_not_reported_as_unknown(film, settings, action):
+    result = add_result(film.app.state.db, settings.base_dir / "Film")
+    data = {"target": "Images", "filename": "F1"}
+    assert film.post(f"/results/none/{action}", data=data).status_code == 404
+    take_away(settings.base_dir)
+    settings.base_dir.mkdir()
+    for headers in ({"HX-Request": "true"}, {"Accept": "application/json"}):
+        response = film.post(f"/results/{result}/{action}", data=data, headers=headers)
+        assert response.status_code == 503 and response.json() == {"error": Translator().t("en", "error_page.share")}
+    page = film.post(f"/results/{result}/{action}", data=data, headers=PAGE)
+    assert page.status_code == 503 and shown("error_page.share") in page.text
+    assert get_result(film.app.state.db, result)["status"] == "inbox"
 
 
 def test_an_empty_mount_point_counts_as_a_missing_share(film, settings):
