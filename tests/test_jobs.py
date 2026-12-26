@@ -1,4 +1,7 @@
 import json
+import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
@@ -535,9 +538,190 @@ def test_stop_ends_the_waits_of_a_client(settings, db, handover, clock):
     assert stopped == [True]
 
 
-def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
-    import threading
+class FullDisk:
+    """Lets the next `left` connections to the database fail."""
 
+    def __init__(self, db: Database, monkeypatch) -> None:
+        self.left, connect = 0, db.connect
+
+        @contextmanager
+        def refusing():
+            if self.left:
+                self.left -= 1
+                raise sqlite3.OperationalError("database or disk is full")
+            with connect() as conn:
+                yield conn
+
+        monkeypatch.setattr(db, "connect", refusing)
+
+    def after(self, call, refused: float = float("inf")):
+        """`call`, after which the next `refused` connections fail."""
+        def called(*args):
+            answer = call(*args)
+            self.left = refused
+            return answer
+        return called
+
+
+@pytest.fixture
+def disk(db, monkeypatch) -> FullDisk:
+    return FullDisk(db, monkeypatch)
+
+
+def test_a_write_the_database_refuses_is_repeated(settings, db, project, handover, clock, disk, caplog):
+    client = FakeClient()
+    client.submit_image = disk.after(client.submit_image, 3)
+    job = run(make_service(settings, db, handover, client, clock))
+    assert (job["status"], len(job["results"]), len(client.submits)) == ("completed", 1, 1)
+    [line] = [record for record in caplog.records if "disk is full" in record.getMessage()]
+    assert line.levelname == "WARNING" and f"job {job['id']}: reAPI task task_1" in line.getMessage()
+
+
+@pytest.mark.parametrize("stored", [0, 1])
+def test_a_task_number_that_cannot_be_stored_is_named(settings, db, project, handover, clock, stored):
+    with db.connect() as conn:
+        conn.execute(f"""CREATE TRIGGER refuse BEFORE INSERT ON job_tasks
+                         WHEN (SELECT COUNT(*) FROM job_tasks) >= {stored} BEGIN SELECT RAISE(ABORT, 'no'); END""")
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(family="nano-banana-3", variant="", count=3, references=["References/jacket.png"]))
+    assert job["status"] == "unknown" and len(client.submits) == stored + 1
+    assert said(job) == {"key": "job.error.not_stored", "service": "reAPI", "task": f"task_{stored + 1}"}
+    assert service.can_recheck(job) == bool(stored) and handover.released == []
+
+
+def test_an_unexpected_error_while_polling_can_be_checked_again(settings, db, project, handover, clock):
+    client = FakeClient(states=[RuntimeError("odd answer")])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert (job["status"], said(job)) == ("unknown", {"key": "job.error.unexpected"})
+    assert job["error_message"] == "odd answer"
+    client.states = [TaskState("completed", [f"{CDN}/0.png"], 10)]
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job), len(job["results"]), len(client.submits)) == ("completed", None, 1, 1)
+
+
+def test_an_error_while_releasing_keeps_the_job_done(settings, db, project, handover, clock, monkeypatch):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    job_id = service.create_job(request(), "tok")
+    read, release = service.get_job, service._release
+
+    def unreadable(job_id):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    def release_unread(job_id):
+        monkeypatch.setattr(service, "get_job", unreadable)
+        release(job_id)
+
+    monkeypatch.setattr(service, "_release", release_unread)
+    service.run_job(job_id)
+    assert read(job_id)["status"] == "completed"
+
+
+def test_stop_while_the_database_refuses_leaves_the_job(settings, db, project, handover, clock, disk):
+    client = FakeClient()
+    client.submit_image = disk.after(client.submit_image)
+    service = JobService(settings, db, handover, {"reapi": client}, clock, poll_interval=60)
+    job_id = service.create_job(request(), "tok")
+    worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
+    worker.start()
+    while not client.submits or disk.left != float("inf"):
+        worker.join(0.01)
+    service.stop()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    disk.left = 0
+    assert service.get_job(job_id)["status"] == "submitting"
+
+
+def test_the_last_try_at_stop_still_stores_the_task_number(settings, db, project, handover, clock, disk):
+    client = FakeClient()
+    client.submit_image = disk.after(client.submit_image, 1)
+    service = JobService(settings, db, handover, {"reapi": client}, clock)
+    service.sleep = lambda seconds: service.stop()
+    assert [task["task_id"] for task in run(service)["tasks"]] == ["task_1"]
+
+
+def test_a_database_that_stays_full_leaves_the_job_for_the_next_start(settings, db, project, handover, clock, disk, caplog):
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    client.get_task = disk.after(client.get_task)
+    service = make_service(settings, db, handover, client, clock, max_poll_seconds=30)
+    job_id = service.create_job(request(), "tok")
+    service.run_job(job_id)
+    disk.left = 0
+    assert service.get_job(job_id)["status"] == "processing"
+    assert f"job {job_id} stays open until the next start" in caplog.text
+    after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
+    job = service.get_job(job_id)
+    assert (job["status"], len(job["results"]), after_restart.submits) == ("completed", 1, [])
+
+
+def test_a_job_starts_once_the_database_writes_again(settings, db, project, handover, clock, disk):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(), "tok")
+    disk.left = 3
+    service.run_job(job_id)
+    assert service.get_job(job_id)["status"] == "completed" and len(client.submits) == 1
+
+
+def test_a_second_start_never_ends_a_running_job(settings, db, project, handover, clock, disk):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock, max_poll_seconds=10)
+    job_id = service.create_job(request(), "tok")
+
+    def second_start(payload):
+        disk.left = 20
+        with pytest.raises(sqlite3.OperationalError):
+            service.run_job(job_id)
+        disk.left = 0
+        return "task_1"
+
+    client.submit_image = second_start
+    service.run_job(job_id)
+    assert service.get_job(job_id)["status"] == "completed"
+
+
+def test_an_error_during_the_shutdown_leaves_the_job(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+
+    def closed(task_id):
+        service.stop()
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+
+    client.get_task = closed
+    job = run(service)
+    assert (job["status"], job["message_json"], job["finished_at"]) == ("processing", None, None)
+
+
+def test_a_download_cut_off_by_the_shutdown_leaves_the_job(settings, db, project, handover, clock):
+    client = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    service = make_service(settings, db, handover, client, clock)
+
+    def closed(url, dest):
+        service.stop()
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+
+    client.download = closed
+    job = run(service)
+    assert (job["status"], job["message_json"], job["finished_at"]) == ("downloading", None, None)
+
+
+def test_nothing_is_sent_once_the_app_stops(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    publish = handover.publish
+    handover.publish = lambda *args, **kwargs: (publish(*args, **kwargs), service.stop())[0]
+    job = run(service, request(references=["References/jacket.png"]))
+    assert (job["status"], client.submits) == ("publishing", [])
+    make_service(settings, db, handover, client, clock).resume_pending("reapi")
+    assert said(service.get_job(job["id"])) == {"key": "job.error.interrupted_before"}
+
+
+def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
     service = JobService(settings, db, handover, {"reapi": FakeClient(states=[TaskState("processing", [], 0)])}, clock,
                          poll_interval=60)
     job_id = service.create_job(request(), "tok")

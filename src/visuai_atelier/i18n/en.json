@@ -117,6 +117,8 @@
   "job.error.interrupted": "Interrupted by a restart while sending. Check the task list at {service} before you try again.",
   "job.error.no_key": "No key is entered for {service}. Without a key nothing is sent.",
   "job.error.not_sent": "{service} could not be reached. Nothing was sent.",
+  "job.error.not_stored": "The task number could not be stored. The result is at {service} under {task}.",
+  "job.error.unexpected": "Unexpected error in the app.",
   "job.error.status_refused": "{service} refused the status request. Check the key under “Settings”, then use “Check again”.",
   "job.error.timeout": "No final status from {service} after {minutes} minutes.",
   "job.error.no_reason": "{service} gives no reason.",

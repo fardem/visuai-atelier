@@ -117,6 +117,8 @@
   "job.error.interrupted": "Durch einen Neustart beim Senden unterbrochen. Vor einem neuen Versuch die Aufgabenliste bei {service} prüfen.",
   "job.error.no_key": "Für {service} ist kein Schlüssel eingetragen. Ohne Schlüssel wird nichts gesendet.",
   "job.error.not_sent": "{service} war nicht erreichbar. Es wurde nichts gesendet.",
+  "job.error.not_stored": "Die Aufgabennummer ließ sich nicht speichern. Das Ergebnis steht bei {service} unter {task}.",
+  "job.error.unexpected": "Unerwarteter Fehler in der App.",
   "job.error.status_refused": "{service} hat die Statusabfrage abgelehnt. Prüfe den Schlüssel in den „Einstellungen“, dann „Erneut prüfen“.",
   "job.error.timeout": "Kein Endstatus von {service} nach {minutes} Minuten.",
   "job.error.no_reason": "{service} nennt keinen Grund.",

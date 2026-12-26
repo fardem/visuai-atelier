@@ -6,9 +6,11 @@ Status flow: queued → publishing → submitting → processing → downloading
 import json
 import logging
 import re
+import sqlite3
 import threading
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -267,9 +269,36 @@ class JobService:
 
     def run_job(self, job_id: str) -> None:
         """Publish references, submit once, poll, download. Runs in a worker thread."""
-        if self._stopping.is_set() or not self._transition(job_id, "queued", "publishing"):
-            return  # already running or done: never a second submit
-        job = self.get_job(job_id)
+        try:
+            claimed = not self._stopping.is_set() and self._transition(job_id, "queued", "publishing")
+        except _Stopped:
+            return
+        if not claimed:  # already running or done: never a second submit
+            return
+        with self._ending(job_id):
+            job = self.get_job(job_id)
+            payloads = self._prepare(job)
+            if payloads is not None and self._submit(job, payloads):
+                self._continue(job_id)
+
+    @contextmanager
+    def _ending(self, job_id: str) -> Iterator[None]:
+        """End the job after any error, as an active one cannot be checked again; a shutdown leaves it as it is."""
+        try:
+            yield
+        except Exception as exc:
+            if self._stopping.is_set():  # _Stopped, or an error because the clients are closed
+                logger.info("job %s: left to the next start: %r", job_id, exc)
+                return
+            logger.exception("job %s: unexpected error", job_id)
+            try:
+                self._finish(job_id, "unknown", message=own_message("job.error.unexpected"), detail=str(exc))
+            except (_Stopped, sqlite3.Error) as failed:
+                logger.error("job %s stays open until the next start: %r", job_id, failed)
+
+    def _prepare(self, job: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """Publish the references and build the payloads; None after ending the job because that failed."""
+        job_id = job["id"]
         try:
             adapter = get_adapter(job["family"], job["service"])
             urls: tuple[str, ...] = ()
@@ -286,18 +315,17 @@ class JobService:
                 self._update(job_id, handover_handle=publication.handle)
                 urls = publication.urls
             target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])
-            payloads = adapter.build_payloads(self._spec(job["kind"], job["family"], job["variant"], job["channel"],
-                                                         job["prompt"], urls, target, job["duration"], job["options"],
-                                                         job["count"]))
+            return adapter.build_payloads(self._spec(job["kind"], job["family"], job["variant"], job["channel"],
+                                                     job["prompt"], urls, target, job["duration"], job["options"],
+                                                     job["count"]))
+        except _Stopped:
+            raise
         except Exception as exc:
             logger.exception("job %s: preparing failed", job_id)
             cause = own_message(exc.key, **exc.params) if isinstance(exc, UserError) else None
             self._finish(job_id, "failed", message=own_message("job.error.prepare", cause), detail="" if cause else str(exc))
             self._release(job_id)
-            return
-        if not self._submit(job, payloads):
-            return
-        self._continue(job_id)
+            return None
 
     def resume_pending(self, service: str) -> None:
         """After a restart: poll the service's jobs that have a task id again, never resubmit anything."""
@@ -309,19 +337,21 @@ class JobService:
                     GROUP BY jobs.id ORDER BY jobs.created_at""",
                 (service, *ACTIVE, self.started_at.isoformat()),
             ).fetchall()
+        label = service_label(service)
         for row in rows:
             job_id, status, task_count = row["id"], row["status"], row["task_count"]
-            if status in ("queued", "publishing"):
-                self._finish(job_id, "failed", message=own_message("job.error.interrupted_before"))
-                self._release(job_id)
-            elif task_count == 0:
-                self._finish(job_id, "unknown", message=own_message("job.error.interrupted", service=service_label(service)))
-            else:
-                logger.info("job %s: resuming after restart", job_id)
-                if status == "submitting":
-                    self._store_unsent(job_id)
-                self._update(job_id, status="processing")
-                self._continue(job_id)
+            with self._ending(job_id):
+                if status in ("queued", "publishing"):
+                    self._finish(job_id, "failed", message=own_message("job.error.interrupted_before"))
+                    self._release(job_id)
+                elif task_count == 0:
+                    self._finish(job_id, "unknown", message=own_message("job.error.interrupted", service=label))
+                else:
+                    logger.info("job %s: resuming after restart", job_id)
+                    if status == "submitting":
+                        self._store_unsent(job_id)
+                    self._update(job_id, status="processing")
+                    self._continue(job_id)
 
     def _store_unsent(self, job_id: str) -> None:
         """Images that the restart left without a task end as failed; the first of them may have been sent."""
@@ -339,6 +369,8 @@ class JobService:
 
     def _submit(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]]) -> bool:
         job_id, service, label = job["id"], job["service"], service_label(job["service"])
+        if self._stopping.is_set():
+            raise _Stopped  # before "submitting": the next start then knows that nothing was sent
         self._update(job_id, status="submitting")
         lost = own_message("job.unknown_hint", service=label)
         for sent, payload in enumerate(payloads):
@@ -371,12 +403,17 @@ class JobService:
                 self._lose(job, payloads[sent:], lost, str(exc))
                 return False
             logger.info("job %s: submitted %s task %s", job_id, label, task_id)
-            with self.db.connect() as conn:
-                conn.execute(
+            try:
+                self._save(
                     """INSERT INTO job_tasks (job_id, service, task_id, payload_json, status)
                        VALUES (?, ?, ?, ?, 'processing')""",
                     (job_id, service, task_id, json.dumps(payload, ensure_ascii=False)),
+                    note=f"job {job_id}: {label} task {task_id}",
                 )
+            except sqlite3.Error as exc:
+                self._lose(job, payloads[sent:],
+                           own_message("job.error.not_stored", service=label, task=task_id), str(exc))
+                return False
         self._update(job_id, status="processing")
         return True
 
@@ -389,21 +426,22 @@ class JobService:
 
     def _lose(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str, detail: str = "") -> None:
         """End the job as unknown; the images without a task are kept, so that Check again names them."""
-        if self.get_job(job["id"])["tasks"]:
-            self._store_refused(job, payloads, message, ServiceError(0, message=detail))
+        with suppress(sqlite3.Error):  # the end below names the message too
+            if self.get_job(job["id"])["tasks"]:
+                self._store_refused(job, payloads, message, ServiceError(0, message=detail))
         self._finish(job["id"], "unknown", message=message, detail=detail)
 
     def _store_refused(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str | None,
                        error: ServiceError | None = None) -> None:
         error = error or ServiceError(0)
-        with self.db.connect() as conn:
-            conn.executemany(
-                """INSERT INTO job_tasks (job_id, service, payload_json, status, message_json, error_code, error_message,
-                       request_id)
-                   VALUES (?, ?, ?, 'failed', ?, ?, ?, ?)""",
-                [(job["id"], job["service"], json.dumps(payload, ensure_ascii=False), message, error.code,
-                  error.message or None, error.request_id) for payload in payloads],
-            )
+        self._save(
+            """INSERT INTO job_tasks (job_id, service, payload_json, status, message_json, error_code, error_message,
+                   request_id)
+               VALUES (?, ?, ?, 'failed', ?, ?, ?, ?)""",
+            *((job["id"], job["service"], json.dumps(payload, ensure_ascii=False), message, error.code,
+               error.message or None, error.request_id) for payload in payloads),
+            note=f"job {job['id']}",
+        )
 
     # --- checking again ------------------------------------------------------------
 
@@ -436,7 +474,8 @@ class JobService:
         return True
 
     def continue_job(self, job_id: str) -> None:
-        self._continue(job_id)
+        with self._ending(job_id):
+            self._continue(job_id)
 
     def _continue(self, job_id: str) -> None:
         """Poll the job's tasks to the end, then store the results."""
@@ -446,9 +485,6 @@ class JobService:
         refused_tasks = [task for task in job["tasks"] if not task["task_id"]]
         try:
             states = self._poll(job_id, job["service"], task_ids, job["kind"])
-        except _Stopped:
-            logger.info("job %s: shutting down, will resume polling at the next start", job_id)
-            return
         except _Refused as refused:
             error = refused.error
             self._finish(job_id, "unknown", message=own_message("job.error.status_refused", service=label),
@@ -471,10 +507,9 @@ class JobService:
         self._update(job_id, status="downloading")
         try:
             self._store_results(job, completed)
-        except _Stopped:
-            logger.info("job %s: shutting down, will resume at the next start", job_id)
-            return
         except Exception as exc:
+            if self._stopping.is_set():
+                raise
             logger.exception("job %s: storing results failed", job_id)
             total = sum(len(state.result_urls) for _, state in completed)
             missing = total - len(self.get_job(job_id)["results"])
@@ -519,13 +554,13 @@ class JobService:
                 if state.status in ("completed", "failed"):
                     states[task_id] = state
                     error = state.error
-                    with self.db.connect() as conn:
-                        conn.execute(
-                            """UPDATE job_tasks SET status = ?, cost = ?, error_code = ?, error_message = ?,
-                                   request_id = ? WHERE service = ? AND task_id = ?""",
-                            (state.status, SERVICES[service].micros(state.credits), error.code if error else None,
-                             error.message if error else None, error.request_id if error else None, service, task_id),
-                        )
+                    self._save(
+                        """UPDATE job_tasks SET status = ?, cost = ?, error_code = ?, error_message = ?,
+                               request_id = ? WHERE service = ? AND task_id = ?""",
+                        (state.status, SERVICES[service].micros(state.credits), error.code if error else None,
+                         error.message if error else None, error.request_id if error else None, service, task_id),
+                        note=f"job {job_id}",
+                    )
             if len(states) == len(task_ids):
                 return states
             if self.clock() >= deadline:
@@ -591,14 +626,14 @@ class JobService:
                     "created_at": job["created_at"],
                     "stored_at": self.clock().isoformat(),
                 })
-                with self.db.connect() as conn:
-                    conn.execute(
-                        """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path,
-                               width, height, status, created_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?)""",
-                        (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
-                         *size, self.clock().isoformat()),
-                    )
+                self._save(
+                    """INSERT INTO results (id, job_id, idx, original_path, inbox_path, meta_path,
+                           width, height, status, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?)""",
+                    (uuid.uuid4().hex, job["id"], index, rel["original"], rel["inbox"], rel["meta"],
+                     *size, self.clock().isoformat()),
+                    note=f"job {job['id']}",
+                )
                 self.on_result(job["project"])
 
     def _store_image(self, job: dict[str, Any], project: Path, base: str, url: str) -> Stored:
@@ -674,13 +709,31 @@ class JobService:
         return row["id"] if row else None
 
     def _transition(self, job_id: str, old: str, new: str) -> bool:
-        with self.db.connect() as conn:
-            return conn.execute("UPDATE jobs SET status = ? WHERE id = ? AND status = ?", (new, job_id, old)).rowcount == 1
+        return self._save("UPDATE jobs SET status = ? WHERE id = ? AND status = ?", (new, job_id, old),
+                          note=f"job {job_id}") == 1
+
+    def _save(self, sql: str, *rows: Sequence[Any], note: str = "") -> int:
+        """Write `rows` and return how many changed; repeated while the database refuses it (full disk, lock), because
+        what a running job stores is paid already."""
+        deadline = self.clock() + timedelta(seconds=self.max_poll_seconds)
+        refused = False
+        while True:
+            try:
+                with self.db.connect() as conn:
+                    return conn.executemany(sql, rows).rowcount
+            except sqlite3.OperationalError as exc:
+                if not refused:
+                    logger.warning("%s: the database refuses a write, trying again: %s", note, exc)
+                refused = True
+                if self._stopping.is_set():
+                    raise _Stopped from exc
+                if self.clock() >= deadline:
+                    raise
+            self.sleep(self.poll_interval)
 
     def _update(self, job_id: str, **values: Any) -> None:
         columns = ", ".join(f"{name} = ?" for name in values)
-        with self.db.connect() as conn:
-            conn.execute(f"UPDATE jobs SET {columns} WHERE id = ?", (*values.values(), job_id))
+        self._save(f"UPDATE jobs SET {columns} WHERE id = ?", (*values.values(), job_id), note=f"job {job_id}")
 
     def _finish(self, job_id: str, status: str, *, message: str | None = None, error: ServiceError | None = None,
                 detail: str = "", cost: int | None = None) -> None:
@@ -703,9 +756,9 @@ class JobService:
     def _release(self, job_id: str) -> None:
         if not self.settings.webtemp_delete_on_complete:
             return
-        job = self.get_job(job_id)
-        if job and job["handover_handle"]:
-            try:
+        try:  # the job has ended already: an error here must not reach _ending
+            job = self.get_job(job_id)
+            if job and job["handover_handle"]:
                 self.handover.release(job["handover_handle"])
-            except Exception:
-                logger.exception("job %s: releasing reference copies failed", job_id)
+        except Exception:
+            logger.exception("job %s: releasing reference copies failed", job_id)
