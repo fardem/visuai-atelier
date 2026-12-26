@@ -1309,8 +1309,8 @@ def test_costs_count_every_job_without_a_known_amount(web):
     assert unknown_cost(web) is None
     insert_job(web, "no-amount", NOON, estimated=10)
     insert_task(web, "no-amount", "completed")
-    insert_job(web, "partly", NOON, status="unknown", credits=30, estimated=40)
-    assert unknown_cost(web) == "2 (estimated $0.020 missing)"
+    insert_job(web, "partly", NOON, status="unknown", credits=30, estimated=40)  # without tasks: 40 - 30
+    assert unknown_cost(web) == "2 (estimated $0.020 missing)"  # 10 + 10
     insert_job(web, "dearer", NOON, status="unknown", credits=50, estimated=40)
     insert_job(web, "no-estimate", NOON, status="unknown")
     assert unknown_cost(web) == "4 (estimated $0.020 missing)"  # a job that cost more than estimated takes nothing off
@@ -1335,22 +1335,29 @@ def test_an_image_without_an_answer_counts_as_unknown(web, message, status, cred
         assert "~$0.020" in job_row(web.client.get("/projects/Film/jobs").text, "lost")
 
 
-def test_the_estimate_leaves_out_images_that_were_not_charged(web):
-    insert_job(web, "lost", NOON, status="unknown", credits=12, estimated=40)
-    insert_task(web, "lost", "completed", credits=12)
+@pytest.mark.parametrize("paid", [0, 4, 10, 20, 45])
+def test_the_estimate_counts_only_images_of_unknown_cost(web, paid):
+    """The sums are computed by hand: 4 images estimated at 40 are 10 each, whatever the paid one cost."""
+    insert_job(web, "lost", NOON, credits=paid, estimated=40)
+    insert_task(web, "lost", "completed", credits=paid)
     insert_task(web, "lost", "failed", lost="job.unknown_hint")
     for _ in range(2):
         insert_task(web, "lost", "failed", lost="job.error.interrupted_before")
-    assert unknown_cost(web) == "1 (estimated $0.008 missing)"
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"  # 1 of 4 images: 10
     insert_job(web, "first-lost", NOON, status="unknown", estimated=40)
     insert_task(web, "first-lost", "failed", lost="job.error.interrupted")
     for _ in range(3):
         insert_task(web, "first-lost", "failed", lost="job.error.interrupted_before")
-    assert unknown_cost(web) == "2 (estimated $0.018 missing)"
+    assert unknown_cost(web) == "2 (estimated $0.020 missing)"  # 10 + 1 of 4 images: 10
     insert_job(web, "blocked", NOON, status="failed", estimated=20)
     insert_task(web, "blocked", "failed")
     insert_task(web, "blocked", "failed", lost="job.error.not_stored")
-    assert unknown_cost(web) == "3 (estimated $0.028 missing)"
+    assert unknown_cost(web) == "3 (estimated $0.030 missing)"  # 20 + 1 of 2 images: 10
+    insert_job(web, "open", NOON, status="unknown", credits=paid, estimated=60)
+    insert_task(web, "open", "completed", credits=paid)
+    insert_task(web, "open", "processing")
+    insert_task(web, "open", "completed")
+    assert unknown_cost(web) == "4 (estimated $0.070 missing)"  # 30 + 2 of 3 images: 40
 
 
 def test_a_failed_job_shows_no_estimate(web):

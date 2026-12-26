@@ -877,15 +877,16 @@ def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
 def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
     """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing.
 
-    Images that were not sent, refused or not made cost nothing and leave the estimate.
+    Each task is an equal share of the estimate; what was paid for the others does not change the share.
     """
     with db.connect() as conn:
         row = conn.execute(
             f"""SELECT COUNT(*) AS jobs,
-                       COALESCE(SUM(MAX(COALESCE(
-                           (SELECT jobs.estimated_cost * COUNT(*) FILTER (WHERE task.status != 'failed' OR task.cost > 0
-                                OR {IMAGE_LOST}) / COUNT(*) FROM job_tasks AS task WHERE task.job_id = jobs.id),
-                           estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
+                       COALESCE(SUM(COALESCE(
+                           (SELECT jobs.estimated_cost * COUNT(*) FILTER (WHERE task.cost IS NULL
+                                AND (task.status != 'failed' OR {IMAGE_LOST})) / COUNT(*)
+                            FROM job_tasks AS task WHERE task.job_id = jobs.id),
+                           MAX(estimated_cost - COALESCE(cost, 0), 0))), 0) AS estimate
                 FROM jobs WHERE (:project IS NULL OR project = :project) AND {COST_UNKNOWN}""",
             {"project": project},
         ).fetchone()
