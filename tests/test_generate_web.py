@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -5,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from html import unescape
 from pathlib import Path
@@ -505,8 +507,29 @@ def test_a_job_without_a_free_worker_waits_for_the_next_start(tmp_path, clock, m
     go_on.set()
     assert app.state.jobs.get_job(waiting)["status"] == "queued" and len(reapi.submits) == 1
     wait_until(lambda: not app.state.workers)
-    assert app.state.jobs.get_job(running)["status"] in ("processing", "completed")
+    assert app.state.jobs.get_job(running)["status"] == "downloading"
     assert "a job worker failed" not in caplog.text
+
+
+def test_the_stop_needs_no_free_thread(tmp_path, clock, monkeypatch):
+    monkeypatch.setattr(main, "WORKER_WAIT_SECONDS", 0.2)
+    app = create_app(make_settings(tmp_path), clock, connections={"reapi": (FakeClient(), FakeMcp())})
+    go_on = threading.Event()
+
+    async def seconds_to_stop(jobs: int) -> float:
+        async with app.router.lifespan_context(app):
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+            asyncio.ensure_future(asyncio.to_thread(go_on.wait, 30))  # a price that does not come
+            for _ in range(jobs):
+                generate_module.run_in_worker(app, go_on.wait, 30)
+            start = time.monotonic()
+        took = time.monotonic() - start
+        go_on.set()
+        return took
+
+    assert asyncio.run(seconds_to_stop(0)) < 0.2
+    go_on.clear()
+    assert 0.2 <= asyncio.run(seconds_to_stop(1)) < 2
 
 
 def test_estimate_passes_count_and_references(web):

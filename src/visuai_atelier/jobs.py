@@ -162,6 +162,8 @@ class JobService:
         self.poll_interval = poll_interval  # for clients without a poll_interval of their own
         self._picture_slots = threading.BoundedSemaphore(PICTURE_SLOTS)
         self._stopping = threading.Event()
+        self._running: set[str] = set()  # the jobs that have a worker
+        self._running_lock = threading.Lock()
         self.sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self.max_poll_seconds = max_poll_seconds
         self.on_result = on_result  # called with the project name after each stored result
@@ -271,17 +273,39 @@ class JobService:
 
     def run_job(self, job_id: str) -> None:
         """Publish references, submit once, poll, download. Runs in a worker thread."""
+        with self._only_worker(job_id) as alone:
+            try:
+                claimed = (alone and not self._stopping.is_set()
+                           and self._transition(job_id, "queued", "publishing"))
+            except _Stopped:
+                return
+            if not claimed:  # already running or done: never a second submit
+                return
+            with self._ending(job_id):
+                job = self.get_job(job_id)
+                payloads = self._prepare(job)
+                if payloads is not None and self._submit(job, payloads):
+                    self._fetch(job_id)
+
+    @contextmanager
+    def _only_worker(self, job_id: str) -> Iterator[bool]:
+        """False while another worker has the job: two would write the same files."""
+        with self._running_lock:
+            alone = job_id not in self._running
+            self._running.add(job_id)
         try:
-            claimed = not self._stopping.is_set() and self._transition(job_id, "queued", "publishing")
-        except _Stopped:
-            return
-        if not claimed:  # already running or done: never a second submit
-            return
-        with self._ending(job_id):
-            job = self.get_job(job_id)
-            payloads = self._prepare(job)
-            if payloads is not None and self._submit(job, payloads):
-                self._fetch(job_id)
+            yield alone
+        finally:
+            if alone:
+                with self._running_lock:
+                    self._running.remove(job_id)
+
+    @contextmanager
+    def _picture_slot(self) -> Iterator[None]:
+        with self._picture_slots:
+            if self._stopping.is_set():  # many pictures may be waiting, and each takes seconds
+                raise _Stopped
+            yield
 
     @contextmanager
     def _ending(self, job_id: str) -> Iterator[None]:
@@ -311,7 +335,7 @@ class JobService:
                 max_bytes = adapter.max_reference_bytes
                 if together is not None:
                     max_bytes = min(max_bytes, share_of([path.stat().st_size for path in files], together))
-                with self._picture_slots:
+                with self._picture_slot():
                     publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
                                                         formats=adapter.reference_formats,
                                                         max_pixels=adapter.max_reference_pixels)
@@ -354,8 +378,8 @@ class JobService:
                     logger.info("job %s: resuming after restart", job_id)
                     if status == "submitting":
                         self._store_unsent(job_id)
-                    self._update(job_id, status="processing")
-                    resumed.append(job_id)
+                    if self._transition(job_id, status, "processing"):  # False: ended since, after "Check again"
+                        resumed.append(job_id)
         return resumed
 
     def _store_unsent(self, job_id: str) -> None:
@@ -461,7 +485,9 @@ class JobService:
     def claim_recheck(self, job_id: str) -> bool:
         """Mark the job as processing again if it may be checked; never sends anything."""
         job = self.get_job(job_id)
-        if job is None or not self.can_recheck(job):
+        with self._running_lock:
+            running = job_id in self._running  # the worker that ended the job is still releasing the references
+        if job is None or running or not self.can_recheck(job):
             return False
         with self.db.connect() as conn:
             claimed = conn.execute(
@@ -482,8 +508,9 @@ class JobService:
         return True
 
     def continue_job(self, job_id: str) -> None:
-        with self._ending(job_id):
-            self._fetch(job_id)
+        with self._only_worker(job_id) as alone, self._ending(job_id):
+            if alone and self.get_job(job_id)["status"] in ACTIVE:
+                self._fetch(job_id)
 
     def _fetch(self, job_id: str) -> None:
         """Poll the job's tasks to the end, then store the results; the finished ones also when a task stays open."""
@@ -668,7 +695,7 @@ class JobService:
         folder = project / self.settings.folder_original
         download = folder / f".{base}.download"
         self._client_for_download(job["service"]).download(url, download)
-        with self._picture_slots:
+        with self._picture_slot():
             try:
                 extension = image_extension(download)
             except ValueError:

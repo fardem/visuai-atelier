@@ -715,14 +715,115 @@ def test_a_second_start_never_ends_a_running_job(settings, db, project, handover
 
     def second_start(payload):
         disk.left = 20
-        with pytest.raises(sqlite3.OperationalError):
-            service.run_job(job_id)
+        service.run_job(job_id)
         disk.left = 0
         return "task_1"
 
     client.submit_image = second_start
     service.run_job(job_id)
     assert service.get_job(job_id)["status"] == "completed"
+
+
+def paused(client, name: str) -> tuple[threading.Event, threading.Event]:
+    """`name` of the client waits: the first event says that it was called, the second lets it go on."""
+    called, go_on, answer = threading.Event(), threading.Event(), getattr(client, name)
+
+    def wait(*args):
+        called.set()
+        go_on.wait(10)
+        return answer(*args)
+
+    setattr(client, name, wait)
+    return called, go_on
+
+
+@pytest.mark.parametrize("step", ["get_task", "download"])
+def test_two_workers_never_have_the_same_job(settings, db, project, handover, clock, step):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(), "tok")
+    cut_off(db, job_id)
+    called, go_on = paused(client, step)
+    first = threading.Thread(target=service.continue_job, args=(job_id,), daemon=True)
+    first.start()
+    assert called.wait(5)
+    second = threading.Thread(target=service.continue_job, args=(job_id,), daemon=True)
+    second.start()
+    second.join(1)
+    waits = second.is_alive()
+    go_on.set()
+    first.join(10)
+    second.join(10)
+    job = service.get_job(job_id)
+    assert not waits and (client.polls, client.downloads) == (["task_1"], [f"{CDN}/1.png"])
+    assert (job["status"], said(job), numbers(job)) == ("completed", None, [1])
+
+
+def test_a_worker_that_comes_late_leaves_the_ended_job(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    client.states = [ServiceError(401, None, "invalid api key")]
+    service.continue_job(job["id"])
+    assert service.get_job(job["id"]) == job and client.polls == ["task_1"]
+
+
+def test_a_job_ended_while_the_app_starts_stays_ended(settings, db, project, handover, clock, monkeypatch):
+    service = make_service(settings, db, handover, FakeClient(states=[done(1)]), clock)
+    job_id = service.create_job(request(), "tok")
+    cut_off(db, job_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (job_id,))
+    transition = service._transition
+    monkeypatch.setattr(service, "_transition", lambda *args: (service.continue_job(job_id), transition(*args))[1])
+    assert service.resume_pending("reapi") == [] and service.get_job(job_id)["status"] == "completed"
+
+
+def test_check_again_waits_for_the_end_of_the_worker(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1))
+    client.gone = {f"{CDN}/1.png"}
+    service = make_service(settings, db, handover, client, clock)
+    release, claims = handover.release, []
+    handover.release = lambda handle: (claims.append(service.claim_recheck(job_id)), release(handle))
+    job_id = service.create_job(request(references=["References/jacket.png"]), "tok")
+    service.run_job(job_id)
+    assert claims == [False] and service.get_job(job_id)["status"] == "failed"
+    client.gone.clear()
+    assert service.recheck(job_id) and numbers(service.get_job(job_id)) == [1]
+
+
+def test_a_picture_that_waited_for_a_slot_is_left_to_the_next_start(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    service = make_service(settings, db, handover, client, clock)
+    fetched, go_on = paused(client, "download")
+    job_id = service.create_job(request(), "tok")
+    worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
+    with service._picture_slots, service._picture_slots:
+        worker.start()
+        assert fetched.wait(5)
+        go_on.set()
+        real_time.sleep(0.1)
+        service.stop()
+    worker.join(5)
+    job = service.get_job(job_id)
+    assert not worker.is_alive() and (job["status"], job["results"]) == ("downloading", [])
+    assert list((project / "Inbox").iterdir()) == []
+    restart(make_service(settings, db, handover, client, clock))
+    assert numbers(service.get_job(job_id)) == [1] and len(client.submits) == 1
+
+
+def test_references_that_waited_for_a_slot_are_not_published(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(references=["References/jacket.png"]), "tok")
+    worker = threading.Thread(target=service.run_job, args=(job_id,), daemon=True)
+    with service._picture_slots, service._picture_slots:
+        worker.start()
+        real_time.sleep(0.1)
+        service.stop()
+    worker.join(5)
+    assert not worker.is_alive() and (handover.published, client.submits) == ([], [])
+    assert service.get_job(job_id)["status"] == "publishing"
 
 
 def test_an_error_during_the_shutdown_leaves_the_job(settings, db, project, handover, clock):
