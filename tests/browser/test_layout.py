@@ -113,13 +113,41 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+def cut_texts(elements):
+    """The texts that are wider than the room inside the padding of their element; scrollWidth is rounded."""
+    return elements.evaluate_all("""all => all.filter(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const style = getComputedStyle(element);
+      const room = element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+      return text.getBoundingClientRect().width > room + 0.05;
+    }).map(element => element.textContent)""")
+
+
 def test_the_tab_bar_fits_in_turkish(page):
     page.set_viewport_size({"width": 360, "height": 740})
     page.request.post("/language", form={"lang": "tr"})
     page.goto("/projects/Film/inbox")
     labels = page.locator(".tabbar .tab > span:not(.badge):not(.dot)")
     expect(labels).to_have_text(["Projeler", "Oluştur", "Gelen kutusu", "Galeri", "Diğer"])
-    assert labels.evaluate_all("all => all.filter(label => label.scrollWidth > label.clientWidth).length") == 0
+    assert cut_texts(labels) == []
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_words_stay_inside_badge_and_button_on_a_phone(page, lang):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.request.post("/language", form={"lang": lang})
+    page.goto("/projects")
+    badge = page.locator(".project-foot .badge")
+    expect(badge).to_be_visible()
+    assert cut_texts(badge) == []
+    page.goto("/projects/Film/gallery?path=Shots")
+    page.locator("a[data-lightbox]").first.click()
+    page.locator("[data-frame-save=last]").click()
+    choices = page.locator(".frame-choices .btn")
+    expect(choices).to_have_count(3)
+    assert cut_texts(choices) == []
 
 
 def test_a_long_reason_does_not_move_the_card(page, studio):
