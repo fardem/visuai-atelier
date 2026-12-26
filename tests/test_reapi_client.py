@@ -100,7 +100,11 @@ def test_submit_non_json_error_body():
 
 @pytest.mark.parametrize("answer", [
     httpx.Response(502, text="<html>Bad gateway</html>"), httpx.Response(504), httpx.Response(520, text="unknown error"),
-    httpx.Response(503, json=["busy"]), httpx.Response(500, json={"error": None})])
+    httpx.Response(503, json=["busy"]), httpx.Response(500, json={"error": None}),
+    httpx.Response(504, json={"error": "upstream request timeout"}),
+    httpx.Response(502, json={"error": {"message": "Bad gateway"}}),
+    httpx.Response(504, json={"error": {"code": "504", "message": "A server error has occurred"}}),
+    httpx.Response(502, json={"error": {"code": 502, "message": "Bad gateway"}})])
 def test_a_gateway_answer_to_a_submit_is_unknown(answer):
     recorder = Recorder(answer, accepted())
     with pytest.raises(SubmitOutcomeUnknown):
@@ -110,6 +114,7 @@ def test_a_gateway_answer_to_a_submit_is_unknown(answer):
 
 @pytest.mark.parametrize("answer,code", [
     (httpx.Response(500, json=error_body(60099, "Internal error")), 60099),
+    (httpx.Response(503, json=error_body(70001, "Upstream temporarily unavailable")), 70001),
     (httpx.Response(403, text="<html>Forbidden</html>"), None)])
 def test_a_refusal_by_reapi_stays_a_refusal(answer, code):
     with pytest.raises(ServiceError) as info:

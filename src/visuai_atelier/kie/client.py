@@ -94,9 +94,10 @@ class KieClient:
         except httpx.TransportError as exc:
             raise SubmitOutcomeUnknown(f"no answer from kie.ai: {exc}") from exc
         body = read_envelope(response)
-        if body is None and (response.status_code >= 500 or response.is_success):
-            # A gateway between the Atelier and kie.ai answered: the task may exist.
-            raise SubmitOutcomeUnknown(f"unreadable answer from kie.ai (HTTP {response.status_code})")
+        if response.status_code >= 500 or (body is None and response.is_success):
+            # kie.ai refuses with HTTP 200 and a code in the envelope. Here a gateway answered: the task may exist.
+            raise SubmitOutcomeUnknown(f"unclear answer from kie.ai (HTTP {response.status_code}): "
+                                       f"{envelope_error(response, body).message}")
         if body is None or body["code"] != 200:
             raise envelope_error(response, body)
         data = body.get("data")
