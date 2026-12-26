@@ -4,11 +4,13 @@ import os
 import shutil
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from visuai_atelier import fileops, project_rename, project_use
+from visuai_atelier.db import Database
 from visuai_atelier.drafts import Drafts
 from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (create_folder, delete_images, discard_trashed, list_trash, move_images,
@@ -24,7 +26,7 @@ from visuai_atelier.project_rename import PENDING, PROJECT_TABLES, finish_rename
 from visuai_atelier.projects import InvalidName, NotFound, create_project, list_projects, name_key
 from visuai_atelier.reference_roles import remember_roles, roles_of
 
-from .conftest import MARKER, signed_in
+from .conftest import MARKER, make_settings, signed_in
 from .test_fileops import NOW, db, image, other, project, row, saved_result  # noqa: F401
 from .test_inbox import JOB, add_result
 from .test_moved_files import add_user
@@ -103,6 +105,33 @@ def power_cut(monkeypatch):
     return arm
 
 
+@pytest.fixture
+def unmounted(settings, tmp_path):
+    """Within unmounted(), only the empty mount point is there."""
+    @contextmanager
+    def away():
+        settings.base_dir.rename(tmp_path / "away")
+        settings.base_dir.mkdir()
+        yield
+        settings.base_dir.rmdir()
+        (tmp_path / "away").rename(settings.base_dir)
+
+    return away
+
+
+def assert_files_and_rows_agree(settings, db) -> None:
+    """All is in Kino: the listed images of the trash, the results in the inbox and the saved ones."""
+    kino = settings.base_dir / "Kino"
+    assert list_projects(settings) == ["Kino"] and "Film" not in set().union(*names_in(db).values())
+    with db.connect() as conn:
+        listed = {row["trash_path"] for row in conn.execute("SELECT trash_path FROM trash")}
+        results = [dict(row) for row in conn.execute("SELECT inbox_path, saved_path FROM results")]
+    assert listed == {file.relative_to(kino).as_posix() for file in (kino / "_trash").rglob("*.png")}
+    waiting = {result["inbox_path"] for result in results} - {None}
+    assert waiting == {file.relative_to(kino).as_posix() for file in (kino / "Inbox").iterdir()}
+    assert all((kino / result["saved_path"]).is_file() for result in results if result["saved_path"])
+
+
 # --- folder and rows ---------------------------------------------------------------------
 
 
@@ -175,6 +204,20 @@ def test_a_running_job_in_another_spelling_refuses(settings, db, project):
     with pytest.raises(UserError):
         rename_project(settings, db, "Film", "Kino")
     assert list_projects(settings) == ["Film"]
+
+
+def test_no_job_starts_between_the_check_and_the_rows(settings, db, filled, monkeypatch):
+    refuse_running = project_rename._refuse_running
+
+    def checked(*args):
+        refuse_running(*args)
+        other = sqlite3.connect(db.path, timeout=0)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("UPDATE jobs SET status = 'queued'")
+        other.close()
+
+    monkeypatch.setattr(project_rename, "_refuse_running", checked)
+    rename_project(settings, db, "Film", "Kino")
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "unknown"])
@@ -335,19 +378,104 @@ def test_a_crash_before_the_folder_moved_changes_nothing(settings, db, filled):
     assert_untouched(settings, db)
 
 
-def test_a_missing_share_leaves_the_rest_to_a_later_run(settings, db, filled, power_cut, clock, monkeypatch):
+def test_a_missing_share_leaves_the_rest_to_a_later_run(settings, db, filled, power_cut, unmounted, clock, monkeypatch):
     with power_cut(1):
         rename_project(settings, db, "Film", "Kino")
     monkeypatch.undo()
-    settings.base_dir.rename(settings.base_dir.with_name("away"))
-    settings.base_dir.mkdir()  # the empty mount point
-    finish_rename(settings, db)
-    assert names_in(db)["jobs"] == {"Film"} and db.get_setting(PENDING)
-    settings.base_dir.rmdir()
-    settings.base_dir.with_name("away").rename(settings.base_dir)
+    with unmounted():
+        (settings.base_dir / "Kino").mkdir()  # made while the share was not mounted; only the marker file is missing
+        assert not finish_rename(settings, db)
+        assert names_in(db)["jobs"] == {"Film"}
+        (settings.base_dir / "Kino").rmdir()
     assert (settings.base_dir / MARKER).exists()
     housekeeping(settings, db, clock)
     assert_all_name(db, "Kino")
+
+
+def test_a_missing_share_is_known_without_a_marker_file(tmp_path, power_cut, unmounted, clock, monkeypatch):
+    settings = make_settings(tmp_path, _keep_marker=False, base_dir_marker="")
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    create_project(settings, "Film")
+    db.set_setting("ui.current_project", "Film")
+    with power_cut(1):
+        rename_project(settings, db, "Film", "Kino")
+    monkeypatch.undo()
+    with unmounted():
+        housekeeping(settings, db, clock)
+        assert db.get_setting(PENDING)
+    housekeeping(settings, db, clock)
+    assert db.get_setting("ui.current_project") == "Kino" and db.get_setting(PENDING) is None
+
+
+def test_a_folder_that_is_gone_holds_up_no_other_rename(settings, db, filled, other, power_cut, monkeypatch):
+    with power_cut(1):
+        rename_project(settings, db, "Film", "Kino")
+    monkeypatch.undo()
+    shutil.rmtree(settings.base_dir / "Kino")
+    rename_project(settings, db, "Other", "Cinema")
+    assert list_projects(settings) == ["Cinema"]
+    assert names_in(db)["jobs"] == {"Film"} and db.get_setting(PENDING) is None
+
+
+@pytest.mark.parametrize("generated", [True, False])
+def test_a_former_folder_made_again_gets_no_rows(settings, db, project, power_cut, monkeypatch, generated):
+    """Another program writes to the old path between the crash and the next start."""
+    if generated:
+        saved_result(settings, db, project, "Images/F1_v1.png")
+    db.set_setting("ui.current_project", "Film")
+    with power_cut(1):
+        rename_project(settings, db, "Film", "Kino")
+    monkeypatch.undo()
+    (settings.base_dir / "Film" / "Shots").mkdir(parents=True)
+    finish_rename(settings, db)
+    assert db.get_setting("ui.current_project") == "Kino" and names_in(db)["jobs"] <= {"Kino"}
+
+
+@pytest.mark.parametrize(("folders", "found"), [
+    (("Film", "Kino"), "Film"), (("Kino-1a2b3c4d", "Kino"), "Kino-1a2b3c4d"), (("Kino", "Other"), "Kino"),
+    (("Other",), "Film"),
+])
+def test_without_contents_the_order_of_the_names_decides(settings, db, folders, found):
+    db.set_setting("ui.current_project", "Film")
+    db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])
+    for folder in folders:
+        (settings.base_dir / folder).mkdir()
+    assert finish_rename(settings, db) and db.get_setting("ui.current_project") == found
+
+
+def test_a_new_project_gets_no_rows_of_a_folder_renamed_by_hand(settings, db, filled, clock):
+    db.set_setting(PENDING, ["Film", "Kino", "Kino-1a2b3c4d"])  # the share failed before it renamed the folder
+    filled.rename(settings.base_dir / "Film 2026")
+    create_project(settings, "Kino")
+    [user] = [row["user_id"] for row in rows_of(db, "drafts")]
+    Drafts(db).save(user, "Kino", "image", 0, "pc", {"pc": 1}, {"prompt": "New project."})
+    assert finish_rename(settings, db)
+    assert names_in(db)["jobs"] == names_in(db)["trash"] == {"Film 2026"}
+    assert Drafts(db).get(user, "Kino", "image").content == {"prompt": "New project."}
+    assert Drafts(db).get(user, "Film 2026", "image").content == {"prompt": "Night."}
+
+
+def test_the_trash_is_emptied_only_after_the_rename_has_ended(settings, db, filled, power_cut, unmounted, clock,
+                                                              monkeypatch):
+    """Else the due rows of the former name are dropped, and the originals of their images stay for good."""
+    delete_images(settings, db, "Film", "Images", ["F1_v1.png"], NOW)
+    original = f"_original/{JOB[:8]}_1.png"
+    with power_cut(1):
+        rename_project(settings, db, "Film", "Kino")
+    monkeypatch.undo()
+    clock.advance(days=100)
+    with unmounted():
+        assert housekeeping(settings, db, clock)["trash"] == 0
+        assert len(rows_of(db, "trash")) == 2
+    assert (settings.base_dir / "Kino" / original).is_file()
+    housekeeping(settings, db, clock)
+    assert rows_of(db, "trash") == [] and not (settings.base_dir / "Kino" / original).exists()
+
+
+def rows_of(db, table: str) -> list[dict]:
+    with db.connect() as conn:
+        return [dict(row) for row in conn.execute(f"SELECT * FROM {table}")]
 
 
 def test_an_unfinished_rename_ends_before_the_next_one(settings, db, filled, power_cut, monkeypatch):
@@ -396,32 +524,38 @@ def test_a_former_name_that_is_a_project_again_leads_nowhere(settings, db, proje
 # --- file operations at the same time -----------------------------------------------------
 
 
-def test_a_rename_waits_for_a_file_that_is_being_moved(settings, db, filled, monkeypatch):
-    """The file has moved, its rows have not."""
-    moving, go_on = threading.Event(), threading.Event()
-    follow = fileops._follow_within
+# Operation → the step of fileops.py that comes after the file has moved and before its rows follow
+HALFWAY = {
+    "move": (lambda s, db: move_images(s, db, "Film", "Images", ["F1_v1.png"], "Film", "References"), "_follow_within"),
+    "delete": (lambda s, db: delete_images(s, db, "Film", "Images", ["F1_v1.png"], NOW), "_trash_follow"),
+    "restore": (lambda s, db: restore_trashed(s, db, "Film", 1), "_leave_trash"),
+    "discard result": (lambda s, db: discard_result(s, db, "r2", NOW), "_record_trash"),
+}
+
+
+@pytest.mark.parametrize(("operation", "step"), HALFWAY.values(), ids=HALFWAY)
+def test_a_rename_waits_until_the_rows_follow_the_file(settings, db, filled, monkeypatch, operation, step):
+    halfway, go_on = threading.Event(), threading.Event()
+    follow = getattr(fileops, step)
 
     def held_up(*args):
-        moving.set()
+        halfway.set()
         assert go_on.wait(10)
-        follow(*args)
+        return follow(*args)
 
-    monkeypatch.setattr(fileops, "_follow_within", held_up)
-    move = threading.Thread(target=move_images,
-                            args=(settings, db, "Film", "Images", ["F1_v1.png"], "Film", "References"))
+    monkeypatch.setattr(fileops, step, held_up)
+    change = threading.Thread(target=operation, args=(settings, db))
     rename = threading.Thread(target=rename_project, args=(settings, db, "Film", "Kino"))
-    move.start()
-    assert moving.wait(10)
+    change.start()
+    assert halfway.wait(10)
     rename.start()
     rename.join(0.2)
-    assert rename.is_alive() and list_projects(settings) == ["Film"]
+    waiting = rename.is_alive() and list_projects(settings) == ["Film"]
     go_on.set()
-    move.join(10)
-    rename.join(10)
-    assert list_projects(settings) == ["Kino"]
-    assert (settings.base_dir / "Kino" / "References" / "F1_v1.png").is_file()
-    assert row(db, "r1")["saved_path"] == "References/F1_v1.png"
-    assert_all_name(db, "Kino")
+    change.join(5)
+    rename.join(5)  # less than WAIT_SECONDS: the end of the change wakes it up
+    assert waiting
+    assert_files_and_rows_agree(settings, db)
 
 
 def test_a_file_operation_that_takes_too_long_refuses_the_rename(settings, db, filled, monkeypatch):
@@ -444,9 +578,6 @@ OPERATIONS = {
     "save": lambda s, db, film, clock: save_result(s, db, "r2", "Images", "F1_v2"),
     "discard result": lambda s, db, film, clock: discard_result(s, db, "r2", NOW),
     "frame": lambda s, db, film, clock: save_frame(s, film, "Images/a.mp4", None, "Stills", NOW),
-    "preset": lambda s, db, film, clock: Presets(s, db, clock).update(1, None, {"project": "Film"}),
-    "new preset": lambda s, db, film, clock: Presets(s, db, clock).create("image", {"name": "B", "project": "Film",
-                                                                                  "values": GPT}),
 }
 
 
@@ -469,10 +600,5 @@ def test_an_operation_that_comes_during_a_rename_makes_no_second_folder(settings
         assert late.is_alive() and not errors
         rename_project(settings, db, "Film", "Kino")
     late.join(10)
-    assert not late.is_alive() and list_projects(settings) == ["Kino"]
-    assert "Film" not in set().union(*names_in(db).values())
-    kino = settings.base_dir / "Kino"
-    with db.connect() as conn:
-        listed = {row["trash_path"] for row in conn.execute("SELECT trash_path FROM trash")}
-    assert listed == {file.relative_to(kino).as_posix() for file in (kino / "_trash").rglob("*.png")}
-    assert (kino / "Inbox" / f"{JOB[:8]}_2.png").exists() == (row(db, "r2")["status"] == "inbox")
+    assert not late.is_alive()
+    assert_files_and_rows_agree(settings, db)

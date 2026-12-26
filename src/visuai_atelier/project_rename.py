@@ -12,7 +12,8 @@ from .errors import UserError
 from .inbox import last_name_key
 from .jobs import ACTIVE
 from .project_use import all_projects_idle
-from .projects import MAX_NAME_LENGTH, NotFound, check_share, list_projects, name_key, read_folder, validate_name
+from .projects import (MAX_NAME_LENGTH, NotFound, ShareMissing, check_share, list_projects, name_key, read_existing,
+                       read_folder, validate_name)
 
 logger = logging.getLogger("visuai_atelier")
 
@@ -45,10 +46,12 @@ def rename_project(settings: Settings, db: Database, old: str, new: str) -> None
             raise
 
 
-def finish_rename(settings: Settings, db: Database) -> None:
-    """End a rename that a crash cut off; while the share is missing, this is left to the next call."""
-    if db.get_setting(PENDING) is not None:
-        _settle_quietly(settings, db)
+def finish_rename(settings: Settings, db: Database) -> bool:
+    """End a rename that a crash cut off; False if that is left to the next call, as while the share is missing."""
+    if db.get_setting(PENDING) is None:
+        return True
+    _settle_quietly(settings, db)
+    return db.get_setting(PENDING) is None
 
 
 def renamed_to(settings: Settings, db: Database, name: str) -> str | None:
@@ -128,15 +131,33 @@ def _rename_folder(settings: Settings, old: str, new: str, between: str) -> None
         raise
 
 
+def _folder_now(settings: Settings, db: Database, old: str, new: str, between: str) -> str:
+    """The name that the folder of `old` has now, `old` if it is gone; its originals tell it from a new project."""
+    projects = list_projects(settings)
+    if not projects:  # check_share knows an empty mount point only by the marker file
+        raise ShareMissing(f"{settings.base_dir} holds no project: is the NAS share mounted?")
+
+    def names_in(project: str, folder: str = "") -> set[str]:
+        return {entry.name for entry in read_existing(settings.base_dir / project / folder)}
+
+    with db.connect() as conn:
+        rows = conn.execute("SELECT original_path FROM results JOIN jobs ON jobs.id = job_id WHERE project = ?", (old,))
+        originals = {path.rpartition("/")[2] for (path,) in rows}
+    noted = [name for name in (old, between, new) if name in projects]
+    if originals:
+        for name in dict.fromkeys(noted + projects):  # also under a name given on the share since then
+            if originals & names_in(name, settings.folder_original):
+                return name
+    return next((name for name in noted if settings.folder_meta in names_in(name)), noted[0] if noted else old)
+
+
 def _settle(settings: Settings, db: Database) -> None:
     """End the rename noted in PENDING: the rows follow the folder to the name it has now."""
     pending = db.get_setting(PENDING)
     if pending is None:
         return
-    old, new, between = pending
-    check_share(settings)  # an empty mount point has none of the names
-    names = _names(settings)
-    now = next((name for name in (old, between, new) if name in names), old)
+    check_share(settings)
+    old, now = pending[0], _folder_now(settings, db, *pending)
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if now != old:

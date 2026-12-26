@@ -639,7 +639,6 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
     return report
 
 
-@project_in_use()
 def trash_inbox_result(settings: Settings, db: Database, project_name: str, result_id: str, inbox_rel: str,
                        now: datetime) -> int | None:
     """Move an inbox image into the trash like delete_images and mark its result discarded; returns the trash id.

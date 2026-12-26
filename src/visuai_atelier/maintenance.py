@@ -99,12 +99,13 @@ def prune_partials(settings: Settings, now: datetime) -> int:
 def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, int]:
     """Run all clean-ups once; return how much each removed."""
     now = clock()
-    finish_rename(settings, db)  # before purge_trash, which drops the rows of missing projects
+    renamed = finish_rename(settings, db)
     result = {
         "access_log": prune_access_log(db, now, settings.access_log_days),
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
-        "trash": purge_trash(settings, db, now),
+        # During an unfinished rename it would drop rows of the former name and leave their originals.
+        "trash": purge_trash(settings, db, now) if renamed else 0,
         "entries": purge_deleted(db, now),
         "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }

@@ -1,4 +1,7 @@
-"""Changes in projects run side by side; renaming a project waits for them and holds up new ones."""
+"""Changes in projects run side by side, and renaming a project waits until none runs.
+
+New changes start while the rename waits, as some are part of one under way; they are held up only during the rename.
+"""
 
 import threading
 from collections.abc import Iterator
