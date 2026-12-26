@@ -1311,16 +1311,16 @@ def test_costs_count_every_job_without_a_known_amount(web):
     insert_job(web, "no-amount", NOON, estimated=10)
     insert_task(web, "no-amount", "completed")
     insert_job(web, "partly", NOON, status="unknown", credits=30, estimated=40)
-    assert unknown_cost(web) == "2 (estimated $0.020)"
+    assert unknown_cost(web) == "2 (estimated $0.020 missing)"
     insert_job(web, "dearer", NOON, status="unknown", credits=50, estimated=40)
     insert_job(web, "no-estimate", NOON, status="unknown")
-    assert unknown_cost(web) == "4 (estimated $0.020)"  # a job that cost more than estimated takes nothing off
+    assert unknown_cost(web) == "4 (estimated $0.020 missing)"  # a job that cost more than estimated takes nothing off
 
 
 def test_a_finished_task_without_a_file_and_amount_counts_as_unknown(web):
     insert_job(web, "no-file", NOON, status="failed", estimated=10)
     insert_task(web, "no-file", "completed")
-    assert unknown_cost(web) == "1 (estimated $0.010)"
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"
     assert "~$0.010" in job_row(web.client.get("/projects/Film/jobs").text, "no-file")
     assert "Estimate ~$0.010" in text_of(web.client.get("/jobs/no-file").text)
 
@@ -1331,9 +1331,27 @@ def test_an_image_without_an_answer_counts_as_unknown(web, message, status, cred
     insert_job(web, "lost", NOON, status=status, credits=credits, estimated=20)
     insert_task(web, "lost", "completed" if credits else "failed", credits=credits)
     insert_task(web, "lost", "failed", lost=message)
-    assert unknown_cost(web) == f"1 (estimated ${(20 - (credits or 0)) / 1000:.3f})"
+    assert unknown_cost(web) == "1 (estimated $0.010 missing)"
     if credits is None:
         assert "~$0.020" in job_row(web.client.get("/projects/Film/jobs").text, "lost")
+
+
+def test_the_estimate_leaves_out_images_that_were_not_charged(web):
+    insert_job(web, "lost", NOON, status="unknown", credits=12, estimated=40)
+    insert_task(web, "lost", "completed", credits=12)
+    insert_task(web, "lost", "failed", lost="job.unknown_hint")
+    for _ in range(2):
+        insert_task(web, "lost", "failed", lost="job.error.interrupted_before")
+    assert unknown_cost(web) == "1 (estimated $0.008 missing)"
+    insert_job(web, "first-lost", NOON, status="unknown", estimated=40)
+    insert_task(web, "first-lost", "failed", lost="job.error.interrupted")
+    for _ in range(3):
+        insert_task(web, "first-lost", "failed", lost="job.error.interrupted_before")
+    assert unknown_cost(web) == "2 (estimated $0.018 missing)"
+    insert_job(web, "blocked", NOON, status="failed", estimated=20)
+    insert_task(web, "blocked", "failed")
+    insert_task(web, "blocked", "failed", lost="job.error.not_stored")
+    assert unknown_cost(web) == "3 (estimated $0.028 missing)"
 
 
 def test_a_failed_job_shows_no_estimate(web):
@@ -1374,8 +1392,8 @@ def insert_task(web, job_id: str, status: str, credits: int | None = None, lost:
 
 
 def unknown_cost(web) -> str | None:
-    """"<jobs> (estimated <amount>)" of the line below the table of the costs page; None without the line."""
-    line = re.search(r'<p class="unknown-cost">Jobs with unknown cost: (.*?)\. ', web.client.get("/costs").text)
+    """"<jobs> (estimated <amount> missing)" of the line below the table of the costs page; None without the line."""
+    line = re.search(r'<p class="unknown-cost">Jobs whose cost is not fully known: (.*?)\. ', web.client.get("/costs").text)
     return line and line[1]
 
 
@@ -1434,7 +1452,7 @@ def test_costs_of_all_projects(web):
     everything, film = web.client.get("/costs").text, web.client.get("/projects/Film/costs").text
     assert cost_cards(everything)[:3] == ["Today (UTC) $0.030", "Last 30 days $0.030", "All time $0.030"]
     assert cost_cards(film)[:3] == ["Today (UTC) $0.010", "Last 30 days $0.010", "All time $0.010"]
-    assert "2 (estimated $0.012)" in everything and "1 (estimated $0.005)" in film
+    assert "2 (estimated $0.012 missing)" in everything and "1 (estimated $0.005 missing)" in film
     for page, total in ((everything, "$0.030"), (film, "$0.010")):
         assert text_of(re.search(r'<tr class="total">(.*?)</tr>', page, re.S)[1]) == f"Total {total}"
     assert "<h1>Costs <span class=\"muted\">· All projects</span></h1>" in everything

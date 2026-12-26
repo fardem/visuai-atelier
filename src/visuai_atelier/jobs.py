@@ -373,6 +373,7 @@ class JobService:
                     self._finish(job_id, "failed", message=own_message("job.error.interrupted_before"))
                     self._release(job_id)
                 elif task_count == 0:
+                    self._store_unsent(job_id)
                     self._finish(job_id, "unknown", message=own_message("job.error.interrupted", service=label))
                 else:
                     logger.info("job %s: resuming after restart", job_id)
@@ -383,7 +384,7 @@ class JobService:
         return resumed
 
     def _store_unsent(self, job_id: str) -> None:
-        """Images that the restart left without a task end as failed; the first of them may have been sent."""
+        """Images that the restart left without a task end as failed."""
         job = self.get_job(job_id)
         target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])
         urls = tuple(PLACEHOLDER_URL.format(number) for number in range(1, len(job["references"]) + 1))
@@ -459,19 +460,22 @@ class JobService:
     def _lose(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str, detail: str = "") -> None:
         """End the job as unknown; the images without a task are kept, so that Check again names them."""
         with suppress(sqlite3.Error):  # the end below names the message too
-            if self.get_job(job["id"])["tasks"]:
-                self._store_refused(job, payloads, message, ServiceError(0, message=detail))
+            self._store_refused(job, payloads, message, ServiceError(0, message=detail))
         self._finish(job["id"], "unknown", message=message, detail=detail)
 
     def _store_refused(self, job: dict[str, Any], payloads: Sequence[dict[str, Any]], message: str | None,
                        error: ServiceError | None = None) -> None:
+        """Store images without a task number as failed; `message` is one of MAYBE_SENT only for the first of them."""
         error = error or ServiceError(0)
+        first = rest = (message, error.code, error.message or None, error.request_id)
+        if message and json.loads(message)["key"] in MAYBE_SENT:  # the images are sent one after the other
+            rest = (own_message("job.error.interrupted_before"), None, None, None)
         self._save(
             """INSERT INTO job_tasks (job_id, service, payload_json, status, message_json, error_code, error_message,
                    request_id)
                VALUES (?, ?, ?, 'failed', ?, ?, ?, ?)""",
-            *((job["id"], job["service"], json.dumps(payload, ensure_ascii=False), message, error.code,
-               error.message or None, error.request_id) for payload in payloads),
+            *((job["id"], job["service"], json.dumps(payload, ensure_ascii=False), *(rest if number else first))
+              for number, payload in enumerate(payloads)),
             note=f"job {job['id']}",
         )
 

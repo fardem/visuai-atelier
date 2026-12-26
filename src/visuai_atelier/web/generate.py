@@ -76,8 +76,8 @@ FIELDS = ("kind", *DEFAULTS, "service", "client_token", "estimated_cost")
 TEXTS = ("prompt", "prompt_before", "prompt_after")
 PER_REFERENCE = ("references", "roles", "roles_cleared")
 OTHER_ESTIMATE_SECONDS = 2.0  # longest wait for the price at the service that is not chosen
-TOO_MANY_IMAGES = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
-                   "error.no_references")
+REFERENCE_LIMITS = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
+                    "error.no_references")
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
 MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
@@ -85,11 +85,13 @@ MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
+# SQL on job_tasks AS task: an image without a task number that may have been charged
+IMAGE_LOST = f"""(task.task_id IS NULL
+    AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))"""
 # SQL on jobs: ended, and the service may have charged for an image without naming the amount
 COST_UNKNOWN = f"""(status = 'unknown' OR status IN ('completed', 'failed') AND EXISTS (
     SELECT 1 FROM job_tasks AS task WHERE task.job_id = jobs.id
-        AND (task.status = 'completed' AND task.cost IS NULL OR task.task_id IS NULL
-             AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))))"""
+        AND (task.status = 'completed' AND task.cost IS NULL OR {IMAGE_LOST})))"""
 # SQL on jobs: the estimate to show while the cost is not known; none when a failed job was not charged
 ESTIMATE = f"CASE WHEN status != 'failed' OR {COST_UNKNOWN} THEN estimated_cost END"
 
@@ -559,8 +561,13 @@ def no_price_reason(error: UserError) -> tuple[str, dict[str, Any]] | None:
     """Text key and values for what the service does not have; None for any other error."""
     if error.key in ("generate.price_no_resolution", "generate.price_no_length"):
         return error.key, error.params
-    if error.key in TOO_MANY_IMAGES:
-        return "generate.price_max_images", {"max": error.params.get("max", 0)}  # error.no_references has no limit
+    if error.key == "error.enhancement_with_references":
+        return "generate.price_needs_enhancement", {}
+    limit = error.params.get("max", 0)  # error.no_references has none
+    if error.key == "error.count" or error.params.get("inputs") == FRAMES:
+        return ("generate.price_max_images", {"max": limit}) if limit else ("generate.price_no_images", {})
+    if error.key in REFERENCE_LIMITS:
+        return ("generate.price_max_references", {"max": limit}) if limit else ("generate.price_no_references", {})
     return None
 
 
@@ -577,7 +584,8 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
         total = 0
         for text, count in equal.items():
             payload = json.loads(text)
-            price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
+            price = await asyncio.get_running_loop().run_in_executor(
+                app.state.price_pools[service], account.estimate_cost, payload.pop("model"), payload)
             if price is None:
                 return None, size, None
             total += price * count
@@ -865,11 +873,17 @@ def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
 
 
 def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
-    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing."""
+    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing.
+
+    Images that were not sent, refused or not made cost nothing and leave the estimate.
+    """
     with db.connect() as conn:
         row = conn.execute(
             f"""SELECT COUNT(*) AS jobs,
-                       COALESCE(SUM(MAX(COALESCE(estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
+                       COALESCE(SUM(MAX(COALESCE(
+                           (SELECT jobs.estimated_cost * COUNT(*) FILTER (WHERE task.status != 'failed' OR task.cost > 0
+                                OR {IMAGE_LOST}) / COUNT(*) FROM job_tasks AS task WHERE task.job_id = jobs.id),
+                           estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
                 FROM jobs WHERE (:project IS NULL OR project = :project) AND {COST_UNKNOWN}""",
             {"project": project},
         ).fetchone()

@@ -39,7 +39,7 @@ def _messages_from_sse(text: str) -> list[dict[str, Any]]:
             except ValueError:
                 pass
             data = []
-    return messages
+    return [message for message in messages if isinstance(message, dict)]
 
 
 def _needs_initialize(message: str) -> bool:
@@ -126,7 +126,9 @@ class ReapiMcp:
 
     @staticmethod
     def _text(result: dict[str, Any]) -> str:
-        return "".join(part.get("text", "") for part in result.get("content") or [] if part.get("type") == "text")
+        content = result.get("content")
+        parts = [part for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+        return "".join(str(part.get("text", "")) for part in parts if part.get("type") == "text")
 
     def _initialize(self) -> None:
         self._request(
@@ -168,7 +170,12 @@ class ReapiMcp:
             raise McpError(f"MCP HTTP {response.status_code}: no answer to {method}")
         if "error" in message:
             error = message["error"] or {}
+            if not isinstance(error, dict):
+                raise McpError(f"MCP error: {error}")
             raise McpError(f"MCP error {error.get('code')}: {error.get('message')}")
         if response.status_code >= 400:
             raise McpError(f"MCP HTTP {response.status_code}")
-        return message.get("result") or {}
+        result = message.get("result") or {}
+        if not isinstance(result, dict):
+            raise McpError(f"{params.get('name', method)}: unexpected result")
+        return result

@@ -218,7 +218,7 @@ def chip_page(path: str) -> str:
     parts = path.strip("/").split("/")
     if len(parts) == 3 and parts[0] == "projects" and parts[2] in NAV_BY_PROJECT_PAGE:
         return parts[2]
-    return "generate"
+    return "costs" if parts == ["costs"] else "generate"
 
 
 def age_parts(now: datetime, then: datetime) -> tuple[str, int]:

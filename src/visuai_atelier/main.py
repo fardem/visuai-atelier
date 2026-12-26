@@ -43,6 +43,7 @@ LEFTOVERS_INTERVAL_SECONDS = 24 * 3600  # it reads every folder on the share
 # With --timeout-graceful-shutdown in the Dockerfile below the 10 s after which Docker kills the app.
 WORKER_WAIT_SECONDS = 4
 JOB_THREADS = 32  # a job holds one until it ends, nearly always waiting for the service
+PRICE_THREADS = 4  # per service
 logger = logging.getLogger("visuai_atelier")
 
 
@@ -119,8 +120,10 @@ def create_app(
         purger = asyncio.create_task(purge_loop(handover))
         keeper = asyncio.create_task(housekeeping_loop(settings, db, clock))
         sweeper = asyncio.create_task(leftovers_loop(settings, clock))
-        # The default pool of asyncio.to_thread also asks for the prices, which must not wait for jobs.
         app.state.job_pool = ThreadPoolExecutor(JOB_THREADS, thread_name_prefix="job")
+        # One pool per service: a service that does not answer holds back only its own prices.
+        app.state.price_pools = {key: ThreadPoolExecutor(PRICE_THREADS, thread_name_prefix=f"price-{key}")
+                                 for key in SERVICES}
         for key, client in jobs.clients.items():
             if client is not None:
                 run_in_worker(app, resume_jobs, app, key)
@@ -135,7 +138,8 @@ def create_app(
             for replaced in app.state.retired_clients:  # a job may still be sending with it
                 stop_waiting(replaced)
             app.state.service_check.stop()
-            app.state.job_pool.shutdown(wait=False, cancel_futures=True)
+            for pool in (app.state.job_pool, *app.state.price_pools.values()):
+                pool.shutdown(wait=False, cancel_futures=True)
             if workers := [asyncio.wrap_future(future) for future in list(app.state.workers)]:
                 await asyncio.wait(workers, timeout=WORKER_WAIT_SECONDS)
             current = [*jobs.clients.values(), *app.state.accounts.values()]
