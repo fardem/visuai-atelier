@@ -148,7 +148,7 @@
   "job.copied": "Prompt kopyalandı.",
   "job.copy_selected": "Prompt seçildi: Ctrl+C veya ⌘C ile kopyalayın.",
   "status.queued": "Sırada",
-  "status.publishing": "Referanslar yayınlanıyor",
+  "status.publishing": "Hazırlanıyor",
   "status.submitting": "Gönderiliyor",
   "status.processing": "Oluşturuluyor",
   "status.downloading": "İndiriliyor",

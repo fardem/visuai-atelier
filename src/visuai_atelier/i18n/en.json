@@ -148,7 +148,7 @@
   "job.copied": "Prompt copied.",
   "job.copy_selected": "Prompt selected: copy it with Ctrl+C or ⌘C.",
   "status.queued": "Queued",
-  "status.publishing": "Publishing references",
+  "status.publishing": "Preparing",
   "status.submitting": "Sending",
   "status.processing": "Rendering",
   "status.downloading": "Downloading",

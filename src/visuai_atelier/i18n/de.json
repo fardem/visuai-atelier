@@ -148,7 +148,7 @@
   "job.copied": "Prompt kopiert.",
   "job.copy_selected": "Prompt markiert. Kopiere ihn mit Strg+C oder ⌘C.",
   "status.queued": "Wartet",
-  "status.publishing": "Referenzen werden bereitgestellt",
+  "status.publishing": "Wird vorbereitet",
   "status.submitting": "Wird gesendet",
   "status.processing": "Wird erzeugt",
   "status.downloading": "Wird geladen",

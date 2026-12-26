@@ -276,20 +276,22 @@ def test_a_long_project_name_keeps_every_page_narrow(page, studio, width):
         assert no_sideways_scrolling(page), url
 
 
-@pytest.mark.parametrize("width", [360, 390])
-def test_the_rows_of_the_jobs_fit_a_phone(page, studio, width):
+STATUSES = ("queued", "publishing", "submitting", "processing", "downloading", "completed", "failed", "unknown")
+
+
+@pytest.mark.parametrize("width", [360, 390, 1200, 1440])
+def test_the_rows_of_the_jobs_fit_the_window(page, studio, width):
     page.set_viewport_size({"width": width, "height": 844})
     jobs = [studio.app.state.jobs.create_job(JobRequest(
         project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Night at the lake " * 9,
         references=[], aspect="16:9", tier="Full HD", count=4, estimated_cost=40_000), f"token-{number}")
-        for number in range(2)]
+        for number in range(len(STATUSES))]
     with studio.app.state.db.connect() as conn:
-        conn.execute("UPDATE jobs SET status = 'publishing' WHERE id = ?", (jobs[0],))
-        conn.execute("UPDATE jobs SET status = 'unknown', finished_at = created_at WHERE id = ?", (jobs[1],))
+        conn.executemany("UPDATE jobs SET status = ?, finished_at = created_at WHERE id = ?", zip(STATUSES, jobs))
     for lang in ("en", "de", "tr"):
         page.request.post("/language", form={"lang": lang})
         page.goto("/projects/Film/jobs")
-        expect(page.locator(".job-row")).to_have_count(2)
+        expect(page.locator(".job-row")).to_have_count(len(STATUSES))
         cut = page.locator(".job-row > .status-chip").evaluate_all("all => all.filter(e => e.scrollWidth > e.clientWidth).length")
         assert cut == 0, lang
         for row in page.locator(".job-row").all():
