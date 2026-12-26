@@ -907,6 +907,31 @@ def test_only_the_last_update_can_be_undone(page):
     expect(page.locator(".toast.is-error")).to_have_count(0)
 
 
+def test_an_open_menu_follows_the_answer_to_an_undo(page):
+    add_preset(page, "Film still", values=GPT)
+    open_page(page)
+    apply(page, "Film still")
+    choose(page, "quality", "low")
+    menu(page, "Film still", "Update preset")
+    undo = toast(page, "updated").get_by_role("button", name="Undo")
+    expect(undo).to_be_visible()
+    waiting = []
+    page.route(re.compile(r"/presets/\d+$"), waiting.append)
+    undo.click()
+    tag(page, "Film still").click()
+    panel = page.locator(".menu-panel")
+    edit = panel.get_by_text("Edit …", exact=True)
+    expect(panel.locator("button")).to_have_count(1)
+    edit.focus()
+    waiting[0].continue_()
+    expect(panel.locator(".note")).to_have_text("Changed: Quality max → low")
+    expect(edit).to_be_focused()
+    page.unroute(re.compile(r"/presets/\d+$"))
+    panel.get_by_text("Update preset", exact=True).click()
+    expect(toast(page, "updated")).to_have_count(1)
+    expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
 def test_a_preset_is_not_changed_while_the_draft_loads(page):
     add_preset(page, "Film still", values=GPT | {"tier": "QHD"})
     open_page(page)
