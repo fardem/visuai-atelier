@@ -14,9 +14,9 @@ from urllib.parse import quote
 import pytest
 from PIL import Image
 
-from visuai_atelier import __version__
+from visuai_atelier import __version__, main
 from visuai_atelier.i18n import Translator
-from visuai_atelier.jobs import FINAL, JobRequest
+from visuai_atelier.jobs import JobRequest
 from visuai_atelier.main import create_app
 from visuai_atelier.models import get_adapter, services_with
 from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
@@ -29,7 +29,7 @@ from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_clip, make_settings, save_key, signed_in
 from .fake_models import use_no_reference_model, use_small_model
-from .test_jobs import CDN, FakeClient
+from .test_jobs import CDN, FakeClient, wait_final
 
 TEMPLATES = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "templates"
 CATALOG = Path(__file__).parent.parent / "src" / "visuai_atelier" / "i18n" / "en.json"
@@ -94,15 +94,6 @@ def form(**overrides) -> dict:
     }
     values.update(overrides)
     return values
-
-
-def wait_final(app, job_id: str) -> dict:
-    for _ in range(200):
-        job = app.state.jobs.get_job(job_id)
-        if job["status"] in FINAL:
-            return job
-        time.sleep(0.02)
-    raise AssertionError(f"job {job_id} did not finish")
 
 
 def generate(web, **overrides) -> str:
@@ -433,6 +424,76 @@ def test_estimate_shows_price(web):
     assert model == "gpt-image-2.6-sunburst"
     assert "model" not in payload
     assert payload["size"] == "1920x1088" and payload["n"] == 1
+
+
+def hang_in_get_task(web) -> tuple[threading.Event, list[str]]:
+    """Every job waits in get_task until the event is set; the list names the threads that do."""
+    go_on, names, answer = threading.Event(), [], web.reapi.get_task
+
+    def get_task(task_id):
+        names.append(threading.current_thread().name)
+        go_on.wait(30)
+        return answer(task_id)
+
+    web.reapi.get_task = get_task
+    return go_on, names
+
+
+def wait_until(condition, seconds: float = 5) -> None:
+    for _ in range(int(seconds / 0.02)):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("waited in vain")
+
+
+def test_the_price_comes_while_many_jobs_run(web):
+    go_on, names = hang_in_get_task(web)
+    count = min(32, (os.cpu_count() or 1) + 4)  # the threads of asyncio.to_thread, which the price needs
+    ids = [generate(web, client_token=f"tok-{number}") for number in range(count)]
+    answers = []
+    asking = threading.Thread(target=lambda: answers.append(web.client.post("/projects/Film/estimate", data=form())),
+                              daemon=True)
+    try:
+        wait_until(lambda: len(names) == count)
+        asking.start()
+        asking.join(5)
+        assert answers and "≈ $0.010" in answers[0].text
+        assert all(name.startswith("job") for name in names)
+    finally:
+        go_on.set()
+    for job_id in ids:
+        assert wait_final(web.app, job_id)["status"] == "completed"
+
+
+def test_an_error_in_a_worker_is_logged(web, caplog):
+    def broken(number):
+        raise RuntimeError(f"broken {number}")
+
+    generate_module.run_in_worker(web.app, broken, 7)
+    wait_until(lambda: not web.app.state.workers and "broken 7" in caplog.text)
+
+
+def test_a_job_without_a_free_worker_waits_for_the_next_start(tmp_path, clock, monkeypatch, caplog):
+    monkeypatch.setattr(main, "JOB_THREADS", 1)
+    monkeypatch.setattr(main, "WORKER_WAIT_SECONDS", 0.1)
+    settings = make_settings(tmp_path)
+    create_project(settings, "Film")
+    reapi = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
+    app = create_app(settings, clock, connections={"reapi": (reapi, FakeMcp())})
+    with signed_in(app) as client:
+        web = SimpleNamespace(client=client, app=app, reapi=reapi)
+        go_on, names = hang_in_get_task(web)
+        running = generate(web, client_token="tok-1")
+        wait_until(lambda: names)
+        waiting = generate(web, client_token="tok-2")
+        stopping = time.monotonic()
+    assert time.monotonic() - stopping < 5
+    go_on.set()
+    assert app.state.jobs.get_job(waiting)["status"] == "queued" and len(reapi.submits) == 1
+    wait_until(lambda: not app.state.workers)
+    assert app.state.jobs.get_job(running)["status"] in ("processing", "completed")
+    assert "a job worker failed" not in caplog.text
 
 
 def test_estimate_passes_count_and_references(web):
@@ -1091,6 +1152,20 @@ def test_job_page_offers_recheck_and_route_runs_it(web):
     assert response.status_code == 303
     assert wait_final(web.app, job_id)["status"] == "completed"
     assert len(web.reapi.submits) == 1
+
+
+def test_check_again_waits_for_the_service_lock(web):
+    web.reapi.download_error = ServiceError(0, message="reset")
+    job_id = generate(web)
+    assert wait_final(web.app, job_id)["status"] == "failed"
+    web.reapi.download_error = None
+    sending = threading.Thread(target=lambda: web.client.post(f"/jobs/{job_id}/recheck", follow_redirects=False))
+    with web.app.state.service_lock:
+        sending.start()
+        time.sleep(0.2)
+        assert web.app.state.jobs.get_job(job_id)["status"] == "failed"
+    sending.join(5)
+    assert wait_final(web.app, job_id)["status"] == "completed"
 
 
 def test_recheck_route_refuses_completed_job(web):

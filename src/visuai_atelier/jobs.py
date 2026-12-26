@@ -45,6 +45,7 @@ MAX_VIDEO_BYTES = 2 * 1024**3
 MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
 MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
+PICTURE_SLOTS = 2  # pictures converted at the same time: one in 4K takes about 190 MB
 # How a service says that a model is gone: the code of BeatAPI, the wording of both
 MODEL_GONE_CODE = "model_retired"
 MODEL_GONE_RE = re.compile(
@@ -151,6 +152,7 @@ class JobService:
         self.clients = dict(clients)  # service key → client; None or missing without a key
         self.clock = clock
         self.poll_interval = poll_interval  # for clients without a poll_interval of their own
+        self._picture_slots = threading.BoundedSemaphore(PICTURE_SLOTS)
         self._stopping = threading.Event()
         self.sleep = sleep or self._stopping.wait  # wakes up at once on stop()
         self.max_poll_seconds = max_poll_seconds
@@ -301,9 +303,10 @@ class JobService:
                 max_bytes = adapter.max_reference_bytes
                 if together is not None:
                     max_bytes = min(max_bytes, share_of([path.stat().st_size for path in files], together))
-                publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
-                                                    formats=adapter.reference_formats,
-                                                    max_pixels=adapter.max_reference_pixels)
+                with self._picture_slots:
+                    publication = self.handover.publish(files, job_id=job_id, max_bytes=max_bytes,
+                                                        formats=adapter.reference_formats,
+                                                        max_pixels=adapter.max_reference_pixels)
                 self._update(job_id, handover_handle=publication.handle)
                 urls = publication.urls
             target = SizeOption(job["aspect"], job["tier"], job["target_width"], job["target_height"])
@@ -319,8 +322,8 @@ class JobService:
             self._release(job_id)
             return None
 
-    def resume_pending(self, service: str) -> None:
-        """After a restart: poll the service's jobs that have a task id again, never resubmit anything."""
+    def resume_pending(self, service: str) -> list[str]:
+        """After a restart: end the service's jobs without a task; the others, to be polled again with continue_job."""
         with self.db.connect() as conn:
             rows = conn.execute(
                 f"""SELECT jobs.id, jobs.status, COUNT(job_tasks.task_id) AS task_count
@@ -330,6 +333,7 @@ class JobService:
                 (service, *ACTIVE, self.started_at.isoformat()),
             ).fetchall()
         label = service_label(service)
+        resumed: list[str] = []
         for row in rows:
             job_id, status, task_count = row["id"], row["status"], row["task_count"]
             with self._ending(job_id):
@@ -343,7 +347,8 @@ class JobService:
                     if status == "submitting":
                         self._store_unsent(job_id)
                     self._update(job_id, status="processing")
-                    self._fetch(job_id)
+                    resumed.append(job_id)
+        return resumed
 
     def _store_unsent(self, job_id: str) -> None:
         """Images that the restart left without a task end as failed; the first of them may have been sent."""
@@ -641,19 +646,20 @@ class JobService:
         folder = project / self.settings.folder_original
         download = folder / f".{base}.download"
         self._client_for_download(job["service"]).download(url, download)
-        try:
-            extension = image_extension(download)
-        except ValueError:
-            download.unlink(missing_ok=True)
-            raise
-        original = folder / f"{base}.{extension}"
-        download.replace(original)
-        with Image.open(original) as source:
-            img = ImageOps.exif_transpose(source)
-            img.load()
-        size = (job["target_width"], job["target_height"])
-        inbox = project / self.settings.folder_inbox / f"{base}.png"
-        save_png(fit_exact(img, *size), inbox)
+        with self._picture_slots:
+            try:
+                extension = image_extension(download)
+            except ValueError:
+                download.unlink(missing_ok=True)
+                raise
+            original = folder / f"{base}.{extension}"
+            download.replace(original)
+            with Image.open(original) as source:
+                img = ImageOps.exif_transpose(source)
+                img.load()
+            size = (job["target_width"], job["target_height"])
+            inbox = project / self.settings.folder_inbox / f"{base}.png"
+            save_png(fit_exact(img, *size), inbox)
         return original, inbox, size, {"target_size": list(size), "render_size": list(img.size)}
 
     def _store_clip(self, job: dict[str, Any], project: Path, base: str, url: str) -> Stored:

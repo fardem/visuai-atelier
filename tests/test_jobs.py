@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import threading
+import time as real_time
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -8,9 +9,11 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from visuai_atelier import jobs as jobs_module
 from visuai_atelier.db import Database
 from visuai_atelier.handover import Publication
-from visuai_atelier.jobs import FormAlreadySent, JobRequest, JobService, sent_roles, share_of
+from visuai_atelier.jobs import FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, share_of
+from visuai_atelier.main import create_app
 from visuai_atelier.meta import write_meta
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
@@ -121,6 +124,21 @@ def run(service: JobService, req: JobRequest | None = None, token: str = "tok-1"
     job_id = service.create_job(req or request(), token)
     service.run_job(job_id)
     return service.get_job(job_id)
+
+
+def restart(service: JobService) -> None:
+    """What the app does for the open jobs when it starts, one after the other."""
+    for job_id in service.resume_pending("reapi"):
+        service.continue_job(job_id)
+
+
+def wait_final(app, job_id: str) -> dict:
+    for _ in range(250):
+        job = app.state.jobs.get_job(job_id)
+        if job["status"] in FINAL:
+            return job
+        real_time.sleep(0.02)
+    raise AssertionError(f"job {job_id} did not finish")
 
 
 def said(job: dict) -> dict | None:
@@ -297,7 +315,7 @@ def test_resume_polls_without_resubmit(settings, db, project, handover, clock):
         )
 
     after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
+    restart(make_service(settings, db, handover, after_restart, clock))
 
     job = service.get_job(job_id)
     assert job["status"] == "completed"
@@ -311,7 +329,7 @@ def test_submitting_without_task_id_becomes_unknown(settings, db, project, hando
     job_id = service.create_job(request(), "tok")
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
-    service.resume_pending("reapi")
+    assert service.resume_pending("reapi") == []
     job = service.get_job(job_id)
     assert (job["status"], said(job)) == ("unknown", {"key": "job.error.interrupted", "service": "reAPI"})
 
@@ -325,7 +343,7 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
         conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) "
                      "VALUES (?, 'reapi', 'task_1', '{}', 'processing')", (job_id,))
     after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
+    restart(make_service(settings, db, handover, after_restart, clock))
     job = service.get_job(job_id)
     assert after_restart.submits == [] and after_restart.polls == ["task_1"]
     assert [task["status"] for task in job["tasks"]] == ["completed", "failed", "failed"]
@@ -653,7 +671,7 @@ def test_a_database_that_stays_full_leaves_the_job_for_the_next_start(settings, 
     assert service.get_job(job_id)["status"] == "processing"
     assert f"job {job_id} stays open until the next start" in caplog.text
     after_restart = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 10)])
-    make_service(settings, db, handover, after_restart, clock).resume_pending("reapi")
+    restart(make_service(settings, db, handover, after_restart, clock))
     job = service.get_job(job_id)
     assert (job["status"], len(job["results"]), after_restart.submits) == ("completed", 1, [])
 
@@ -733,10 +751,6 @@ def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
 
 
 def test_app_resumes_pending_jobs_at_startup(settings, clock):
-    import time as real_time
-
-    from visuai_atelier.main import create_app
-
     save_key(settings, "reapi", "sk-test")
     db = Database(settings.data_dir / "atelier.db")
     db.migrate()
@@ -758,6 +772,76 @@ def test_app_resumes_pending_jobs_at_startup(settings, clock):
             real_time.sleep(0.05)
     assert jobs.get_job(job_id)["status"] == "completed"
     assert client.submits == []
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_after_a_restart_no_job_waits_for_another(settings, clock, fails):
+    db = Database(settings.data_dir / "atelier.db")
+    db.migrate()
+    create_project(settings, "Film")
+    seed = JobService(settings, db, FakeHandover(clock), {"reapi": FakeClient()}, clock)
+    first, *others = ids = [seed.create_job(request(), f"tok-{number}") for number in range(3)]
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'processing'")
+        conn.executemany("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) "
+                         "VALUES (?, 'reapi', ?, '{}', 'processing')", [(job_id, job_id) for job_id in ids])
+    asked, go_on = threading.Event(), threading.Event()
+    client = FakeClient(states=[done(1)])
+    answer = client.get_task
+
+    def get_task(task_id):
+        if task_id == first:
+            asked.set()
+            if fails:
+                raise RuntimeError("odd answer")
+            go_on.wait(20)
+        return answer(task_id)
+
+    client.get_task = get_task
+    with signed_in(create_app(settings, clock, connections={"reapi": (client, None)})) as test_client:
+        jobs = test_client.app.state.jobs
+        try:
+            assert asked.wait(5)
+            for job_id in others:
+                assert wait_final(test_client.app, job_id)["status"] == "completed"
+            assert fails or jobs.get_job(first)["status"] == "processing"
+        finally:
+            go_on.set()
+        assert wait_final(test_client.app, first)["status"] == ("unknown" if fails else "completed")
+    assert client.submits == []
+
+
+def test_two_pictures_are_converted_at_a_time(settings, db, project, handover, clock, monkeypatch):
+    lock, busy, most = threading.Lock(), [0], [0]
+
+    def counted(call):
+        def wrapped(*args, **kwargs):
+            with lock:
+                busy[0] += 1
+                most[0] = max(most[0], busy[0])
+            real_time.sleep(0.02)
+            try:
+                return call(*args, **kwargs)
+            finally:
+                with lock:
+                    busy[0] -= 1
+        return wrapped
+
+    monkeypatch.setattr(jobs_module, "image_extension", counted(jobs_module.image_extension))
+    monkeypatch.setattr(jobs_module, "save_png", counted(jobs_module.save_png))
+    handover.publish = counted(handover.publish)
+    client = FakeClient(states=[done(1)])
+    task_ids = iter(range(6))
+    client.submit_image = lambda payload: f"task_{next(task_ids)}"
+    service = JobService(settings, db, handover, {"reapi": client}, clock)
+    ids = [service.create_job(request(references=["References/jacket.png"]), f"tok-{number}") for number in range(6)]
+    workers = [threading.Thread(target=service.run_job, args=(job_id,)) for job_id in ids]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(20)
+    assert [service.get_job(job_id)["status"] for job_id in ids] == ["completed"] * 6
+    assert most[0] == 2
 
 
 def test_active_count(settings, db, project, handover, clock):

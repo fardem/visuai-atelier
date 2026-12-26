@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import logging
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -43,6 +45,7 @@ from .pages import not_found, project_or_404
 from .uploads import length_refusal, stage_uploads, upload_stem
 
 router = APIRouter()
+logger = logging.getLogger("visuai_atelier.jobs")
 
 DEFAULTS = {
     "provider": "openai",
@@ -79,10 +82,21 @@ COST_DAYS = 30
 
 
 def run_in_worker(app, func, *args) -> None:
-    """Run job work in a worker thread; the app waits for these briefly on shutdown."""
-    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    """Run job work in a thread of the job pool; the app waits for these briefly on shutdown."""
+    def ended(future: Future) -> None:
+        app.state.workers.discard(future)
+        if not future.cancelled() and (error := future.exception()):
+            logger.error("a job worker failed", exc_info=error)
+
+    future = app.state.job_pool.submit(func, *args)
     app.state.workers.add(future)
-    future.add_done_callback(app.state.workers.discard)
+    future.add_done_callback(ended)
+
+
+def resume_jobs(app, service: str) -> None:
+    """After a restart: a worker for each open job of the service, so that none waits for another."""
+    for job_id in app.state.jobs.resume_pending(service):
+        run_in_worker(app, app.state.jobs.continue_job, job_id)
 
 
 def start_job(app, job_id: str) -> None:
@@ -98,6 +112,13 @@ def create_job_with_key(app, req: JobRequest, client_token: str) -> tuple[str, b
             return None
         known = app.state.jobs.job_id_for_token(client_token)
         return app.state.jobs.create_job(req, client_token), known is None
+
+
+def claim_recheck(app, job: dict[str, Any]) -> bool | None:
+    """JobService.claim_recheck under the lock of create_job_with_key; None when the job's service has no key."""
+    jobs = app.state.jobs
+    with app.state.service_lock:
+        return None if jobs.clients.get(job["service"]) is None else jobs.claim_recheck(job["id"])
 
 
 @dataclass
@@ -724,12 +745,12 @@ def job_status(request: Request, job_id: str) -> HTMLResponse:
 async def recheck_job(request: Request, job_id: str) -> Response:
     """Ask the job's service again for a failed or unknown job and fetch its images. Never resends."""
     job = _job_or_404(request, job_id)
-    jobs = request.app.state.jobs
-    if jobs.clients.get(job["service"]) is None:
+    claimed = await run_in_threadpool(claim_recheck, request.app, job)
+    if claimed is None:
         raise HTTPException(status_code=503, detail=f"no {service_label(job['service'])} key is set")
-    if not await run_in_threadpool(jobs.claim_recheck, job_id):
+    if not claimed:
         raise HTTPException(status_code=409, detail="this job cannot be checked again")
-    run_in_worker(request.app, jobs.continue_job, job_id)
+    run_in_worker(request.app, request.app.state.jobs.continue_job, job_id)
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
