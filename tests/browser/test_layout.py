@@ -135,6 +135,23 @@ def test_a_long_reason_does_not_move_the_card(page, studio):
     assert cards("The content filter of the service refused this prompt. " * 3) == cards(None)
 
 
+@pytest.mark.parametrize("word", ["content_policy_violation_detected_in_reference_image_number_2", "x" * 3000],
+                         ids=["error code", "3000 characters"])
+def test_a_long_word_in_a_reason_breaks(page, studio, word):
+    jobs = studio.app.state.jobs
+    job = jobs.create_job(JobRequest(
+        project="Film", family="gpt-image-2.6", variant="sunburst", channel="standard", prompt="Lake", references=[],
+        aspect="16:9", tier="Full HD"), "token")
+    with studio.app.state.db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed', error_message = ? WHERE id = ?", (word, job))
+    for width in (360, 1100):
+        page.set_viewport_size({"width": width, "height": 844})
+        for url, reason in (("/projects/Film/generate", ".last-job-reason"), (f"/jobs/{job}", "#job-status .error")):
+            page.goto(url)
+            expect(page.locator(reason)).to_contain_text(word[:60])
+            assert no_sideways_scrolling(page), (width, url)
+
+
 # Opens each menu of the page and names those that are cut off by the window or squeezed.
 BAD_MENUS = """() => {
   const bad = [], seen = [];
