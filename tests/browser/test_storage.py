@@ -212,6 +212,15 @@ def test_the_list_fits_every_width(page, studio, extras, lang):
                 assert abs(cell["x"] - above["x"]) < 1 and abs(cell["width"] - above["width"]) < 1
 
 
+def test_the_head_of_the_list_keeps_its_colour_under_the_mouse(page, extras):
+    colours = "row => [...row.children].map(cell => getComputedStyle(cell).backgroundColor)"
+    show(page)
+    head = page.locator(".file-list thead tr")
+    before = head.evaluate(colours)
+    head.locator(".file-type").hover()
+    assert head.evaluate(colours) == before
+
+
 def test_a_menu_at_the_bottom_opens_upwards(page, extras):
     for width, height in ((1440, 500), (390, 600)):
         page.set_viewport_size({"width": width, "height": height})

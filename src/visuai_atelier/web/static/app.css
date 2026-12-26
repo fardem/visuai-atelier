@@ -481,7 +481,7 @@ hr {
   border-bottom: 0;
 }
 
-:where(tr:hover) > :where(td) {
+:where(tbody tr:hover) > :where(td) {
   background: var(--bg-elevated);
 }
 
@@ -6892,6 +6892,14 @@ body.row-dragging * {
     bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     left: 0.5rem;
     width: auto;
+    padding: 0.5rem 2.75rem 0.5rem 0.5rem;
+  }
+
+  /* beside the first line, as the others can take the whole width of two */
+  .selection-bar [data-clear] {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.4rem;
   }
 
   body:has(.selection-bar:not([hidden])) .content {

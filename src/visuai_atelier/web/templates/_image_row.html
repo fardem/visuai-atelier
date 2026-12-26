@@ -7,7 +7,7 @@
       {% set w, h = values.aspect.split(':') %}<span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>
       <span class="chip-value">{{ values.aspect }}</span>
     </button>
-    <div class="chip-panel aspect-panel" id="aspect-panel" hidden>
+    <div class="chip-panel aspect-panel" id="aspect-panel" data-flip hidden>
       {% for a in aspects %}{% set w, h = a.split(':') %}<label><input type="radio" name="aspect" value="{{ a }}" data-label="{{ a }}" {{ refresh }}{% if a == values.aspect %} checked{% endif %}><span class="aspect-shape" style="--w: {{ w }}; --h: {{ h }}"></span>{{ a }}</label>
       {% endfor %}
     </div>
@@ -17,7 +17,7 @@
       <span class="visually-hidden">{{ t('generate.size') }}:</span>
       <span class="chip-value">{{ values.tier }}</span>
     </button>
-    <div class="chip-panel tier-panel" id="tier-panel" hidden>
+    <div class="chip-panel tier-panel" id="tier-panel" data-flip hidden>
       {% for option in tiers %}<label><input type="radio" name="tier" value="{{ option.tier }}" data-label="{{ option.tier }}"{% if option.tier == values.tier %} checked{% endif %}>{{ option.tier }}{% if caps.max_pixels and option.width * option.height > caps.max_pixels %} <span class="tier-note">{{ t('generate.upscaled') }}</span>{% endif %}{% if cropped %} <span class="tier-note">{{ t(cropped[0], ratio=cropped[1]) }}</span>{% endif %}<small>{{ option.width }} × {{ option.height }}</small></label>
       {% endfor %}
     </div>
@@ -27,7 +27,7 @@
       <span class="chip-label">{{ t('generate.count') }}</span>
       <span class="chip-value">{{ values.count }}</span>
     </button>
-    <div class="chip-panel count-panel" id="count-panel" hidden>
+    <div class="chip-panel count-panel" id="count-panel" data-flip hidden>
       {% for n in range(1, caps.max_count + 1) %}<label><input type="radio" name="count" value="{{ n }}" data-label="{{ n }}"{% if n | string == values.count %} checked{% endif %}>{{ n }}</label>
       {% endfor %}
     </div>

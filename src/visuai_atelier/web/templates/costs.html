@@ -2,17 +2,19 @@
 {% block title %}{{ t('nav.costs') }} – {{ project or t('costs.all_projects') }}{% endblock %}
 {% block content %}
 {% set linked = project or current_project %}
-{% set linked_url = '/projects/' ~ (linked | urlencode) if linked else '' %}
+{% if linked %}
+{% set linked_url = '/projects/' ~ (linked | urlencode) %}
 <div class="cost-views">
   <nav class="seg" aria-label="{{ t('nav.jobs') }} · {{ t('nav.costs') }}">
-    {% if linked %}<a href="{{ linked_url }}/jobs">{{ t('nav.jobs') }}</a>{% endif %}
+    <a href="{{ linked_url }}/jobs">{{ t('nav.jobs') }}</a>
     <a href="{{ linked_url }}/costs" aria-current="page">{{ t('nav.costs') }}</a>
   </nav>
   <nav class="seg" aria-label="{{ t('costs.this_project') }} · {{ t('costs.all_projects') }}">
-    {% if linked %}<a href="{{ linked_url }}/costs"{% if project %} aria-current="page"{% endif %}>{{ t('costs.this_project') }}</a>{% endif %}
+    <a href="{{ linked_url }}/costs"{% if project %} aria-current="page"{% endif %}>{{ t('costs.this_project') }}</a>
     <a href="/costs"{% if not project %} aria-current="page"{% endif %}>{{ t('costs.all_projects') }}</a>
   </nav>
 </div>
+{% endif %}
 <h1>{{ t('nav.costs') }} <span class="muted">· {{ project or t('costs.all_projects') }}</span></h1>
 {% macro cost_card(label, amount) %}
   <section class="card cost-card">

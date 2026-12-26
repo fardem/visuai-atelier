@@ -242,8 +242,9 @@ def test_the_costs_of_this_and_of_all_projects_link_each_other(web_film):
         *film, ("/projects/Film/costs", "This project", False), ("/costs", "All projects", True)]
 
 
-def test_the_costs_of_all_projects_open_without_a_project(client):
-    assert cost_links(client.get("/costs").text) == [("/costs", "Costs", True), ("/costs", "All projects", True)]
+def test_without_a_project_the_costs_have_nothing_to_switch(client):
+    page = client.get("/costs").text
+    assert "<h1>Costs" in page and cost_links(page) == [] and "cost-views" not in page
 
 
 def test_login_page_shows_logo_and_glow(anon):
