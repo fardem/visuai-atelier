@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -243,20 +243,19 @@ def _discard_several(request: Request, name: str, result_ids: list[str]) -> tupl
     return count, trash_ids
 
 
-@router.post("/projects/{name}/inbox/discard", response_model=None)
+@router.post("/projects/{name}/inbox/discard", response_model=None, dependencies=[Depends(project_or_404)])
 async def discard_several(request: Request, name: str) -> Response:
     """The ticked results into the trash; the notice on the inbox page offers Undo for all of them."""
-    project_or_404(request, name)
     result_ids = [str(value) for value in (await request.form(max_fields=SELECTION_FIELDS)).getlist("ids")]
     if not result_ids:
-        return inbox_page(request, name, 400, error="error.nothing_selected")
+        return await run_in_threadpool(inbox_page, request, name, 400, error="error.nothing_selected")
     try:
         count, trash_ids = await run_in_threadpool(_discard_several, request, name, result_ids)
     except LookupError:
         raise not_found() from None
     except OSError as exc:
         logger.warning("discarding results failed: %s", exc)
-        return inbox_page(request, name, 500, error="error.file_system")
+        return await run_in_threadpool(inbox_page, request, name, 500, error="error.file_system")
     finally:
         request.app.state.overview.forget(name)
     return back_to_inbox(name, done="discard", count=count, undo=trash_ids if len(trash_ids) <= UNDO_IDS else [])

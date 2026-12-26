@@ -126,6 +126,27 @@ def test_recheck_without_key_is_503(client, db, project):
     assert client.post(f"/jobs/{job_id}/recheck").status_code == 503
 
 
+def test_the_job_page_says_why_check_again_is_off(client, db, project):
+    jobs = client.app.state.jobs
+    job_id = jobs.create_job(request(), "tok")
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (job_id,))
+        conn.execute("""INSERT INTO job_tasks (job_id, service, task_id, payload_json, status)
+                        VALUES (?, 'reapi', 'task_1', '{}', 'completed')""", (job_id,))
+
+    def button_and_note() -> tuple[bool, str]:
+        page = client.get(f"/jobs/{job_id}").text
+        found = re.search(r'/recheck">\s*<button type="submit" class="btn"( disabled)?>Check again</button>(.*?)</form>',
+                          page, re.S)
+        return bool(found[1]), found[2]
+
+    off, note = button_and_note()
+    assert off and "No key is entered for reAPI." in note and 'href="/settings#service-reapi"' in note
+    jobs.clients["reapi"] = FakeClient()
+    off, note = button_and_note()
+    assert not off and "Asks reAPI for the status again" in note and "No key" not in note
+
+
 def test_job_pages_work_without_key(client, project):
     job_id = client.app.state.jobs.create_job(request(), "tok")
     assert client.get(f"/jobs/{job_id}").status_code == 200

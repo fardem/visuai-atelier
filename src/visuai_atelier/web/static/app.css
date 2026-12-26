@@ -4124,7 +4124,8 @@ dialog.entry-dialog {
 /* ---- Jobs, costs and the job page ---- */
 
 /* the Jobs | Costs switch above the heading */
-.content > .seg:first-child {
+.content > .seg:first-child,
+.content > .error:first-child + .seg {
   margin-bottom: 1rem;
 }
 

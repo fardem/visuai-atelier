@@ -169,6 +169,7 @@ def create_project(settings: Settings, name: str, folders: Iterable[str] = (), r
 
     `references` is the name of the references folder; empty: FOLDER_REFERENCES."""
     validate_name(name)
+    check_share(settings)  # an empty mount point would take the folder on the local disk
     path = settings.base_dir / name
     if any(name_key(entry.name) == name_key(name) for entry in settings.base_dir.iterdir()):
         raise FileExistsError(name)
