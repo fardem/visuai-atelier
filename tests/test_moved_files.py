@@ -89,6 +89,24 @@ def test_a_new_file_at_the_old_path_counts(settings, db, project):
     assert current_paths(db, project, ["Images/a.png"]) == {}
 
 
+def test_a_new_file_ends_the_former_path_also_when_the_share_loses_it(settings, db, project):
+    image(project / "Images" / "a.png")
+    rename_image(settings, db, "Film", "Images", "a.png", "b")
+    image(project / "Images" / "a.png", "red")
+    assert current_paths(db, project, ["Images/a.png"]) == {}
+    (project / "Images" / "a.png").unlink()
+    assert current_paths(db, project, ["Images/a.png"]) == {}
+
+
+def test_a_former_name_in_another_case_stays(settings, db, project):
+    image(project / "Images" / "a.png")
+    rename_image(settings, db, "Film", "Images", "a.png", "A")
+    image(project / "Images" / "a.png")  # as on a share, where both names lead to one file
+    assert current_paths(db, project, ["Images/a.png"]) == {}
+    (project / "Images" / "a.png").unlink()
+    assert current_paths(db, project, ["Images/a.png"]) == {"Images/a.png": "Images/A.png"}
+
+
 def test_a_deleted_target_ends_the_old_path(settings, db, project):
     image(project / "Images" / "x.png")
     rename_image(settings, db, "Film", "Images", "x.png", "b")
@@ -127,6 +145,60 @@ def test_a_failed_rename_and_a_failed_save_leave_the_references(settings, db, pr
             move_images(settings, db, "Film", "Images", ["F1_v1.png"], "Other", "Images")
     assert named() == (path, path) and (project / path).is_file()
     assert current_paths(db, project, [path, "Images/older.png"]) == {"Images/older.png": path}
+
+
+def fail_to_rename_a_to_b(settings, db, monkeypatch):
+    refuse_unlink(monkeypatch, "a.json")
+    with pytest.raises(PermissionError):
+        rename_image(settings, db, "Film", "Images", "a.png", "b")
+
+
+def test_a_failed_rename_leaves_the_reference_to_a_deleted_image(settings, db, project, named, monkeypatch):
+    saved_result(settings, db, project, "Images/a.png")
+    image(project / "Images" / "b.png")
+    named("Images/b.png")
+    delete_images(settings, db, "Film", "Images", ["b.png"], NOW)
+    fail_to_rename_a_to_b(settings, db, monkeypatch)
+    assert named() == ("Images/b.png",) * 2
+
+
+def test_a_failed_rename_leaves_where_the_former_image_went(settings, db, project, monkeypatch):
+    saved_result(settings, db, project, "Images/a.png")
+    image(project / "Images" / "b.png")
+    rename_image(settings, db, "Film", "Images", "b.png", "d")
+    fail_to_rename_a_to_b(settings, db, monkeypatch)
+    assert current_paths(db, project, ["Images/a.png", "Images/b.png"]) == {"Images/b.png": "Images/d.png"}
+
+
+def test_undoing_brings_every_row_back(db, project, named):
+    add_result(db, project)
+    named("b.png")
+    with db.connect() as conn:
+        conn.executemany("INSERT INTO moved_files (project, path, new_path) VALUES (?, ?, ?)",
+                         [("Film", "x.png", "a.png"), ("Film", "a.png", "z.png"), ("Film", "b.png", "d.png"),
+                          ("Film", "y.png", "b.png"), ("Film", "p.png", "q.png"), ("Other", "x.png", "a.png")])
+
+    def rows():
+        with db.connect() as conn:
+            return [sorted(tuple(row) for row in conn.execute(f"SELECT * FROM {table}"))
+                    for table in ("jobs", "drafts", "moved_files")]
+
+    before = rows()
+    undo = follow_file(db, "Film", "a.png", "b.png")
+    assert rows() != before
+    undo()
+    assert rows() == before
+
+
+def test_undoing_leaves_a_draft_saved_since(db, project, named):
+    add_result(db, project)
+    named("a.png")
+    undo = follow_file(db, "Film", "a.png", "b.png")
+    with db.connect() as conn:
+        user = conn.execute("SELECT user_id FROM drafts").fetchone()[0]
+    Drafts(db).save(user, "Film", "image", 1, "pc", {"pc": 2}, {"prompt": "Typed since."})
+    undo()
+    assert Drafts(db).get(user, "Film", "image").content == {"prompt": "Typed since."}
 
 
 @pytest.mark.parametrize("draft", [{}, {"references": None, "roles": [], "typedRoles": {}},
