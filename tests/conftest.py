@@ -120,7 +120,10 @@ def make_clip(path: Path, size: tuple[int, int] = (320, 180), frames: int = 12, 
     white picture of 64 x 36 pixels as a second video stream."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with av.open(str(path), "w", format=container) as out:
-        stream = out.add_stream(codec, rate=fps, options={"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"}))
+        options = {"crf": "8"} | ({} if codec == "libvpx-vp9" else {"preset": "ultrafast"})
+        if codec == "libx265":  # with B-frames it gives a clip of a few frames random time stamps, which the muxer refuses
+            options["x265-params"] = "bframes=0"
+        stream = out.add_stream(codec, rate=fps, options=options)
         stream.width, stream.height, stream.pix_fmt = *size, "yuv420p"
         stream.codec_context.colorspace = 1
         sound = out.add_stream("aac", rate=44100) if audio_seconds else None
