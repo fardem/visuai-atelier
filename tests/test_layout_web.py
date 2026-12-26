@@ -57,6 +57,7 @@ def add_inbox_result(client, project: str, result_id: str, status: str = "inbox"
         ("/projects/Film/trash", "gallery"),
         ("/projects/Film/jobs", "jobs"),
         ("/projects/Film/costs", "jobs"),
+        ("/costs", "jobs"),
         ("/jobs/abc", "jobs"),
         ("/settings", "settings"),
         ("/settings/services/reapi", "settings"),
@@ -210,6 +211,25 @@ def test_jobs_and_costs_link_each_other(web_film):
         assert content.index('<nav class="seg"') < content.index("<h1>")
         assert f'<a href="/projects/Film/{here}" aria-current="page">' in seg
         assert f'<a href="/projects/Film/{other}">' in seg
+
+
+def cost_links(page: str) -> list[tuple[str, str, bool]]:
+    """Address, label and whether it is marked, of each entry of the two switches."""
+    content = page[page.index('<main class="content"'):page.index("<h1>")]
+    return [(href, label, bool(current))
+            for href, current, label in re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', content)]
+
+
+def test_the_costs_of_this_and_of_all_projects_link_each_other(web_film):
+    film = [("/projects/Film/jobs", "Jobs", False), ("/projects/Film/costs", "Costs", True)]
+    assert cost_links(web_film.get("/projects/Film/costs").text) == [
+        *film, ("/projects/Film/costs", "This project", True), ("/costs", "All projects", False)]
+    assert cost_links(web_film.get("/costs").text) == [
+        *film, ("/projects/Film/costs", "This project", False), ("/costs", "All projects", True)]
+
+
+def test_the_costs_of_all_projects_open_without_a_project(client):
+    assert cost_links(client.get("/costs").text) == [("/costs", "Costs", True), ("/costs", "All projects", True)]
 
 
 def test_login_page_shows_logo_and_glow(anon):

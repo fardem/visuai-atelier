@@ -155,6 +155,8 @@
   "inbox.error.gone": "This result has already been saved or discarded.",
   "inbox.names_missing": "Name the selected files first.",
   "costs.hint": "Actual costs per month, service, model and channel.",
+  "costs.this_project": "This project",
+  "costs.all_projects": "All projects",
   "costs.balance": "Balance {service}",
   "costs.today": "Today (UTC)",
   "costs.days30": "Last 30 days",

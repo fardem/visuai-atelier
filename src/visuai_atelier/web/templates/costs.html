@@ -1,35 +1,47 @@
 {% extends "base.html" %}
-{% block title %}{{ t('nav.costs') }} – {{ project }}{% endblock %}
+{% block title %}{{ t('nav.costs') }} – {{ project or t('costs.all_projects') }}{% endblock %}
 {% block content %}
-<nav class="seg" aria-label="{{ t('nav.jobs') }} · {{ t('nav.costs') }}">
-  <a href="/projects/{{ project | urlencode }}/jobs">{{ t('nav.jobs') }}</a>
-  <a href="/projects/{{ project | urlencode }}/costs" aria-current="page">{{ t('nav.costs') }}</a>
-</nav>
-<h1>{{ t('nav.costs') }} <span class="muted">· {{ project }}</span></h1>
-{% macro cost_card(label, amount, digits=3) %}
+{% set linked = project or current_project %}
+{% set linked_url = '/projects/' ~ (linked | urlencode) if linked else '' %}
+<div class="cost-views">
+  <nav class="seg" aria-label="{{ t('nav.jobs') }} · {{ t('nav.costs') }}">
+    {% if linked %}<a href="{{ linked_url }}/jobs">{{ t('nav.jobs') }}</a>{% endif %}
+    <a href="{{ linked_url }}/costs" aria-current="page">{{ t('nav.costs') }}</a>
+  </nav>
+  <nav class="seg" aria-label="{{ t('costs.this_project') }} · {{ t('costs.all_projects') }}">
+    {% if linked %}<a href="{{ linked_url }}/costs"{% if project %} aria-current="page"{% endif %}>{{ t('costs.this_project') }}</a>{% endif %}
+    <a href="/costs"{% if not project %} aria-current="page"{% endif %}>{{ t('costs.all_projects') }}</a>
+  </nav>
+</div>
+<h1>{{ t('nav.costs') }} <span class="muted">· {{ project or t('costs.all_projects') }}</span></h1>
+{% macro cost_card(label, amount) %}
   <section class="card cost-card">
     <h2 class="cost-label">{{ label }}</h2>
-    <p class="cost-amount">{% if amount is not none %}{{ amount | usd(digits) }}{% else %}—{% endif %}</p>
+    <p class="cost-amount">{{ amount | usd(3) }}</p>
   </section>
 {% endmacro %}
 <div class="cost-cards">
   {{ cost_card(t('costs.today'), summary.today) }}
   {{ cost_card(t('costs.days30'), summary.days30) }}
   {{ cost_card(t('costs.all_time'), summary.total) }}
-  {% for balance in balances %}{{ cost_card(t('costs.balance', service=balance.label), balance.amount, 2) }}
+  {% for service in balance_services %}
+  <section class="card cost-card">
+    <h2 class="cost-label">{{ t('costs.balance', service=service | service_label) }}</h2>
+    <p class="cost-amount" hx-get="/costs/balance/{{ service }}" hx-trigger="load">…</p>
+  </section>
   {% endfor %}
 </div>
 <p class="muted">{{ t('costs.hint') }}</p>
 {% if rows %}
-<table>
+<table class="cost-table">
   <tr>
-    <th>{{ t('costs.month') }}</th><th>{{ t('generate.service') }}</th><th>{{ t('job.model') }}</th><th>{{ t('generate.channel') }}</th>
-    <th>{{ t('costs.jobs') }}</th><th>USD</th>
+    <th>{{ t('costs.month') }}</th><th>{{ t('generate.service') }}</th><th>{{ t('job.model') }}</th><th class="cost-wide">{{ t('generate.channel') }}</th>
+    <th class="cost-wide">{{ t('costs.jobs') }}</th><th>USD</th>
   </tr>
   {% for row in rows %}
-  <tr class="cost"><td class="cost-month">{{ row.month }}</td><td>{{ row.service | service_label }}</td><td>{{ row.model_id }}</td><td>{{ row.channel if has_channels(row.service) else '—' }}</td><td>{{ row.jobs }}</td><td>{{ row.cost | usd(3) }}</td></tr>
+  <tr class="cost"><td class="cost-month">{{ row.month }}</td><td>{{ row.service | service_label }}</td><td>{{ row.model_id }} <small class="cost-more">{% if has_channels(row.service) %}{{ row.channel }} · {% endif %}{{ t('costs.jobs') }}:{{ '\u00a0' }}{{ row.jobs }}</small></td><td class="cost-wide">{{ row.channel if has_channels(row.service) else '—' }}</td><td class="cost-wide">{{ row.jobs }}</td><td>{{ row.cost | usd(3) }}</td></tr>
   {% endfor %}
-  <tr class="total"><th colspan="5">{{ t('costs.total') }}</th><th>{{ total | usd(3) }}</th></tr>
+  <tr class="total"><th colspan="3">{{ t('costs.total') }}</th><th class="cost-wide" colspan="2"></th><th>{{ total | usd(3) }}</th></tr>
 </table>
 {% else %}
 <p class="muted">{{ t('costs.empty') }}</p>

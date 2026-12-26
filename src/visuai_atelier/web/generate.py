@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -807,17 +807,42 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
 # --- costs and balance ------------------------------------------------------------------
 
 
-def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
-    """Micro-USD charged for the project's jobs: today, the last 30 days (today included) and in all; UTC days."""
+def costs_summary(db: Database, project: str | None, now: datetime) -> dict[str, int]:
+    """Micro-USD charged for the jobs of the project, or of all with None: today, the last 30 days (today included)
+    and in all; UTC days."""
     today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     with db.connect() as conn:
         # created_at is UTC ISO text (JobService.create_job), so comparing the text compares the times.
         row = conn.execute(
-            """SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS today,
-                      COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS days30,
+            """SELECT COALESCE(SUM(CASE WHEN created_at >= :today THEN cost END), 0) AS today,
+                      COALESCE(SUM(CASE WHEN created_at >= :days30 THEN cost END), 0) AS days30,
                       COALESCE(SUM(cost), 0) AS total
-               FROM jobs WHERE project = ? AND cost IS NOT NULL""",
-            (today.isoformat(), (today - timedelta(days=COST_DAYS - 1)).isoformat(), project),
+               FROM jobs WHERE (:project IS NULL OR project = :project) AND cost IS NOT NULL""",
+            {"today": today.isoformat(), "days30": (today - timedelta(days=COST_DAYS - 1)).isoformat(),
+             "project": project},
+        ).fetchone()
+    return dict(row)
+
+
+def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
+    """Micro-USD and number of jobs per month, service, model and channel, the newest month first."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            """SELECT substr(created_at, 1, 7) AS month, service, model_id, channel, COUNT(*) AS jobs, SUM(cost) AS cost
+               FROM jobs WHERE (:project IS NULL OR project = :project) AND cost IS NOT NULL
+               GROUP BY month, service, model_id, channel ORDER BY month DESC, service, model_id, channel""",
+            {"project": project},
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
+    """The jobs whose cost is not known, and the estimate for them in micro-USD."""
+    with db.connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_cost), 0) AS estimate
+               FROM jobs WHERE (:project IS NULL OR project = :project) AND status = 'unknown' AND cost IS NULL""",
+            {"project": project},
         ).fetchone()
     return dict(row)
 
@@ -832,7 +857,7 @@ class Balance(NamedTuple):
 def service_balance(app, service: str) -> Balance:
     """What is left at a service, cached for 60 seconds."""
     state = app.state
-    with state.balance_lock:  # parallel page loads ask each service once
+    with state.balance_locks[service]:  # parallel page loads ask each service once
         now = state.clock()
         read_at, credits = state.balance_cache.get(service, (None, None))
         account = state.accounts.get(service)
@@ -846,32 +871,38 @@ def service_balance(app, service: str) -> Balance:
 
 
 def service_balances(app) -> list[Balance]:
-    return [service_balance(app, service) for service in usable_services(app)]
+    """The usable services, all asked at the same time."""
+    services = usable_services(app)
+    with ThreadPoolExecutor(max(len(services), 1)) as pool:
+        return list(pool.map(partial(service_balance, app), services))
+
+
+def _costs_response(request: Request, project: str | None) -> HTMLResponse:
+    state = request.app.state
+    rows = costs_rows(state.db, project)
+    return render(request, "costs.html", project=project, summary=costs_summary(state.db, project, state.clock()),
+                  rows=rows, total=sum(row["cost"] for row in rows), unknown=unknown_costs(state.db, project),
+                  balance_services=usable_services(request.app))
 
 
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)
 def costs_page(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
-    summary = costs_summary(request.app.state.db, name, request.app.state.clock())
-    with request.app.state.db.connect() as conn:
-        rows = [
-            dict(row)
-            for row in conn.execute(
-                """SELECT substr(created_at, 1, 7) AS month, service, model_id, channel, COUNT(*) AS jobs,
-                          SUM(cost) AS cost
-                   FROM jobs WHERE project = ? AND cost IS NOT NULL
-                   GROUP BY month, service, model_id, channel ORDER BY month DESC, service, model_id, channel""",
-                (name,),
-            )
-        ]
-        unknown = conn.execute(
-            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_cost), 0) AS estimate
-               FROM jobs WHERE project = ? AND status = 'unknown' AND cost IS NULL""",
-            (name,),
-        ).fetchone()
-    total = sum(row["cost"] for row in rows)
-    return render(request, "costs.html", project=name, summary=summary, rows=rows, total=total,
-                  unknown=dict(unknown), balances=service_balances(request.app))
+    return _costs_response(request, name)
+
+
+@router.get("/costs", response_class=HTMLResponse)
+def all_costs_page(request: Request) -> HTMLResponse:
+    """All jobs, also those of projects whose folder no longer exists."""
+    return _costs_response(request, None)
+
+
+@router.get("/costs/balance/{service}", response_class=HTMLResponse)
+def cost_balance(request: Request, service: str) -> HTMLResponse:
+    """The amount in the card of a service, loaded after the costs page."""
+    if service not in SERVICES:
+        raise not_found()
+    return render(request, "_cost_balance.html", balance=service_balance(request.app, service))
 
 
 @router.get("/balance", response_class=HTMLResponse)

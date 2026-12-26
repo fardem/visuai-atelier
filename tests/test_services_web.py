@@ -1,6 +1,7 @@
 """Several services: preselection per model group, the service chip, prices, balance and the card Services."""
 
 import re
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRES
 from visuai_atelier.services import SERVICES, AccountError, KeyConfig, Service, ServiceError, TaskState
 
 from .conftest import make_settings, signed_in
-from .test_generate_web import FakeMcp, checked, form, generate, radio_values, wait_final
+from .test_generate_web import FakeMcp, checked, form, generate, radio_values, text_of, wait_final
 from .test_jobs import CDN, FakeClient
 from .test_settings_web import open_dialogs, service_block, setup_dialog, tick
 
@@ -200,6 +201,12 @@ def test_estimate_failure_of_one_service_keeps_the_other(both):
     assert "≈ $0.030" in text and 'data-service-price="reapi">—<' in text
 
 
+def cost_row(page: str) -> list[str]:
+    """The cells of the only row in the table of the costs page."""
+    [row] = re.findall(r'<tr class="cost">(.*?)</tr>', page, re.S)
+    return [text_of(cell) for cell in re.findall(r"<td.*?</td>", row, re.S)]
+
+
 def test_kie_job_from_form_to_costs(both):
     job = wait_final(both.app, generate(both, provider="google", model="nano-banana-3", service="kie",
                                         estimated_cost="30000"))
@@ -208,7 +215,7 @@ def test_kie_job_from_form_to_costs(both):
     assert "kie.ai" in page and "$0.020" in page and "Channel" not in page
     assert "kie.ai" in both.client.get("/projects/Film/jobs").text
     costs = both.client.get("/projects/Film/costs").text
-    assert "<td>kie.ai</td><td>nano-banana-3</td><td>—</td><td>1</td><td>$0.020</td>" in costs
+    assert cost_row(costs) == ["2026-12", "kie.ai", "nano-banana-3 Jobs: 1", "—", "1", "$0.020"]
     path = job["results"][0]["inbox_path"]
     details = both.client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
     assert "<dd>kie.ai</dd>" in details and "<dd>$0.020</dd>" in details
@@ -234,6 +241,18 @@ def test_balance_of_each_service(both):
     assert "reAPI <b>$19.92</b>" in text and "kie.ai <b>—</b>" in text
     set_active(both.db, "kie", False)
     assert "kie.ai" not in both.client.get("/balance").text
+
+
+def test_the_header_asks_the_services_at_the_same_time(both):
+    together = threading.Barrier(2, timeout=5)  # breaks when one service is asked after the other
+
+    def balance():
+        together.wait()
+        return 1000
+
+    both.accounts.reapi.get_balance = both.accounts.kie.get_balance = balance
+    text = both.client.get("/balance").text
+    assert "reAPI <b>$1.00</b>" in text and "kie.ai <b>$5.00</b>" in text
 
 
 def test_hover_text_of_the_balance_names_credits_and_dollars(both):
@@ -439,7 +458,7 @@ def test_a_job_at_beatapi_from_form_to_costs(three):
     assert (job["status"], job["cost"], job["model_id"]) == ("completed", 25_000, "nano-banana-3-beta")
     assert three.clients.beatapi.submits[0]["resolution"] == "2K" and three.clients.reapi.submits == []
     costs = three.client.get("/projects/Film/costs").text
-    assert "<td>BeatAPI</td><td>nano-banana-3-beta</td><td>standard</td><td>1</td><td>$0.025</td>" in costs
+    assert cost_row(costs) == ["2026-12", "BeatAPI", "nano-banana-3-beta standard · Jobs: 1", "standard", "1", "$0.025"]
 
 
 def test_channels_of_beatapi(three):

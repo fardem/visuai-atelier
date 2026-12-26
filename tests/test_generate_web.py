@@ -1136,6 +1136,41 @@ def test_estimate_uses_matching_tier_while_sizes_change(web):
     assert payload["size"] == "1024x1024"
 
 
+def test_the_costs_page_does_not_wait_for_a_service(web):
+    page = web.client.get("/projects/Film/costs").text
+    assert web.mcp.balance_calls == 0 and "Balance reAPI" in page
+    assert 'hx-get="/costs/balance/reapi" hx-trigger="load">…<' in page
+    assert web.client.get("/costs/balance/reapi").text.strip() == "$19.92"
+    web.mcp.error = McpError("down")
+    web.clock.advance(seconds=61)
+    assert web.client.get("/costs/balance/reapi").text.strip() == "—"
+
+
+def test_a_slow_service_does_not_hold_up_another_balance(web):
+    asked, answer = threading.Event(), threading.Event()
+
+    def slow_balance():
+        asked.set()
+        assert answer.wait(10)
+        return 19921
+
+    web.mcp.get_balance = slow_balance
+    web.app.state.accounts["kie"] = FakeMcp(balance=1000)
+    waiting = threading.Thread(target=web.client.get, args=("/costs/balance/reapi",), daemon=True)
+    waiting.start()
+    try:
+        assert asked.wait(5)
+        assert web.client.get("/costs/balance/kie").text.strip() == "$5.00"
+        assert waiting.is_alive()
+    finally:
+        answer.set()
+    waiting.join(5)
+
+
+def test_an_unknown_service_has_no_balance(web):
+    assert web.client.get("/costs/balance/nix").status_code == 404
+
+
 def test_balance_fetched_once_for_parallel_requests(web):
     import threading
 
@@ -1245,8 +1280,7 @@ def test_cost_cards(web):
     summary = generate_module.costs_summary(web.app.state.db, "Film", web.clock())
     assert summary == {"today": 10_000, "days30": 30_000, "total": 70_000}
     page = web.client.get("/projects/Film/costs").text
-    assert cost_cards(page) == ["Today (UTC) $0.010", "Last 30 days $0.030", "All time $0.070",
-                                "Balance reAPI $19.92"]
+    assert cost_cards(page) == ["Today (UTC) $0.010", "Last 30 days $0.030", "All time $0.070", "Balance reAPI …"]
     assert page.index("cost-card") < page.index('<tr class="cost">')  # above the table
 
 
@@ -1265,15 +1299,29 @@ def test_cost_cards_count_whole_utc_days(web):
 
 def test_cost_cards_without_jobs(web):
     assert cost_cards(web.client.get("/projects/Film/costs").text) == [
-        "Today (UTC) $0.000", "Last 30 days $0.000", "All time $0.000", "Balance reAPI $19.92"]
+        "Today (UTC) $0.000", "Last 30 days $0.000", "All time $0.000", "Balance reAPI …"]
 
 
-@pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt"]),
-                                         ("tr", ["Bugün (UTC)", "Son 30 gün", "Tümü"])])
+@pytest.mark.parametrize("lang,labels", [("de", ["Heute (UTC)", "Letzte 30 Tage", "Gesamt", "Guthaben reAPI …"]),
+                                         ("tr", ["Bugün (UTC)", "Son 30 gün", "Tümü", "Bakiye reAPI …"])])
 def test_cost_cards_translated(web, lang, labels):
     web.client.post("/language", data={"lang": lang})
     cards = cost_cards(web.client.get("/projects/Film/costs").text)
-    assert [card.split(" $")[0] for card in cards[:3]] == labels
+    assert [card.split(" $")[0] for card in cards] == labels
+
+
+def test_costs_of_all_projects(web):
+    insert_job(web, "film", "2026-12-17T08:00:00+00:00", credits=10)
+    insert_job(web, "gone", "2026-12-17T09:00:00+00:00", credits=20, project="Gone")  # its folder does not exist
+    insert_job(web, "film-lost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=5)
+    insert_job(web, "gone-lost", "2026-12-17T09:00:00+00:00", status="unknown", estimated=7, project="Gone")
+    everything, film = web.client.get("/costs").text, web.client.get("/projects/Film/costs").text
+    assert cost_cards(everything)[:3] == ["Today (UTC) $0.030", "Last 30 days $0.030", "All time $0.030"]
+    assert cost_cards(film)[:3] == ["Today (UTC) $0.010", "Last 30 days $0.010", "All time $0.010"]
+    assert "2 (estimated $0.012)" in everything and "1 (estimated $0.005)" in film
+    for page, total in ((everything, "$0.030"), (film, "$0.010")):
+        assert text_of(re.search(r'<tr class="total">(.*?)</tr>', page, re.S)[1]) == f"Total {total}"
+    assert "<h1>Costs <span class=\"muted\">· All projects</span></h1>" in everything
 
 
 JOB_ROW = re.compile(r'<a class="job-row" href="/jobs/([^"]+)">')
