@@ -248,6 +248,14 @@ def test_discard_several(web):
     assert listing(web.project / DAY / "References") == ["c.png"]
 
 
+@pytest.mark.parametrize("action, done", [("restore", "Restored: 2."), ("discard", "Deleted for good: 2.")])
+def test_a_selection_of_more_than_a_thousand(web, action, done):
+    delete(web, ["a.png", "b.png"])
+    response = web.client.post(f"/projects/Film/trash/{action}", data={"ids": ["1", "2"] * 501,
+                                                                       "next": "/projects/Film/trash"})
+    assert response.status_code == 200 and done in notice(response.text)
+
+
 # --- Undo after discarding in the inbox -----------------------------------------------------
 
 

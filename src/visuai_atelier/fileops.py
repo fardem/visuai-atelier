@@ -636,7 +636,7 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
                        now: datetime) -> int | None:
     """Move an inbox image into the trash like delete_images and mark its result discarded; returns the trash id.
 
-    The meta file stays in the meta folder. None if the image is already gone; the result is discarded all the same.
+    The meta file stays in the meta folder. None, and nothing changed, if the image is already gone.
     """
     project = project_dir(settings, project_name).resolve()
     rel = PurePosixPath(inbox_rel)
@@ -647,7 +647,6 @@ def trash_inbox_result(settings: Settings, db: Database, project_name: str, resu
     try:
         trashed = place_without_overwrite(source, folder, stem, extension)
     except FileNotFoundError:
-        update_result(db, result_id, status="discarded", inbox_path=None)
         return None
     undo: list[Callable[[], object]] = [lambda: put_back(trashed, source)]
     try:

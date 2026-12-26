@@ -15,10 +15,10 @@ from starlette.datastructures import UploadFile
 from ..clips import ClipCache, clip_extension
 from ..errors import UserError
 from ..imaging import image_extension
-from ..projects import INVALID_CHARS, RESERVED_PREFIXES, InvalidName, validate_name
+from ..projects import INVALID_CHARS, MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, validate_name
 
 UPLOAD_CHUNK = 1024 * 1024
-STEM_LENGTH = 60  # leaves room for the extension within projects.MAX_NAME_LENGTH
+STEM_LENGTH = MAX_NAME_LENGTH - len("-999.webp")  # a taken name gets a number; the app cannot edit a longer name
 FORBIDDEN = re.escape("".join(sorted(INVALID_CHARS))) + r"\x00-\x1f"
 FORBIDDEN_RUN = re.compile(f" *[{FORBIDDEN}][{FORBIDDEN} ]*")
 

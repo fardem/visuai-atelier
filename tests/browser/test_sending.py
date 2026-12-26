@@ -5,7 +5,8 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.service_choice import set_active
 
-from .test_roles import open_page, pick, sent_jobs, tile
+from .test_layout import add_preset
+from .test_roles import open_page, pick, role, sent_jobs, tile
 
 pytestmark = pytest.mark.browser
 
@@ -90,5 +91,60 @@ def test_a_refusal_goes_with_the_next_job(page, studio, problems):
     expect(page.locator(REFUSAL)).to_be_visible()
     submit(page).click()  # at once: a refusal holds nothing back
     expect(page.locator(".toast", has_text="Job started at kie.ai")).to_be_visible()
+    expect(page.locator(REFUSAL)).to_have_count(0)
+    problems.clear()  # the browser logs the 409
+
+
+def refused(page: Page, studio, query: str = "") -> None:
+    """The line about a job whose service was switched off in another tab; pictures a and b are chosen."""
+    ready(page, query)
+    pick(page, "a")
+    pick(page, "b")
+    set_active(studio.app.state.db, "reapi", False)
+    submit(page).click()
+    if query:
+        page.locator("#send-dialog button[type=submit]").click()
+    expect(page.locator(REFUSAL)).to_be_visible()
+    expect(submit(page)).to_be_enabled()
+
+
+def drag_b_first(page: Page) -> None:
+    first, last = tile(page, "a").bounding_box(), tile(page, "b").bounding_box()
+    page.mouse.move(last["x"] + 20, last["y"] + 40)
+    page.mouse.down()
+    page.mouse.move(first["x"] + 4, first["y"] + 40, steps=8)
+    page.mouse.up()
+
+
+@pytest.mark.parametrize("change", [
+    lambda page: tile(page, "b").locator(".ref-number").click(),
+    lambda page: tile(page, "b").press("ArrowLeft"),
+    drag_b_first,
+    lambda page: role(page, "a").press_sequentially("r"),
+    lambda page: page.locator("#roles-on").uncheck(),
+    lambda page: page.locator("#preset-row .tag", has_text="Film still").click(),
+], ids=["first", "arrow", "drag", "role", "send roles", "preset"])
+def test_a_refusal_goes_with_every_kind_of_change(page, studio, problems, change):
+    add_preset(page, "Film still")
+    refused(page, studio)
+    role(page, "a").focus()  # looking at a role changes nothing
+    page.locator("#prompt").focus()
+    page.wait_for_timeout(300)
+    expect(page.locator(REFUSAL)).to_be_visible()
+    change(page)
+    expect(page.locator(REFUSAL)).to_have_count(0)
+    problems.clear()  # the browser logs the 409
+
+
+def test_a_refusal_that_goes_moves_nothing_under_a_click(page, studio, problems):
+    refused(page, studio, "?mode=video")
+    page.locator("#duration").fill("7")
+    box = submit(page).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()  # the length counts now
+    page.wait_for_timeout(80)
+    expect(page.locator(REFUSAL)).to_be_visible()
+    page.mouse.up()
+    expect(page.locator("#send-dialog")).to_be_visible()
     expect(page.locator(REFUSAL)).to_have_count(0)
     problems.clear()  # the browser logs the 409

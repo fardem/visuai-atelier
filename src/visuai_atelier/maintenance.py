@@ -1,5 +1,5 @@
-"""Housekeeping: trim the access log, token rows, thumbnails, leftover uploads, deleted presets and snippets and login
-sessions, and empty the trash."""
+"""Housekeeping: trim the access log, token rows, thumbnails, deleted presets and snippets and login sessions, and empty
+the trash; once a day also remove leftover uploads."""
 
 import logging
 import os
@@ -90,6 +90,8 @@ def prune_partials(settings: Settings, now: datetime) -> int:
                         removed += 1
         except (NotFound, OSError) as exc:
             logger.warning("could not remove leftover uploads in %s: %s", name, exc)
+    if removed:
+        logger.info("removed %s leftover uploads", removed)
     return removed
 
 
@@ -101,7 +103,6 @@ def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, in
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
         "trash": purge_trash(settings, db, now),
-        "partials": prune_partials(settings, now),
         "entries": purge_deleted(db, now),
         "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }

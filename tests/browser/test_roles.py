@@ -296,8 +296,11 @@ def test_a_number_without_an_image_is_named(page):
     tile(page, "b").locator(".ref-remove").click()
     expect(note).to_have_text("The prompt names Image 3. Images chosen: 2.")
     expect(page.get_by_role("button", name="Generate")).to_be_enabled()
-    page.locator("#prompt").fill("Image 2 beside Image 1")
-    expect(note).to_be_hidden()
+    for text in ("Image 2 beside Image 1", "An image 16:9, not an image 4K", "image 1920x1080"):
+        page.locator("#prompt").fill(text)
+        expect(note).to_be_hidden()
+    page.locator("#prompt").fill("Image 3: red boat")
+    expect(note).to_be_visible()
 
 
 def test_the_number_is_found_in_the_texts_and_in_the_name_of_the_model(page):
