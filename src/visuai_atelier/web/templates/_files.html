@@ -46,12 +46,13 @@
 </div>
 {% else %}
 <table class="file-list">
-  <thead>
+  <thead hx-include="#gallery-search" hx-select="#gallery-results" hx-target="#gallery-results" hx-swap="outerHTML" hx-select-oob="#sort-panel,#sort-value,#density-panel,#size-panel" hx-replace-url="true" hx-sync=".gallery-search:replace">
     <tr>
       <td></td>
       {% for column, label, first, second in (('name', t('details.name'), 'name', 'name_desc'), ('type', t('files.type'), 'type', 'type_desc'), ('size', t('files.size'), 'largest', 'smallest'), ('date', t('details.date'), 'newest', 'oldest')) %}
       {% set direction = '' if sort not in (first, second) else 'ascending' if sort in ('name', 'type', 'smallest', 'oldest') else 'descending' %}
-      <th scope="col" class="file-{{ column }}"{% if direction %} aria-sort="{{ direction }}"{% endif %}><a href="{{ here }}&amp;sort={{ second if sort == first else first }}">{{ label }}{% if direction %} <span aria-hidden="true">{{ '▲' if direction == 'ascending' else '▼' }}</span>{% endif %}</a></th>
+      {% set next_sort = second if sort == first else first %}
+      <th scope="col" class="file-{{ column }}"{% if direction %} aria-sort="{{ direction }}"{% endif %}><a id="{{ menu_ids }}sort-{{ column }}" href="{{ here }}&amp;sort={{ next_sort }}" hx-get="{{ gallery_url }}?path={{ view.rel | urlencode }}&amp;sort={{ next_sort }}">{{ label }}{% if direction %} <span aria-hidden="true">{{ '▲' if direction == 'ascending' else '▼' }}</span>{% endif %}</a></th>
       {% endfor %}
       <td></td>
     </tr>

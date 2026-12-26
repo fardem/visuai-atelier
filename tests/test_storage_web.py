@@ -357,7 +357,9 @@ def test_columns_sort_in_both_directions(client, project, column, first, second,
 
     def head(page):
         """The address behind the head of the column, and its aria-sort."""
-        found = re.search(rf'<th scope="col" class="file-{column}"(?: aria-sort="(\w+)")?><a href="([^"]*)">', page)
+        found = re.search(rf'<th scope="col" class="file-{column}"(?: aria-sort="(\w+)")?>'
+                          rf'<a id="file-menu-1-sort-{column}" href="([^"]*)" hx-get="([^"]*)">', page)
+        assert found[2] == found[3]  # the same without JavaScript
         return found[2].replace("&amp;", "&"), found[1]
 
     link, _ = head(gallery(client, sort="oldest" if column != "date" else "name"))

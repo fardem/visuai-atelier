@@ -174,6 +174,34 @@
     return !!results && results.getAttribute("data-url") === url && (!search || search.value === asked);
   }
 
+  function closedFolders() {
+    return Array.prototype.map.call(gallery.querySelectorAll(".folder-section:not([open])"), function (section) {
+      return section.getAttribute("data-rel");
+    });
+  }
+
+  function closeFolders(closed) {
+    each(gallery.querySelectorAll(".folder-section"), function (section) {
+      section.open = closed.indexOf(section.getAttribute("data-rel")) === -1;
+    });
+  }
+
+  // A sort by a column head keeps the closed folders closed; a filter opens them, as its hits can be in there.
+  var closedBefore = [];
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.target.id === "gallery-results" && event.detail.requestConfig.elt.closest(".file-list")) {
+      closedBefore = closedFolders();
+    }
+  });
+
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.target.id === "gallery-results" && closedBefore.length) {
+      closeFolders(closedBefore);
+      closedBefore = [];
+    }
+  });
+
   // The shown page again: images move up from the next page, the counts and the pages are the server's. An answer
   // that comes after a newer reload or filter is dropped. `find` returns the element for the focus, unless it is
   // elsewhere by then.
@@ -203,13 +231,9 @@
     }).then(function (html) {
       var current = document.getElementById("gallery-results");
       if (reload === reloads && isShownUrl(url)) {
-        var closed = Array.prototype.map.call(current.querySelectorAll(".folder-section:not([open])"), function (section) {
-          return section.getAttribute("data-rel");
-        });
+        var closed = closedFolders();
         window.htmx.swap(current, html, { swapStyle: "outerHTML" }, { select: "#gallery-results" });
-        each(document.querySelectorAll("#gallery-results .folder-section"), function (section) {
-          section.open = closed.indexOf(section.getAttribute("data-rel")) === -1;
-        });
+        closeFolders(closed);
       }
     }, function (text) {
       if (reload === reloads && text) {

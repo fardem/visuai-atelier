@@ -98,7 +98,7 @@
       <div class="chip" data-chip>
         <button type="button" class="chip-button" aria-expanded="false" aria-controls="sort-panel">
           <span class="chip-label">{{ t('gallery.sort') }}</span>
-          {% set sort_key = 'gallery.sort_' ~ sort %}<span class="chip-value">{{ t(sort_key) }}</span>
+          {% set sort_key = 'gallery.sort_' ~ sort %}<span class="chip-value" id="sort-value">{{ t(sort_key) }}</span>
         </button>
         <div class="chip-panel" id="sort-panel" hidden>
           {% for s in sorts %}{% set sort_key = 'gallery.sort_' ~ s %}<a href="{{ here }}&amp;sort={{ s }}"{% if s == sort %} aria-current="true"{% endif %}>{{ t(sort_key) }}</a>

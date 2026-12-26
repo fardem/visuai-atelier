@@ -262,8 +262,46 @@ def test_the_filter_keeps_list_and_menus(page, extras):
     file_of(page, "e.docx").locator(".file-title").click()
     expect(file_of(page, "e.docx").locator(".chip-panel")).to_be_visible()
     page.locator(".file-list th.file-size a").click()
-    page.wait_for_url("**/gallery?path=Extras&q=doc&sort=largest")
+    page.wait_for_url("**/gallery?path=Extras&sort=largest&q=doc")
     assert names(page) == ["e.docx"]
+
+
+def test_a_column_head_sorts_in_place(page, extras):
+    (extras / "Ton").mkdir()
+    for number in range(30):
+        put(extras, f"Ton/{number:02}.zip", b"x" * number)
+    show(page)
+    page.evaluate("window.same = true")
+    sections = page.locator(".folder-section")
+    sections.nth(0).locator("summary").click()
+    before = scroll_place(page)
+    head = sections.nth(1).locator("th.file-size a")
+    head.click()
+    expect(sections.nth(1).locator("th.file-size")).to_have_attribute("aria-sort", "descending")
+    expect(head).to_be_focused()
+    expect(sections.nth(0)).not_to_have_attribute("open", "")
+    assert sections.nth(1).locator(".managed").first.get_attribute("data-name") == "29.zip"
+    assert scroll_place(page) == before and page.evaluate("window.same") is True
+    sort = page.locator("[aria-controls=sort-panel]")
+    expect(sort).to_contain_text("Largest first")
+    page.keyboard.press("Enter")
+    expect(sections.nth(1).locator("th.file-size")).to_have_attribute("aria-sort", "ascending")
+    expect(head).to_be_focused()
+    expect(sort).to_contain_text("Smallest first")
+    sort.click()
+    expect(page.locator("#sort-panel [aria-current]")).to_have_text("Smallest first")
+    page.reload()
+    expect(sort).to_contain_text("Smallest first")
+
+
+def test_a_column_head_sorts_what_the_filter_shows(page, extras):
+    show(page)
+    page.locator("#gallery-search").fill("doc")  # its answer is still to come
+    page.locator(".file-list th.file-type a").click()
+    expect(page.locator(".file-list th.file-type")).to_have_attribute("aria-sort", "ascending")
+    expect(page.locator(".managed")).to_have_count(1)
+    page.wait_for_timeout(400)
+    assert names(page) == ["e.docx"] and page.url.endswith("q=doc")
 
 
 # --- the large view --------------------------------------------------------------------------
