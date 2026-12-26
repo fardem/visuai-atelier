@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visuai_atelier import fileops
+from visuai_atelier import fileops, meta
 from visuai_atelier.db import Database
 from visuai_atelier.errors import UserError
 from visuai_atelier.fileops import (
@@ -546,7 +546,8 @@ def fail_write_meta(monkeypatch, on_call=1):
             raise PermissionError(13, "Permission denied", str(path))
         return real(path, data)
 
-    monkeypatch.setattr(fileops, "write_meta", write_meta)
+    for module in (fileops, meta):  # meta.write_new_meta calls it too
+        monkeypatch.setattr(module, "write_meta", write_meta)
 
 
 @pytest.mark.parametrize("target", ["References", "Images/Shots"])

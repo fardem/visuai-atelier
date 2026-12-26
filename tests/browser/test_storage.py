@@ -466,7 +466,8 @@ def test_a_damaged_clip_has_its_details_and_says_why(page, extras, problems):
     expect(page.locator(".lightbox-note")).to_have_text(UNPLAYABLE)
     expect(page.locator(".lightbox-image")).to_be_hidden()
     expect(page.get_by_role("button", name="Rename")).to_be_visible()
-    problems.clear()  # the browser logs the missing thumbnail
+    page.goto("about:blank")  # ends the requests for the missing thumbnail, each of which the browser logs
+    problems.clear()
 
 
 def rename_to(page: Page, name: str) -> None:

@@ -142,7 +142,7 @@ def test_a_failed_keep_leaves_both_roles(settings, db, project, monkeypatch, ste
         raise PermissionError(13, "Permission denied")
 
     if step == "meta written":
-        monkeypatch.setattr(inbox, "write_meta", broken)
+        monkeypatch.setattr(inbox, "write_new_meta", broken)
     else:
         refuse_unlink(monkeypatch, f"{JOB[:8]}_1.json")
     with pytest.raises(PermissionError):
