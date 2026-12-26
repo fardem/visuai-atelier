@@ -13,6 +13,7 @@
   "projects.empty": "Henüz proje yok.",
   "projects.error.invalid_name": "Bu ad kullanılamaz. Lütfen başka bir ad seçin.",
   "projects.error.exists": "Bu adda bir proje zaten var.",
+  "projects.error.running": "Bu projede bir iş çalışıyor. Bittikten sonra ad değiştirilebilir.",
   "projects.images": "{n} dosya",
   "projects.images_one": "1 dosya",
   "projects.inbox": "gelen kutusunda {n}",

@@ -19,6 +19,7 @@ from .errors import UserError
 from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
 from .meta import free_meta_path, write_meta
 from .moved_files import follow_file, forget_path
+from .project_use import project_in_use
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
                        project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
@@ -58,6 +59,7 @@ def move_to_reserved(source: Path, target: Path) -> None:
             raise
 
 
+@project_in_use()
 def place_without_overwrite(temp: Path, folder: Path, stem: str, extension: str) -> Path:
     """Move temp to the next free name; the name is reserved atomically, so nothing is overwritten."""
     for _ in range(NAME_ATTEMPTS):
@@ -109,6 +111,7 @@ def managed_folder(settings: Settings, project: Path, rel: str) -> Path:
     return folder
 
 
+@project_in_use()
 def create_folder(settings: Settings, project: Path, rel: str, name: str) -> str:
     """Create folder `name` in `rel`; returns the new folder's path relative to the project."""
     folder = managed_folder(settings, project, rel)
@@ -432,6 +435,7 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
         raise
 
 
+@project_in_use()
 def move_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
                 target_project: str, target_rel: str) -> MoveReport:
     """Move images from one gallery folder to another, also into another project. Never overwrites."""
@@ -504,6 +508,7 @@ def check_file_name(name: str) -> str:
         raise UserError(str(exc), "error.file_name") from exc
 
 
+@project_in_use()
 def rename_image(settings: Settings, db: Database, project_name: str, rel: str, name: str, new_stem: str) -> str:
     """Rename an image in a gallery folder, keeping its extension (see typed_stem); returns the new file name."""
     project = project_dir(settings, project_name).resolve()
@@ -596,6 +601,7 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
         raise
 
 
+@project_in_use()
 def delete_images(settings: Settings, db: Database, project_name: str, rel: str, names: list[str],
                   now: datetime) -> DeleteReport:
     """Move images from a gallery folder into the project's trash. Never overwrites.
@@ -633,6 +639,7 @@ def delete_images(settings: Settings, db: Database, project_name: str, rel: str,
     return report
 
 
+@project_in_use()
 def trash_inbox_result(settings: Settings, db: Database, project_name: str, result_id: str, inbox_rel: str,
                        now: datetime) -> int | None:
     """Move an inbox image into the trash like delete_images and mark its result discarded; returns the trash id.
@@ -704,6 +711,7 @@ def _leave_trash(db: Database, found: Any, new_rel: str) -> None:
         conn.execute("DELETE FROM trash WHERE id = ?", (found["id"],))
 
 
+@project_in_use()
 def list_trash(settings: Settings, db: Database, project_name: str, now: datetime) -> list[TrashItem]:
     """Deleted images of a project, newest first. Rows whose file is gone (removed over the share) are dropped."""
     project = project_dir(settings, project_name).resolve()
@@ -772,6 +780,7 @@ def _restore_into_inbox(settings: Settings, db: Database, project: Path, found: 
     return new_rel
 
 
+@project_in_use()
 def restore_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Put a deleted image back where it was (the folder is made again if missing); returns its path.
 
@@ -847,6 +856,7 @@ def restore_several(settings: Settings, db: Database, project_name: str, trash_i
     return [restore_trashed(settings, db, project_name, trash_id) for trash_id in dict.fromkeys(trash_ids)]
 
 
+@project_in_use()
 def discard_trashed(settings: Settings, db: Database, project_name: str, trash_id: int) -> str:
     """Delete an image in the trash for good, with its meta file and its original; returns the name it had.
 
@@ -881,6 +891,7 @@ def discard_several(settings: Settings, db: Database, project_name: str, trash_i
     return count
 
 
+@project_in_use()
 def purge_trash_rows(settings: Settings, db: Database, now: datetime) -> int:
     """Delete images listed in the trash for longer than trash_days, with their meta files; return how many."""
     cutoff = (now - timedelta(days=settings.trash_days)).isoformat()

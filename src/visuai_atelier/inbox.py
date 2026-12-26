@@ -16,6 +16,7 @@ from .fileops import (check_file_name, is_inbox, move_to_reserved, put_back, ren
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
 from .moved_files import follow_file
+from .project_use import project_in_use
 from .projects import (
     InvalidName,
     NotFound,
@@ -65,14 +66,14 @@ def _name_and_number(filename: str) -> tuple[str, int]:
     return (match[1], int(match[2])) if match else (stem, 1)
 
 
-def _last_name_key(project: str) -> str:
+def last_name_key(project: str) -> str:
     """The setting with the file name saved last in the project."""
     return f"ui.last_name.{project}"
 
 
 def _last_name(db: Database, project: str) -> str:
     """The file name saved last in the project, "" if nothing was saved."""
-    if name := db.get_setting(_last_name_key(project)):
+    if name := db.get_setting(last_name_key(project)):
         return name
     with db.connect() as conn:  # results do not hold when they were saved, only when they came
         row = conn.execute(
@@ -182,6 +183,7 @@ def _description(meta: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+@project_in_use()
 def save_result(settings: Settings, db: Database, result_id: str, target_rel: str, filename: str) -> Path:
     """Move the inbox file to target_rel/filename (see typed_stem); meta file and role follow. Never overwrites.
 
@@ -235,10 +237,11 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
     except BaseException:
         undo_steps(undo)
         raise
-    db.keep_setting(_last_name_key(result["project"]), filename)
+    db.keep_setting(last_name_key(result["project"]), filename)
     return dest
 
 
+@project_in_use()
 def discard_result(settings: Settings, db: Database, result_id: str, now: datetime) -> int | None:
     """Move the inbox file into the project's trash; returns the trash id (None if the file was already gone).
 

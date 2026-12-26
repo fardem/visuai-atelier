@@ -13,6 +13,7 @@
   "projects.empty": "Noch keine Projekte.",
   "projects.error.invalid_name": "Dieser Name ist nicht zulässig. Bitte einen anderen wählen.",
   "projects.error.exists": "Ein Projekt mit diesem Namen gibt es schon.",
+  "projects.error.running": "In diesem Projekt läuft ein Auftrag. Danach lässt sich der Name ändern.",
   "projects.images": "{n} Dateien",
   "projects.images_one": "1 Datei",
   "projects.inbox": "{n} im Eingang",
