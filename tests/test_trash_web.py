@@ -181,10 +181,17 @@ def test_restore_several_answers_json(web):
     delete(web, ["a.png", "b.png"])
     response = web.client.post("/projects/Film/trash/restore", data={"ids": ["2", "1"]},
                                headers={"Accept": "application/json"})
-    assert response.status_code == 200 and response.json() == {"restored": 2}
+    assert response.status_code == 200 and response.json() == {"restored": 2, "names": ["b.png", "a.png"]}
     again = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]}, headers={"Accept": "application/json"})
     assert again.status_code == 404
     assert again.json() == {"error": "This file is no longer in the trash."}
+
+
+def test_restore_names_the_file_under_its_new_name(web):
+    delete(web, ["a.png"])
+    image(web.project / "References" / "a.png")
+    response = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]}, headers={"Accept": "application/json"})
+    assert response.json() == {"restored": 1, "names": ["a-2.png"]}
 
 
 def test_restore_several_forgets_the_project_card(web):
@@ -281,7 +288,7 @@ def test_undo_after_discard_in_the_lightbox(web):
     assert response.status_code == 200 and response.json() == {"undo": [1]}
     restored = web.client.post("/projects/Film/trash/restore", data={"ids": ["1"]},
                                headers={"Accept": "application/json"})
-    assert restored.json() == {"restored": 1}
+    assert restored.json() == {"restored": 1, "names": [f"{JOB[:8]}_1.png"]}
     assert f"/results/{result_id}/save" in web.client.get("/projects/Film/inbox").text
 
 
