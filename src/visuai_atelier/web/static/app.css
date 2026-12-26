@@ -6248,15 +6248,21 @@ body.row-dragging * {
     padding: 1rem max(0.75rem, env(safe-area-inset-right, 0px)) 1rem max(0.75rem, env(safe-area-inset-left, 0px));
   }
 
-  /* wide tables (jobs, costs, settings) scroll sideways inside the page; narrow ones keep the full width */
-  table {
+  /* wide tables (jobs, costs, settings) scroll sideways inside the page; narrow ones keep the full width; the files of
+     a storage folder always fit */
+  table:where(:not(.file-list)) {
     display: block;
     overflow-x: auto;
   }
 
-  table > tbody {
+  table:where(:not(.file-list)) > tbody {
     display: table;
     width: 100%;
+  }
+
+  /* its width goes to the names; most files show their type in place of the image too */
+  .file-list .file-type {
+    display: none;
   }
 
   /* Settings: labels above their fields */
@@ -6759,15 +6765,13 @@ body.row-dragging * {
     gap: 0.5rem;
   }
 
-  /* List of a storage folder: size and date below the name, no head and no type */
+  /* List of a storage folder: size and date below the name, no head */
   .file-list,
   .file-list > tbody {
     display: block;
-    overflow: visible;
   }
 
-  .file-list > thead,
-  .file-list .file-type {
+  .file-list > thead {
     display: none;
   }
 

@@ -150,11 +150,11 @@ def test_rows_are_dragged_onto_a_folder(page, extras, view):
 
 
 @pytest.mark.parametrize("lang", ["de", "en", "tr"])
-def test_the_list_fits_a_phone(page, studio, extras, lang):
+def test_the_list_fits_every_width(page, studio, extras, lang):
     put(extras, LONG, b"x" * 1023 * 1024)
     put(extras, "x" * 120 + ".zip")
     studio.app.state.db.set_setting("ui.language", lang)
-    for width in (360, 390, 768, 1440):
+    for width in (360, 390, 640, 667, 700, 768, 1440):
         page.set_viewport_size({"width": width, "height": 800})
         for view in ("list", "tiles"):
             show(page, view)
@@ -169,7 +169,13 @@ def test_the_list_fits_a_phone(page, studio, extras, lang):
         cut = page.locator("td:is(.file-size, .file-date)").evaluate_all(
             "cells => cells.filter(cell => cell.scrollWidth > cell.clientWidth).map(cell => cell.textContent)")
         assert cut == []
-        expect(page.locator(".file-list thead").first).to_be_visible(visible=width >= 640)
+        head = page.locator(".file-list thead").first
+        expect(head).to_be_visible(visible=width >= 640)
+        if width >= 640:  # the columns stand below their heads
+            for column in ("name", "size", "date"):
+                cell = file_of(page, LONG).locator(f".file-{column}").bounding_box()
+                above = head.locator(f".file-{column}").bounding_box()
+                assert abs(cell["x"] - above["x"]) < 1 and abs(cell["width"] - above["width"]) < 1
 
 
 def test_a_menu_at_the_bottom_opens_upwards(page, extras):
