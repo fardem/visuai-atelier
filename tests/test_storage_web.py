@@ -476,13 +476,13 @@ def test_only_files_with_a_view_offer_open(client, project, name, kind, view):
     entries = re.findall(r">([^<>]+)</(?:a|button)>", panel)
     assert entries == ["Open"] * bool(kind) + ["Download", "Rename", "Move", "Delete"]
     assert f'aria-label="Menu for {name}"' in page
-    link = re.search(r'<(a|button) [^>]*class="file-link"[^>]*>', page).group(0)
+    link = re.search(r'<a [^>]*class="file-link"[^>]*>', page).group(0)  # Firefox drags no button
     assert "download" not in link and 'data-delete="/projects/Film/images/delete"' in link
     if kind == "tab":
         for opener in (link, panel):
             assert 'href="/files/Film/Extras/a.pdf" target="_blank" rel="noopener"' in opener
     assert ("data-lightbox" in link) == (kind not in (None, "tab"))
-    assert link.startswith("<button") == (kind in (None, "text"))
+    assert ('role="button" tabindex="0"' in link) == ("href=" not in link) == (kind in (None, "text"))
     if kind not in (None, "tab"):
         assert f'data-kind="{kind}"' in link
     assert ('data-text="/projects/Film/text?path=Extras/' in link) == (kind == "text")

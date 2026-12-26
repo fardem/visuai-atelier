@@ -123,6 +123,28 @@ def test_the_menu_works_with_the_keyboard(page, extras):
     expect(file.locator(".chip-button")).to_be_focused()
 
 
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+@pytest.mark.parametrize("view", ["list", "tiles"])
+def test_the_opener_of_a_text_or_other_file_works_as_a_button(page, extras, view, key):
+    for number in range(40):
+        put(extras, f"{number:02}.zip")
+    show(page, view)
+    opener = page.get_by_role("button", name="c.txt", exact=True)
+    opener.focus()
+    place = scroll_place(page)
+    page.keyboard.press(key)
+    expect(page.locator(".lightbox-text")).to_contain_text("0123456789")
+    page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
+    file = file_of(page, "e.docx")
+    file.locator(".file-link").focus()
+    page.keyboard.press(key)
+    expect(file.locator(".chip-panel")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(file.locator(".chip-button")).to_be_focused()
+    assert scroll_place(page) == place  # Space scrolls the page where it is no button
+
+
 @pytest.mark.parametrize("key", ["ArrowDown", "ArrowUp"])
 def test_the_menu_stays_in_its_place_on_the_first_arrow_key(page, extras, key):
     show(page)

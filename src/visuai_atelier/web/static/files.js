@@ -344,6 +344,16 @@
     }
   });
 
+  // The keys of a button for the link of a file without an address.
+  gallery.addEventListener("keydown", function (event) {
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches('.file-link[role="button"]')) {
+      event.preventDefault();
+      if (!event.repeat) {
+        event.target.click();
+      }
+    }
+  });
+
   /* ---- Files dragged onto a folder of the tree ---- */
 
   var dragged = null; // the .managed being dragged; its drag carries no files

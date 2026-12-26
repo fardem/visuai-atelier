@@ -3,12 +3,12 @@
 {% macro face(file, marked=false) -%}
 <span class="file-face">{% if opens_as(file.name) in ('image', 'video') %}<img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ file.rel_path | urlencode }}" alt="" draggable="false">{% if marked %}{{ clip_mark(project, file.rel_path) }}{% endif %}{% else %}<span class="file-badge" aria-hidden="true">{{ split_name(file.name)[1] | upper or '—' }}</span>{% endif %}</span>
 {%- endmacro %}
-{# A text file is a button, as its address is a download; a file without a view opens its menu. #}
+{# Text and files without a view have no href, as their address is a download; no <button>, which Firefox does not drag.
+   files.js gives them its keys. #}
 {% macro opener(file, menu_id) -%}
 {% set url = '/files/' ~ (project | urlencode) ~ '/' ~ (file.rel_path | urlencode) %}
 {% set view = opens_as(file.name) %}
-{% set tag = 'a' if view not in ('', 'text') else 'button' %}
-<{{ tag }} {% if tag == 'a' %}href="{{ url }}" target="_blank" rel="noopener"{% else %}type="button"{% endif %} class="file-link" title="{{ file.name }}" draggable="false"{% if view == '' %} data-file-menu aria-controls="{{ menu_id }}"{% elif view != 'pdf' %} data-lightbox="gallery" data-kind="{{ view }}"{% if view == 'text' %} data-text="{{ project_url }}/text?path={{ file.rel_path | urlencode }}"{% endif %}{% endif %} data-src="{{ url }}" data-details="{{ project_url }}/details?path={{ file.rel_path | urlencode }}&amp;from=gallery" data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore">{{ caller() }}</{{ tag }}>
+<a {% if view in ('', 'text') %}role="button" tabindex="0"{% else %}href="{{ url }}" target="_blank" rel="noopener"{% endif %} class="file-link" title="{{ file.name }}" draggable="false"{% if view == '' %} data-file-menu aria-controls="{{ menu_id }}"{% elif view != 'pdf' %} data-lightbox="gallery" data-kind="{{ view }}"{% if view == 'text' %} data-text="{{ project_url }}/text?path={{ file.rel_path | urlencode }}"{% endif %}{% endif %} data-src="{{ url }}" data-details="{{ project_url }}/details?path={{ file.rel_path | urlencode }}&amp;from=gallery" data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore">{{ caller() }}</a>
 {%- endmacro %}
 {% macro menu(file, menu_id) -%}
 {% set url = '/files/' ~ (project | urlencode) ~ '/' ~ (file.rel_path | urlencode) %}
