@@ -21,6 +21,9 @@ from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskStat
 from .conftest import make_settings, save_key, signed_in
 
 CDN = "https://cdn.reapi.test/media"
+LOST = {"key": "job.unknown_hint", "service": "reAPI"}
+INTERRUPTED = {"key": "job.error.interrupted", "service": "reAPI"}
+BLOCKED = TaskState("failed", [], 0, ServiceError(200, 80006, "content blocked", "req_1"))
 
 
 class FakeClient:
@@ -130,6 +133,14 @@ def restart(service: JobService) -> None:
     """What the app does for the open jobs when it starts, one after the other."""
     for job_id in service.resume_pending("reapi"):
         service.continue_job(job_id)
+
+
+def cut_off(db: Database, job_id: str) -> None:
+    """The app was killed after the first task number was stored."""
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status = 'submitting' WHERE id = ?", (job_id,))
+        conn.execute("INSERT INTO job_tasks (job_id, service, task_id, payload_json, status) "
+                     "VALUES (?, 'reapi', 'task_1', '{}', 'processing')", (job_id,))
 
 
 def wait_final(app, job_id: str) -> dict:
@@ -350,6 +361,18 @@ def test_images_without_a_task_after_a_restart_end_as_failed(settings, db, proje
     assert len(job["results"]) == 1 and job["error_message"] is None
     assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3,
                          "cause": {"key": "job.error.interrupted", "service": "reAPI"}}
+
+
+def test_images_of_a_removed_model_are_named_after_a_restart(settings, db, project, handover, clock, monkeypatch):
+    service = make_service(settings, db, handover, FakeClient(), clock)
+    job_id = service.create_job(request(**FOUR), "tok")
+    cut_off(db, job_id)
+    monkeypatch.setattr(jobs_module, "get_adapter", lambda *args: (_ for _ in ()).throw(ValueError("unknown model")))
+    restart(make_service(settings, db, handover, ByTask(task_1=done(1)), clock))
+    job = service.get_job(job_id)
+    assert [(task["task_id"], task["payload_json"]) for task in job["tasks"][1:]] == [(None, "{}")] * 3
+    assert (job["status"], numbers(job)) == ("completed", [1])
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4, "cause": INTERRUPTED}
 
 
 @pytest.mark.parametrize("error,refused", [
@@ -739,6 +762,38 @@ def test_nothing_is_sent_once_the_app_stops(settings, db, project, handover, clo
     assert said(service.get_job(job["id"])) == {"key": "job.error.interrupted_before"}
 
 
+def test_stop_between_two_images_sends_no_more(settings, db, project, handover, clock):
+    client = ByTask(task_1=done(1))
+    service = make_service(settings, db, handover, client, clock)
+    submit = client.submit_image
+    client.submit_image = lambda payload: (service.stop(), submit(payload))[1]
+    job = run(service, request(**FOUR))
+    assert (job["status"], job["message_json"], len(client.submits)) == ("processing", None, 1)
+    restart(make_service(settings, db, handover, client, clock))
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), len(client.submits)) == ("completed", [1], 1)
+    assert said(job) == {"key": "job.partly_failed", "failed": 3, "total": 4,
+                         "cause": {"key": "job.error.interrupted_before"}}
+
+
+def test_stop_right_before_the_first_image_sends_nothing(settings, db, project, handover, clock, monkeypatch):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    update = service._update
+
+    def stop_after(job_id, **values):
+        update(job_id, **values)
+        if values == {"status": "submitting"}:
+            service.stop()
+
+    monkeypatch.setattr(service, "_update", stop_after)
+    job = run(service, request(**FOUR))
+    assert (job["status"], client.submits, job["tasks"]) == ("publishing", [], [])
+    restart(make_service(settings, db, handover, client, clock))
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == ("failed", {"key": "job.error.interrupted_before"})
+
+
 def test_stop_wakes_default_sleep(settings, db, project, handover, clock):
     service = JobService(settings, db, handover, {"reapi": FakeClient(states=[TaskState("processing", [], 0)])}, clock,
                          poll_interval=60)
@@ -1032,6 +1087,74 @@ def test_a_task_without_a_file_among_others_is_named(settings, db, project, hand
     job = run(make_service(settings, db, handover, client, clock), request(**FOUR | {"count": 2}))
     assert (job["status"], numbers(job), job["cost"]) == ("completed", [1], 20_000)
     assert said(job)["cause"] == {"key": "job.error.no_file", "service": "reAPI"}
+
+
+class Loses(ByTask):
+    """The answer to one submit is lost."""
+
+    def __init__(self, number: int, **states):
+        super().__init__(**states)
+        self.number = number
+
+    def submit_image(self, payload):
+        task_id = super().submit_image(payload)
+        if len(self.submits) == self.number:
+            raise SubmitOutcomeUnknown("read timeout")
+        return task_id
+
+
+@pytest.mark.parametrize("blocked,behind", [
+    (BLOCKED, {}),
+    (TaskState("failed", [], 0, ServiceError(200)), {"cause": {"key": "job.error.no_reason", "service": "reAPI"}})])
+@pytest.mark.parametrize("killed", [False, True])
+def test_a_lost_image_is_never_a_failure(settings, db, project, handover, clock, killed, blocked, behind):
+    client = Loses(2, task_1=blocked)
+    service = make_service(settings, db, handover, client, clock)
+    req = request(**FOUR | {"count": 2}, references=["References/jacket.png"])
+    if killed:
+        job_id = service.create_job(req, "tok")
+        cut_off(db, job_id)
+        restart(make_service(settings, db, handover, client, clock))
+    else:
+        job_id = run(service, req)["id"]
+        assert service.recheck(job_id)
+    job = service.get_job(job_id)
+    assert (job["status"], said(job)) == ("unknown", (INTERRUPTED if killed else LOST) | behind)
+    assert (job["error_code"], job["error_message"]) == (blocked.error.code, blocked.error.message or None)
+    assert handover.released == [] and not service.can_recheck(job)  # the lost task may still read them
+
+
+def test_a_lost_image_is_named_beside_a_blocked_one(settings, db, project, handover, clock):
+    client = Loses(3, task_1=BLOCKED, task_2=done(2))
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 3}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], numbers(job), job["error_code"]) == ("completed", [2], 80006)
+    assert said(job) == {"key": "job.partly_failed", "failed": 2, "total": 3, "cause": LOST}
+
+
+def test_a_lost_image_is_named_beside_a_missing_file(settings, db, project, handover, clock):
+    client = Loses(2, task_1=done(1))
+    client.gone = {f"{CDN}/1.png"}
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == (
+        "failed", {"key": "job.error.download", "failed": 1, "total": 1, "cause": LOST})
+
+
+def test_a_task_number_that_was_not_stored_is_named_again(settings, db, project, handover, clock):
+    with db.connect() as conn:
+        conn.execute("""CREATE TRIGGER refuse BEFORE INSERT ON job_tasks WHEN NEW.task_id = 'task_2'
+                        BEGIN SELECT RAISE(ABORT, 'no'); END""")
+    service = make_service(settings, db, handover, ByTask(task_1=BLOCKED), clock)
+    job = run(service, request(**FOUR | {"count": 2}))
+    assert service.recheck(job["id"])
+    job = service.get_job(job["id"])
+    assert (job["status"], said(job)) == (
+        "unknown", {"key": "job.error.not_stored", "service": "reAPI", "task": "task_2"})
 
 
 def test_a_second_check_keeps_the_known_cost(settings, db, project, handover, clock):
