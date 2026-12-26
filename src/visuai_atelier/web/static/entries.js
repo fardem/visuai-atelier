@@ -80,7 +80,9 @@
         };
       });
     }, function () {
-      throw { text: region.getAttribute("data-no-connection") };
+      return window.atelierNoAnswer().then(function (text) {
+        throw { text: text };
+      });
     });
   }
 
@@ -730,7 +732,7 @@
 
   /* ---- Presets: dialog ---- */
 
-  // What the dialog holds besides its fields: { values, labels, services, gone, copy }.
+  // What the dialog holds besides its fields: { values, labels, services, gone, copy, offered }.
   var held = null;
 
   function presetPart() {
@@ -781,7 +783,7 @@
       write: function (values, entry) {
         edited = entry;
         held = { values: values.values, labels: values.labels, services: values.services, gone: values.gone,
-          copy: values.copy };
+          copy: values.copy, offered: { before: values.before, after: values.after } };
         before.value = values.before;
         after.value = values.after;
         offer(values.service);
@@ -837,6 +839,7 @@
       if (!values.copy) {
         card.choose(preset);
         holdService(preset.service);
+        takeTyped(preset, values.offered);
         refresh();
       }
       say(text);
@@ -846,6 +849,29 @@
       });
     } else {
       say(text);
+    }
+  }
+
+  // The form takes a text typed for a new preset; one left as offered can be an omitted text of the form.
+  function takeTyped(preset, offered) {
+    var next = card.texts();
+    var typed = [["before", "omitBefore"], ["after", "omitAfter"]].filter(function (names) {
+      return preset[names[0]] !== window.promptText.cleanText(offered[names[0]]);
+    });
+    typed.forEach(function (names) {
+      next[names[0]] = preset[names[0]];
+      next[names[1]] = false;
+    });
+    if (typed.length) {
+      showTexts(next);
+    }
+  }
+
+  // A time in the texts can set the length of the clip.
+  function showTexts(next) {
+    card.setTexts(next);
+    if (window.clipLength && window.clipLength.update()) {
+      document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true })); // asks for the price
     }
   }
 
@@ -860,10 +886,7 @@
     });
     card.choose(preset);
     if (next.before !== now.before || next.after !== now.after) {
-      card.setTexts(next);
-      if (window.clipLength && window.clipLength.update()) {
-        document.getElementById("duration").dispatchEvent(new Event("change", { bubbles: true })); // asks for the price
-      }
+      showTexts(next);
     }
     if (preset.service === old.service || !showsOld) {
       keepChosen(old, preset);

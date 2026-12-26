@@ -17,8 +17,8 @@
 <div id="generate-main">
 {% if missing_from_job %}<p class="notice" role="status">{{ t('generate.from_job_missing_roles' if missing_roles else 'generate.from_job_missing', paths=missing_from_job | join(', ')) }}{% if end_frame %}<br>{{ t('generate.from_job_end_frame', path=end_frame) }}{% endif %}</p>{% endif %}
 {% if not usable_services %}<p class="error">{{ t('generate.no_key') }} <a href="/settings">{{ t('nav.settings') }}</a></p>{% endif %}
-{% if error_key %}<p class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
-{% elif error %}<p class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
+{% if error_key %}<p id="send-refusal" class="error" role="alert">{{ t('generate.error') }}: {{ t(error_key, **error_params) }}</p>
+{% elif error %}<p id="send-refusal" class="error" role="alert">{{ t('generate.error') }}: {{ error }}</p>{% endif %}
 {# autocomplete: after Back the browser would put its old values over the draft, also those of hidden fields #}
 <form class="job-card" autocomplete="off" data-project="{{ project }}" data-kind="{{ kind }}"{% if from_job %} data-from-job="{{ from_job }}" data-inputs="{{ job_inputs }}"{% endif %} method="post" action="/projects/{{ project | urlencode }}/generate"
       hx-post="/projects/{{ project | urlencode }}/generate" hx-target="#generate-main" hx-select="#generate-main"
@@ -58,6 +58,7 @@
     </div>
     <template id="ref-tile-template">{% with path='', number='', role='', cleared=False %}{% include "_ref_tile.html" %}{% endwith %}</template>
     <p id="reference-over" class="job-note" hidden></p>
+    <p id="mention-over" class="job-hint" role="status" hidden></p>
     {% if kind == 'video' %}<p id="reference-needed" class="job-hint" role="status" hidden></p>
     <p id="reference-meaning" class="job-hint" role="status" hidden></p>{% endif %}
     <p id="reference-missing" class="job-note" hidden>{{ t('generate.missing_note') }}</p>
@@ -88,6 +89,7 @@
   'notSelectedOne': t('generate.not_selected_one', count='{count}'),
   'notSelectedNoReferences': t('generate.not_selected_no_references', count='{count}'),
   'uploadFailed': t('generate.upload_error'),
+  'uploadProxyLimit': t('generate.upload_proxy_limit'),
   'chooseFiles': t('generate.choose_files'),
   'nowReference': t('generate.now_reference'),
   'nowReferences': t('generate.now_references'),
@@ -100,6 +102,7 @@
   'priceLoading': t('generate.price_loading'),
   'priceUnknown': t('generate.price_unknown'),
   'overLength': t('generate.over_length', length='{length}', max='{max}'),
+  'mentionMissing': t('generate.mention_missing', name='{name}', count='{count}'),
   'overSent': t('generate.over_sent', length='{length}', added='{added}', max='{max}'),
   'roleOf': t('generate.role_of', number='{number}'),
   'sendRolesHint': t('generate.send_roles_hint', line='{line}'),

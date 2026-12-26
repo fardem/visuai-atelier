@@ -1,5 +1,5 @@
 // The message when a job ends: in the app while a tab is in front, else from the browser if #notify in the settings
-// switched it on (window.atelierNotify), else a mark in the title.
+// switched it on (window.atelierNotify), else a mark in the title. The number at the Inbox follows, too.
 (function () {
   "use strict";
 
@@ -18,6 +18,8 @@
 
   var kept = {}; // the values that localStorage did not take
   var ended = {}; // id → answer of the server, until a tab has reported the job
+  var announced = {}; // id → end of the job for which this page has sent job-ended
+  var lineJob = null; // the job that the line Last job shows as running
   var refused = false; // the browser has refused a message
   var ownStamp = 0;
   var timer = null;
@@ -118,9 +120,15 @@
     return stamp !== ownStamp && Math.abs(Date.now() - stamp) < FRONT_MS;
   }
 
+  // In the window, above the tab bar of a phone and not behind the large view.
   function isShownHere(id) {
-    return !!document.querySelector('#job-status[data-status="/jobs/' + id + '/status"], ' +
+    var bottom = window.innerHeight - document.querySelector(".tabbar").offsetHeight;
+    var places = document.querySelectorAll('#job-status[data-status="/jobs/' + id + '/status"], ' +
       ':is(#last-job-line, #job-list) a[href="/jobs/' + id + '"]');
+    return !document.querySelector("dialog:modal") && Array.prototype.some.call(places, function (place) {
+      var box = place.getBoundingClientRect();
+      return box.bottom > 0 && box.top < bottom;
+    });
   }
 
   // A modal dialog would cover the message, and the line Last job may be about to show the same job.
@@ -205,11 +213,31 @@
 
   /* ---- Asking ---- */
 
+  // The number at the Inbox, in the top bar and in the tab bar.
+  function showInbox(count) {
+    Array.prototype.forEach.call(document.querySelectorAll(".inbox-count"), function (badge) {
+      badge.textContent = String(count);
+      badge.hidden = !count;
+    });
+  }
+
+  // For generate.js; also when another tab has shown the message.
+  function announce(id, job) {
+    if (announced[id] !== job.finished_at) { // a job that is checked again ends a second time
+      announced[id] = job.finished_at;
+      document.dispatchEvent(new CustomEvent("job-ended", { detail: { id: id } }));
+    }
+  }
+
   function take(answer) {
     var reported = list(REPORTED_KEY);
     var done = [];
+    showInbox(answer.inbox);
     Object.keys(answer.jobs).forEach(function (id) {
       var job = answer.jobs[id];
+      if (job && !job.running) {
+        announce(id, job);
+      }
       if (!job || reported.indexOf(id + " " + job.finished_at) >= 0) {
         done.push(id);
       } else if (!job.running) {
@@ -224,7 +252,7 @@
   function ask(ids) {
     var query = ids.map(function (id) {
       return "id=" + encodeURIComponent(id);
-    }).join("&");
+    }).concat("project=" + encodeURIComponent(document.body.getAttribute("data-project"))).join("&");
     asking = true;
     fetch("/jobs/state?" + query, {
       headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store", redirect: "manual",
@@ -277,6 +305,20 @@
   document.addEventListener("job-started", function (event) {
     add([event.detail.id]);
     round();
+  });
+
+  // The line Last job is asked for more often than ASK_MS, so its end counts at once.
+  document.addEventListener("htmx:afterSwap", function () {
+    var line = document.getElementById("last-job-line");
+    var id = line ? line.getAttribute("data-job") : null;
+    if (id && line.hasAttribute("hx-get")) {
+      lineJob = id;
+    } else if (id && id === lineJob) {
+      lineJob = null;
+      if (!stopped) {
+        ask([id]);
+      }
+    }
   });
 
   window.addEventListener("storage", function (event) {

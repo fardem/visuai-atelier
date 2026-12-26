@@ -1,6 +1,10 @@
-"""Upload in the gallery: the note while it runs, one upload at a time, the size checked before sending."""
+"""Upload in the gallery: the note while it runs, one upload at a time, the size checked before sending.
+
+On Generate the references are uploaded without leaving the page; until the answer is there nothing is sent.
+"""
 
 import json
+import re
 import threading
 from types import SimpleNamespace
 
@@ -12,6 +16,8 @@ from visuai_atelier.web import gallery_actions
 
 from ..conftest import make_clip
 from ..test_gallery_actions import listing, png_bytes
+from .test_roles import sent_jobs
+from .test_sending import ready, submit
 
 pytestmark = pytest.mark.browser
 
@@ -118,3 +124,69 @@ def test_a_page_left_during_an_upload_is_ready_for_the_next(page, held):
     expect(page.locator("body")).to_contain_text("Files uploaded: 1.")
     assert held.count == 2
     assert page.evaluate("sessionStorage.getItem('choice')") == ""
+
+
+# --- references on Generate -------------------------------------------------------------
+
+
+def add_reference(page: Page, content: bytes = b"") -> None:
+    page.locator("#library-files").set_input_files(
+        {"name": "d.png", "mimeType": "image/png", "buffer": content or png_bytes()})
+
+
+def error(page: Page, text: str):
+    return page.locator(".toast.is-error", has_text=text)
+
+
+def test_generate_waits_for_an_upload(page, studio):
+    ready(page)
+    waiting = []
+    page.route(re.compile("/references$"), waiting.append)
+    add_reference(page)
+    expect(page.locator(".toast")).to_have_text("Uploading …")
+    expect(submit(page)).to_be_disabled()
+    page.locator("#prompt").press("Control+Enter")
+    waiting[0].continue_()
+    expect(page.locator(".ref-tile")).to_have_attribute("data-path", "References/d.png")
+    expect(submit(page)).to_be_enabled()
+    expect(page.locator(".toast", has_text="Uploading …")).to_have_count(0)
+    assert sent_jobs(studio) == []
+
+
+@pytest.mark.parametrize("answer, text", [
+    (lambda route: route.fulfill(status=500, body="broken"), "Nothing was uploaded"),
+    (lambda route: route.abort(), "no connection to the server")], ids=["500", "no answer"])
+def test_generate_is_free_after_a_failed_upload(page, problems, answer, text):
+    ready(page)
+    page.route(re.compile("/references$"), answer)
+    add_reference(page)
+    expect(error(page, text)).to_be_visible()
+    expect(submit(page)).to_be_enabled()
+    expect(page.locator(".toast")).to_have_count(1)
+    problems.clear()
+
+
+def test_references_above_the_limit_are_not_sent(page, studio, monkeypatch):
+    monkeypatch.setattr(studio.app.state.settings, "upload_max_mb", 1)
+    ready(page)
+    sent = []
+    page.on("request", lambda request: request.url.endswith("/references") and sent.append(request.url))
+    large = png_bytes() + bytes(1024 * 1024)
+    add_reference(page, large)
+    expect(error(page, "larger than 1 MB")).to_have_count(1)
+    page.locator(".library-head .seg label", has_text="Recent").click()
+    expect(page.locator("input[name=library-view][value=recent][checked]")).to_have_count(1)  # loaded again
+    add_reference(page, large)
+    expect(error(page, "larger than 1 MB")).to_have_count(2)
+    expect(submit(page)).to_be_enabled()
+    assert sent == []
+
+
+def test_the_limit_of_the_proxy_is_named(page, problems):
+    ready(page)
+    page.route(re.compile("/references$"), lambda route: route.fulfill(
+        status=413, content_type="text/html", body="<h1>413 Request Entity Too Large</h1>"))
+    add_reference(page)
+    expect(error(page, "the proxy in front of the app does not accept uploads this large (413)")).to_be_visible()
+    expect(submit(page)).to_be_enabled()
+    problems.clear()

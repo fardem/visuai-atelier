@@ -146,12 +146,12 @@ def test_logout_is_a_post_form(web_film):
 
 def test_inbox_badge_counts_results(web_film):
     page = web_film.get("/projects/Film/gallery").text
-    assert "inbox-count" not in page
+    assert page.count('<span class="badge inbox-count" hidden>0</span>') == 2  # finished.js fills it in
     add_inbox_result(web_film, "Film", "r1")
     add_inbox_result(web_film, "Film", "r2", status="saved")  # no longer in the inbox
     add_inbox_result(web_film, "Other", "r3")  # another project
     page = web_film.get("/projects/Film/gallery").text
-    assert re.findall(r'<span class="badge inbox-count"[^>]*>(\d+)</span>', page) == ["1", "1"]  # top bar, tab bar
+    assert re.findall(r'<span class="badge inbox-count">(\d+)</span>', page) == ["1", "1"]  # top bar, tab bar
 
 
 def test_inbox_badge_needs_a_project(client):

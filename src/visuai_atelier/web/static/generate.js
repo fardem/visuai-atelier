@@ -14,7 +14,7 @@
   var DROP_CLEAR_MS = 150; // without a new dragover for this long, the files have left the window
   var UNDO_MS = 10000; // for a message that brings back a replaced draft
   var LIBRARY_DELAY_MS = 300; // the library asks the server this long after the last keystroke or new order
-  var UNREAD_MS = 1000; // a click on Generate this soon after the draft was replaced meant the one before
+  var SEND_WAIT_MS = 1000; // a click on Generate this soon after another draft or a job started meant the one before
 
   var texts = {};
   var ready = false; // false while a draft is being put back: no saving in between
@@ -28,11 +28,12 @@
   var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
-  var unread = null; // runs for UNREAD_MS, Generate waits
+  var sendWait = null; // runs for SEND_WAIT_MS, Generate waits
   var checkedLine = null; // the last ended job line that was compared with the rows
   var chosen = null; // the chosen preset: {id, version, values}
   var drafting = Promise.resolve(); // done when the values of a draft are there
   var pendingFields = null; // the values of a draft that the rows do not show yet
+  var uploads = 0; // running ones, Generate waits for their references
   var rowsRequest = null; // the request of a chip for new rows; a job sent before would have the price of the old ones
   var meaning = null; // {frames, paths}: the chosen images before another model or service took them as something else
   var sentPrompt = ""; // the prompt when Generate was pressed
@@ -190,6 +191,26 @@
     }
   }
 
+  // Names the highest number in the sent text that no chosen image has; it blocks nothing, since a text can mean
+  // something else by it.
+  function mentionNote() {
+    if (asFrames()) {
+      return "";
+    }
+    var mention = modelRow().getAttribute("data-mention");
+    var numbers = mention.split("{n}").map(function (part) {
+      return part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+    }).join("(\\d+)");
+    var found = Array.from(window.promptText.compose(window.promptCard.data()).matchAll(new RegExp(numbers, "gi")),
+      function (match) {
+        return Number(match[1]);
+      });
+    var highest = Math.max.apply(null, [0].concat(found));
+    var count = tiles().length;
+    return highest <= count ? ""
+      : fill(texts.mentionMissing, { name: window.promptText.mentionName(mention, highest), count: count });
+  }
+
   // References past the model's limit, missing references and a prompt longer than the model takes
   // are marked and block Generate, as does a missing image that the model needs; nothing is removed or shortened.
   function checkLimits() {
@@ -204,6 +225,7 @@
       tile.classList.toggle("over-limit", index >= max);
     });
     showNote("reference-over", extra ? fill(fields.getAttribute("data-over-references-text"), { max: max, extra: extra }) : "");
+    showNote("mention-over", mentionNote());
     var needed = list.length ? "" : fields.getAttribute("data-needed-text");
     showNote("reference-needed", needed);
     var missing = list.some(function (tile) {
@@ -226,15 +248,16 @@
     if (!document.getElementById("sent-panel").hidden) {
       window.promptCard.drawSent(texts.parts);
     }
-    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || unread !== null || rowsRequest !== null);
+    blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null ||
+      uploads > 0);
   }
 
   function holdGenerate() {
-    clearTimeout(unread);
-    unread = setTimeout(function () {
-      unread = null;
+    clearTimeout(sendWait);
+    sendWait = setTimeout(function () {
+      sendWait = null;
       checkLimits();
-    }, UNREAD_MS);
+    }, SEND_WAIT_MS);
     checkLimits();
   }
 
@@ -846,14 +869,22 @@
       query.append("ref", path);
     });
     var region = document.getElementById("toasts");
-    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), { credentials: "same-origin" })
+    return fetch(shelf.getAttribute("data-url") + "?" + query.toString(), {
+      credentials: "same-origin", headers: { Accept: "application/json" }, // 401 instead of the sign-in page
+    })
       .then(function (response) {
+        if (response.status === 401) {
+          window.atelierSignIn();
+          throw "";
+        }
         if (!response.ok) {
           throw region ? region.getAttribute("data-request-failed").replace("{status}", String(response.status)) : "";
         }
         return response.text();
       }, function () {
-        throw region ? region.getAttribute("data-no-connection") : "";
+        return window.atelierNoAnswer().then(function (text) {
+          throw text;
+        });
       })
       .then(function (html) {
         if (seq === librarySeq && library()) {
@@ -879,6 +910,12 @@
     var shelf = library();
     return loadLibrary(shelf ? parseInt(shelf.getAttribute("data-page"), 10) || 1 : 1);
   }
+
+  document.addEventListener("job-ended", function () { // finished.js
+    if (form() && checkedValue("library-view") === "recent") {
+      reloadLibrary();
+    }
+  });
 
   // The change event lets ui.js write the chip's value.
   function setFolder(folder) {
@@ -939,7 +976,6 @@
     }
   }
 
-  // Paths come back in upload order; they join the row at the end while it has room.
   function upload(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     var target = document.querySelector("form.library-upload");
@@ -947,41 +983,62 @@
       return;
     }
     var data = new FormData();
+    var size = 0;
     files.forEach(function (file) {
       data.append("files", file, file.name);
+      size += file.size;
     });
+    if (size > Number(target.getAttribute("data-max-mb")) * 1024 * 1024) {
+      toast(target.getAttribute("data-too-large"), { error: true });
+      return;
+    }
     var busy = toastBusy();
+    uploads += 1;
+    checkLimits();
     fetch(target.action, { method: "POST", body: data, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
         return response.json().catch(function () {
           return {};
         }).then(function (body) {
-          return { ok: response.ok, body: body || {} };
+          return { status: response.status, ok: response.ok, body: body || {} };
         });
+      }, function () {
+        return { status: 0, ok: false, body: {} };
       })
       .then(function (result) {
-        var paths = result.body.paths;
-        if (!result.ok || !Array.isArray(paths)) {
-          toast(result.body.error || texts.uploadFailed, { error: true });
-          // the files placed before the refusal stay and join the library; it shows page 1 again
-          return Array.isArray(paths) && paths.length ? loadLibrary(1) : null;
-        }
-        var skipped = paths.filter(function (path) {
-          return !addReference(path);
-        }).length;
-        refresh(true);
-        var text = fill(texts.uploaded, { count: paths.length });
-        toast(skipped ? text + " " + notSelectedText(skipped) : text);
-        return loadLibrary(1);
-      })
-      .catch(function () {
-        toast(texts.uploadFailed, { error: true });
-      })
-      .then(function () {
+        uploads -= 1; // the only place, so that no answer leaves Generate blocked
         if (busy) {
           busy.remove();
         }
+        if (result.ok && Array.isArray(result.body.paths)) {
+          uploaded(result.body.paths);
+        } else {
+          checkLimits();
+          uploadFailed(result);
+        }
       });
+  }
+
+  // Paths come back in upload order; they join the row at the end while it has room.
+  function uploaded(paths) {
+    var skipped = paths.filter(function (path) {
+      return !addReference(path);
+    }).length;
+    refresh(true);
+    var text = fill(texts.uploaded, { count: paths.length });
+    toast(skipped ? text + " " + notSelectedText(skipped) : text);
+    loadLibrary(1);
+  }
+
+  // A 413 without an answer of the app comes from the proxy in front of it: the size is checked before sending.
+  function uploadFailed(result) {
+    var text = result.body.error || (result.status === 413 ? texts.uploadProxyLimit : texts.uploadFailed);
+    Promise.resolve(result.status ? text : window.atelierNoAnswer()).then(function (shown) {
+      toast(shown, { error: true });
+    });
+    if (Array.isArray(result.body.paths) && result.body.paths.length) {
+      loadLibrary(1); // the files placed before the refusal stay
+    }
   }
 
   function toastBusy() {
@@ -1229,9 +1286,16 @@
   }
 
   function rowsFailed(status) {
-    var region = document.getElementById("toasts");
-    toast(status ? region.getAttribute("data-request-failed").replace("{status}", String(status))
-      : region.getAttribute("data-no-connection"), { error: true });
+    if (status === 401) {
+      window.atelierSignIn();
+    } else if (status) {
+      toast(document.getElementById("toasts").getAttribute("data-request-failed").replace("{status}", String(status)),
+        { error: true });
+    } else {
+      window.atelierNoAnswer().then(function (text) {
+        toast(text, { error: true });
+      });
+    }
     return null;
   }
 
@@ -1499,6 +1563,29 @@
 
   /* ---- Sending ---- */
 
+  // The line about a refused job belongs to the form as it was sent.
+  function dropRefusal() {
+    var line = document.getElementById("send-refusal");
+    if (line) {
+      line.remove();
+      window.promptCard.layout();
+    }
+  }
+
+  document.addEventListener("card:changed", function (event) {
+    if (event.detail.user) {
+      dropRefusal();
+    }
+  });
+
+  // A held Enter on Generate would answer the question before sending as well.
+  document.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter" && event.target.closest &&
+        event.target.closest("form.job-card button[type='submit'], #send-dialog")) {
+      event.preventDefault();
+    }
+  });
+
   // Ctrl or Cmd + Enter sends, unless sending is blocked or already running.
   document.addEventListener("keydown", function (event) {
     var current = form();
@@ -1508,7 +1595,7 @@
     }
     event.preventDefault();
     var button = current.querySelector('button[type="submit"]');
-    if (button && !button.disabled && !current.classList.contains("htmx-request")) {
+    if (button && !event.repeat && !button.disabled && !current.classList.contains("htmx-request")) {
       button.click();
     }
   });
@@ -1520,6 +1607,8 @@
     if (current && detail.token) {
       current.elements.client_token.value = detail.token;
     }
+    dropRefusal();
+    holdGenerate();
     toast(fill(texts.started, { service: detail.service }), detail.url ? { action: { label: texts.open, href: detail.url } } : {});
   });
 

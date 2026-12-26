@@ -7,9 +7,9 @@ from playwright.sync_api import Page, expect
 
 from visuai_atelier.service_choice import set_active
 
-from ..test_generate_web import png_bytes
 from .conftest import open_with_draft
 from .test_layout import add_preset, add_snippet, narrowest_row, shelf_at
+from .test_roles import sent_jobs
 
 pytestmark = pytest.mark.browser
 
@@ -725,6 +725,51 @@ def test_a_new_preset_takes_the_service_of_the_form(page):
     expect(tag(page, "Second")).not_to_have_class(re.compile("is-changed"))
 
 
+def save_new(page: Page, name: str, **texts: str) -> None:
+    """The form as a new preset with these texts typed in the dialog."""
+    page.locator("#preset-row [data-new], #preset-row [data-first]").locator("visible=true").first.click()
+    dialog = page.locator("#preset-dialog")
+    dialog.locator("#preset-name").fill(name)
+    for part, text in texts.items():
+        dialog.locator(f"#preset-{part}").fill(text)
+    dialog.locator("[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    expect(tag(page, name)).to_have_class(re.compile("is-on"))
+    expect(tag(page, name)).not_to_have_class(re.compile("is-changed"))
+
+
+def test_texts_typed_for_a_new_preset_are_in_the_form(page, studio):
+    open_page(page)
+    page.locator("#prompt").fill("Night.")
+    page.evaluate("atelierCard.setTexts({ before: 'Old.', after: 'No text.', omitBefore: true, omitAfter: false })")
+    choose(page, "count", "2")
+    save_new(page, "Film still", before="  Film still.\n")
+    expect(page.locator("#around-before .line")).to_have_text("Film still.")
+    expect(page.locator("#around-before")).not_to_have_class(re.compile("is-omitted"))
+    expect(page.locator("#around-after .line")).to_have_text("No text.")
+    assert value(page, "count") == "2"
+    page.get_by_role("button", name="Generate").click()
+    expect(toast(page, "Job started at")).to_be_visible()
+    assert sent_jobs(studio) == ["Film still.\n\nNight.\n\nNo text."]
+
+
+def test_a_new_preset_leaves_an_omitted_text_omitted(page):
+    open_page(page)
+    page.evaluate("atelierCard.setTexts({ before: 'Film still.', after: '', omitBefore: true, omitAfter: false })")
+    before = state(page)["texts"]
+    save_new(page, "Plain")
+    assert state(page)["texts"] == before
+    expect(page.locator("#around-before")).to_have_class(re.compile("is-omitted"))
+
+
+def test_a_time_typed_for_a_new_preset_sets_the_length(page):
+    open_page(page, "?mode=video")
+    expect(page.locator("#duration")).not_to_have_value("8")
+    save_new(page, "Clip", after="Duration: 8 seconds")
+    expect(page.locator("#duration")).to_have_value("8")
+    expect(page.locator("#price > span:not(.muted)")).to_have_text("≈ $0.080")
+
+
 def test_the_dialog_shows_the_length_it_saves(page):
     preset = add_preset(page, "Clip", kind="video", values=CLIP)
     open_page(page, "?mode=video")
@@ -885,9 +930,9 @@ def test_undo_after_the_session_has_ended(page, problems):
     apply(page, "Film still")
     page.context.clear_cookies()
     toast(page, "chosen").get_by_role("button", name="Undo").click()
-    expect(toast(page, "401")).to_be_visible()
-    expect(page.get_by_role("button", name="Generate")).to_be_enabled()
-    assert value(page, "tier") == "QHD"
+    expect(page).to_have_url(re.compile("/login"))
+    expect(page.locator("input[name=next]")).to_have_value("/projects/Film/generate")
+    expect(page.locator(".error")).to_contain_text("You are signed out.")
     problems.clear()  # the browser logs the 401
 
 
@@ -1050,21 +1095,3 @@ def test_update_stores_the_input_of_a_service_with_only_one(page):
     expect(toast(page, "updated")).to_be_visible()
     values = stored(page, preset)["values"]
     assert (values["model"], values["inputs"]) == ("veo-3.1:lite", "frames")
-
-
-def test_an_upload_that_ends_during_the_question_changes_it(page):
-    """Veo 3.1 Lite makes only 8 s with a reference."""
-    add_preset(page, "Veo", kind="video", service="kie",
-               values={"model": "veo-3.1:lite", "inputs": "references", "tier": "720p", "duration": "4"})
-    open_page(page, "?mode=video")
-    apply(page, "Veo")
-    page.locator("#prompt").fill("Night.")
-    waiting = []
-    page.route(re.compile("/references$"), waiting.append)
-    page.locator("#library-files").set_input_files(
-        {"name": "d.png", "mimeType": "image/png", "buffer": png_bytes()})
-    page.get_by_role("button", name="Generate").click()
-    facts = page.locator("#send-dialog .send-facts")
-    expect(facts).to_contain_text("4 s")
-    waiting[0].continue_()
-    expect(facts).to_contain_text("8 s")

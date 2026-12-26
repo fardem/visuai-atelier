@@ -1,4 +1,4 @@
-"""Library of the Generate page: the tab Selected follows the references of the card."""
+"""Library of the Generate page: Selected follows the references of the card, Recent the jobs that end."""
 
 import re
 
@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from ..test_gallery import make_image
+from ..test_generate_web import make_job
 from .conftest import open_with_draft
 
 pytestmark = pytest.mark.browser
@@ -151,3 +152,51 @@ def test_the_three_tabs_fit(page, more, lang, name):
         assert tabs["x"] + tabs["width"] <= library["x"] + library["width"], width
         assert tabs["height"] < 45, width
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
+
+
+# --- the end of a job -------------------------------------------------------------------
+
+
+def test_recent_shows_the_image_of_a_job_that_ended(page, studio):
+    open_with_draft(page, draft())
+    choose_view(page, "Recent")
+    expect(page.locator(".library .tile")).to_have_count(3)
+    count = page.locator(".topbar .inbox-count")
+    expect(count).to_be_hidden()
+    studio.reapi.hold = studio.kie.hold = True
+    page.locator("#prompt").press("Control+Enter")
+    expect(page.locator("#last-job-line")).to_contain_text("Rendering")
+    studio.reapi.hold = studio.kie.hold = False
+    expect(page.locator("#last-job-line")).to_contain_text("Done")
+    expect(page.locator(".library .tile")).to_have_count(4, timeout=1500)
+    expect(count).to_have_text("1")
+    expect(count).to_be_visible()
+
+
+def test_recent_follows_an_older_job_too(page, studio):
+    page.context.clock.install()
+    older = make_job(studio)
+    studio.app.state.clock.advance(seconds=1)
+    newest = make_job(studio)
+    open_with_draft(page, draft())
+    choose_view(page, "Recent")
+    page.locator("#library-search").fill("Inbox")
+    tiles = page.locator(".library .tile")
+    expect(tiles).to_have_count(0)
+    studio.app.state.jobs.run_job(newest)
+    expect(tiles).to_have_count(1)
+    studio.app.state.jobs.run_job(older)
+    page.context.clock.fast_forward(5000)  # the next round of finished.js
+    expect(tiles).to_have_count(2)
+    expect(page.locator("#library-search")).to_have_value("Inbox")
+    expect(page.locator("#library-search")).to_be_focused()
+
+
+def test_references_are_not_loaded_again_when_a_job_ends(page, studio):
+    job_id = make_job(studio)
+    open_with_draft(page, draft())
+    seen = library_requests(page)
+    studio.app.state.jobs.run_job(job_id)
+    expect(page.locator(".topbar .inbox-count")).to_be_visible()
+    page.wait_for_timeout(300)
+    assert seen == []

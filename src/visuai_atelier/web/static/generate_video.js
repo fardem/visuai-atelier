@@ -272,9 +272,6 @@
 
   document.addEventListener("price:changed", showSendPrice);
 
-  // An upload that ends while the question is open adds a reference, which can change the length.
-  document.addEventListener("card:changed", showSendFacts);
-
   document.addEventListener("htmx:confirm", function (event) {
     if (!event.detail.elt.matches("form.job-card")) {
       return;

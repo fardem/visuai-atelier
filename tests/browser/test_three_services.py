@@ -83,8 +83,7 @@ def test_the_header_keeps_one_line_beside_a_scrollbar_and_a_full_inbox(page, thr
         go(page, f"/projects/{LONG_NAME}/generate")
         expect(page.locator(".topbar .balance-service b")).to_have_text(["$123.46", "$617.28", "$1234.56"])
         page.add_style_tag(content=".topbar { width: calc(100% - 15px); }")
-        page.locator(".topbar .nav a[href$='/inbox']").evaluate(
-            "link => link.insertAdjacentHTML('beforeend', ' <span class=\"badge inbox-count\">128</span>')")
+        page.locator(".topbar .inbox-count").evaluate("badge => { badge.textContent = '128'; badge.hidden = false; }")
         middles = page.locator(".topbar").evaluate(MIDDLES)
         assert max(middles) - min(middles) <= 2, (lang, middles)
 
@@ -108,6 +107,7 @@ def test_a_refusal_shows_on_the_open_page_and_a_success_ends_it(page, studio, pr
     expect(warning).to_contain_text("refused the last job")
     expect(page.locator("textarea[name=prompt]")).to_have_value("F1 at the harbour")
     studio.reapi.submit_error = studio.kie.submit_error = None
+    expect(page.locator(".job-card button[type=submit]")).to_be_enabled()
     page.locator("textarea[name=prompt]").press("Control+Enter")
     expect(page.locator("#last-job-line")).to_contain_text("Done")
     expect(warning).to_have_count(0)
