@@ -15,7 +15,7 @@ from .fileops import purge_trash_rows, target_folders
 from .gallery import prune_thumbnails
 from .presets import purge_deleted
 from .project_rename import finish_rename
-from .projects import NotFound, list_projects, project_dir, read_existing
+from .projects import NotFound, check_share, list_projects, project_dir, read_existing
 from .users import UserStore
 
 logger = logging.getLogger("visuai_atelier")
@@ -48,8 +48,10 @@ def purge_trash(settings: Settings, db: Database, now: datetime) -> int:
     """Empty the trash: listed images older than trash_days, then day folders (YYYY-MM-DD) from before then in
     every project, which also catches files missing from the list. Returns images plus folders removed.
 
-    Only such folders directly in the trash go; other names stay, and links are never followed.
+    Only such folders directly in the trash go; other names stay, and links are never followed. ShareMissing before
+    anything is removed.
     """
+    check_share(settings)  # on an empty mount point no project is found, and the rows of all images would go
     removed = purge_trash_rows(settings, db, now)
     cutoff = (now - timedelta(days=settings.trash_days)).date()
     for name in list_projects(settings):
@@ -99,13 +101,18 @@ def prune_partials(settings: Settings, now: datetime) -> int:
 def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, int]:
     """Run all clean-ups once; return how much each removed."""
     now = clock()
-    renamed = finish_rename(settings, db)
+    trash = 0
+    try:
+        # During an unfinished rename it would drop rows of the former name and leave their originals.
+        if finish_rename(settings, db):
+            trash = purge_trash(settings, db, now)
+    except OSError as exc:
+        logger.warning("could not empty the trash: %s", exc)
     result = {
         "access_log": prune_access_log(db, now, settings.access_log_days),
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),
         "thumbnails": prune_thumbnails(settings.data_dir, now, settings.thumb_cache_days),
-        # During an unfinished rename it would drop rows of the former name and leave their originals.
-        "trash": purge_trash(settings, db, now) if renamed else 0,
+        "trash": trash,
         "entries": purge_deleted(db, now),
         "sessions": UserStore(db, clock).purge_expired_sessions(now),
     }

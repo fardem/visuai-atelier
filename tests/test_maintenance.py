@@ -6,10 +6,11 @@ import pytest
 
 from visuai_atelier import main
 from visuai_atelier.db import Database
+from visuai_atelier.fileops import count_trash, delete_images, list_trash
 from visuai_atelier.handover.webtemp import WebtempHandover
 from visuai_atelier.main import create_app
 from visuai_atelier.maintenance import housekeeping, prune_access_log, prune_partials, purge_trash
-from visuai_atelier.projects import create_project
+from visuai_atelier.projects import ShareMissing, create_project
 
 from .conftest import signed_in
 
@@ -161,8 +162,6 @@ def test_housekeeping_empties_the_trash(settings, clock):
 
 
 def test_purge_trash_removes_listed_images_after_trash_days(settings, clock):
-    from visuai_atelier.fileops import delete_images, list_trash
-
     db = make_db(settings)
     project = create_project(settings, "Film")
     for name in ("old.png", "new.png"):
@@ -173,6 +172,28 @@ def test_purge_trash_removes_listed_images_after_trash_days(settings, clock):
     assert [item.name for item in list_trash(settings, db, "Film", clock())] == ["new.png"]
     assert not list(project.rglob("old.png"))
 
+
+
+def test_without_the_share_the_trash_list_stays_and_the_other_clean_ups_run(settings, clock, tmp_path, caplog):
+    db = make_db(settings)
+    project = create_project(settings, "Film")
+    (project / "Images" / "a.png").write_bytes(PNG)
+    delete_images(settings, db, "Film", "Images", ["a.png"], clock())
+    add_access(db, clock().isoformat())
+    clock.advance(days=60)
+    settings.base_dir.rename(tmp_path / "away")
+    settings.base_dir.mkdir()  # the empty mount point
+    with pytest.raises(ShareMissing):
+        purge_trash(settings, db, clock())
+    result = housekeeping(settings, db, clock)
+    assert (result["trash"], result["access_log"]) == (0, 1)
+    assert "is the NAS share mounted?" in caplog.text
+    assert count_trash(db, "Film") == 1
+
+    settings.base_dir.rmdir()
+    (tmp_path / "away").rename(settings.base_dir)
+    assert housekeeping(settings, db, clock)["trash"] >= 1
+    assert count_trash(db, "Film") == 0 and not list(project.rglob("a.png"))
 
 
 def test_housekeeping_removes_deleted_presets_and_snippets(settings, clock):
