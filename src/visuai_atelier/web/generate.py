@@ -697,10 +697,7 @@ def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
 @router.get("/jobs/state")
 def job_states(request: Request, ids: list[str] = Query([], alias="id", max_length=MAX_STATE_IDS),
                project: str = "") -> dict[str, Any]:
-    """The state of each job asked for, None for one that does not exist, and how many results wait in the inbox.
-
-    `project` is the one that the page shows: another tab can have changed the selected one.
-    """
+    """The state of each job asked for, None for an unknown one, and the inbox count of the project the page shows."""
     with request.app.state.db.connect() as conn:
         rows = conn.execute(
             f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,

@@ -25,6 +25,7 @@
   var innerDrag = false;
   var librarySeq = 0;
   var libraryTimer = null;
+  var libraryPage = 1; // the page last asked for; its answer can still be on its way
   var askedPaths = []; // the references that the tab Selected was last loaded with
   var rowsSeq = 0; // a later request for the chip rows makes an earlier answer void
   var locked = false; // Generate waits for the values of a preset or a draft
@@ -200,7 +201,7 @@
     var mention = modelRow().getAttribute("data-mention");
     var numbers = mention.split("{n}").map(function (part) {
       return part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-    }).join("(\\d+)");
+    }).join("(\\d+)(?!\\w|:\\d)"); // neither "image 16:9" nor "image 4K"
     var found = Array.from(window.promptText.compose(window.promptCard.data()).matchAll(new RegExp(numbers, "gi")),
       function (match) {
         return Number(match[1]);
@@ -505,6 +506,11 @@
     refresh(true);
   });
 
+  function moveTile(tile, before) {
+    row().insertBefore(tile, before);
+    dropRefusal();
+  }
+
   document.addEventListener("click", function (event) {
     var button = event.target.closest ? event.target.closest(".ref-tile [data-action]") : null;
     var current = row();
@@ -513,7 +519,7 @@
     }
     var tile = button.closest(".ref-tile");
     if (button.getAttribute("data-action") === "first") {
-      current.insertBefore(tile, current.firstElementChild);
+      moveTile(tile, current.firstElementChild);
       refresh(false);
     } else if (button.getAttribute("data-action") === "remove") {
       tile.remove();
@@ -529,10 +535,10 @@
       return;
     }
     if (event.key === "ArrowLeft" && tile.previousElementSibling) {
-      current.insertBefore(tile, tile.previousElementSibling);
+      moveTile(tile, tile.previousElementSibling);
       tile.focus();
     } else if (event.key === "ArrowRight" && tile.nextElementSibling) {
-      current.insertBefore(tile.nextElementSibling, tile);
+      moveTile(tile.nextElementSibling, tile);
     } else if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
@@ -646,7 +652,7 @@
     }
     var before = drag.lastX < nearest.centerX ? nearest.tile : nearest.tile.nextElementSibling;
     if (before !== drag.tile && before !== drag.tile.nextElementSibling) {
-      current.insertBefore(drag.tile, before);
+      moveTile(drag.tile, before);
       refresh(false);
     }
   }
@@ -760,7 +766,12 @@
     notify("texts", event.detail.user);
   });
 
-  document.addEventListener("roles:changed", textChanged); // roles.js
+  document.addEventListener("roles:changed", function (event) { // roles.js
+    textChanged();
+    if (event.detail.user) {
+      dropRefusal();
+    }
+  });
 
   // Before ui.js opens the panel.
   document.addEventListener("click", function (event) {
@@ -831,6 +842,7 @@
 
   function loadLibrarySoon() {
     librarySeq += 1; // a slow answer must not replace newer text
+    libraryPage = 1;
     clearTimeout(libraryTimer);
     libraryTimer = setTimeout(loadLibrary, LIBRARY_DELAY_MS, 1);
   }
@@ -854,6 +866,7 @@
     }
     clearTimeout(libraryTimer);
     librarySeq += 1;
+    libraryPage = page;
     var seq = librarySeq;
     var search = document.getElementById("library-search");
     var query = new URLSearchParams({
@@ -862,7 +875,7 @@
       q: search ? search.value : "",
       sort: checkedValue("library-sort"),
       size: checkedValue("library-size"),
-      page: String(page || 1),
+      page: String(page),
     });
     askedPaths = query.get("view") === "selected" ? tilePaths() : [];
     askedPaths.forEach(function (path) {
@@ -893,12 +906,14 @@
           if (focus && library()) {
             restoreLibraryFocus(library(), focus);
           }
+          libraryPage = shownPage();
           refresh(false);
         }
       })
       .catch(function (text) {
         if (seq === librarySeq) {
           askedPaths = []; // the next change of the references tries again
+          libraryPage = shownPage();
           if (text) {
             toast(String(text), { error: true });
           }
@@ -906,9 +921,12 @@
       });
   }
 
+  function shownPage() {
+    return parseInt(library().getAttribute("data-page"), 10) || 1;
+  }
+
   function reloadLibrary() {
-    var shelf = library();
-    return loadLibrary(shelf ? parseInt(shelf.getAttribute("data-page"), 10) || 1 : 1);
+    return loadLibrary(libraryPage);
   }
 
   document.addEventListener("job-ended", function () { // finished.js
@@ -1409,6 +1427,7 @@
     locked = true;
     lockRows();
     var loading = loadRows(old.fields, function () {
+      dropRefusal();
       window.promptCard.setTexts(old.texts);
       chosen = old.chosen;
       setLengthByHand(old.lengthByHand);
@@ -1441,7 +1460,10 @@
     form: valuesForPreset,
     snapshot: snapshot,
     restore: restoreSnapshot,
-    swap: swapRows,
+    swap: function (html) {
+      dropRefusal();
+      swapRows(html);
+    },
     abort: abortRows,
     settled: function () {
       return drafting;
@@ -1565,8 +1587,12 @@
 
   /* ---- Sending ---- */
 
-  // The line about a refused job belongs to the form as it was sent.
+  // The line about a refused job belongs to the form as it was sent; without it the card moves up.
   function dropRefusal() {
+    window.promptCard.whenReleased(removeRefusal);
+  }
+
+  function removeRefusal() {
     var line = document.getElementById("send-refusal");
     if (line) {
       line.remove();
