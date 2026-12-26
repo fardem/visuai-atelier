@@ -78,13 +78,13 @@
     <label>{{ t('settings.account.current') }}
       <input type="password" name="current" autocomplete="current-password" required>
     </label>
-    <button type="submit" class="btn" formaction="/account/two-factor/recovery-codes">{{ t('settings.two_factor.new_codes') }}</button>
+    <button type="submit" class="btn" formaction="/account/two-factor/recovery-codes#two-factor">{{ t('settings.two_factor.new_codes') }}</button>
     <button type="submit" class="btn btn-danger">{{ t('settings.two_factor.disable') }}</button>
   </form>
   {% elif two_factor.pending %}
   <div class="two-factor-setup">
     <div class="qr-frame" role="img" aria-label="{{ t('settings.two_factor.qr') }}">{{ two_factor_qr }}</div>
-    <form method="post" action="/account/two-factor/enable" class="form-grid">
+    <form method="post" action="/account/two-factor/enable#two-factor" class="form-grid">
       <p class="muted form-span">{{ t('settings.two_factor.scan') }}</p>
       <span class="form-label">{{ t('settings.two_factor.key') }}</span>
       <code class="totp-key">{{ two_factor_key }}</code>
@@ -119,7 +119,7 @@
 <section class="card" id="folder-template">
   <h3>{{ t('settings.template.title') }}</h3>
   {% if template_saved %}<p class="notice is-ok" role="status">{{ t('settings.template.saved') }}</p>{% endif %}
-  <form method="post" action="/settings/folder-template" class="template-form">
+  <form method="post" action="/settings/folder-template#folder-template" class="template-form">
     <label class="form-label" for="references">{{ t('settings.template.references') }}</label>
     <input name="references" id="references" value="{{ references_folder }}" required maxlength="64" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="{% if references_error %}references-error {% endif %}references-hint"{% if references_error %} aria-invalid="true"{% endif %}>
     {% if references_error %}<p class="field-error" id="references-error" role="alert">{{ t('template.error.references') }}</p>{% endif %}
@@ -165,7 +165,7 @@
     {% for column in server_rows | slice(2) %}
     <table class="values">
       {% for name, value in column %}
-      <tr><th>{{ name }}</th><td class="mono">{{ value }}</td></tr>
+      <tr><th>{{ name }}</th><td class="mono">{{ value }}{% if name == 'FOLDER_REFERENCES' %} <span class="muted">{{ t('settings.server.older') }}</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
     {% endfor %}
@@ -176,7 +176,7 @@
   <h3>{{ t('settings.test.title') }}</h3>
   <p class="muted">{{ t('settings.test.hint', minutes=ttl_minutes) }}</p>
   {% if images %}
-  <form class="inline is-wide" method="post" action="/settings/webtemp-test">
+  <form class="inline is-wide" method="post" action="/settings/webtemp-test#handover-test">
     <label>{{ t('settings.test.image') }}
       <select name="path">
         {% for path in images %}<option value="{{ path }}"{% if path == selected_path %} selected{% endif %}>{{ path }}</option>{% endfor %}
