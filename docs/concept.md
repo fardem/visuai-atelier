@@ -356,7 +356,7 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 | H3 Highspeed, 1 Referenz | aus | abgelehnt: Fehler 80007 „Check the prompt parameter“ | 0 |
 
 - Prompt-Verbesserung an: MiniMax schreibt einen kurzen Prompt zu einer langen Bildbeschreibung aus (`revised_prompt` in `image_details`). Aus: der Prompt geht wörtlich ans Modell.
-- Abschalten geht nur ohne Referenzbilder (Schema: „Generation only“). Das Atelier sperrt „aus“ mit Referenzen vor dem Senden: kein Preis, beim Generieren eine Meldung, und unter der Einstellung steht ein Hinweis.
+- Abschalten geht nur ohne Referenzbilder (Schema: „Generation only“). Das Atelier sperrt „off“ mit Referenzen vor dem Senden: kein Preis, beim Generieren eine Meldung, und unter der Einstellung steht ein Hinweis.
 - Die Schätzung lag über dem echten Preis; die Kostenseite zeigt den echten.
 
 ### Qwen Image (Alibaba)
@@ -712,7 +712,7 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 | Kling Image 4 | 16:9 2k | 2720×1536 |
 
 - Wan 2.7 beachtet das Seitenverhältnis auch mit Referenzen, obwohl die Doku es ausschließt. Ohne die Angabe übernimmt das Bild die Form der Referenz.
-- MiniMax H3 nimmt „Prompt-Verbesserung aus“ auch mit Referenzen.
+- MiniMax H3 nimmt „Prompt-Verbesserung“ mit „off“ auch mit Referenzen.
 - Kling Image 4 nutzt Referenzen ohne `@Image1` im Prompt.
 - Qwen Image 2 nimmt die Referenz an (Testauftrag vom 25.12.2026).
 - Offen: Kommt kie.ai durch CrowdSec und Authelia an die `webtemp`-Links? Das zeigt nur ein Auftrag mit Referenz auf dem eigenen Server.

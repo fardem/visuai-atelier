@@ -575,6 +575,9 @@
       }
       if (open && open.button === all) {
         fillList(open.panel);
+      } else if (open && open.row === row) {
+        fillMenu(open.panel, idOf(open.button));
+        placeAgain();
       }
       var now = JSON.stringify(tags.map(function (entry) {
         return [entry.id, entry.name, !!entry.keep];
@@ -618,12 +621,22 @@
 
     function menuPanel(id) {
       var panel = fromTemplate("menu-template");
+      fillMenu(panel, id);
+      return panel;
+    }
+
+    // An action sends the version of the entry that it was made for, so a change of the entries draws the menu again.
+    function fillMenu(panel, id) {
       var menu = options.menu(id);
       var note = panel.querySelector(".note");
-      note.append.apply(note, menu.note);
+      var focused = panel.contains(document.activeElement) ? document.activeElement.textContent : "";
+      var items = menu.items.map(menuItem);
+      note.replaceChildren.apply(note, menu.note);
       note.classList.toggle("is-change", menu.changed);
-      panel.append.apply(panel, menu.items.map(menuItem));
-      return panel;
+      panel.replaceChildren.apply(panel, [note].concat(items));
+      if (focused) {
+        (items.filter(function (item) { return item.textContent === focused; })[0] || open.button).focus();
+      }
     }
 
     function listRow(entry) {
