@@ -77,7 +77,7 @@ On the server, with Docker and the Compose plugin. The values below are the defa
 
 7. Enter the key of reAPI, kie.ai or BeatAPI on the Settings page.
 
-Reverse proxy, Authelia and the public folder for the services: [Installation](https://github.com/fardem/visuai-atelier#installation) in the README.
+In the README: reverse proxy and Authelia under [Installation](https://github.com/fardem/visuai-atelier#installation), the public folder for the services under [How it works](https://github.com/fardem/visuai-atelier#how-it-works).
 
 ## docker-compose.yml
 

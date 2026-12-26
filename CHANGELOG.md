@@ -15,13 +15,14 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - Projects: the pencil on a card renames the project and its folder on the NAS. Jobs, costs, presets and drafts stay with it, and addresses with the old name lead to the new one.
 - Costs: All projects shows the sum of every project, also of those whose folder no longer exists.
 - Inbox: ticked images can be saved together, each with its own name and folder.
+- Inbox: "missing" marks an image whose file was deleted on the NAS. Save then removes the entry.
 - Trash: ticked files can be restored or deleted for good together.
 - Gallery: Undo after Move to, for up to 20 files.
 - Large view: Use as start frame opens Generate for a clip with the image. A click on an image shows it in its own size (1:1). The space bar starts and stops a clip.
 - Image model FLUX 3.1 Image on reAPI, in the exact pixel size.
 - Generate: a note if the prompt names an image number that is not chosen.
 - Generate: the line Last job links to the images in the Inbox and gives the reason of a failed job.
-- Size list: "cropped from 16:9" marks 21:9 on models that do not have this ratio. For clips, "upscaled" marks 1080p and 4K on Gemini Omni at reAPI.
+- Size list: "cropped from 16:9" marks 21:9 on models that do not have this ratio. "upscaled" now also marks 4K UHD on GPT Image standard at reAPI, and for clips 1080p and 4K on Gemini Omni at reAPI.
 - Daily check: at BeatAPI it compares the models and their fields as well. A model of kie.ai counts as no longer offered when its price list has no row for it.
 - A page of its own for a missing NAS share, an unknown address and an error of the app.
 
@@ -33,7 +34,7 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - Generate: settings such as Quality keep their value when a model or service in between does not have them. Texts typed for a new preset apply to the form at once.
 - Gemini Omni starts at BeatAPI instead of kie.ai. Once any model group has been assigned in Settings, the stored assignment stays; a click on Gemini Omni at BeatAPI changes it.
 - Inbox: File name shows the name without its extension, which stays as it is.
-- Images that are renamed, moved within the project or saved from the Inbox stay in drafts and earlier jobs. "missing" marks only deleted images, those in another project and changes on the NAS.
+- Images that are renamed, moved within the project or saved from the Inbox stay in drafts and earlier jobs. "missing" marks only images that were deleted, moved to another project, or renamed or moved on the NAS.
 - Up to 32 jobs run at the same time. After a restart no job waits for another.
 - Gallery and Library also show files whose name starts with `_`, `@` or `#`. An uploaded file keeps more of its name: `_MG_1234.jpg` becomes `MG_1234.jpg` instead of `image.jpg`, and the notice names the changed names.
 - Gallery: after Rename and Delete at a tile the page keeps its place.
@@ -57,11 +58,13 @@ Storage folders for any kind of file, projects that can be renamed, and costs ac
 - GPT Image at BeatAPI in standard: the service refused every job since it no longer takes pixel sizes there. Sizes up to HD are now ordered in 1K, larger ones in 4K, with the new prices and at most 10 references.
 - GPT Image 2.5 standard on reAPI: a job with several images brought only one. Now all arrive, and all are charged.
 - A second click on Generate could send a second paid job.
+- A job without references was sent and charged although its project folder was missing, and its images could not be stored. Now it is not sent.
 - A job keeps its finished images if another one gets no final status or cannot be downloaded. Check again then fetches only the missing ones.
 - A gateway error while sending ends as Outcome unknown instead of Failed, because the service may have taken the job.
 - Images that were never sent no longer count as possibly charged.
 - Messages of the app about a job appear in the chosen language.
 - An expired sign-in is named as such, also behind Authelia, and signing in leads back to the open page.
+- Uploads refuse damaged images, for example a JPEG that ends too early.
 - A renamed or replaced image no longer shows its former content.
 - Many references no longer make Generate fail because the address is too long.
 - A service that does not answer no longer holds up the prices of the others, and new thumbnails no longer hold up the rest of the app.

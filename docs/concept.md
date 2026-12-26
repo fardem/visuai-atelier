@@ -38,7 +38,6 @@ Entscheidungen (23.12.2026):
 - Bei BeatAPI gilt der Festpreis (`standard`). `official` gibt es nur bei GPT Image 2.6 und Seedream 5.5. Seedance zum Festpreis (`-beta`) ist nicht im Katalog.
 - Ein Absenden mit verlorener Antwort wird nur bei BeatAPI wiederholt, weil dort derselbe Schlüssel eine zweite Aufgabe ausschließt.
 - Veo 3.1 Fast entfällt bei reAPI, weil der Dienst es ablehnt.
-- Hochrechnen von Clips aus Muse Video auf 1080p kommt als eigene Version.
 
 Entscheidungen (0.20.0, 25.12.2026):
 - Ein Ordner kann eine Dateiablage sein. Sie nimmt gewählte Dateiarten auf, z. B. Audio, Textdateien oder jede Datei (Abschnitt 4).
@@ -111,7 +110,7 @@ Entscheidungen (0.20.0, 25.12.2026):
 - Beim Anlegen eines Projekts legt die Option „Ordnervorlage anlegen“ (standardmäßig an) die Ordner der Vorlage an. Die Vorlage steht auf der Seite „Einstellungen“ als Karte „Ordnervorlage“: ein Pfad pro Zeile, dazu der Name des Referenzordners. Sie liegt in der Datenbank.
 - Ein Projekt mit einem älteren Referenzordner (`FOLDER_REFERENCES`, z. B. `References`) nutzt ihn weiter.
 - Der Reiter „Gewählt“ der Bibliothek zeigt die Referenzen der Karte in ihrer Reihenfolge, aus jedem Ordner und aus dem Eingang. `generate.js` schickt ihre Pfade mit; dafür wird kein Ordner zusätzlich gelesen.
-- Wird eine Datei in der App umbenannt, innerhalb des Projekts verschoben oder aus dem Eingang gespeichert, folgen ihr die Referenzen in Entwürfen und Aufträgen. Die Tabelle `moved_files` hält die alten Pfade für offene Seiten. Nach einem Umzug in ein anderes Projekt oder einer Änderung auf der NAS steht an der Referenz „fehlt“.
+- Wird eine Datei in der App umbenannt, innerhalb des Projekts verschoben oder aus dem Eingang gespeichert, folgen ihr die Referenzen in Entwürfen und Aufträgen. Die Tabelle `moved_files` hält die alten Pfade für offene Seiten. „fehlt“ steht an einer Referenz, die gelöscht, in ein anderes Projekt verschoben oder auf der NAS umbenannt oder verschoben wurde.
 - Die Karte „Ordnerreihenfolge und Dateiablage“ ordnet die obersten Ordner für Galerie, Bibliothek, Verschieben und Eingang. Unterordner stehen nach Namen. Der Chip „Dateiablage“ wählt die Dateiarten. Beides gilt nach Ordnername in allen Projekten.
 
 ### Dateiablage
@@ -133,7 +132,7 @@ Entscheidungen (0.20.0, 25.12.2026):
 1. Projekt wählen.
 2. Preset wählen. Es setzt Modell, Einstellungen und die Texte vor und nach dem Prompt.
 3. Referenzen hinzufügen:
-   - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `References/` und `Images/` per Klick wählen.
+   - Hochladen per Drag & Drop, mehrere auf einmal, oder aus `Referenzen/` und `Images/` per Klick wählen.
    - Reihenfolge per Ziehen ändern.
    - Pro Bild eine kurze Rolle eintragen, z. B. „Figur F1 – Gesicht und Statur“, „Jacke F1-K1“, „Tasche G2“.
 4. Prompt schreiben, Bausteine per Klick einfügen. Die App setzt die Rollen davor, je Bild eine Zeile „Image 1: …“ in der Schreibweise des Modells. Ein Klick auf den Zähler zeigt den ganzen gesendeten Text. Rollen werden am Bild bearbeitet und sind abschaltbar.
@@ -142,7 +141,7 @@ Entscheidungen (0.20.0, 25.12.2026):
 7. Pro Ergebnis gibt es drei Möglichkeiten:
    - **Speichern:** benennen (Vorschlag nach dem zuletzt gespeicherten Namen), Zielordner wählen, speichern.
    - **Verwerfen.**
-   - **Als Referenz übernehmen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
+   - **Als Referenz nutzen:** für den nächsten Schritt, also Bearbeitung in Etappen (z. B. erst Figur, Jacke und Tasche, dann die Uhr).
 
 ## 6. Seitenverhältnis und Auflösung
 
@@ -282,7 +281,6 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 - Trotz `output_format: png` kam JPEG. Das Original bleibt `.jpg`, der Eingang bekommt PNG in exakter Zielgröße.
 - `2k` ist hier etwas kleiner als bei 2.1. Das Atelier rechnet für Nano Banana 3 mit 2688×1512 (≈ 4,06 MP) bei `2k`, `1k` ein Viertel, `4k` das Vierfache (nicht gemessen). Folge: 1:1 2K (2048×2048) nimmt `4k`; auf Standard kostet das gleich viel.
-- Extra für später: `task: upscale` vergrößert 1–14 vorhandene Bilder auf 2K, 4K oder 8K.
 
 ### Nano Banana Pro (bei reAPI: `gemini-3-pro-image-preview`)
 
@@ -466,8 +464,8 @@ Preise: Schätzung über reAPI vom 17.12.2026, mit `estimate_cost` gegengeprüft
 
 ### Ablauf
 
-1. Beim Generieren kopiert die App die gewählten Referenzbilder nach `<Basisordner>/_webtemp/<token>/<datei>.png`. Die Originale bleiben unverändert im Projekt.
-2. Für jede Datei entsteht eine eigene Adresse: `https://<subdomain>/webtemp/<token>/<datei>.png`. Bei 16 Referenzbildern also 16 Links.
+1. Beim Generieren kopiert die App die gewählten Referenzbilder nach `<Basisordner>/_webtemp/<token>/`, als `ref-01.<endung>`, `ref-02.<endung>` usw. Die Originale bleiben unverändert im Projekt.
+2. Für jede Datei entsteht eine eigene Adresse: `https://<subdomain>/webtemp/<token>/ref-01.<endung>`. Bei 16 Referenzbildern also 16 Links.
 3. Die App gibt diese Links an reAPI. reAPI ruft die Bilder ab.
 4. Nach Ablauf der eingestellten Zeit löscht ein Hintergrundjob den Token-Ordner. Optional löscht die App ihn sofort, wenn der Auftrag fertig ist.
 
@@ -518,13 +516,11 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
   - Qualität und Denkstufe bzw. Complexity
   - Anzahl Varianten
   - Text vor und nach dem Prompt
-- Offen: Zielordner und Namensschema im Preset.
 - Beispiele:
   - „Figuren-Sheet“: GPT 2.6 Sunburst, 16:9 QHD, max, neutraler Hintergrund im Text nach dem Prompt.
   - „Startframe 16:9“: GPT 2.6 Sunburst, Full HD, max.
   - „Startframe 9:16“: GPT 2.6 Sunburst, Full HD hoch, max.
   - „Entwurf schnell“: GPT 2.6 Flare, Full HD.
-  - „Nano Banana 4K → Full HD“: Nano Banana 3, 4k, Denkstufe high, auf 1920×1080 skaliert.
 - Presets lassen sich anlegen, duplizieren, umbenennen, sortieren und löschen. Die zuletzt benutzten Einstellungen bleiben erhalten.
 - Prompt-Bausteine (z. B. der Stil-Anker aus dem Drehbuch) werden gespeichert und per Klick eingefügt oder herausgenommen.
 
@@ -549,7 +545,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - Fehlgeschlagene Aufträge erstattet reAPI automatisch, außer ein Modell dokumentiert, dass eine blockierte Ausgabe trotzdem berechnet wird. Maßgeblich ist immer `usage.credits`.
 - Bei Fehlern die `request_id` aus der Antwort anzeigen und ins Protokoll schreiben (für den reAPI-Support).
 - reAPI-Credits verfallen nicht (laut reAPI-Doku).
-- Ein Auftrag endet als „Ergebnis unbekannt“ (`unknown`), wenn die Antwort beim Senden verloren geht, der Dienst die Statusabfrage ablehnt oder nach 30 Minuten (Clips: 2 Stunden) kein Endstatus da ist. Fertige Bilder bleiben. „Erneut prüfen“ holt nur die fehlenden und sendet nichts.
+- Ein Auftrag endet meist aus einem dieser Gründe als „Ergebnis unbekannt“ (`unknown`): Die Antwort ging beim Senden verloren, die App wurde beim Senden neu gestartet, der Dienst lehnt die Statusabfrage ab oder nach 30 Minuten (Clips: 2 Stunden) ist kein Endstatus da. Ein unerwarteter Fehler der App endet ebenso. Die App sendet einen solchen Auftrag nie erneut. Fertige Bilder bleiben. „Erneut prüfen“ holt nur die fehlenden und sendet nichts.
 - Antwortet beim Senden ein Gateway mit einem Status ab 500, kann die Aufgabe trotzdem bestehen. Als Ablehnung zählt ein solcher Status nur, wenn er vom Dienst selbst kommt:
   - reAPI: mit fünfstelligem Fehlercode
   - kie.ai: nie
@@ -581,7 +577,7 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
   - Streamable HTTP, zustandslos, genau eine JSON-RPC-Nachricht pro HTTP-Anfrage (keine Batches).
   - Gleicher Schlüssel wie die REST-API: `Authorization: Bearer <REAPI_API_KEY>`.
   - Die App ruft nur `estimate_cost`, `get_balance`, `list_models` und `get_model_schema` auf (`tools/call`). Aufträge laufen weiter über die REST-API, nicht über `submit_task`.
-  - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Antwortformat (JSON oder SSE) und ob vorher ein `initialize` nötig ist, beim Bau mit einem Testaufruf prüfen.
+  - Ein einfacher HTTP-Client reicht, ein MCP-SDK ist nicht nötig. Er liest Antworten als JSON und als SSE. `initialize` sendet er nur, wenn der Server es verlangt.
   - Ist der MCP-Endpunkt nicht erreichbar, zeigt die App „Preis unbekannt“ statt eines geratenen Werts.
 - Ergebnis: Bild-Adressen in `output.image_urls[]`, Kosten in `usage.credits`.
 - Ergebnis-Links sind öffentlich und bleiben etwa 30 Tage. Deshalb sofort herunterladen, und nur von öffentlichen `https`-Adressen, auch nach einer Weiterleitung.
@@ -594,9 +590,9 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 - **Bau mit Claude Code:** Die Unterhaltung läuft auf Deutsch.
 - **Prompts an die Modelle:** so, wie eingegeben. Rollen stehen in der Schreibweise des Modells davor („Image 1: …“).
 
-## 14. Technik (Vorschlag)
+## 14. Technik
 
-- Python mit FastAPI oder Flask, schlichte HTML/JS-Oberfläche (z. B. htmx), Pillow für Zuschnitt und Skalierung, SQLite für Presets und Verlauf.
+- Python mit FastAPI, Oberfläche aus Jinja-Vorlagen mit htmx und eigenem JavaScript, Pillow für Zuschnitt und Skalierung, PyAV für Einzelbilder und Daten der Clips, SQLite für Aufträge, Presets, Entwürfe und Einstellungen.
 - Konfiguration über `.env`: `HOST_BASE_DIR`, `PUBLIC_BASE_URL`, `WEBTEMP_TTL_MINUTES`. Die Schlüssel und Adressen der Dienste stehen in den Einstellungen der App. Sie liegen im Klartext in der Datenbank, deshalb haben die Datenbank und ihre Kopien die Rechte 600.
 - Domain, Pfade und Ordner kommen nur aus der Konfiguration, nichts davon steht fest im Code. So kann jeder das Projekt mit eigener Domain betreiben.
 - Öffentliches Repository: Eine `.env.example` liegt im Repo. Die echte `.env` mit den Schlüsseln steht in `.gitignore` und wird nie eingecheckt.
@@ -614,15 +610,13 @@ Die Reihenfolge ist wichtig: Die Ausnahme muss vor der allgemeinen Regel stehen.
 3. Presets, Standardwerte, Prompt-Bausteine, Rollen je Referenz.
 4. Nano Banana 3 und 2.1.
 5. Bearbeitung in Etappen („Als Referenz nutzen“).
-6. Später: Nano-Banana-Upscale, Masken.
-7. Weitere Modelle (Wunsch vom 18.12.2026), erledigt am 18.12.2026: Alibaba (Qwen Image 3.0 Pro, 3.0, 2.1 und 2, Wan 2.7 Image Pro und Image, Z-Image Pro und Z-Image) und Kuaishou (Kling Image 4). Werte und Messungen in §7.
+6. Weitere Modelle (Wunsch vom 18.12.2026), erledigt am 18.12.2026: Alibaba (Qwen Image 3.0 Pro, 3.0, 2.1 und 2, Wan 2.7 Image Pro und Image, Z-Image Pro und Z-Image) und Kuaishou (Kling Image 4). Werte und Messungen in §7.
 
 ## 16. Offen
 
 - Test: Kommt reAPI durch Authelia-Ausnahme und CrowdSec an die `webtemp`-Links?
 - Welche Pixelgrößen gibt es je Stufe bei Nano Banana? `2k` ist gemessen (§7); `1k`, `4k` und `8k` dokumentiert reAPI nicht, nur mit Testaufträgen klärbar.
 - Nur falls Nano Banana Pro (`gemini-3-pro-image-preview`) in den Katalog kommt (derzeit nicht): Liefert es per API wirklich Bilder, und in welchem Format (PNG oder JPEG)? Nur mit Testauftrag klärbar.
-- MCP-Endpunkt: Transportformat (JSON oder SSE) und ob ein `initialize` nötig ist. Der Client der App kann beides. Prüfen mit „Verbindung testen“ in den Einstellungen (kostenlos, legt keinen Auftrag an).
 
 Erledigt (18.12.2026):
 - Seedream 5.5, 5.0 Pro und Flash sowie MiniMax H3 liefern die angefragte Pixelgröße exakt, alle als PNG; Seedream 5.0 Lite `2K` bei 16:9 liefert 2848×1600 (§7).
@@ -647,6 +641,11 @@ Erledigt (17.12.2026):
 - Ausweichlösungen für die Bildübergabe, falls ein Dienst nicht an `webtemp` kommt:
   - ImgBB: kostenloser API-Schlüssel, automatische Löschung von 60 Sekunden bis 180 Tagen, bis 32 MB pro Bild.
   - Cloudflare R2: signierte Links mit Ablaufzeit. Zahlungsmittel nötig, Freikontingent reicht.
+- Masken (`mask_url`) und Markierungen (`markup_url`) für die Bearbeitung einzelner Bereiche (Abschnitt 7).
+- Hochrechnen vorhandener Bilder mit Nano Banana 3: `task: upscale` vergrößert 1–14 Bilder auf 2K, 4K oder 8K.
+- Hochrechnen von Clips aus Muse Video auf 1080p.
+- Video- und Audio-Referenzen für Clips.
+- Zielordner und Namensschema im Preset.
 
 ## 17. Quellen für den Bau mit Claude Code
 
@@ -727,7 +726,6 @@ Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
-- Später: Video- und Audio-Referenzen.
 
 Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der Schätzung überein; Kling bei reAPI lag 2 Credits darunter.
 
