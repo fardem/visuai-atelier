@@ -56,6 +56,15 @@ def test_a_small_clip_has_the_counter_but_no_buttons_to_save(web):
     assert "data-frame-save" not in panel and "Save:" not in panel and "Frames can be saved from 1080p on." in panel
 
 
+@pytest.mark.parametrize("codec, text", [
+    ("libvpx-vp9", "This browser does not play the clip (vp9). Download the file."),
+    ("libx265", "This browser does not play the clip (H.265). Open the Atelier in Chrome or download the file.")])
+def test_only_h265_is_sent_to_chrome(web, codec, text):
+    make_clip(web.project / "Shots" / "S01.mp4", frames=2, codec=codec)
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert f'<p class="error clip-unplayable" hidden>{text}</p>' in panel
+
+
 @pytest.mark.parametrize("path", ["../x.png", "_meta/a.json", "_meta/a.png", "References/../../x.png",
                                   "References/missing.png", "References/sheet.txt", "", "/etc/passwd"])
 def test_details_refuse_paths_outside(web, path):

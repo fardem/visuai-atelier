@@ -10,7 +10,7 @@
   {% endif %}
   {% if frames %}
   <div class="clip-tools" data-frames="/projects/{{ project | urlencode }}/frames" data-path="{{ info.rel_path }}" data-fps="{{ info.clip.fps }}" data-generate="/projects/{{ project | urlencode }}/generate?mode=video&amp;start=">
-    <p class="error clip-unplayable" hidden>{{ t('clip.unplayable', codec=info.clip.codec_label) }}</p>
+    <p class="error clip-unplayable" hidden>{{ t('clip.unplayable_hevc' if info.clip.codec == 'hevc' else 'clip.unplayable', codec=info.clip.codec_label) }}</p>
     <div class="clip-buttons{% if frames.usable %} can-save{% endif %}">
       <span class="clip-steps">
         <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
@@ -58,7 +58,7 @@
       {% endif %}
     </dd>
     {% if info.folder %}<dt>{{ t('details.folder') }}</dt><dd>{{ info.folder }}</dd>{% endif %}
-    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | round | int }} fps{% endif %} · {{ info.size_bytes | file_size(lang) }}</dd>
+    <dt>{{ t('details.file') }}</dt><dd>{{ info.width }} × {{ info.height }} · {{ info.file_format }}{% if info.clip %} · {{ info.clip.duration | seconds(lang) }} s · {{ info.clip.fps | frame_rate(lang) }} fps{% endif %} · {{ info.size_bytes | file_size(lang) }}</dd>
     <dt>{{ t('details.date') }}</dt><dd>{{ date }}</dd>
     {% if meta and meta.source_clip %}
     <dt>{{ t('details.source_clip') }}</dt><dd>{{ meta.source_clip }} · {{ meta.source_seconds | seconds(lang) }} s</dd>

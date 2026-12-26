@@ -70,6 +70,12 @@ def seconds(value: float, lang: str) -> str:
     return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
 
 
+def frame_rate(value: float, lang: str) -> str:
+    """Frames per second with at most three decimals: 24, 23.976, 29.97."""
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",") if lang in DECIMAL_COMMA_LANGUAGES else text
+
+
 def option_text(t: Callable[..., str], name: str, value: object) -> str:
     """A model setting's value as the service names it; only the kind of input has a translation."""
     return t(f"generate.inputs_{value}") if name == "inputs" else str(value)
@@ -118,6 +124,7 @@ TEMPLATES.env.globals["job_time"] = job_time
 TEMPLATES.env.globals["job_time_text"] = job_time_text
 TEMPLATES.env.globals["service_and_channel"] = service_and_channel
 TEMPLATES.env.filters["seconds"] = seconds
+TEMPLATES.env.filters["frame_rate"] = frame_rate
 TEMPLATES.env.globals["option_text"] = option_text
 TEMPLATES.env.globals["has_channels"] = has_channels
 TEMPLATES.env.globals["services"] = SERVICES
