@@ -52,8 +52,26 @@
     }
     chipButton(chip).setAttribute("aria-expanded", "true");
     chipPanel(chip).hidden = false;
+    turnUp(chipPanel(chip));
     moveIntoWindow(chipPanel(chip));
     openChip = chip;
+  }
+
+  // A panel with data-flip opens upwards where it does not fit below: above the bars at the bottom of the window.
+  function turnUp(panel) {
+    if (!panel.hasAttribute("data-flip")) {
+      return;
+    }
+    panel.classList.remove("is-up");
+    var bottom = window.innerHeight;
+    Array.prototype.forEach.call(document.querySelectorAll(".tabbar, .selection-bar"), function (bar) {
+      if (bar.offsetHeight) {
+        bottom = Math.min(bottom, bar.getBoundingClientRect().top);
+      }
+    });
+    var button = panel.parentNode.getBoundingClientRect();
+    var fits = panel.getBoundingClientRect().bottom <= bottom;
+    panel.classList.toggle("is-up", !fits && button.top > bottom - button.bottom);
   }
 
   function moveIntoWindow(panel) {

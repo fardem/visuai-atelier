@@ -1,6 +1,7 @@
-// Gallery: folder tree, selection bar (#move-form), tiles dragged onto a tree folder, files dropped
-// from the file manager (uploaded into the shown folder), dialogs New folder and Rename. A delete (asked in confirm.js)
-// and a rename at a tile keep the place on the page.
+// Gallery: folder tree, selection bar (#move-form), files dragged onto a tree folder, files dropped
+// from the file manager (uploaded into the shown folder), the menu of a file in a storage folder, dialogs New folder
+// and Rename. A delete (asked in confirm.js) and a rename at a file keep the place on the page.
+// .managed is one file: a tile, or a row of the list.
 (function () {
   "use strict";
 
@@ -86,7 +87,12 @@
   });
 
   function tiles() {
-    return Array.prototype.slice.call(document.querySelectorAll("#gallery-results .tile"));
+    return Array.prototype.slice.call(document.querySelectorAll("#gallery-results .managed"));
+  }
+
+  // The image or name that opens the file; it carries what a delete needs.
+  function openerOf(tile) {
+    return tile.querySelector("[data-delete]");
   }
 
   function isShown(tile) {
@@ -100,15 +106,15 @@
       return;
     }
     event.preventDefault();
-    var tile = form.closest(".tile");
+    var tile = form.closest(".managed");
     var path = tile.getAttribute("data-path");
     var at = tiles().indexOf(tile);
     focusAfter[path] = function () {
       var left = tiles();
       var next = left.slice(at).filter(isShown)[0] || left.slice(0, at).filter(isShown).pop();
-      return next ? next.querySelector("[data-lightbox]") : null;
+      return next ? openerOf(next) : null;
     };
-    window.atelierLightbox.remove(tile.querySelector("[data-lightbox]")).then(function () {
+    window.atelierLightbox.remove(openerOf(tile)).then(function () {
       delete focusAfter[path];
     });
   });
@@ -226,11 +232,11 @@
   });
   showSelectAll();
 
-  // While something is selected, a click on a tile selects it instead of opening the lightbox
+  // While something is selected, a click on a file selects it instead of opening it
   // (this listener runs before the one of lightbox.js on the document).
   gallery.addEventListener("click", function (event) {
-    var tile = event.target.closest(".tile.managed");
-    if (!bar || bar.hidden || !tile || event.target.closest(".tile-tools, input")) {
+    var tile = event.target.closest(".managed");
+    if (!bar || bar.hidden || !tile || event.target.closest(".tile-tools, .file-menu, input")) {
       return;
     }
     event.preventDefault();
@@ -248,9 +254,9 @@
     });
     bar.querySelector("[data-as-reference]").addEventListener("click", function () {
       var query = ticked().map(function (box) {
-        return box.closest(".tile").getAttribute("data-path");
+        return box.closest(".managed").getAttribute("data-path");
       }).filter(function (path) {
-        return !/\.(mp4|mov)$/i.test(path); // a clip is no reference
+        return /\.(png|jpe?g|webp)$/i.test(path);
       }).map(function (path) {
         return "ref=" + encodeURIComponent(path);
       });
@@ -264,9 +270,59 @@
     showSelection(); // the browser may have kept ticks on Back
   }
 
-  /* ---- Tiles dragged onto a folder of the tree ---- */
+  /* ---- Menu of a file in a storage folder (.file-menu, a chip) ---- */
 
-  var dragged = null; // the tile being dragged; its drag carries no files
+  function menuButton(tile) {
+    return tile.querySelector(".file-menu .chip-button");
+  }
+
+  // The menu of a file without a view, at its name.
+  function showMenu(tile) {
+    var button = menuButton(tile);
+    var panel = document.getElementById(button.getAttribute("aria-controls"));
+    button.focus({ preventScroll: true });
+    button.click();
+    var shift = Math.min(openerOf(tile).getBoundingClientRect().left - panel.getBoundingClientRect().left, 0);
+    panel.style.translate = (parseFloat(panel.style.translate) || 0) + shift + "px"; // ui.js moved it into the window
+  }
+
+  // Ticks this file alone and opens "Move to" of the selection bar.
+  function chooseTarget(tile) {
+    each(boxes(), function (box) {
+      box.checked = tile.contains(box);
+    });
+    showSelection();
+    var button = bar.querySelector(".move-chip .chip-button");
+    if (button.getAttribute("aria-expanded") !== "true") {
+      button.click();
+    }
+    bar.elements.target_path.focus();
+  }
+
+  gallery.addEventListener("click", function (event) {
+    var tile = event.target.closest(".managed");
+    if (!tile || event.defaultPrevented) { // the click selected the file
+      return;
+    }
+    if (event.target.closest("[data-file-menu]")) {
+      event.stopPropagation(); // ui.js would close the menu again: this click is outside of it
+      if (menuButton(tile).getAttribute("aria-expanded") !== "true") {
+        showMenu(tile);
+      }
+    } else if (event.target.closest(".file-menu .chip-panel")) {
+      menuButton(tile).focus({ preventScroll: true }); // a dialog gives the focus back here: the entry is hidden then
+      if (event.target.closest("[data-file-open]")) {
+        window.atelierLightbox.open(openerOf(tile));
+      } else if (event.target.closest("[data-file-move]")) {
+        event.stopPropagation(); // as above, for "Move to"
+        chooseTarget(tile);
+      }
+    }
+  });
+
+  /* ---- Files dragged onto a folder of the tree ---- */
+
+  var dragged = null; // the .managed being dragged; its drag carries no files
   var over = null;
 
   function mark(target) {
@@ -292,7 +348,7 @@
     }
     var folder = target.getAttribute("data-drop-target");
     var tiles = ticked().map(function (box) {
-      return box.closest(".tile");
+      return box.closest(".managed");
     });
     if (tiles.indexOf(tile) === -1) {
       tiles.push(tile);
@@ -322,7 +378,7 @@
   }
 
   document.addEventListener("dragstart", function (event) {
-    var tile = event.target.closest ? event.target.closest(".tile.managed") : null;
+    var tile = event.target.closest ? event.target.closest(".managed") : null;
     if (!bar || !tile) {
       return;
     }
@@ -444,7 +500,7 @@
       dialog.querySelector('input[name="path"]').value = opener.getAttribute("data-folder");
       dialog.querySelector('input[name="name"]').value = name;
       var newName = dialog.querySelector('input[name="new_name"]');
-      newName.value = name.replace(/\.[^.]+$/, "");
+      newName.value = opener.getAttribute("data-stem");
       newName.maxLength = Number(opener.getAttribute("data-max"));
     }
     dialog.querySelector(".error").hidden = true;
@@ -517,7 +573,7 @@
       var tile = tiles().filter(function (other) {
         return other.getAttribute("data-path") === answer.path;
       })[0];
-      return tile ? tile.querySelector("[data-rename]") : null;
+      return tile ? menuButton(tile) || tile.querySelector("[data-rename]") : null;
     };
     window.atelierToast(document.querySelector("#rename-dialog form").getAttribute("data-renamed")
       .replace("{name}", function () { // as a string "$&" in the name would stand for the match

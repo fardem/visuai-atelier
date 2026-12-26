@@ -4966,9 +4966,239 @@ tr.total > th {
   }
 }
 
-:is(.gallery, .inbox).is-selecting .tile.managed,
+:is(.gallery, .inbox).is-selecting .managed,
 .trash.is-selecting .tile-image {
   cursor: pointer;
+}
+
+/* ---- Files of a storage folder: a list or tiles, each with a menu ---- */
+
+.file-link {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font: 500 13.5px/1.35 var(--font-sans);
+  color: var(--text-primary);
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.file-link:hover {
+  text-decoration: none;
+  background: none;
+}
+
+.file-link:hover .file-title {
+  color: var(--accent);
+}
+
+.file-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: var(--transition);
+}
+
+/* the thumbnail, or the extension in its place */
+.file-face {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--surface-media);
+  border-radius: var(--radius-xs);
+}
+
+.file-badge {
+  overflow: hidden;
+  padding: 0 0.3rem;
+  font: 500 10px/1.4 var(--font-mono);
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-menu .chip-button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border-color: transparent;
+}
+
+.file-menu .chip-button::after {
+  content: none;
+}
+
+.file-menu .chip-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.file-menu .chip-button:is(:hover, [aria-expanded="true"]) {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.file-menu .is-danger,
+.file-menu .is-danger svg {
+  color: var(--status-danger-text);
+}
+
+.file-list {
+  table-layout: fixed;
+  overflow: visible; /* for the menu */
+}
+
+.file-list :is(th, td) {
+  padding: 0.3rem 0.5rem;
+}
+
+.file-list > thead > tr > * {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.file-list thead td:first-child {
+  width: 2.4rem;
+}
+
+.file-list thead td:last-child {
+  width: 3rem;
+}
+
+.file-list th.file-type {
+  width: 6.5rem;
+}
+
+.file-list th.file-size {
+  width: 6.5rem;
+}
+
+.file-list th.file-date {
+  width: 10rem;
+}
+
+.file-list :is(.file-size, .file-date) {
+  text-align: right;
+}
+
+.file-list th a {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.file-list th a:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.file-list th[aria-sort] {
+  color: var(--text-primary);
+}
+
+.file-list :is(td.file-type, td.file-size, td.file-date) {
+  overflow: hidden;
+  font: 400 12px/1.4 var(--font-mono);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-check input {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 0 auto;
+}
+
+.file-row > td {
+  background: none;
+}
+
+.file-row:hover {
+  background: var(--bg-elevated);
+}
+
+.file-row:has(> .file-check > input:checked) {
+  background: var(--accent-soft);
+}
+
+.file-list .file-face {
+  width: 48px;
+  height: 30px;
+}
+
+.file-list .file-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.file-list .file-title {
+  white-space: nowrap;
+}
+
+.gallery-grid.is-files {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.file-tile .file-link {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.file-tile .file-face {
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.file-tile .file-badge {
+  font-size: 17px;
+}
+
+.file-tile .file-title {
+  display: -webkit-box;
+  padding: 0 0.6rem;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.file-tile > figcaption {
+  padding: 0.15rem 0.6rem 0.5rem;
+  font: 400 11px/1.4 var(--font-mono);
+  color: var(--text-muted);
+}
+
+.file-tile > .file-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.file-tile > .file-menu > .chip-button {
+  color: var(--text-primary);
+  background: var(--veil);
+  border-color: var(--border-strong);
+}
+
+/* the menu lies over the next tiles */
+.file-tile:has(> .file-menu > .chip-button[aria-expanded="true"]) {
+  z-index: 5;
 }
 
 /* files dragged in from the file manager: a frame over the window */
@@ -6435,6 +6665,82 @@ body.row-dragging * {
   .gallery-grid.is-small {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.4rem;
+  }
+
+  .gallery-grid.is-files {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  /* List of a storage folder: size and date below the name, no head and no type */
+  .file-list,
+  .file-list > tbody {
+    display: block;
+    overflow: visible;
+  }
+
+  .file-list > thead,
+  .file-list .file-type {
+    display: none;
+  }
+
+  .file-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 0.35rem 0.25rem;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .file-row:last-child {
+    border-bottom: 0;
+  }
+
+  .file-row > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .file-list .file-row > :is(.file-size, .file-date) {
+    font-size: 11px; /* the longest size and the date stand side by side from 360 px on */
+  }
+
+  .file-row > .file-check {
+    grid-area: 1 / 1 / 3 / 2;
+    padding: 0.6rem;
+  }
+
+  .file-row > .file-name {
+    grid-area: 1 / 2 / 2 / 4;
+  }
+
+  .file-row > .file-size {
+    grid-area: 2 / 2;
+    padding-left: calc(48px + 0.65rem); /* as wide as .file-face and the gap after it */
+  }
+
+  .file-row > .file-date {
+    grid-area: 2 / 3;
+    text-align: left;
+  }
+
+  .file-date::before {
+    content: "·";
+    margin: 0 0.25rem;
+  }
+
+  .file-row > .file-more {
+    grid-area: 1 / 4 / 3 / 5;
+  }
+
+  .file-list .file-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .file-menu .chip-button {
+    width: 40px;
+    min-height: 40px;
   }
 
   /* at the top, three tiles per row leave no room beside the checkbox */

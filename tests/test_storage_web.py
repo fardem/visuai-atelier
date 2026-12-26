@@ -1,8 +1,10 @@
-"""Files of a storage folder over HTTP: what opens in the browser, what is a download, what stays closed, and what an
-upload takes."""
+"""Files of a storage folder over HTTP: what opens in the browser, what is a download, what stays closed, what an
+upload takes, and the list in the gallery."""
 
 import io
+import os
 import re
+from datetime import UTC, datetime
 
 import pytest
 from PIL import Image
@@ -292,3 +294,169 @@ def test_the_kinds_count_when_the_files_have_arrived(client, project):
         "content-type": "multipart/form-data; boundary=x", "content-length": str(len(data))})
     assert response.status_code == 400 and "It takes: Text files." in response.text
     assert listing(project / "Extras") == ["Ton"]
+
+
+# --- the list in the gallery ----------------------------------------------------------------
+
+
+def shelf(client, project, *names, path="Extras"):
+    """Files of 1, 2, 3 … KB, each a day newer than the one before."""
+    storage(client, "other")
+    for number, name in enumerate(names, 1):
+        file = put(project, f"{path}/{name}", b"x" * 1024 * number)
+        day = datetime(2026, 12, number, 9, 30, tzinfo=UTC).timestamp()
+        os.utime(file, (day, day))
+
+
+def gallery(client, path="Extras", **params):
+    response = client.get("/projects/Film/gallery", params={"path": path, **params})
+    assert response.status_code == 200
+    return response.text
+
+
+def managed(page):
+    """The names of the shown files in their order."""
+    return re.findall(r'class="[^"]*managed[^"]*"[^>]* data-name="([^"]*)"', page)
+
+
+def row_of(page, name):
+    return re.search(rf'<tr class="file-row managed"[^>]* data-name="{re.escape(name)}".*?</tr>', page, re.S).group(0)
+
+
+def cells(row):
+    """What the row shows, without the menu."""
+    return [" ".join(re.sub(r"<[^>]+>", " ", cell).split())
+            for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)[1:-1]]
+
+
+def test_storage_folder_lists_every_file(client, project):
+    shelf(client, project, "Take 1.WAV", "README", "_MG_1.jpg", ".DS_Store", "Thumbs.db", "Notes of 3. May")
+    put(project, "Extras/_old/hidden.txt")
+    page = gallery(client)
+    assert managed(page) == ["_MG_1.jpg", "Notes of 3. May", "README", "Take 1.WAV"]
+    assert cells(row_of(page, "Take 1.WAV")) == ["WAV Take 1.WAV", "WAV", "1.0 KB", "2026-12-01 09:30"]
+    assert cells(row_of(page, "_MG_1.jpg")) == ["_MG_1.jpg", "JPG", "3.0 KB", "2026-12-03 09:30"]
+    assert cells(row_of(page, "README"))[1] == cells(row_of(page, "Notes of 3. May"))[1] == "\u2014"
+    assert 'src="/thumbs/Film/Extras/_MG_1.jpg"' in page and "/thumbs/Film/Extras/README" not in page
+    assert "/files/Film/Extras/Take%201.WAV?download=1" in row_of(page, "Take 1.WAV")
+
+
+def test_a_file_name_is_text_in_the_list(client, project):
+    name = '<img src=x onerror=alert(1)>&".svg'
+    shelf(client, project, name)
+    for view in ("list", "tiles"):
+        page = gallery(client, view=view)
+        assert name not in page and "&lt;img src=x onerror=alert(1)&gt;&amp;&#34;.svg" in page
+
+
+@pytest.mark.parametrize("column, first, second, up", [
+    ("name", "name", "name_desc", "name"), ("type", "type", "type_desc", "type"),
+    ("size", "largest", "smallest", "smallest"), ("date", "newest", "oldest", "oldest")])
+def test_columns_sort_in_both_directions(client, project, column, first, second, up):
+    shelf(client, project, "B", "d.md", "b9.txt", "b10.txt", "C.md")
+
+    def head(page):
+        """The address behind the head of the column, and its aria-sort."""
+        found = re.search(rf'<th scope="col" class="file-{column}"(?: aria-sort="(\w+)")?><a href="([^"]*)">', page)
+        return found[2].replace("&amp;", "&"), found[1]
+
+    link, _ = head(gallery(client, sort="oldest" if column != "date" else "name"))
+    orders = []
+    for sort in (first, second, first):
+        assert link == f"/projects/Film/gallery?path=Extras&sort={sort}"
+        client.get(link)
+        page = gallery(client)  # kept
+        link, direction = head(page)
+        assert direction == ("ascending" if sort == up else "descending")
+        assert page.count("aria-sort=") == 1
+        assert re.search(rf'<a href="[^"]*&amp;sort={sort}" aria-current="true">', page)
+        orders.append(managed(page))
+    assert orders[0] == orders[2] and orders[0] != orders[1]
+    if column == "type":
+        assert orders[:2] == [["B", "C.md", "d.md", "b9.txt", "b10.txt"], ["b9.txt", "b10.txt", "C.md", "d.md", "B"]]
+    else:
+        by_name, latest = ["B", "b9.txt", "b10.txt", "C.md", "d.md"], ["C.md", "b10.txt", "b9.txt", "d.md", "B"]
+        assert orders[0] == (by_name if column == "name" else latest) and orders[1] == orders[0][::-1]
+
+
+def test_the_sort_of_the_gallery_stays_its_own(client, project):
+    shelf(client, project, "a.txt", "b.txt")
+    for number, name in enumerate(("a.png", "b.png"), 1):
+        os.utime(put(project, f"Shots/{name}", png_bytes()), (number, number))
+    gallery(client, sort="oldest")
+    gallery(client, "Shots", sort="name_desc", density="small")
+    assert managed(gallery(client)) == ["a.txt", "b.txt"] and managed(gallery(client, "Shots")) == ["b.png", "a.png"]
+    gallery(client, sort="name_desc", view="tiles")
+    gallery(client, "Shots", sort="oldest")
+    assert managed(gallery(client)) == ["b.txt", "a.txt"] and managed(gallery(client, "Shots")) == ["a.png", "b.png"]
+    gallery(client, "Shots", sort="largest", view="list")  # belong to storage folders only
+    page = gallery(client, "Shots")
+    assert managed(page) == ["a.png", "b.png"] and "is-small" in page and "file-list" not in page
+
+
+def test_list_is_the_first_view_and_tiles_are_kept(client, project):
+    shelf(client, project, "a.wav", "Ton/b.txt")
+    page = gallery(client)
+    assert '<table class="file-list">' in page and "file-tile" not in page
+    assert re.search(r'id="density-panel".*?view=list" aria-current="true">List</a>\s*'
+                     r'<a href="[^"]*&amp;view=tiles">Tiles', page, re.S)
+    gallery(client, view="tiles")
+    page = gallery(client, "Extras/Ton")
+    assert "file-list" not in page and managed(page) == ["b.txt"]
+    tile = re.search(r'<figure class="tile file-tile managed".*?</figure>', page, re.S).group(0)
+    assert "TXT" in tile and "b.txt" in tile and "2.0\u00a0KB" in tile
+    gallery(client, view="other")
+    assert "file-tile" in gallery(client)
+
+
+def test_the_project_view_shows_only_images_and_clips_of_a_storage_folder(client, project):
+    shelf(client, project, "a.wav", "README")
+    put(project, "Extras/Ton/c.png", png_bytes())
+    page = gallery(client, "")
+    assert managed(page) == ["c.png"] and "file-list" not in page
+    assert managed(gallery(client)) == ["a.wav", "README", "c.png"]
+
+
+def test_a_hidden_folder_of_a_storage_folder_lists_no_files(client, project):
+    shelf(client, project, "a.wav")
+    put(project, "Extras/_old/hidden.txt")
+    assert "hidden.txt" not in gallery(client, "Extras/_old")
+
+
+def test_an_empty_storage_folder_says_so(client, project):
+    assert "No files in this folder." in gallery(client, "Extras/Ton")
+    assert "No images or clips in this folder." in gallery(client, "Shots")
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("a.png", "image"), ("a.MOV", "video"), ("a.aiff", "audio"), ("a.txt", "text"), ("a.srt", "text"), ("a.md", "text"),
+    ("a.pdf", "tab"), ("a.docx", None), ("a.svg", None), ("a.html", None), ("a.zip", None), ("README", None)])
+@pytest.mark.parametrize("view", ["list", "tiles"])
+def test_only_files_with_a_view_offer_open(client, project, name, kind, view):
+    shelf(client, project, name)
+    page = gallery(client, view=view)
+    panel = re.search(r'<div class="chip file-menu" data-chip>.*?</div>', page, re.S).group(0)
+    entries = re.findall(r">([^<>]+)</(?:a|button)>", panel)
+    assert entries == ["Open"] * bool(kind) + ["Download", "Rename", "Move", "Delete"]
+    assert f'aria-label="Menu for {name}"' in page
+    link = re.search(r'<(a|button) [^>]*class="file-link"[^>]*>', page).group(0)
+    assert "download" not in link and 'data-delete="/projects/Film/images/delete"' in link
+    if kind == "tab":
+        for opener in (link, panel):
+            assert 'href="/files/Film/Extras/a.pdf" target="_blank" rel="noopener"' in opener
+    assert ("data-lightbox" in link) == (kind not in (None, "tab"))
+    assert link.startswith("<button") == (kind in (None, "text"))
+    if kind not in (None, "tab"):
+        assert f'data-kind="{kind}"' in link
+    assert ('data-text="/projects/Film/text?path=Extras/' in link) == (kind == "text")
+    assert "data-file-menu" in link or kind
+
+
+def test_the_dialog_gets_the_name_without_its_extension(client, project):
+    shelf(client, project, "Notes of 3. May", "a.tar.gz")
+    put(project, "Shots/F1.2.png", png_bytes())
+    page = gallery(client) + gallery(client, "Shots")
+    for name, stem, limit in (("Notes of 3. May", "Notes of 3. May", 64), ("a.tar.gz", "a.tar", 61),
+                              ("F1.2.png", "F1.2", 60)):
+        button = re.search(rf'<button [^>]*data-rename="{re.escape(name)}"[^>]*>', page).group(0)
+        assert f'data-stem="{stem}"' in button and f'data-max="{limit}"' in button

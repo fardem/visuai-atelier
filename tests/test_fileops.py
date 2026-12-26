@@ -1175,8 +1175,9 @@ def test_files_without_an_extension_are_renamed_deleted_and_restored(settings, d
 
 
 @pytest.mark.parametrize("name, typed, renamed", [
-    ("a.WAV", "b", "b.WAV"), ("a.WAV", "b.wav", "b.WAV"), ("a.tar.gz", "b.tar", "b.tar.gz"), ("a.md", "b.txt", "b.txt.md"),
-    ("README", "Read me.", "Read me"), ("README", "x" * 64, "x" * 64), ("README", "x" * 65, None), ("a.db", "Thumbs", None),
+    ("a.WAV", "b", "b.WAV"), ("a.WAV", "b.wav", "b.WAV"), ("a.tar.gz", "b.tar", "b.tar.gz"),
+    ("a.md", "b.txt", "b.txt.md"), ("a.db", "Thumbs", None), ("README", "Read me.", "Read me"),
+    ("README", "x" * 64, "x" * 64), ("README", "x" * 65, None),
     ("a.docx", "x" * 59, "x" * 59 + ".docx"), ("a.docx", "x" * 60, None)])
 def test_a_rename_keeps_the_extension_of_any_file(settings, db, project, name, typed, renamed):
     storage(db, Extras=["other"])

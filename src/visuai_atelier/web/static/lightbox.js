@@ -1,7 +1,7 @@
 // Lightbox of every page, opened by a plain click on data-lightbox (group) with data-src and data-details;
 // data-delete (POST URL) offers Delete, and an answer with undo (trash ids) offers Undo, posted to data-restore.
 // Events: lightbox:next (next image or close), lightbox:deleted (src, path), lightbox:restored (src, path, count),
-// lightbox:renamed (old, path, src). window.atelierLightbox: post and remove for the tiles of the gallery.
+// lightbox:renamed (old, path, src). window.atelierLightbox: open, post and remove for the files of the gallery.
 (function () {
   "use strict";
 
@@ -425,7 +425,7 @@
           } } : null);
         var gone = member.isConnected ? member : memberFor(member.getAttribute("data-lightbox"), shown);
         if (gone) {
-          (gone.closest(".tile") || gone).remove();
+          (gone.closest(".tile, .file-row") || gone).remove();
         }
         document.dispatchEvent(new CustomEvent("lightbox:deleted", { detail: { src: shown, path: path } }));
         return true;
@@ -444,7 +444,7 @@
     });
   }
 
-  window.atelierLightbox = { post: post, remove: removeMember };
+  window.atelierLightbox = { open: open, post: post, remove: removeMember };
 
   /* ---- Rename (form.rename-inline in the details) ---- */
 

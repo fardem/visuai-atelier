@@ -1,0 +1,72 @@
+{# The files of one section of a storage folder, as a list or as tiles; `menu_ids` begins the id of each menu. #}
+{% from "_icons.html" import icon_arrow, icon_download, icon_expand, icon_more, icon_rename, icon_trash %}
+{% macro face(file, marked=false) -%}
+<span class="file-face">{% if opens_as(file.name) in ('image', 'video') %}<img loading="lazy" src="/thumbs/{{ project | urlencode }}/{{ file.rel_path | urlencode }}" alt="" draggable="false">{% if marked %}{{ clip_mark(project, file.rel_path) }}{% endif %}{% else %}<span class="file-badge" aria-hidden="true">{{ split_name(file.name)[1] | upper or '—' }}</span>{% endif %}</span>
+{%- endmacro %}
+{# A text file is a button, as its address is a download; a file without a view opens its menu. #}
+{% macro opener(file, menu_id) -%}
+{% set url = '/files/' ~ (project | urlencode) ~ '/' ~ (file.rel_path | urlencode) %}
+{% set view = opens_as(file.name) %}
+{% set tag = 'a' if view not in ('', 'text') else 'button' %}
+<{{ tag }} {% if tag == 'a' %}href="{{ url }}" target="_blank" rel="noopener"{% else %}type="button"{% endif %} class="file-link" title="{{ file.name }}" draggable="false"{% if view == '' %} data-file-menu aria-controls="{{ menu_id }}"{% elif view != 'pdf' %} data-lightbox="gallery" data-kind="{{ view }}"{% if view == 'text' %} data-text="{{ project_url }}/text?path={{ file.rel_path | urlencode }}"{% endif %}{% endif %} data-src="{{ url }}" data-details="{{ project_url }}/details?path={{ file.rel_path | urlencode }}&amp;from=gallery" data-delete="{{ project_url }}/images/delete" data-restore="{{ project_url }}/trash/restore">{{ caller() }}</{{ tag }}>
+{%- endmacro %}
+{% macro menu(file, menu_id) -%}
+{% set url = '/files/' ~ (project | urlencode) ~ '/' ~ (file.rel_path | urlencode) %}
+{% set view = opens_as(file.name) %}
+<div class="chip file-menu" data-chip>
+  <button type="button" class="chip-button" aria-expanded="false" aria-controls="{{ menu_id }}" title="{{ t('files.menu', name=file.name) }}" aria-label="{{ t('files.menu', name=file.name) }}">{{ icon_more() }}</button>
+  <div class="chip-panel is-end" id="{{ menu_id }}" data-flip hidden>
+    {% if view == 'pdf' %}<a href="{{ url }}" target="_blank" rel="noopener">{{ icon_expand() }}{{ t('files.open') }}</a>
+    {% elif view %}<button type="button" data-file-open>{{ icon_expand() }}{{ t('files.open') }}</button>
+    {% endif %}
+    <a href="{{ url }}?download=1" download>{{ icon_download() }}{{ t('files.download') }}</a>
+    <button type="button" data-rename="{{ file.name }}" data-stem="{{ split_name(file.name)[0] }}" data-folder="{{ section.rel }}" data-max="{{ rename_limit(file.name) }}">{{ icon_rename() }}{{ t('files.rename') }}</button>
+    <button type="button" data-file-move>{{ icon_arrow() }}{{ t('files.move') }}</button>
+    <form class="delete" method="post" action="{{ project_url }}/gallery/delete" data-confirm="{{ t('files.delete_confirm', name=file.name) }}" data-confirm-yes="{{ t('files.delete') }}">
+      <input type="hidden" name="path" value="{{ section.rel }}">
+      <input type="hidden" name="names" value="{{ file.name }}">
+      <button type="submit" class="is-danger">{{ icon_trash() }}{{ t('files.delete') }}</button>
+    </form>
+  </div>
+</div>
+{%- endmacro %}
+{% macro tick(file) -%}
+<input type="checkbox" name="names" value="{{ (section.sub ~ '/' ~ file.name) if section.sub else file.name }}" form="move-form" aria-label="{{ t('files.select') }}: {{ file.name }}">
+{%- endmacro %}
+{% if layout == 'tiles' %}
+<div class="grid gallery-grid is-files">
+  {% for file in section.images %}
+  <figure class="tile file-tile managed" draggable="true" data-name="{{ file.name }}" data-folder="{{ section.rel }}" data-path="{{ file.rel_path }}">
+    {{ tick(file) }}
+    {% call opener(file, menu_ids ~ loop.index) %}{{ face(file, true) }}<span class="file-title">{{ file.name }}</span>{% endcall %}
+    <figcaption>{{ file.size_bytes | file_size(lang) }}</figcaption>
+    {{ menu(file, menu_ids ~ loop.index) }}
+  </figure>
+  {% endfor %}
+</div>
+{% else %}
+<table class="file-list">
+  <thead>
+    <tr>
+      <td></td>
+      {% for column, label, first, second in (('name', t('details.name'), 'name', 'name_desc'), ('type', t('files.type'), 'type', 'type_desc'), ('size', t('files.size'), 'largest', 'smallest'), ('date', t('details.date'), 'newest', 'oldest')) %}
+      {% set direction = '' if sort not in (first, second) else 'ascending' if sort in ('name', 'type', 'smallest', 'oldest') else 'descending' %}
+      <th scope="col" class="file-{{ column }}"{% if direction %} aria-sort="{{ direction }}"{% endif %}><a href="{{ here }}&amp;sort={{ second if sort == first else first }}">{{ label }}{% if direction %} <span aria-hidden="true">{{ '▲' if direction == 'ascending' else '▼' }}</span>{% endif %}</a></th>
+      {% endfor %}
+      <td></td>
+    </tr>
+  </thead>
+  <tbody>
+    {% for file in section.images %}
+    <tr class="file-row managed" draggable="true" data-name="{{ file.name }}" data-folder="{{ section.rel }}" data-path="{{ file.rel_path }}">
+      <td class="file-check">{{ tick(file) }}</td>
+      <td class="file-name">{% call opener(file, menu_ids ~ loop.index) %}{{ face(file) }}<span class="file-title">{{ file.name }}</span>{% endcall %}</td>
+      <td class="file-type">{{ split_name(file.name)[1] | upper or '—' }}</td>
+      <td class="file-size">{{ file.size_bytes | file_size(lang) }}</td>
+      <td class="file-date">{{ file.mtime | file_date }}</td>
+      <td class="file-more">{{ menu(file, menu_ids ~ loop.index) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}

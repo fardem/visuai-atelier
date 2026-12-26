@@ -16,12 +16,13 @@ from starlette.routing import Match
 from starlette.staticfiles import NotModifiedResponse
 
 from ..clips import ClipError
+from ..db import Database
 from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
 from ..gallery import (AUDIO_EXTS, KINDS, POSTER_MAX_EDGE, SORTS, TEXT_EXTS, THUMB_MAX_EDGE, cached_thumbnail,
                        filter_sections, folder_tree, is_image_name, is_media_name, list_tree, page_sections,
-                       split_name, thumbnail)
+                       shows_media, sorted_images, split_name, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
@@ -48,10 +49,10 @@ from ..projects import (
     resolve_inside,
 )
 from ..service_choice import pick_service
-from ..storage import file_folders
+from ..storage import FILE_SORTS, FILE_VIEWS, file_folders, sorted_files
 from ..textfile import READABLE, read_text
 from .auth import open_page, safe_next
-from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
+from .deps import age_parts, current_project, decimal, duration_text, file_date, render, usable_services
 
 router = APIRouter()
 logger = logging.getLogger("visuai_atelier")
@@ -235,6 +236,9 @@ def select_project(request: Request, name: str, next_url: str | None = Form(None
 
 NOTICES = frozenset({"folder", "upload", "move", "move_back", "rename", "delete", "restore"})
 DENSITIES = ("large", "small")  # first = default
+# The setting that keeps the choice, and what can be chosen: for images and clips, and (True) in a storage folder
+SORT_CHOICES = {False: ("ui.gallery_sort", SORTS), True: ("ui.files_sort", FILE_SORTS)}
+LAYOUT_CHOICES = {False: ("ui.gallery_density", DENSITIES), True: ("ui.files_view", FILE_VIEWS)}
 # What the file field offers per kind; a folder that also takes other files offers every file.
 ACCEPT = {"image": "image/png,image/jpeg,image/webp", "video": "video/mp4,video/quicktime,.mp4,.mov",
           "audio": ",".join(sorted(AUDIO_EXTS)), "text": ",".join(sorted(TEXT_EXTS))}
@@ -272,22 +276,35 @@ def upload_accept(kinds: frozenset[str] | None) -> str | None:
     return None if "other" in offered else ",".join(ACCEPT[kind] for kind in KINDS if kind in offered)
 
 
+def _kept_choice(db: Database, key: str, offered: tuple[str, ...]) -> str:
+    value = db.get_setting(key)
+    return value if value in offered else offered[0]
+
+
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
                      error: UserError | None = None, query: str = "", number: object = 1) -> HTMLResponse:
     settings = request.app.state.settings
     db = request.app.state.db
     project = project_or_404(request, name)
-    sort = db.get_setting("ui.gallery_sort")
-    sort = sort if sort in SORTS else SORTS[0]
-    density = db.get_setting("ui.gallery_density")
-    density = density if density in DENSITIES else DENSITIES[0]
     rel = path.strip("/")
+    storage = file_folders(db, settings)
+    can_manage, in_inbox, lists_files = True, False, False
+    try:
+        folder = managed_folder(settings, project, rel)
+        lists_files = storage.kinds_of(folder.relative_to(project.resolve()).as_posix()) is not None
+    except NotFound:  # also a hidden folder, whose files stay unnamed
+        can_manage = False
+    except UserError:
+        can_manage, in_inbox = False, True
+    sort = _kept_choice(db, *SORT_CHOICES[lists_files])
     inbox = frozenset({settings.folder_inbox})
     read = cache(read_existing)  # three views of the same folders, one listing each
     top_key = folder_order(db, settings).key
     skip = frozenset() if is_inbox(settings, rel) else inbox
     try:
-        view = list_tree(project, rel, sort, skip=skip, top_key=top_key, read=read)
+        view = list_tree(project, rel, sort, skip=skip, top_key=top_key, read=read,
+                         shows=storage.shows if lists_files else shows_media,
+                         order=sorted_files if lists_files else sorted_images)
     except NotFound:
         raise not_found() from None
     found = filter_sections(view.sections, query)
@@ -296,14 +313,6 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     segments = view.rel.split("/") if view.rel else []
     crumbs = [(segment, "/".join(segments[:index + 1])) for index, segment in enumerate(segments)]
     subfolders = [sub for sub in view.subfolders if view.rel or not is_inbox(settings, sub)]
-    storage = file_folders(db, settings)
-    can_manage, in_inbox = True, False
-    try:
-        managed_folder(settings, project, view.rel)
-    except NotFound:
-        can_manage = False
-    except UserError:
-        can_manage, in_inbox = False, True
     return render(
         request,
         "gallery.html",
@@ -316,10 +325,11 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         open_folders={""} | {crumb_rel for _, crumb_rel in crumbs},  # the tree opens the way to the shown folder
         can_manage=can_manage,
         targets=target_folders(settings, project, top_key, read) if can_manage and view.sections else [],
+        lists_files=lists_files,
         sort=sort,
-        sorts=SORTS,
-        density=density,
-        densities=DENSITIES,
+        sorts=SORT_CHOICES[lists_files][1],
+        layout=_kept_choice(db, *LAYOUT_CHOICES[lists_files]),
+        layouts=LAYOUT_CHOICES[lists_files][1],
         sections=page_sections(found, page),
         query=query,
         page=page,
@@ -337,13 +347,14 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 
 
 @router.get("/projects/{name}/gallery", response_class=HTMLResponse)
-def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "", size: str = "",
-                 q: str = "", page: str = "1") -> HTMLResponse:
+def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "", view: str = "",
+                 size: str = "", q: str = "", page: str = "1") -> HTMLResponse:
     db = request.app.state.db
-    if sort in SORTS:
-        db.keep_setting("ui.gallery_sort", sort)
-    if density in DENSITIES:
-        db.keep_setting("ui.gallery_density", density)
+    lists_files = file_folders(db, request.app.state.settings).kinds_of(path.strip("/")) is not None
+    for (key, offered), value in ((SORT_CHOICES[lists_files], sort),
+                                  (LAYOUT_CHOICES[lists_files], view if lists_files else density)):
+        if value in offered:
+            db.keep_setting(key, value)
     if (chosen := chosen_size(size)) is not None:
         db.keep_setting("ui.page_size", chosen)
     return gallery_response(request, name, path, query=q, number=page)
@@ -495,4 +506,4 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
                   to_inbox=on_job_page and info.result_status == "inbox",
                   references_project=job["project"] if of_job else name,
                   processing_time=processing_time(state, info, job),
-                  date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))
+                  date=file_date(info.mtime))
