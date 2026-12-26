@@ -327,9 +327,9 @@ class JobService:
         job_id = job["id"]
         try:
             adapter = get_adapter(job["family"], job["service"])
+            project = self._project(job["project"])  # without it the paid result could not be stored
             urls: tuple[str, ...] = ()
             if job["references"]:
-                project = self._project(job["project"])
                 files = [self._reference_file(project, ref) for ref in job["references"]]
                 together = getattr(adapter, "max_total_reference_bytes", None)
                 max_bytes = adapter.max_reference_bytes

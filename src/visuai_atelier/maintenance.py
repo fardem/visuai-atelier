@@ -14,6 +14,7 @@ from .db import Database
 from .fileops import purge_trash_rows, target_folders
 from .gallery import prune_thumbnails
 from .presets import purge_deleted
+from .project_rename import finish_rename
 from .projects import NotFound, list_projects, project_dir, read_existing
 from .users import UserStore
 
@@ -98,6 +99,7 @@ def prune_partials(settings: Settings, now: datetime) -> int:
 def housekeeping(settings: Settings, db: Database, clock: Clock) -> dict[str, int]:
     """Run all clean-ups once; return how much each removed."""
     now = clock()
+    finish_rename(settings, db)  # before purge_trash, which drops the rows of missing projects
     result = {
         "access_log": prune_access_log(db, now, settings.access_log_days),
         "tokens": prune_deleted_tokens(db, now, settings.access_log_days),

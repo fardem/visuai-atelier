@@ -10,9 +10,11 @@ from .errors import UserError
 from .fileops import place_without_overwrite
 from .imaging import save_png
 from .meta import free_meta_path, write_meta
+from .project_use import project_in_use
 from .projects import create_subfolder, resolve_inside
 
 
+@project_in_use()
 def save_frame(settings: Settings, project: Path, rel: str, seconds: float | None, folder: str, now: datetime) -> str:
     """Save the frame shown at `seconds` (None: the last one) into `folder`; returns its project-relative path."""
     clip = resolve_inside(project, rel)

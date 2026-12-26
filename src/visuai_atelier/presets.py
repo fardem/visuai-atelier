@@ -15,6 +15,7 @@ from .errors import UserError
 from .models import get_adapter, services_with
 from .models.catalog import CatalogModel, channels_at, model_by_key
 from .models.video import FRAMES
+from .project_use import project_in_use
 from .projects import list_projects
 from .prompt_text import MAX_TEXT_CHARS, clean_text
 from .services import SERVICES
@@ -186,6 +187,7 @@ class _Store:
                     raise EntryError("name_taken", "error.entry_name_taken", name=row["name"])
                 raise EntryError("name_taken", "error.entry_name_taken_in", name=row["name"], project=row["project"])
 
+    @project_in_use()
     def create(self, kind: str, fields: Mapping[str, Any]) -> Any:
         kind = self.checked_kind(kind)
         projects = set(list_projects(self.settings))
@@ -199,6 +201,7 @@ class _Store:
                                     tuple(columns.values())).lastrowid
             return self._entry(self._row(conn, entry_id), projects)
 
+    @project_in_use()
     def update(self, entry_id: int, version: int | None, fields: Mapping[str, Any]) -> Any:
         """Refused if the entry no longer has this version; None overwrites it all the same."""
         projects = set(list_projects(self.settings))

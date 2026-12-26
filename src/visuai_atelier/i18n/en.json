@@ -13,6 +13,7 @@
   "projects.empty": "No projects yet.",
   "projects.error.invalid_name": "This name is not allowed. Please choose another one.",
   "projects.error.exists": "A project with this name already exists.",
+  "projects.error.running": "A job is running in this project. The name can be changed after it ends.",
   "projects.images": "{n} files",
   "projects.images_one": "1 file",
   "projects.inbox": "{n} in inbox",

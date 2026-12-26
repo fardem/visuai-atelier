@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 import threading
 import time as real_time
@@ -15,6 +16,7 @@ from visuai_atelier.handover import Publication
 from visuai_atelier.jobs import FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, share_of
 from visuai_atelier.main import create_app
 from visuai_atelier.meta import write_meta
+from visuai_atelier.project_rename import rename_project
 from visuai_atelier.projects import create_project
 from visuai_atelier.services import ServiceError, SubmitOutcomeUnknown, TaskState
 
@@ -262,6 +264,17 @@ def test_a_missing_reference_names_its_own_reason(settings, db, project, handove
     assert (job["status"], job["error_message"], client.submits) == ("failed", None, [])
     assert said(job) == {"key": "job.error.prepare",
                          "cause": {"key": "error.reference_missing", "path": "References/jacket.png"}}
+
+
+def test_a_job_whose_project_is_gone_is_not_sent(settings, db, project, handover, clock):
+    client = FakeClient()
+    service = make_service(settings, db, handover, client, clock)
+    job_id = service.create_job(request(references=[]), "tok-1")
+    shutil.rmtree(project)
+    service.run_job(job_id)
+    job = service.get_job(job_id)
+    assert client.submits == [] and job["status"] == "failed" and not project.exists()
+    assert said(job) == {"key": "job.error.prepare", "cause": {"key": "error.project", "name": "Film"}}
 
 
 def test_a_failure_while_preparing_keeps_its_text(settings, db, project, handover, clock):
@@ -1043,6 +1056,17 @@ def test_recheck_polls_unknown_job_again(settings, db, project, handover, clock)
     assert service.recheck(job["id"]) is True
     assert service.get_job(job["id"])["status"] == "completed"
     assert len(client.submits) == 1
+
+
+def test_recheck_after_the_project_was_renamed(settings, db, project, handover, clock):
+    client = FakeClient(states=[ServiceError(403, 10002, "forbidden")])
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    rename_project(settings, db, "Film", "Kino")
+    client.states = [TaskState("completed", [f"{CDN}/0.png"], 10)]
+    assert service.recheck(job["id"]) is True
+    [result] = service.get_job(job["id"])["results"]
+    assert (settings.base_dir / "Kino" / result["inbox_path"]).is_file() and not project.exists()
 
 
 def test_recheck_refused_without_task_or_when_done(settings, db, project, handover, clock):
