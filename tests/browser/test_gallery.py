@@ -50,6 +50,7 @@ def test_a_click_shows_the_image_in_its_own_size(page, studio, width, height):
     frame, image, forward = page.locator(".lightbox-fit"), page.locator(SHOWN), page.locator(".lightbox-step.is-next")
     expect(frame).to_have_class("lightbox-fit can-zoom")
     expect(image).to_have_css("cursor", "zoom-in")
+    expect(page.locator(".details-name-text")).to_have_text("F1.png")  # on phones the details move the image up
     fitted, arrow = image.bounding_box(), forward.bounding_box()
     assert fitted["width"] < width
 
@@ -263,3 +264,94 @@ def test_a_refused_folder_name_stays_in_the_dialog(folder, studio, problems):
     expect(folder.locator(".folder-tree").get_by_text("Harbour & Pier")).to_be_visible()
     assert (studio.project / "Images" / "Harbour & Pier").is_dir()
     problems.clear()  # the browser logs the 400
+
+
+@pytest.mark.parametrize("filtered_first", [True, False])
+def test_a_filter_typed_during_the_reload_stays(folder, filtered_first):
+    reloads, filters = [], []
+    folder.route("**/gallery?path=Images*",
+                 lambda route: (filters if "q=" in route.request.url else reloads).append(route))
+    delete_at(folder, "40.png")
+    folder.locator("#gallery-search").fill("05")
+    folder.wait_for_timeout(600)  # the filter asks after 300 ms
+    first, second = (filters, reloads) if filtered_first else (reloads, filters)
+    for waiting in (first, second):
+        with folder.expect_response("**/gallery?path=Images*"):
+            waiting[0].continue_()
+        folder.wait_for_timeout(200)  # the answer is swapped in
+    assert names(folder) == ["05.png"]
+    expect(folder.locator(".toast", has_text="Deleted: 40.png.")).to_be_visible()
+
+
+def test_undo_names_the_file_as_it_came_back(folder, studio):
+    delete_at(folder, "40.png")
+    undo = folder.locator(".toast", has_text="Deleted: 40.png.").get_by_role("button", name="Undo")
+    expect(undo).to_be_visible()  # the file is in the trash
+    make_image(studio.project / "Images" / "40.png", size=(64, 36))
+    undo.click()
+    expect(folder.locator(".toast").last).to_have_text("Restored: 40-2.png.")
+
+
+@pytest.mark.parametrize("name", ["40 harbour", "41"])
+def test_a_late_answer_leaves_the_next_dialog_alone(folder, problems, name):
+    asked = []
+    folder.route("**/gallery/rename", asked.append)
+    dialog = open_rename(folder, "40.png")
+    field = dialog.get_by_label("New name")
+    field.fill(name)
+    folder.keyboard.press("Enter")
+    expect(dialog.get_by_role("button", name="Save name")).to_be_disabled()
+    folder.keyboard.press("Escape")
+    open_rename(folder, "42.png")
+    field.fill("42 boat")
+    with folder.expect_response("**/gallery/rename"):
+        asked[0].continue_()
+    if name == "40 harbour":
+        expect(tile_of(folder, "40 harbour.png")).to_be_attached()
+    folder.wait_for_timeout(200)
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_be_hidden()
+    expect(field).to_have_value("42 boat")
+    folder.keyboard.press("Enter")
+    expect(dialog.get_by_role("button", name="Save name")).to_be_disabled()
+    asked[1].continue_()
+    expect(tile_of(folder, "42 boat.png").locator("[data-rename]")).to_be_focused()
+    problems.clear()  # the browser logs the 409
+
+
+def test_a_folder_created_late_does_not_close_the_next_dialog(folder, studio):
+    asked = []
+    folder.route("**/gallery/folder", asked.append)
+    folder.get_by_role("button", name="New folder").click()
+    folder.get_by_label("Folder name").fill("Harbour")
+    folder.keyboard.press("Enter")
+    folder.keyboard.press("Escape")
+    dialog = open_rename(folder, "42.png")
+    with folder.expect_response("**/gallery/folder"):
+        asked[0].continue_()
+    folder.wait_for_timeout(200)
+    expect(dialog).to_be_visible()
+    assert (studio.project / "Images" / "Harbour").is_dir()
+
+
+@pytest.mark.parametrize("closed, focused", [("Shots", "z.png"), ("Images", "S01.mp4"), ("Shots, Images", "b.png")])
+def test_the_focus_skips_a_closed_folder(page, studio, closed, focused):
+    make_image(studio.project / "Images" / "z.png")
+    page.goto("/projects/Film/gallery?sort=name")
+    for name in closed.split(", "):
+        page.locator(f".folder-section[data-rel={name}] summary").click()
+    delete_at(page, "c.png")
+    expect(tile_of(page, focused).locator("a[data-lightbox]")).to_be_focused()
+
+
+def test_a_message_shows_a_name_as_it_is(folder):
+    dialog = open_rename(folder, "40.png")
+    dialog.get_by_label("New name").fill("40 $& $' {name}")
+    folder.keyboard.press("Enter")
+    expect(folder.locator(".toast")).to_have_text("Renamed: 40 $& $' {name}.png.")
+    expect(tile_of(folder, "40 $& $' {name}.png").locator("[data-rename]")).to_be_focused()
+    delete_at(folder, "40 $& $' {name}.png")
+    message = folder.locator(".toast", has_text="Deleted")
+    expect(message).to_contain_text("Deleted: 40 $& $' {name}.png.")
+    message.get_by_role("button").click()
+    expect(folder.locator(".toast", has_text="Restored")).to_have_text("Restored: 40 $& $' {name}.png.")

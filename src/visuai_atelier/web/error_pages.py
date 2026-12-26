@@ -39,7 +39,7 @@ def _missing_share(request: Request, exc: Exception) -> ShareMissing | None:
 
 def _http_error(request: Request, exc: HTTPException) -> Response:
     # without the share no project is found
-    if exc.status_code == 404 and request.url.path.startswith(("/projects/", "/files/")):
+    if exc.status_code == 404 and request.url.path.startswith(("/projects/", "/files/", "/thumbs/")):
         missing = _missing_share(request, exc)
         if missing is not None:
             return _file_error(request, missing)

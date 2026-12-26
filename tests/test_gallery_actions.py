@@ -1,4 +1,5 @@
 import io
+import os
 import re
 from html import unescape
 from pathlib import Path
@@ -466,8 +467,10 @@ def test_undo_after_moving_from_several_folders(web):
     view = referer("References", "&q=png&page=1")
     page = move(web, [ODD, "S01/b.png"], target_project="Film", target_path="Images", headers=view).text
     assert listing(web.project / "Images") == [ODD, "b.png"]
-    assert undo_data(page) == {"paths": [f"References/{ODD}", "References/S01/b.png"], "from_project": ["Film"],
-                               "from_path": ["Images"]}
+    data = undo_data(page)
+    assert [value if value.endswith("/") else value[8:] for value in data.pop("moved")] == [
+        "References/", ODD, "References/S01/", "b.png"]
+    assert data == {"from_project": ["Film"], "from_path": ["Images"]}
     response = undo_move(web, page, headers=view, follow_redirects=False)
     location = response.headers["location"]
     assert response.status_code == 303
@@ -505,16 +508,63 @@ def test_undo_of_a_move_never_overwrites(web):
     assert listing(web.other / "Images") == ["a.png"] and listing(web.project / "References") == ["a.png", "b.png"]
 
 
-@pytest.mark.parametrize("count, stem, offered", [(20, "n", True), (21, "n", False), (20, "\u00fc" * 20, False)])
-def test_no_undo_for_more_than_20_moved_files(web, count, stem, offered):
-    """Nor for paths too long for the address: Undo never brings back only a part."""
-    names = [f"{stem}{number:02}.png" for number in range(count)]
-    for name in names:
+def upload_again(web, folder):
+    """Deleted in the app, then another image uploaded under the same name."""
+    delete(web, ["a.png"], path="Images")
+    web.client.post("/projects/Film/gallery/upload?path=Images", files=[("files", ("a.png", png_bytes("red"), "image/png"))])
+
+
+def replace_on_the_share(web, folder):
+    image(folder / "a.png", "red")
+    os.utime(folder / "a.png", ns=(1, 1))
+
+
+@pytest.mark.parametrize("target_project, replace", [("Film", upload_again), ("Film", replace_on_the_share),
+                                                     ("Other", replace_on_the_share)])
+def test_undo_of_a_move_leaves_a_file_replaced_since(web, target_project, replace):
+    for name in ("a.png", "b.png"):
         image(web.project / "References" / name)
-    location = move(web, names, follow_redirects=False).headers["location"]
+    folder = web.settings.base_dir / target_project / "Images"
+    page = move(web, ["a.png", "b.png"], target_project=target_project).text
+    replace(web, folder)
+    page = undo_move(web, page).text
+    assert "Moved back: 1." in page and "Not found: References/a.png" in page
+    assert (folder / "a.png").read_bytes() == png_bytes("red") and listing(web.project / "References") == ["b.png"]
+
+
+ORDINARY = "K\u00fcstenstra\u00dfe bei D\u00e4mmerung mit gr\u00f6\u00dferem Blick"  # with number and .png 50 characters
+
+
+@pytest.mark.parametrize("count, stem, offered", [
+    (20, "n", True), (21, "n", False), (20, ORDINARY, True), (20, "\u00fc" * 50, False)])
+def test_no_undo_for_more_than_20_moved_files(web, count, stem, offered):
+    """Nor for names too long for the address: Undo never brings back only a part."""
+    names = [f"{stem} {number:02}.png" for number in range(count)]
+    for name in names:
+        image(web.project / "References" / "Stra\u00dfen und H\u00e4fen" / name)
+    location = move(web, names, path="References/Stra\u00dfen und H\u00e4fen", follow_redirects=False).headers["location"]
     page = web.client.get(location).text
-    assert f"Moved: {count}." in page and "more=" not in location and len(location) < 2300
-    assert location.count("moved=") == (count if offered else 0) and (undo_data(page) is not None) == offered
+    assert f"Moved: {count}." in page and "more=" not in location
+    assert location.count("moved=") == (count + 1 if offered else 0) and (undo_data(page) is not None) == offered
+
+
+@pytest.mark.parametrize("action, sent, kept", [("move", "moved=", 21), ("delete", "undo=", 20)])
+def test_the_header_of_a_full_notice_stays_short(web, action, sent, kept):
+    folder = "Referenzen/Stra\u00dfen und H\u00e4fen"
+    there, taken, gone = ([f"{ORDINARY} {letter}{number:02}.png" for number in range(25)] for letter in "abc")
+    for name in there[:20] + taken:
+        image(web.project / folder / name)
+    if action == "move":
+        for name in taken:
+            image(web.other / folder / name)
+    data = {"path": folder, "names": there[:20] + taken * (action == "move") + gone, "target_project": "Other",
+            "target_path": folder}
+    (web.other / folder).mkdir(parents=True, exist_ok=True)
+    response = web.client.post(f"/projects/Film/gallery/{action}", data=data, follow_redirects=False)
+    assert sum(len(key) + len(value) + 4 for key, value in response.headers.raw) < 3500  # nginx takes 4 KB
+    location = response.headers["location"]
+    names = location.count("skipped=") + location.count("missing=")
+    assert location.count(sent) == kept and 0 < names and f"&more={len(data['names']) - 20 - names}" in location
 
 
 def test_no_undo_when_nothing_was_moved(web):
@@ -531,11 +581,12 @@ def test_undo_of_a_move_into_a_folder_that_is_gone_moves_nothing(web):
 
 
 @pytest.mark.parametrize("paths, from_path, status", [
-    ([], "Images", 400), (["References/a.png"], "../Other", 404), (["Inbox/a.png"], "Images", 403),
-    (["_meta/a.png"], "Images", 404), (["../Other/a.png"], "Images", 404)])
+    ([], "Images", 400), (["References/", "00000000a.png"], "../Other", 404), (["Inbox/", "00000000a.png"], "Images", 403),
+    (["_meta/", "00000000a.png"], "Images", 404), (["../Other/", "00000000a.png"], "Images", 404),
+    (["References/", "00000000a.png", "x", "", f"00000000{'x' * 300}.png", "00000000\0"], "Images", 200)])
 def test_undo_of_a_move_with_crafted_paths_does_nothing(web, paths, from_path, status):
     image(web.project / "Images" / "a.png")
-    data = {"paths": paths, "from_project": "Film", "from_path": from_path}
+    data = {"moved": paths, "from_project": "Film", "from_path": from_path}
     assert web.client.post("/projects/Film/gallery/move/undo", data=data).status_code == status
     assert listing(web.project / "Images") == ["a.png"]
 

@@ -72,7 +72,7 @@
       </form>
       {% elif notice.done == 'move' and notice.moved %}
       <form class="undo" method="post" action="{{ gallery_url }}/move/undo">
-        {% for path in notice.moved %}<input type="hidden" name="paths" value="{{ path }}">{% endfor %}
+        {% for value in notice.moved %}<input type="hidden" name="moved" value="{{ value }}">{% endfor %}
         <input type="hidden" name="from_project" value="{{ notice.to_project }}">
         <input type="hidden" name="from_path" value="{{ notice.to_path }}">
         <button type="submit" class="btn">{{ t('undo') }}</button>

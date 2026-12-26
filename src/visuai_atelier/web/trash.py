@@ -89,7 +89,7 @@ async def restore_ids(request: Request, name: str) -> Response:
     finally:
         state.overview.forget(name)
     if wants_json(request):
-        return JSONResponse({"restored": len(restored)})
+        return JSONResponse({"restored": len(restored), "names": [path.rpartition("/")[2] for path in restored]})
     if next_url:
         return RedirectResponse(_with_notice(safe_next(str(next_url)), done="restore", count=len(restored)),
                                 status_code=303)

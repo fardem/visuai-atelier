@@ -314,7 +314,9 @@
       } else {
         lock(false);
         ask.close();
-        toast(button.getAttribute("data-saved").replace("{path}", answer.path));
+        toast(button.getAttribute("data-saved").replace("{path}", function () {
+          return answer.path;
+        }));
       }
     });
   }
@@ -350,6 +352,13 @@
 
   /* ---- Delete and undo ---- */
 
+  // The text of a data attribute with a name; as a string "$&" in the name would stand for the match.
+  function named(attribute, name) {
+    return dialog.getAttribute(attribute).replace("{name}", function () {
+      return name;
+    });
+  }
+
   function toast(text, error, action) {
     if (window.atelierToast) {
       window.atelierToast(text, { error: !!error, action: action, ms: action ? ACTION_MS : 0 });
@@ -384,7 +393,7 @@
         toast(answer.error, true);
         return;
       }
-      toast(dialog.getAttribute("data-restored").replace("{name}", fileName(shown)));
+      toast(named("data-restored", answer.names.join(", ")));
       document.dispatchEvent(new CustomEvent("lightbox:restored",
         { detail: { src: shown, path: path, count: answer.restored } }));
     });
@@ -410,7 +419,7 @@
           return false;
         }
         var ids = Array.isArray(answer.undo) ? answer.undo : [];
-        toast(dialog.getAttribute("data-deleted").replace("{name}", fileName(shown)), false,
+        toast(named("data-deleted", fileName(shown)), false,
           restoreUrl && ids.length ? { label: dialog.getAttribute("data-undo"), onClick: function () {
             restore(restoreUrl, ids, shown, path);
           } } : null);
@@ -505,7 +514,7 @@
           }
         });
       }
-      toast(dialog.getAttribute("data-renamed").replace("{name}", answer.name));
+      toast(named("data-renamed", answer.name));
       document.dispatchEvent(new CustomEvent("lightbox:renamed", { detail: { old: old, path: answer.path, src: fresh } }));
     });
   }

@@ -89,6 +89,10 @@
     return Array.prototype.slice.call(document.querySelectorAll("#gallery-results .tile"));
   }
 
+  function isShown(tile) {
+    return tile.closest(".folder-section").open;
+  }
+
   // Runs before the listener of confirm.js on the document, which takes the mark "confirmed" away.
   gallery.addEventListener("submit", function (event) {
     var form = event.target;
@@ -101,7 +105,7 @@
     var at = tiles().indexOf(tile);
     focusAfter[path] = function () {
       var left = tiles();
-      var next = left[Math.min(at, left.length - 1)];
+      var next = left.slice(at).filter(isShown)[0] || left.slice(0, at).filter(isShown).pop();
       return next ? next.querySelector("[data-lightbox]") : null;
     };
     window.atelierLightbox.remove(tile.querySelector("[data-lightbox]")).then(function () {
@@ -156,8 +160,17 @@
     }
   });
 
-  // The shown page again: images move up from the next page, the counts and the pages are the server's. The answer
-  // of an older reload is dropped. `find` returns the element for the focus, unless it is elsewhere by then.
+  // Whether #gallery-results shows this address and the search field asks for nothing else.
+  function isShownUrl(url) {
+    var results = document.getElementById("gallery-results");
+    var search = document.getElementById("gallery-search");
+    var asked = new URL(url, window.location.href).searchParams.get("q") || "";
+    return !!results && results.getAttribute("data-url") === url && (!search || search.value === asked);
+  }
+
+  // The shown page again: images move up from the next page, the counts and the pages are the server's. An answer
+  // that comes after a newer reload or filter is dropped. `find` returns the element for the focus, unless it is
+  // elsewhere by then.
   var reloads = 0;
 
   function reloadResults(find) {
@@ -167,7 +180,8 @@
     }
     var reload = ++reloads;
     var region = document.getElementById("toasts");
-    fetch(results.getAttribute("data-url"), { headers: { Accept: "application/json" } }).then(function (response) {
+    var url = results.getAttribute("data-url");
+    fetch(url, { headers: { Accept: "application/json" } }).then(function (response) {
       if (response.status === 401) {
         window.atelierSignIn();
         throw "";
@@ -182,7 +196,7 @@
       });
     }).then(function (html) {
       var current = document.getElementById("gallery-results");
-      if (reload === reloads && current) {
+      if (reload === reloads && isShownUrl(url)) {
         var closed = Array.prototype.map.call(current.querySelectorAll(".folder-section:not([open])"), function (section) {
           return section.getAttribute("data-rel");
         });
@@ -416,6 +430,8 @@
 
   /* ---- Dialogs: New folder, Rename ---- */
 
+  var opened = 0; // counts the dialogs opened, so that a late answer finds out whether its own is still there
+
   gallery.addEventListener("click", function (event) {
     var opener = event.target.closest("[data-dialog], [data-rename]");
     var dialog = opener && document.getElementById(opener.hasAttribute("data-rename") ? "rename-dialog" :
@@ -432,6 +448,8 @@
       newName.maxLength = Number(opener.getAttribute("data-max"));
     }
     dialog.querySelector(".error").hidden = true;
+    dialog.querySelector('button[type="submit"]').disabled = false;
+    opened++;
     dialog.showModal();
     var field = dialogField(dialog);
     field.focus();
@@ -443,7 +461,7 @@
   }
 
   // Sends the form without leaving the page: after a refusal the dialog keeps the input and names the reason, else it
-  // closes and done(answer, sent) runs.
+  // closes and done(answer, sent) runs. A dialog closed in the meantime or opened again is left alone.
   function sendInPlace(dialog, done) {
     var form = dialog.querySelector("form");
     form.addEventListener("submit", function (event) {
@@ -456,24 +474,32 @@
         return; // the first Enter is still on its way
       }
       var sent = new FormData(form);
+      var own = opened;
       send.disabled = true;
       window.atelierLightbox.post(form.action, sent, form.getAttribute("data-failed")).then(function (answer) {
         var error = form.querySelector(".error");
-        send.disabled = false;
-        if (answer.error) {
-          error.textContent = answer.error;
-          error.hidden = false;
-          dialogField(dialog).focus();
-          return;
+        if (own === opened && dialog.open) {
+          send.disabled = false;
+          if (answer.error) {
+            error.textContent = answer.error;
+            error.hidden = false;
+            dialogField(dialog).focus();
+          } else {
+            dialog.close();
+          }
         }
-        dialog.close();
-        done(answer, sent);
+        if (!answer.error) {
+          done(answer, sent);
+        }
       });
     });
   }
 
-  // The tree and the lists of folders change too, so the page loads again.
+  // The tree and the lists of folders change too, so the page loads again, unless that ended another dialog.
   function folderCreated(answer) {
+    if (document.querySelector("dialog[open]")) {
+      return;
+    }
     var name = answer.path.split("/").pop();
     var url = document.getElementById("gallery-results").getAttribute("data-url");
     window.location.assign(url + "&done=folder&item=" + encodeURIComponent(name));
@@ -494,7 +520,9 @@
       return tile ? tile.querySelector("[data-rename]") : null;
     };
     window.atelierToast(document.querySelector("#rename-dialog form").getAttribute("data-renamed")
-      .replace("{name}", answer.name));
+      .replace("{name}", function () { // as a string "$&" in the name would stand for the match
+        return answer.name;
+      }));
     document.dispatchEvent(new CustomEvent("lightbox:renamed", { detail: { old: old, path: answer.path, src: src } }));
     delete focusAfter[answer.path];
   }

@@ -128,6 +128,24 @@ def test_a_missing_file_is_counted_and_not_shown(page, studio, problems):
     problems.clear()  # the thumbnail of the missing file
 
 
+def test_without_the_share_no_reference_counts_as_missing(page, studio, problems):
+    open_with_draft(page, draft(A))
+    base = studio.project.parent
+    base.rename(base.with_name("elsewhere"))
+    page.locator('[data-action="clear-draft"]').click()
+    with page.expect_response(lambda answer: answer.url.endswith(f"/thumbs/Film/{A}")) as asked:
+        page.locator("#toasts button", has_text="Undo").click()
+    assert asked.value.status == 503
+    with page.expect_response(lambda answer: answer.url.endswith("?again")) as asked:
+        page.locator(".ref-tile img").evaluate("image => { image.src += '?again'; }")  # the picture fails too
+    assert asked.value.status == 503
+    page.wait_for_load_state("networkidle")
+    expect(page.locator(".ref-tile")).to_have_count(1)
+    expect(page.locator(".ref-tile.is-missing")).to_have_count(0)
+    base.with_name("elsewhere").rename(base)
+    problems.clear()  # the browser logs the 503
+
+
 def test_after_a_failed_request_the_next_change_loads_the_tab(page, problems):
     open_with_draft(page, draft(A, B))
     choose_view(page, "Selected")
