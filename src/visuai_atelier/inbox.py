@@ -15,6 +15,7 @@ from .fileops import (check_file_name, is_inbox, move_to_reserved, put_back, ren
                       trash_inbox_result, typed_stem, undo_steps, update_result)
 from .gallery import is_video_name, natural_key
 from .meta import free_meta_path, write_meta
+from .moved_files import follow_file
 from .projects import (
     InvalidName,
     NotFound,
@@ -218,6 +219,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
         undo.append(lambda: update_result(db, result_id, status="inbox", saved_path=None,
                                           inbox_path=result["inbox_path"], meta_path=result["meta_path"]))
         undo.append(move_role(db, result["project"], result["inbox_path"], result["project"], saved_rel))
+        undo.append(follow_file(db, result["project"], result["inbox_path"], saved_rel))
         if old_meta != new_meta:
             old_meta.unlink(missing_ok=True)  # last: up to here it describes the image
     except BaseException:

@@ -28,6 +28,7 @@ from ..models.catalog import (DEFAULT_MODEL, Choice, channels_at, model_by_key, 
                               providers_of, resolve_choice, resolve_model)
 from ..models.sizes import aspects, find_size, pick_tier, tiers
 from ..models.video import FRAMES, VideoSpec
+from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import NotFound, project_dir, references_folder
 from ..prompt_text import MAX_ROLE_CHARS, MAX_TEXT_CHARS, clean_role, clean_text, compose_prompt
@@ -552,10 +553,12 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
 
 @router.post("/projects/{name}/generate", response_model=None)
 async def submit_generation(request: Request, name: str) -> Response:
-    project_or_404(request, name)
+    project = project_or_404(request, name)
     if not usable_services(request.app):
         raise HTTPException(status_code=503, detail="no service with a key is switched on")
     form = await read_generation_form(request)
+    moved = await run_in_threadpool(current_paths, request.app.state.db, project, form.references)
+    form.references = [moved.get(path, path) for path in form.references]  # the page may be older than a rename
     values = form.values
     refuse = partial(generate_page, request, name, form=form, service=values["service"])
     try:

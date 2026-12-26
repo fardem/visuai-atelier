@@ -26,6 +26,7 @@ from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
 from ..models import offers_resolution
 from ..models.catalog import model_by_key, model_key_for
+from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import (
     InvalidName,
@@ -303,9 +304,16 @@ def project_file(request: Request, name: str, path: str, download: bool = False)
 
 
 def _thumbnail_source(request: Request, name: str, path: str, edge: int) -> tuple[Path, Path | None]:
-    """The file a thumbnail is asked for, and the thumbnail if it was rendered before."""
-    file = media_or_404(request, name, path)
-    return file, cached_thumbnail(request.app.state.settings.data_dir, file, edge)
+    """The file a thumbnail is asked for, also by a former path, and the thumbnail if it was rendered before."""
+    state = request.app.state
+    try:
+        file = media_or_404(request, name, path)
+    except HTTPException:
+        moved = current_paths(state.db, project_or_404(request, name), [path])
+        if path not in moved:
+            raise
+        file = media_or_404(request, name, moved[path])
+    return file, cached_thumbnail(state.settings.data_dir, file, edge)
 
 
 @router.get("/thumbs/{name}/{path:path}", response_model=None)

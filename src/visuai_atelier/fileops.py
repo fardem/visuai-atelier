@@ -18,6 +18,7 @@ from .db import Database
 from .errors import UserError
 from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key
 from .meta import free_meta_path, write_meta
+from .moved_files import follow_file, forget_path
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
                        project_dir, read_existing, resolve_inside, validate_name)
 from .reference_roles import move_role, set_role
@@ -336,7 +337,7 @@ def _meta_target(meta: Path, old_rel: str, new_rel: str) -> Path:
 
 def _follow_within(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
                    old_rel: str, new_rel: str) -> None:
-    """Same project: saved_path and role follow; the meta file is named after the new image name.
+    """Same project: saved_path, role and references follow; the meta file is named after the new image name.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -364,6 +365,7 @@ def _follow_within(settings: Settings, db: Database, project_name: str, project:
             undo.append(lambda: update_result(db, companion.result_id, saved_path=old_rel,
                                                meta_path=companion.db_meta_path))
         undo.append(move_role(db, project_name, old_rel, project_name, new_rel))
+        undo.append(follow_file(db, project_name, old_rel, new_rel))
         if meta is not None and target is not None and not _same_name(target, meta):
             meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
@@ -422,6 +424,8 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
         undo.append(move_role(db, source_name, old_rel, target_name, new_rel))
         if copied is not None:
             _return_home(db, copied[0], target_name, new_rel, copied[1], undo)
+        with db.connect() as conn:
+            forget_path(conn, source_name, old_rel)  # last: nothing undoes it
     except BaseException:
         undo_steps(undo)
         raise
@@ -544,8 +548,10 @@ def rename_image(settings: Settings, db: Database, project_name: str, rel: str, 
 
 def _record_trash(db: Database, project_name: str, original_path: str, trash_path: str, meta_original: str | None,
                   meta_trash: str | None, result_id: str | None, now: datetime) -> int:
-    """The role is copied: the original path keeps it for a new file of that name."""
+    """The role is copied: the original path keeps it for a new file of that name. Former paths of the image end, else
+    they would lead to that new file."""
     with db.connect() as conn:
+        forget_path(conn, project_name, original_path)
         # An image that someone took out of the trash on the share left its row; it would claim the new file.
         conn.execute("DELETE FROM trash WHERE project = ? AND trash_path = ?", (project_name, trash_path))
         cursor = conn.execute(
