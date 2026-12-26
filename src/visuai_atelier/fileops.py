@@ -17,7 +17,7 @@ from .config import Settings
 from .db import Database
 from .errors import UserError
 from .gallery import IMAGE_EXTS, VIDEO_EXTS, is_media_name, natural_key, split_name
-from .meta import free_meta_path, write_meta
+from .meta import free_meta_path, meta_names, write_meta, write_new_meta
 from .moved_files import follow_file, forget_path
 from .project_use import ProjectRenamed, changes_project, project_in_use, refuse_former_name
 from .projects import (MAX_NAME_LENGTH, RESERVED_PREFIXES, InvalidName, NotFound, is_hidden_file, name_key,
@@ -214,11 +214,13 @@ def _is_shown_file(files: FileFolders, project: Path, folder: Path, name: str) -
 
 
 def _meta_candidates(meta_dir: Path, stem: str) -> list[Path]:
-    """Meta files named after an image stem: `stem.json` and the fallbacks `stem__….json`."""
+    """Meta files named after an image stem in any letter case: `stem.json` and the fallbacks `stem__….json`."""
+    key = name_key(stem)
     found = [
         entry.name
         for entry in read_existing(meta_dir)
-        if (entry.name == f"{stem}.json" or (entry.name.startswith(f"{stem}__") and entry.name.endswith(".json")))
+        if (name_key(entry.name) == f"{key}.json"
+            or (name_key(entry.name).startswith(f"{key}__") and entry.name.endswith(".json")))
         and entry.is_file()
     ]
     return [meta_dir / name for name in sorted(found, key=lambda name: (name != f"{stem}.json", name))]
@@ -353,20 +355,10 @@ def put_back(current: Path, original: Path) -> None:
         logger.exception("could not move %s back to %s", current, original)
 
 
-def _meta_target(meta: Path, old_rel: str, new_rel: str) -> Path:
-    """Where the meta file goes: same name if the image name stays, else named after the image."""
-    old_stem, new_stem = PurePosixPath(old_rel).stem, PurePosixPath(new_rel).stem
-    if new_stem == old_stem:
-        return meta
-    plain = meta.with_name(f"{new_stem}.json")
-    if _same_name(plain, meta):
-        return plain
-    return free_meta_path(meta.parent, new_stem, meta.stem)
-
-
 def _follow_within(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
                    old_rel: str, new_rel: str) -> None:
-    """Same project: saved_path, role and references follow; the meta file is named after the new image name.
+    """Same project: saved_path, role and references follow; the meta file is named after the new image name, but keeps
+    its name if only the letter case changes.
 
     On any failure every step done so far is undone before the error goes on.
     """
@@ -378,15 +370,12 @@ def _follow_within(settings: Settings, db: Database, project_name: str, project:
             original = meta.read_bytes()
             data = _read_meta(meta) or {}
             data["saved_path"] = new_rel
-            target = _meta_target(meta, old_rel, new_rel)
-            if _same_name(target, meta):
+            new_stem = PurePosixPath(new_rel).stem
+            if name_key(new_stem) == name_key(PurePosixPath(old_rel).stem):
                 write_meta(meta, data)
                 undo.append(lambda: _write_bytes(meta, original))
-                if target != meta:
-                    _rename_case_safe(meta, target)
-                    undo.append(lambda: _rename_case_safe(target, meta))
             else:
-                write_meta(target, data)
+                target = write_new_meta(meta.parent, new_stem, meta.stem, data)
                 undo.append(lambda: target.unlink(missing_ok=True))
             meta_rel = target.relative_to(project).as_posix()
         if companion.result_id is not None:
@@ -395,7 +384,7 @@ def _follow_within(settings: Settings, db: Database, project_name: str, project:
                                                meta_path=companion.db_meta_path))
         undo.append(move_role(db, project_name, old_rel, project_name, new_rel))
         undo.append(follow_file(db, project_name, old_rel, new_rel))
-        if meta is not None and target is not None and not _same_name(target, meta):
+        if meta is not None and target != meta:
             meta.unlink()  # last: up to here the old meta file describes the image
     except BaseException:
         undo_steps(undo)
@@ -439,8 +428,7 @@ def _follow_across(settings: Settings, db: Database, companion: _Companion, sour
             copy["moved_from"] = f"{source_name}/{old_rel}"
             meta_dir = target_project / settings.folder_meta
             meta_dir.mkdir(exist_ok=True)
-            copy_path = free_meta_path(meta_dir, PurePosixPath(new_rel).stem, meta.stem)
-            write_meta(copy_path, copy)
+            copy_path = write_new_meta(meta_dir, PurePosixPath(new_rel).stem, meta.stem, copy)
             undo.append(lambda: copy_path.unlink(missing_ok=True))
             data.pop("saved_path", None)
             data["moved_to"] = f"{target_name}/{new_rel}"
@@ -626,6 +614,15 @@ def _record_trash(db: Database, project_name: str, original_path: str, trash_pat
         return cursor.lastrowid
 
 
+def _put_meta_back(db: Database, project: Path, companion: _Companion, moved: Path) -> None:
+    """Undo step: the meta file goes back to its name, or to a free one if another image took it meanwhile."""
+    with meta_names:
+        place = free_meta_path(companion.meta.parent, companion.meta.stem, "restored")
+        moved.replace(place)
+    if companion.result_id is not None and place != companion.meta:
+        update_result(db, companion.result_id, meta_path=place.relative_to(project).as_posix())
+
+
 def _trash_follow(settings: Settings, db: Database, project_name: str, project: Path, companion: _Companion,
                   day: Path, trashed: Path, old_rel: str, now: datetime) -> int:
     """The meta file goes into the day's trash, named after the trashed image; the result row is marked deleted;
@@ -643,7 +640,7 @@ def _trash_follow(settings: Settings, db: Database, project_name: str, project: 
             meta_dir = day / settings.folder_meta
             meta_dir.mkdir(parents=True, exist_ok=True)
             moved = place_without_overwrite(meta, meta_dir, trashed.stem, "json")
-            undo.append(lambda: put_back(moved, meta))
+            undo.append(lambda: _put_meta_back(db, project, companion, moved))
             meta_original = meta.relative_to(project).as_posix()
             meta_rel = meta_trash = moved.relative_to(project).as_posix()
         if companion.result_id is not None:
@@ -881,8 +878,7 @@ def restore_trashed(settings: Settings, db: Database, project_name: str, trash_i
             data["saved_path"] = new_rel
             meta_dir = project / settings.folder_meta
             meta_dir.mkdir(exist_ok=True)
-            target = free_meta_path(meta_dir, restored.stem, "restored")
-            write_meta(target, data)
+            target = write_new_meta(meta_dir, restored.stem, "restored", data)
             undo.append(lambda: target.unlink(missing_ok=True))
             meta_rel = target.relative_to(project).as_posix()
         result_id = found["result_id"]

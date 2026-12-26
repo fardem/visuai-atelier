@@ -1,14 +1,18 @@
 """The Inbox: folder in the head of a job, file name and Save at each image, the same two in the large view."""
 
+import json
 import re
 import shutil
 import threading
+import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import Page, expect
 
+from visuai_atelier.inbox import get_result
 from visuai_atelier.web import inbox as inbox_routes
 
 from ..test_inbox import JOB, OTHER_JOB, add_result
@@ -556,6 +560,31 @@ def test_the_selected_images_are_saved_with_numbers_without_gaps(page, film):
         saved = [tuple(row) for row in conn.execute("SELECT id, saved_path FROM results ORDER BY id")]
     assert saved == [(f"r{n}", f"References/boat_v{n + 1}.png") for n in (1, 2, 3)]  # in the order of the page
     expect(page.locator(".toast.is-error")).to_have_count(0)
+
+
+def test_selected_images_of_two_jobs_with_one_name_keep_their_descriptions(page, film, monkeypatch):
+    db, exists = film.app.state.db, Path.exists
+    results = {"r1": "Shots/S01", add_result(db, film.project, job=OTHER_JOB): "Shots/S02"}
+
+    def late(path, **kwargs):  # so that both requests ask for a free name before one has written its file
+        found = exists(path, **kwargs)
+        time.sleep(0.05 if path.suffix == ".json" else 0)
+        return found
+
+    monkeypatch.setattr(Path, "exists", late)
+    page.goto("/projects/Film/inbox")
+    for result, target in results.items():
+        group = page.locator(".inbox-group", has=page.locator(f".tile[data-result={result}]"))
+        group.locator(".inbox-folder input").fill(target)
+        name_of(page, result).fill("F1")
+    select(page, *results)
+    page.locator("#discard-form").get_by_role("button", name="Save").click()
+    expect(page.locator(".tile")).to_have_count(2)
+    for result, target in results.items():
+        saved = get_result(db, result)
+        assert saved["saved_path"] == f"{target}/F1.png"
+        description = json.loads((film.project / saved["meta_path"]).read_text("utf-8"))
+        assert (description["job_id"], description["saved_path"]) == (saved["job_id"], saved["saved_path"])
 
 
 def test_a_refused_image_stays_selected(page, film, problems):

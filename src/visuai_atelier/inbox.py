@@ -14,7 +14,7 @@ from .errors import UserError
 from .fileops import (check_file_name, is_inbox, move_to_reserved, put_back, rename_limit, target_folders,
                       trash_inbox_result, typed_stem, undo_steps, update_result)
 from .gallery import is_video_name, natural_key
-from .meta import free_meta_path, write_meta
+from .meta import write_new_meta
 from .moved_files import follow_file
 from .project_use import project_in_use
 from .projects import (
@@ -227,8 +227,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
         meta = _description(old_meta)
         if meta is not None:
             meta["saved_path"] = saved_rel
-            new_meta = free_meta_path(old_meta.parent, dest.stem, old_meta.stem)
-            write_meta(new_meta, meta)
+            new_meta = write_new_meta(old_meta.parent, dest.stem, old_meta.stem, meta)
             undo.append(lambda: new_meta.unlink(missing_ok=True))
         update_result(db, result_id, status="saved", saved_path=saved_rel, inbox_path=None,
                       meta_path=new_meta.relative_to(project).as_posix())

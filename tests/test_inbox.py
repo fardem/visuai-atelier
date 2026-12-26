@@ -267,7 +267,7 @@ def assert_untouched(db, project: Path, result_id: str, image: bytes, meta: byte
         "inbox", "Inbox/a1b2c3d4_1.png", None, "_meta/a1b2c3d4_1.json")
 
 
-@pytest.mark.parametrize("step", ["write_meta", "update_result"])
+@pytest.mark.parametrize("step", ["write_new_meta", "update_result"])
 def test_save_is_undone_when_a_later_step_fails(settings, db, project, monkeypatch, step):
     result_id = add_result(db, project)
     image = (project / "Inbox" / "a1b2c3d4_1.png").read_bytes()

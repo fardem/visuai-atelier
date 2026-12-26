@@ -1,6 +1,7 @@
 """One JSON file per result image in the project's _meta folder."""
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ def write_meta(path: Path, data: dict[str, Any]) -> None:
 
 
 META_NAME_ATTEMPTS = 100
+meta_names = threading.Lock()  # held from the search for a free name until the file has it
 
 
 def free_meta_path(meta_dir: Path, stem: str, fallback: str) -> Path:
@@ -27,3 +29,11 @@ def free_meta_path(meta_dir: Path, stem: str, fallback: str) -> Path:
         if not (meta_dir / name).exists():
             return meta_dir / name
     raise FileExistsError(f"meta file for {stem} exists")
+
+
+def write_new_meta(meta_dir: Path, stem: str, fallback: str, data: dict[str, Any]) -> Path:
+    """write_meta under the name of free_meta_path, which no other request can take meanwhile; returns the path."""
+    with meta_names:
+        path = free_meta_path(meta_dir, stem, fallback)
+        write_meta(path, data)
+    return path
