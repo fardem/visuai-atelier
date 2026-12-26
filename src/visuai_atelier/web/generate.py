@@ -75,7 +75,9 @@ CARD_FIELDS = {
 FIELDS = ("kind", *DEFAULTS, "service", "client_token", "estimated_cost")
 TEXTS = ("prompt", "prompt_before", "prompt_after")
 PER_REFERENCE = ("references", "roles", "roles_cleared")
-OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
+OTHER_ESTIMATE_SECONDS = 2.0  # longest wait for the price at the service that is not chosen
+TOO_MANY_IMAGES = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
+                   "error.no_references")
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
 MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
@@ -516,7 +518,7 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
                       exact: bool = False) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
     """The tasks that the form would send to `service`, and image count, width and height (None for a clip).
 
-    `exact`: ValueError if a clip would get another resolution or length there.
+    `exact`: UserError if a clip would get another resolution or length there.
     """
     values = values | CARD_FIELDS | {"prompt": "-"}  # the price does not depend on the text
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
@@ -524,10 +526,12 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     if is_video(values):
         # The price is shown before the image is chosen.
         references = references or [""] * choice.capabilities.min_images
-        wanted = values.get("tier"), values.get("duration")
+        tier, duration = values.get("tier"), values.get("duration")
         fit_video_values(values, choice.capabilities, len(references))
-        if exact and (values["tier"], values["duration"]) != wanted:
-            raise ValueError("the service has another resolution or length")
+        if exact and values["tier"] != tier:
+            raise UserError(f"{service} has no {tier}", "generate.price_no_resolution", resolution=tier)
+        if exact and values["duration"] != duration:
+            raise UserError(f"{service} makes no clip of {duration} s", "generate.price_no_length", seconds=duration)
     else:
         try:
             # A draft can carry a size tier that the chosen aspect ratio does not offer.
@@ -550,12 +554,22 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     return get_adapter(req.family, service).build_payloads(spec), size
 
 
+def no_price_reason(error: UserError) -> tuple[str, dict[str, Any]] | None:
+    """Text key and values for what the service does not have; None for any other error."""
+    if error.key in ("generate.price_no_resolution", "generate.price_no_length"):
+        return error.key, error.params
+    if error.key in TOO_MANY_IMAGES:
+        return "generate.price_max_images", {"max": error.params.get("max", 0)}  # error.no_references has no limit
+    return None
+
+
 async def estimate_at(app, name: str, values: dict[str, str], references: list[str], service: str,
-                      exact: bool = False) -> tuple[int | None, tuple[int, int, int] | None]:
-    """The price in micro-USD and the size; (None, None) without a key or a price."""
+                      exact: bool = False) -> tuple[int | None, tuple[int, int, int] | None,
+                                                    tuple[str, dict[str, Any]] | None]:
+    """The price in micro-USD, the size and no_price_reason; all None without a key or an answer."""
     account = app.state.accounts.get(service)
     if account is None:
-        return None, None
+        return None, None, None
     try:
         payloads, size = estimate_payloads(app, name, values, references, service, exact)
         equal = Counter(json.dumps(payload, sort_keys=True) for payload in payloads)  # one task per image
@@ -564,11 +578,13 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
             payload = json.loads(text)
             price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
             if price is None:
-                return None, size
+                return None, size, None
             total += price * count
+    except UserError as exc:
+        return None, None, no_price_reason(exc)
     except (ValueError, AccountError):
-        return None, None
-    return SERVICES[service].micros(total), size
+        return None, None, None
+    return SERVICES[service].micros(total), size, None
 
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
@@ -592,14 +608,14 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
             return await asyncio.wait_for(estimate_at(app, name, values, references, service, exact=True),
                                           OTHER_ESTIMATE_SECONDS)
         except TimeoutError:
-            return None, None
+            return None, None, None
 
     results = await asyncio.gather(*(estimate_at(app, name, values, references, service) if service == chosen
                                      else at_other(service) for service in asked))
     prices = dict(zip(asked, results, strict=True))
-    cost, size = prices[chosen]
+    cost, size, _ = prices[chosen]
     return render(request, "_price.html", cost=cost, size=size,
-                  service_costs={service: prices[service][0] for service in usable})
+                  service_costs={service: (prices[service][0], prices[service][2]) for service in usable})
 
 
 @router.post("/projects/{name}/generate", response_model=None)

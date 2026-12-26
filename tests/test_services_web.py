@@ -198,7 +198,7 @@ def test_estimate_failure_of_one_service_keeps_the_other(both):
     both.accounts.reapi.error = AccountError("down")
     text = both.client.post("/projects/Film/estimate", data=form(
         provider="google", model="nano-banana-3", service="kie")).text
-    assert "≈ $0.030" in text and 'data-service-price="reapi">—<' in text
+    assert "≈ $0.030" in text and 'data-service-price="reapi">Price unknown<' in text
 
 
 def cost_row(page: str) -> list[str]:
@@ -500,15 +500,50 @@ def test_veo_is_listed_with_its_quality(three):
     assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
 
 
-def test_no_price_where_a_clip_would_get_other_values(three):
-    def prices(**values) -> dict[str, str]:
-        page = three.client.post("/projects/Film/estimate", data=form(
-            kind="video", provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)).text
-        return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
+def menu_prices(app, **values) -> dict[str, str]:
+    """What the menu "Service" shows for a clip at each service: the price or the reason for none."""
+    page = app.client.post("/projects/Film/estimate", data=form(kind="video", **values)).text
+    return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
 
-    assert "—" not in prices(tier="1080p", duration="5").values()
-    for values in ({"tier": "4K", "duration": "5"}, {"tier": "1080p", "duration": "2"}):
-        assert prices(**values)["beatapi"] == "—" != prices(**values)["kie"]
+
+def test_the_menu_names_what_a_service_does_not_have(three):
+    def prices(**values) -> dict[str, str]:
+        return menu_prices(three, provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)
+
+    assert all(text.startswith("≈ $") for text in prices(tier="1080p", duration="5").values())
+    for tier, duration, reason in (("4K", "5", "no 4K"), ("1080p", "2", "no 2 s"), ("4K", "2", "no 4K")):
+        shown = prices(tier=tier, duration=duration)
+        assert shown["beatapi"] == reason and shown["kie"].startswith("≈ $")
+
+
+def test_the_menu_names_the_limit_of_images(three):
+    images = [f"References/r{number}.png" for number in range(16)]
+    shown = menu_prices(three, provider="kuaishou", model="kling-4.5-preview", service="reapi", inputs="frames",
+                        tier="1080p", duration="5", references=images[:2])
+    assert len(shown) == 3 and all(text.startswith("≈ $") for text in shown.values())
+    for service in ("reapi", "kie"):  # at the chosen service and at the other
+        assert menu_prices(three, provider="vidu", model="vidu-q4", service=service, inputs="references", tier="720p",
+                           duration="5", references=images) == {"reapi": "images: max 15", "kie": "images: max 15"}
+
+
+def test_the_menu_names_a_service_that_takes_no_references(three):
+    page = three.client.post("/projects/Film/estimate", data=form(
+        provider="alibaba", model="z-image", service="reapi", references=["References/a.png"])).text
+    assert 'data-service-price="kie">images: max 0<' in page
+
+
+def test_a_slow_service_holds_the_price_back_for_two_seconds(both):
+    ended = threading.Event()
+
+    def slow_estimate(model, payload):
+        ended.wait(3)
+        return 10
+
+    both.accounts.reapi.estimate_cost = slow_estimate
+    text = both.client.post("/projects/Film/estimate", data=form(
+        provider="google", model="nano-banana-3", service="kie")).text
+    ended.set()
+    assert 'data-service-price="kie">≈ $0.030<' in text and 'data-service-price="reapi">Price unknown<' in text
 
 
 def test_a_replaced_client_stops_waiting_with_the_app(three):
