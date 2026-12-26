@@ -304,6 +304,7 @@
   "settings.service.job_running": "1 job is still running. It is polled with the new key; a key of another {service} account no longer finds it.",
   "settings.service.jobs_running": "{n} jobs are still running. They are polled with the new key; a key of another {service} account no longer finds them.",
   "settings.service.error.key": "The key contains characters that a key cannot have. Copy it again from the service.",
+  "settings.service.error.key_missing": "Enter the key.",
   "settings.service.error.jobs_running": "The key cannot be removed while jobs are running. Wait until they are finished.",
   "settings.check.title": "Daily check",
   "settings.check.never": "Not checked yet",

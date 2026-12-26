@@ -27,6 +27,7 @@ from .test_jobs import FakeClient, request
 
 STORED_KEY = "sk-abcdefgh1234"
 FORM = {"base_url": DEFAULT_BASE_URL, "mcp_url": DEFAULT_MCP_URL}
+KIE_FORM = {"base_url": "https://api.kie.ai"}
 
 
 class ClosableClient(FakeClient):
@@ -198,6 +199,40 @@ def test_a_form_without_changes_counts_as_saved(web):
     assert stored(web) == ReapiConfig(STORED_KEY, DEFAULT_BASE_URL, DEFAULT_MCP_URL)
 
 
+KEY_MISSING = "Enter the key."
+
+
+@pytest.mark.parametrize("data", [KIE_FORM, {"base_url": " https://api.kie.ai/ "}, {}, KIE_FORM | {"api_key": "  "}],
+                         ids=["same address", "same address with a slash", "no field", "spaces as a key"])
+def test_saving_without_a_key_asks_for_it(client, data):
+    response = client.post("/settings/services/kie", data=data, follow_redirects=False)
+    assert response.status_code == 400 and open_dialogs(response.text) == ["kie"]
+    dialog = setup_dialog(response.text, "kie")
+    assert f'id="kie-api_key-error" role="alert">{KEY_MISSING}</p>' in dialog and response.text.count(KEY_MISSING) == 1
+    assert re.search(r'name="api_key" [^>]* aria-invalid="true" aria-describedby="kie-api_key-error" autofocus', dialog)
+    assert "Saved" not in response.text
+    assert client.app.state.db.get_setting("kie.base_url") is None
+
+
+def test_a_changed_address_is_saved_without_a_key(client):
+    response = client.post("/settings/services/kie", data={"base_url": "https://proxy.example.com"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?kie=saved#service-kie")
+    assert load_kie_config(client.app.state.db).base_url == "https://proxy.example.com"
+    again = client.post("/settings/services/kie", data={"base_url": "https://proxy.example.com"})
+    assert again.status_code == 400 and KEY_MISSING in again.text  # nothing left to save
+
+
+def test_a_bad_address_is_named_before_the_missing_key(client):
+    response = client.post("/settings/services/kie", data={"base_url": "http://10.0.0.1"})
+    assert response.status_code == 400 and KEY_MISSING not in response.text
+    assert "The address must start with https://" in setup_dialog(response.text, "kie")
+
+
+def test_a_key_that_is_already_gone_can_be_removed(client):  # e.g. removed in another tab
+    response = client.post("/settings/services/kie", data={"remove_key": "1"}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/settings?kie=key_removed#service-kie")
+
+
 def test_unknown_values_in_the_address_show_nothing(web):
     plain = web.get("/settings").text
     assert web.get("/settings?reapi=<b>&kie=settings.service.error.key&other=saved").text == plain
@@ -268,7 +303,6 @@ def test_a_failure_while_saving_changes_nothing(web, setting, before):
 
 
 KEY_REFUSED = "The key contains characters that a key cannot have."
-KIE_FORM = {"base_url": "https://api.kie.ai"}
 
 
 @pytest.mark.parametrize("key", ["••••1234", "sk-abc\u200bdef12345", "sk-abc\ndef12345"])

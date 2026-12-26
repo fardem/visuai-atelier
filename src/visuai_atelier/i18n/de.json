@@ -304,6 +304,7 @@
   "settings.service.job_running": "1 Auftrag läuft noch. Er wird mit dem neuen Schlüssel weiter abgefragt; ein Schlüssel eines anderen {service}-Kontos findet ihn nicht mehr.",
   "settings.service.jobs_running": "{n} Aufträge laufen noch. Sie werden mit dem neuen Schlüssel weiter abgefragt; ein Schlüssel eines anderen {service}-Kontos findet sie nicht mehr.",
   "settings.service.error.key": "Der Schlüssel enthält Zeichen, die in einem Schlüssel nicht vorkommen. Beim Dienst neu kopieren.",
+  "settings.service.error.key_missing": "Trage den Schlüssel ein.",
   "settings.service.error.jobs_running": "Der Schlüssel kann nicht entfernt werden, solange Aufträge laufen. Warten, bis sie fertig sind.",
   "settings.check.title": "Tägliche Prüfung",
   "settings.check.never": "Noch nicht geprüft",

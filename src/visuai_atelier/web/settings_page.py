@@ -267,6 +267,9 @@ async def save_service(
     removing = remove_key == "1"
     new_key = "" if removing else api_key.strip() or None
     errors = _field_errors(stored.api_key if new_key is None else new_key, form)
+    if not errors and new_key is None and not stored.has_key and all(
+            validate_service_url(value) == getattr(stored, field) for field, value in form.items()):
+        errors = {"api_key": "settings.service.error.key_missing"}  # nothing to save
     if errors:
         return settings_page_response(request, 400, services={service: {"form": form, "errors": errors}})
     config, first_client = await run_in_threadpool(_save_and_apply, app, service, new_key, form)

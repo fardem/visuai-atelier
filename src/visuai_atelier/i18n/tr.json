@@ -304,6 +304,7 @@
   "settings.service.job_running": "1 iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam eder; başka bir {service} hesabının anahtarı onu bulamaz.",
   "settings.service.jobs_running": "{n} iş hâlâ çalışıyor. Yeni anahtarla sorgulanmaya devam ederler; başka bir {service} hesabının anahtarı onları bulamaz.",
   "settings.service.error.key": "Anahtar, bir anahtarda bulunamayacak karakterler içeriyor. Servisten yeniden kopyalayın.",
+  "settings.service.error.key_missing": "Anahtarı girin.",
   "settings.service.error.jobs_running": "İşler çalışırken anahtar kaldırılamaz. Bitmelerini bekleyin.",
   "settings.check.title": "Günlük kontrol",
   "settings.check.never": "Henüz kontrol edilmedi",
