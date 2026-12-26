@@ -8,11 +8,26 @@
   var MOUSE_START = 5; // pixels the mouse moves with the button down before a drag starts
   var TOUCH_SLOP = 10; // a finger moving this far before the hold ends scrolls the page instead
 
+  // The reason at a field is about the value sent before.
+  function dropReason(field) {
+    var reason = document.getElementById(field.getAttribute("aria-describedby"));
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    reason.remove();
+  }
+
+  document.addEventListener("input", function (event) {
+    if (event.target.matches(".service-dialog [aria-invalid]")) {
+      dropReason(event.target);
+    }
+  });
+
   document.addEventListener("click", function (event) {
     var button = event.target.closest("button[data-default-for]");
     var field = button ? document.getElementById(button.getAttribute("data-default-for")) : null;
     if (field) {
       field.value = button.getAttribute("data-default");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
       field.focus();
     }
   });

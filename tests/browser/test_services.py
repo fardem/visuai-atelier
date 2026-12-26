@@ -149,6 +149,29 @@ def test_a_refused_address_opens_the_dialog_at_its_field(page, connect, problems
     problems.clear()  # the console names the answer 400
 
 
+def test_a_reason_at_a_field_goes_when_the_field_changes(page, connect, problems):
+    connect(kie="")
+    page.goto("/settings")
+    page.locator("[data-dialog=setup-kie]").click()
+    page.keyboard.press("Enter")
+    reason, key = dialog(page).locator(".field-error"), dialog(page).get_by_label("Key", exact=True)
+    expect(reason).to_have_text("Enter the key.")
+    expect(key).to_have_attribute("aria-invalid", "true")
+    key.press_sequentially("s")
+    expect(reason).to_have_count(0)
+    expect(key).not_to_have_attribute("aria-invalid", "true")
+    address = dialog(page).get_by_label("Base address")
+    address.fill("http://proxy.example.com")
+    page.keyboard.press("Enter")
+    expect(reason).to_contain_text("must start with https://")
+    dialog(page).get_by_label("Key", exact=True).fill("sk")
+    expect(reason).to_have_count(1)  # about the other field
+    dialog(page).get_by_role("button", name="Default").click()
+    expect(reason).to_have_count(0)
+    expect(address).not_to_have_attribute("aria-invalid", "true")
+    problems.clear()  # the console names the answers 400
+
+
 def test_a_key_is_removed_after_a_question(page, studio, connect):
     page.goto("/settings")
     page.locator("[data-dialog=setup-kie]").click()
