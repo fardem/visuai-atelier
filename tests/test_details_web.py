@@ -226,6 +226,7 @@ def actions(panel: str) -> set[str]:
     """The actions a details panel offers."""
     found = {
         "reference": "data-use-reference=" in panel,
+        "start": 'href="/projects/Film/generate?mode=video&amp;start=' in panel,
         "repeat": "/projects/Film/generate?from=" in panel,
         "keep": re.search(r'hx-post="/results/[^"]+/save"', panel) is not None,
         "discard": "/discard" in panel,
@@ -237,15 +238,15 @@ def actions(panel: str) -> set[str]:
 def test_details_actions_depend_on_the_place(places):
     client = places.web.client
     cases = [
-        (places.saved, None, {"reference", "repeat"}),
-        (places.saved, "gallery", {"reference", "repeat"}),
-        ("References/sheet.png", "gallery", {"reference"}),
-        (places.inbox, None, {"reference", "repeat"}),
-        (places.inbox, "gallery", {"reference", "repeat"}),
-        (places.saved, "job", {"reference", "repeat"}),
-        (places.inbox, "job", {"reference", "repeat"}),
-        ("References/sheet.png", "job", {"reference"}),
-        (places.inbox, "inbox", {"keep", "discard", "reference", "repeat"}),
+        (places.saved, None, {"reference", "start", "repeat"}),
+        (places.saved, "gallery", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "gallery", {"reference", "start"}),
+        (places.inbox, None, {"reference", "start", "repeat"}),
+        (places.inbox, "gallery", {"reference", "start", "repeat"}),
+        (places.saved, "job", {"reference", "start", "repeat"}),
+        (places.inbox, "job", {"reference", "start", "repeat"}),
+        ("References/sheet.png", "job", {"reference", "start"}),
+        (places.inbox, "inbox", {"keep", "discard", "reference", "start", "repeat"}),
         (places.trashed, "trash", set()),
     ]
     for path, place, expected in cases:
@@ -259,6 +260,19 @@ def test_details_actions_depend_on_the_place(places):
     for place in (None, "gallery", "inbox", "job"):
         params = {"path": places.trashed} | ({"from": place} if place else {})
         assert client.get("/projects/Film/details", params=params).status_code == 404, place
+
+
+def test_the_job_page_links_to_the_inbox_instead_of_itself(places):
+    def links(path: str, page: str) -> tuple[bool, bool]:
+        """Whether the details, opened on this page, link to the job and to the inbox."""
+        answer = places.web.client.get("/projects/Film/details", params={"path": path, "from": "job"},
+                                headers={"HX-Request": "true", "HX-Current-URL": f"https://atelier.example.com{page}"})
+        return ">Open job</a>" in answer.text, '<a class="btn" href="/projects/Film/inbox">' in answer.text
+
+    assert links(places.inbox, f"/jobs/{places.inbox_job}") == (False, True)
+    assert links(places.saved, f"/jobs/{places.saved_job}?x=1") == (False, False)
+    assert links(places.saved, f"/jobs/{places.inbox_job}") == (True, False)  # a reference made by another job
+    assert links(places.saved, "/projects/Film/gallery") == (True, False)
 
 
 @pytest.mark.parametrize("path", ["References/sheet.png", "_trash", "_trash/{day}", "_trash/{day}/_meta/a.png",
@@ -287,10 +301,10 @@ def test_details_name_the_format_from_the_content_and_the_file_size(web):
     Image.new("RGB", (40, 30), "green").save(photo, format="JPEG")
     kilobytes = f"{photo.stat().st_size / 1024:.1f}"
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes} KB</dd>" in panel
+    assert f"<dt>File</dt><dd>40 × 30 · JPEG · {kilobytes}\u00a0KB</dd>" in panel
     web.client.post("/language", data={"lang": "de"})
     panel = web.client.get("/projects/Film/details", params={"path": "References/photo.png"}).text
-    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')} KB</dd>" in panel
+    assert f"<dt>Datei</dt><dd>40 × 30 · JPEG · {kilobytes.replace('.', ',')}\u00a0KB</dd>" in panel
 
 
 @pytest.mark.parametrize("size,lang,text", [
@@ -303,7 +317,7 @@ def test_details_name_the_format_from_the_content_and_the_file_size(web):
     (52_428_800, "en", "50.0 MB"),
 ])
 def test_file_size_counts_like_windows_explorer(size, lang, text):
-    assert file_size(size, lang) == text
+    assert file_size(size, lang) == text.replace(" ", "\u00a0")  # number and unit stay in one line
 
 
 # --- rename in the large view ------------------------------------------------------------

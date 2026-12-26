@@ -48,7 +48,7 @@ from ..projects import (
 from ..service_choice import pick_service
 from ..storage import file_folders
 from ..textfile import READABLE, read_text
-from .auth import safe_next
+from .auth import open_page, safe_next
 from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
 
 router = APIRouter()
@@ -461,6 +461,7 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
         except (NotFound, UserError):  # the inbox and hidden folders
             can_rename = False
     job = state.jobs.get_job(info.job_id) if info.job_id else None
+    on_job_page = job is not None and open_page(request).partition("?")[0] == f"/jobs/{job['id']}"
     own_job = job if job is not None and job["project"] == name else None  # an image can come from another project
     # A project folder renamed on the share keeps its references, but the job still has the old name.
     of_job = job is not None and (state.settings.base_dir / job["project"]).is_dir()
@@ -468,7 +469,8 @@ def details(request: Request, name: str, path: str = "", origin: str = Query("",
     return render(request, "_details.html", project=name, info=info, keep=keep, folders=folders, can_rename=can_rename,
                   rename_max=rename_limit(info.name), use_reference=not in_trash and info.clip is None,
                   frames=clip_frames(request.app, project, info, own_job) if info.clip and not in_trash else None,
-                  repeat=not in_trash and own_job is not None, has_job=job is not None,
+                  repeat=not in_trash and own_job is not None, has_job=job is not None and not on_job_page,
+                  to_inbox=on_job_page and info.result_status == "inbox",
                   references_project=job["project"] if of_job else name,
                   processing_time=processing_time(state, info, job),
                   date=datetime.fromtimestamp(info.mtime, UTC).strftime("%Y-%m-%d %H:%M"))

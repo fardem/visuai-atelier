@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from playwright.sync_api import Page, expect
 
+from visuai_atelier import totp
 from visuai_atelier.service_choice import group_services
 from visuai_atelier.web import settings_page
 
@@ -28,6 +29,22 @@ def test_sign_in_and_choose_a_project(visitor):
     visitor.locator(".project-card", has_text="Film").click()
     expect(visitor).to_have_url(re.compile("/projects/Film/generate"))
     expect(visitor.locator("h1")).to_contain_text("Film")
+
+
+def test_the_code_boxes_fit_a_narrow_phone(visitor, studio):
+    users = studio.app.state.users
+    user = users.authenticate(TEST_USER, TEST_PASSWORD)
+    secret = users.start_two_factor(user.id)
+    assert users.enable_two_factor(user.id, totp.code_at(secret, totp.step_of(users.clock())))
+    visitor.set_viewport_size({"width": 360, "height": 740})
+    visitor.goto("/login")
+    visitor.locator("[name=username]").fill(TEST_USER)
+    visitor.locator("[name=password]").fill(TEST_PASSWORD)
+    visitor.keyboard.press("Enter")
+    expect(visitor.locator(".otp-digit")).to_have_count(6)
+    card = visitor.locator(".auth-card").bounding_box()
+    assert card["x"] >= 0 and card["x"] + card["width"] <= 360
+    assert visitor.evaluate("document.documentElement.scrollWidth") == 360
 
 
 def test_send_a_job_and_follow_it(page, studio):
@@ -108,6 +125,18 @@ def test_large_view_pages_plays_and_saves_a_frame(page, studio):
     page.get_by_role("button", name="Save last frame").click()
     page.locator("[data-frame-use=keep]").click()
     expect(toast(page, "Saved as")).to_be_visible()
+
+
+def test_closing_the_large_view_goes_to_the_last_image(page):
+    page.goto("/projects/Film/gallery?folder=References&sort=name")
+    tiles = page.locator("a[data-lightbox]")
+    tiles.first.click()
+    for name in ("b.png", "c.png"):
+        page.keyboard.press("ArrowRight")
+        expect(page.locator(".details-name-text")).to_have_text(name)
+    page.keyboard.press("Escape")
+    expect(page.locator("#lightbox")).to_be_hidden()
+    expect(tiles.nth(2)).to_be_focused()
 
 
 @pytest.mark.parametrize("lang", ["en", "de", "tr"])

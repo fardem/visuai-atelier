@@ -462,6 +462,7 @@
   "generate.not_selected_no_references": "{count} not selected: this model takes no reference images.",
   "generate.started": "Job started at {service}",
   "generate.from_job_applied": "Settings taken from the job.",
+  "generate.start_replaced": "The image replaces the ones chosen before.",
   "generate.shortcut": "Ctrl or ⌘ + Enter",
   "library.title": "Library",
   "library.references": "References",

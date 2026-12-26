@@ -18,7 +18,7 @@ from PIL import Image
 
 from visuai_atelier import __version__, main
 from visuai_atelier.i18n import Translator
-from visuai_atelier.jobs import JobRequest
+from visuai_atelier.jobs import JobRequest, own_message
 from visuai_atelier.main import create_app
 from visuai_atelier.models import get_adapter, services_with
 from visuai_atelier.models.catalog import model_key_for, providers_of, resolve_choice
@@ -240,6 +240,31 @@ def test_last_job_line_finished_stops_polling_and_counts_inbox(web):
     line = web.client.get("/projects/Film/last-job").text
     assert "Done" in line and "every 2s" not in line
     assert "1 in the inbox" in line
+
+
+def test_last_job_line_links_to_the_inbox(web):
+    wait_final(web.app, generate(web))
+    line = web.client.get("/projects/Film/last-job").text
+    assert '<a href="/projects/Film/inbox">1 in the inbox</a>' in line
+
+
+def test_last_job_line_names_the_reason_of_a_failure(web):
+    job_id = make_job(web)
+
+    def line(status: str, error: str | None, message: str | None = None) -> str:
+        with web.app.state.db.connect() as conn:
+            conn.execute("UPDATE jobs SET status = ?, error_message = ?, message_json = ? WHERE id = ?",
+                         (status, error, message, job_id))
+        return web.client.get("/projects/Film/last-job").text
+
+    shown = line("failed", "The <filter> refused it. " + "Please change the prompt. " * 5)
+    [(title, text)] = re.findall(r'<span class="last-job-reason" title="([^"]*)">(.*?)</span>', shown)
+    assert unescape(title) == "The <filter> refused it. " + "Please change the prompt. " * 5
+    assert unescape(text).startswith("· The <filter> refused it. Please change") and text.endswith("...")
+    assert len(unescape(text)) <= 82
+    assert "last-job-reason" not in line("failed", None)
+    some = own_message("job.partly_failed", failed=1, total=4)
+    assert text_of(line("completed", "blocked", some)).endswith("just now · 1 of 4 images failed · blocked")
 
 
 def test_last_job_line_shows_the_newest_job_of_the_project(web):
@@ -1346,7 +1371,7 @@ def test_job_rows_show_status_time_model_count_prompt_and_cost(web):
     row = job_row(page, done)
     assert '<span class="status-chip status-completed">Done</span>' in row
     assert '<time class="job-time mono" datetime="2026-12-17T12:00:00+00:00">2026-12-17 12:00</time>' in row
-    assert '<span class="job-model mono">gpt-image-2.6-sunburst</span>' in row
+    assert '<span class="job-model mono" title="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</span>' in row
     assert '<span class="job-count">1 image</span>' in row
     assert "F1 at the harbour, long" in row and len(text_of(row)) < 250  # only the start of the prompt
     assert '<span class="job-cost">$0.010</span>' in row

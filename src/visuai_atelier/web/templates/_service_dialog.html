@@ -36,7 +36,7 @@
       {% endfor %}
       <div class="form-actions form-wide">
         <button type="submit" class="btn btn-primary">{{ t('settings.service.save') }}</button>
-        <button type="button" class="btn" hx-post="/settings/services/{{ card.key }}/test" hx-include="closest form" hx-target="#test-{{ card.key }}" hx-disabled-elt="this">{{ t('settings.service.test') }}</button>
+        <button type="button" class="btn" hx-post="/settings/services/{{ card.key }}/test" hx-include="closest form" hx-target="#test-{{ card.key }}" hx-sync="this:drop">{{ t('settings.service.test') }}</button>
       </div>
       <div id="test-{{ card.key }}" class="form-wide" aria-live="polite">{% with test = card.test %}{% include "_service_test.html" %}{% endwith %}</div>
     </div>

@@ -125,6 +125,53 @@ def test_a_start_frame_for_a_service_without_frames_says_what_it_becomes(page, s
     expect(page.locator(MEANING)).to_be_hidden()
 
 
+def use_as_start_frame(page: Page, name: str) -> None:
+    page.goto("/projects/Film/gallery?folder=References")
+    page.locator(f"a[data-lightbox][data-src$='{name}.png']").click()
+    page.locator("#lightbox").get_by_role("link", name="Use as start frame").click()
+    page.wait_for_function("window.atelierCard && !atelierCard.loading")
+
+
+def paths(page: Page) -> list[str]:
+    return page.locator(".ref-tile").evaluate_all("all => all.map(tile => tile.dataset.path)")
+
+
+def test_an_image_from_the_large_view_becomes_the_start_frame(page):
+    open_model(page, MUSE)
+    use_as_start_frame(page, "b")
+    expect(page.locator(".mode-switch [aria-current=page]")).to_have_text("Video")
+    assert paths(page) == ["References/b.png"]
+    expect(page.locator(".ref-number")).to_have_text("Start")
+    expect(page.locator("#prompt")).to_have_value("Waves roll in")
+    expect(page.locator(".toast")).to_have_count(0)
+    use_as_start_frame(page, "b")
+    expect(page.locator(".toast")).to_have_count(0)
+
+
+def test_undo_brings_the_replaced_frames_back(page):
+    open_model(page, MUSE, "c", "a")
+    use_as_start_frame(page, "b")
+    assert paths(page) == ["References/b.png"]
+    message = page.locator(".toast")
+    expect(message).to_contain_text("The image replaces the ones chosen before.")
+    message.get_by_role("button", name="Undo").click()
+    expect(page.locator(".ref-tile")).to_have_count(2)
+    assert paths(page) == ["References/c.png", "References/a.png"]
+    page.wait_for_function("!atelierCard.loading")
+    page.reload()
+    expect(page.locator(".ref-tile")).to_have_count(2)
+    expect(page.locator("#prompt")).to_have_value("Waves roll in")
+
+
+def test_undo_brings_references_back_as_references(page):
+    open_model(page, MUSE | {"inputs": "references"}, "a", "c")
+    use_as_start_frame(page, "a")
+    expect(page.locator(".ref-number")).to_have_text("Start")
+    page.locator(".toast").get_by_role("button", name="Undo").click()
+    expect(page.locator(".ref-number").first).to_have_text("@Image1")
+    assert paths(page) == ["References/a.png", "References/c.png"]
+
+
 def test_a_job_and_a_draft_that_open_at_another_service_say_what_the_images_become(page, studio):
     open_model(page, MUSE, "a", "b")
     submit(page).click()

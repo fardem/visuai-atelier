@@ -180,6 +180,7 @@
   --status-ok-soft: rgba(16,185,129,.14);
   --status-ok-line: rgba(16,185,129,.45);
   --status-danger: #ef4444;
+  --status-danger-text: #f87171; /* small text on --status-danger-soft */
   --status-danger-soft: rgba(239,68,68,.14);
   --status-danger-line: rgba(239,68,68,.45);
 
@@ -321,19 +322,9 @@ small {
   font-size: 12.5px;
 }
 
-code,
-kbd,
-pre,
-samp {
+code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-}
-
-kbd {
-  padding: 0 0.3rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
 }
 
 hr {
@@ -547,7 +538,7 @@ hr {
 
 .btn-danger,
 button.danger:not(.icon) {
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   background: var(--status-danger-soft);
   border-color: var(--status-danger-line);
 }
@@ -873,6 +864,11 @@ button.danger:not(.icon):hover {
   color: var(--text-muted);
 }
 
+.chip-panel :is([aria-current="page"], [aria-current="true"], [aria-checked="true"], [aria-selected="true"], .is-current) small,
+.chip-panel label:has(> input:checked) small {
+  color: var(--text-secondary);
+}
+
 .chip-panel hr {
   margin: 0.3rem 0.2rem;
 }
@@ -956,7 +952,6 @@ button.danger:not(.icon):hover {
   transform: translateY(-2px);
 }
 
-.tile.is-selected,
 .tile.pick:has(> input:checked),
 .tile.managed:has(> input:checked) {
   --tile-select: 0 0 0 1px var(--accent);
@@ -1148,7 +1143,7 @@ button.danger:not(.icon):hover {
   border-radius: var(--radius-lg);
 }
 
-.empty svg {
+.empty > svg {
   width: 32px;
   height: 32px;
 }
@@ -1159,7 +1154,6 @@ button.danger:not(.icon):hover {
 }
 
 /* The only loop in the app: a small grey spinner next to a running job. */
-.spinner,
 :is(.status-queued, .status-publishing, .status-submitting, .status-processing, .status-downloading)::before {
   display: inline-block;
   flex: none;
@@ -1849,7 +1843,7 @@ body.auth {
 /* Without a width each box counts with the default input width, and the page grid of body.auth grows to fit. */
 .otp-digit {
   flex: 1 1 0;
-  width: 2.75rem;
+  width: 2rem;
   min-width: 0;
   height: 3rem;
   padding: 0;
@@ -1954,6 +1948,7 @@ form.inline select {
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
   gap: 2px;
+  min-height: 0; /* else a portrait image stretches it */
   aspect-ratio: 16 / 10;
   background: var(--surface-media);
   border-bottom: 1px solid var(--border-hairline);
@@ -2068,6 +2063,28 @@ label.check {
 .last-job {
   margin: 0;
   font-size: 13px;
+}
+
+/* the spinner stands apart from the label before it and closer to its own word */
+.last-job .status::before {
+  margin: 0 0.25em 0 0.3em;
+}
+
+/* beside the heading in one line, so that a long reason does not push the job card down */
+@media (min-width: 1100px) {
+  #last-job {
+    flex: 1 1 28rem;
+    min-width: 0;
+  }
+
+  .last-job {
+    margin: -3px;
+    padding: 3px; /* room for the focus ring of its links */
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .draft-note {
@@ -2462,6 +2479,12 @@ label.check {
   border-color: transparent;
 }
 
+/* without a text to show it is only a counter, which stays readable */
+.count-chip > .chip-button:disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+
 .count-chip > .chip-button::after {
   display: none;
 }
@@ -2747,7 +2770,7 @@ label.check {
   align-items: center;
   justify-content: center;
   font: 600 10.5px/1 var(--font-mono);
-  color: var(--status-danger);
+  color: var(--status-danger-text);
   background: var(--status-danger-soft);
   border-radius: inherit;
 }
@@ -3120,6 +3143,10 @@ body.ref-dragging * {
   gap: 0.5rem;
   padding: 0.6rem 0.7rem;
   border-bottom: 1px solid var(--border-hairline);
+}
+
+.library-head .seg {
+  flex-wrap: wrap;
 }
 
 .seg > label:has(> input:focus-visible) {
@@ -4108,7 +4135,7 @@ dialog.entry-dialog {
 
 .status-failed,
 .status-unknown {
-  color: var(--status-danger);
+  color: var(--status-danger-text);
 }
 
 :is(.status-queued, .status-publishing, .status-submitting, .status-processing, .status-downloading) {
@@ -4212,6 +4239,13 @@ dialog.entry-dialog {
   font-variant-numeric: tabular-nums;
 }
 
+/* room for the longest model id */
+@media (min-width: 1280px) {
+  .job-list .job-row {
+    grid-template-columns: 10.5rem 8.25rem minmax(0, 17.5rem) 7.25rem 5.5rem 4rem minmax(0, 1fr) auto;
+  }
+}
+
 /* below 1200 px a row takes three lines: status, date and cost; the prompt; model, service, count and time taken */
 @media (max-width: 1199px) {
   .job-list .job-row {
@@ -4259,6 +4293,43 @@ dialog.entry-dialog {
     grid-area: count;
     font-size: 12.5px;
     color: var(--text-muted);
+  }
+}
+
+/* on a phone the same order, wrapping where a line is full */
+@media (max-width: 639px) {
+  .job-list .job-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.6rem;
+  }
+
+  .job-row > .status-chip {
+    flex: none;
+  }
+
+  .job-time {
+    white-space: nowrap;
+  }
+
+  .job-cost {
+    margin-left: auto;
+  }
+
+  .job-prompt {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .job-model,
+  .job-service,
+  .job-count,
+  .job-took {
+    order: 2;
+  }
+
+  .job-model {
+    max-width: 100%;
   }
 }
 
@@ -4677,6 +4748,10 @@ tr.total > th {
   flex: none;
   font: 500 11.5px/1.3 var(--font-mono);
   color: var(--text-muted);
+}
+
+.tree-item > a[aria-current="page"] .tree-count {
+  color: var(--text-secondary);
 }
 
 .tree-toggle {
@@ -5596,6 +5671,13 @@ body.row-dragging * {
   white-space: nowrap;
 }
 
+/* file name and client can be long without a space; up to 700 px the table scrolls sideways instead */
+@media (min-width: 701px) {
+  .access-log td:is(:nth-child(4), :nth-child(6)) {
+    overflow-wrap: anywhere;
+  }
+}
+
 .access-log + .btn {
   margin-top: 0.75rem;
 }
@@ -6101,6 +6183,12 @@ body.row-dragging * {
     align-items: center;
     height: 32px;
     margin: 0;
+  }
+
+  #model-row > .info-chip .chip-panel {
+    right: 0;
+    left: auto;
+    width: min(20rem, calc(100vw - 3rem));
   }
 
   #model-row .model-provider {

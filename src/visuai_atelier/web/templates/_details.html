@@ -87,11 +87,13 @@
     {% endif %}
     {% endif %}
   </dl>
-  {% if use_reference or has_job %}
+  {% if use_reference or repeat or has_job %}
   <div class="details-actions">
-    {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>{% endif %}
+    {% if use_reference %}<a class="btn btn-primary" href="/projects/{{ project | urlencode }}/generate?ref={{ info.rel_path | urlencode }}" data-use-reference="{{ info.rel_path }}">{{ t('details.use_reference') }}</a>
+    <a class="btn" href="/projects/{{ project | urlencode }}/generate?mode=video&amp;start={{ info.rel_path | urlencode }}">{{ t('clip.use_start') }}</a>{% endif %}
     {% if repeat %}<a class="btn" href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}">{{ t('details.repeat') }}</a>{% endif %}
     {% if has_job %}<a class="btn" href="/jobs/{{ info.job_id | urlencode }}">{{ t('details.job') }}</a>{% endif %}
+    {% if to_inbox %}<a class="btn" href="/projects/{{ project | urlencode }}/inbox">{{ t('job.to_inbox') }}</a>{% endif %}
   </div>
   {% endif %}
 </div>
