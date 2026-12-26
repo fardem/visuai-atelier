@@ -76,7 +76,7 @@ def test_every_message_of_a_job_has_a_translation():
     catalogs = {lang: json.loads((CATALOG_DIR / f"{lang}.json").read_text("utf-8")) for lang in SUPPORTED_LANGUAGES}
     for key in keys:
         [values] = {frozenset(re.findall(r"{(\w+)}", catalog[key])) for catalog in catalogs.values()}
-        assert values <= {"service", "failed", "total", "minutes", "task"}, key
+        assert values <= {"service", "failed", "total", "minutes", "task", "status"}, key
 
 
 def test_translates(small_catalogs):

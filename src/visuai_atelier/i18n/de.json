@@ -148,6 +148,8 @@
   "job.error.no_file": "{service} meldet „fertig“, nennt aber keine Datei.",
   "job.error.fewer": "{service} hat weniger Bilder geliefert als bestellt.",
   "job.error.download": "{failed} von {total} Dateien nicht geladen. „Erneut prüfen“ versucht es noch einmal.",
+  "job.error.download_status": "{service} hat die Datei nicht geliefert (HTTP {status}).",
+  "job.error.download_connection": "Die Verbindung zum Download-Server von {service} ist fehlgeschlagen.",
   "job.to_inbox": "Im Eingang benennen und speichern",
   "job.again": "Neuer Auftrag",
   "job.repeat": "Nochmal mit diesen Einstellungen",

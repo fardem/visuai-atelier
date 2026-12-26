@@ -297,7 +297,8 @@ def test_unreadable_download_fails_the_job(web, tmp_path):
     web.reapi.clip = tmp_path / "broken"
     web.reapi.clip.write_bytes(b"<html>")
     job = run(web)
-    assert job["status"] == "failed" and "not a readable video" in job["error_message"]
+    reason = json.loads(job["message_json"])["cause"]
+    assert (job["status"], job["error_message"], reason["key"]) == ("failed", None, "error.upload_not_media")
     assert not list((web.project / "_original").iterdir()) and not list((web.project / "Inbox").iterdir())
 
 

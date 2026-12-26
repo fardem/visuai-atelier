@@ -148,6 +148,8 @@
   "job.error.no_file": "{service} reports “finished” but names no file.",
   "job.error.fewer": "{service} delivered fewer images than ordered.",
   "job.error.download": "{failed} of {total} files not fetched. “Check again” tries once more.",
+  "job.error.download_status": "{service} did not deliver the file (HTTP {status}).",
+  "job.error.download_connection": "The connection to the download server of {service} failed.",
   "job.to_inbox": "Name and save in the inbox",
   "job.again": "New job",
   "job.repeat": "Repeat with these settings",
