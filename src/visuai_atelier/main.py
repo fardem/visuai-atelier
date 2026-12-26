@@ -28,7 +28,7 @@ from .maintenance import housekeeping, prune_partials
 from .overview import OverviewCache
 from .presets import Presets, Snippets
 from .service_check import ServiceCheck
-from .services import stop_waiting
+from .services import SERVICES, stop_waiting
 from .users import UserStore
 from .web import (auth, drafts, error_pages, frames, gallery_actions, generate, inbox, pages, presets, settings_page,
                   trash, two_factor, webtemp_routes)
@@ -172,7 +172,7 @@ def create_app(
     app.state.service_lock = threading.RLock()
     app.state.retired_clients = []  # replaced clients, closed at shutdown: a worker may be using one
     app.state.balance_cache = {}  # service → (time read, credits)
-    app.state.balance_lock = threading.Lock()
+    app.state.balance_locks = {key: threading.Lock() for key in SERVICES}
     app.state.workers = set()  # futures of the job pool, awaited briefly on shutdown
     app.state.translator = Translator()
     app.state.thumb_limiter = anyio.CapacityLimiter(settings.thumbnail_workers)  # memory on small machines

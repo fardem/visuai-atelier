@@ -1,6 +1,7 @@
 """Several services: preselection per model group, the service chip, prices, balance and the card Services."""
 
 import re
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRES
 from visuai_atelier.services import SERVICES, AccountError, KeyConfig, Service, ServiceError, TaskState
 
 from .conftest import make_settings, signed_in
-from .test_generate_web import FakeMcp, checked, form, generate, radio_values, wait_final
+from .test_generate_web import FakeMcp, checked, form, generate, radio_values, text_of, wait_final
 from .test_jobs import CDN, FakeClient
 from .test_settings_web import open_dialogs, service_block, setup_dialog, tick
 
@@ -197,7 +198,13 @@ def test_estimate_failure_of_one_service_keeps_the_other(both):
     both.accounts.reapi.error = AccountError("down")
     text = both.client.post("/projects/Film/estimate", data=form(
         provider="google", model="nano-banana-3", service="kie")).text
-    assert "≈ $0.030" in text and 'data-service-price="reapi">—<' in text
+    assert "≈ $0.030" in text and 'data-service-price="reapi">Price unknown<' in text
+
+
+def cost_row(page: str) -> list[str]:
+    """The cells of the only row in the table of the costs page."""
+    [row] = re.findall(r'<tr class="cost">(.*?)</tr>', page, re.S)
+    return [text_of(cell) for cell in re.findall(r"<td.*?</td>", row, re.S)]
 
 
 def test_kie_job_from_form_to_costs(both):
@@ -208,7 +215,7 @@ def test_kie_job_from_form_to_costs(both):
     assert "kie.ai" in page and "$0.020" in page and "Channel" not in page
     assert "kie.ai" in both.client.get("/projects/Film/jobs").text
     costs = both.client.get("/projects/Film/costs").text
-    assert "<td>kie.ai</td><td>nano-banana-3</td><td>—</td><td>1</td><td>$0.020</td>" in costs
+    assert cost_row(costs) == ["2026-12", "kie.ai", "nano-banana-3 Jobs: 1", "—", "1", "$0.020"]
     path = job["results"][0]["inbox_path"]
     details = both.client.get("/projects/Film/details", params={"path": path, "from": "inbox"}).text
     assert "<dd>kie.ai</dd>" in details and "<dd>$0.020</dd>" in details
@@ -234,6 +241,18 @@ def test_balance_of_each_service(both):
     assert "reAPI <b>$19.92</b>" in text and "kie.ai <b>—</b>" in text
     set_active(both.db, "kie", False)
     assert "kie.ai" not in both.client.get("/balance").text
+
+
+def test_the_header_asks_the_services_at_the_same_time(both):
+    together = threading.Barrier(2, timeout=5)  # breaks when one service is asked after the other
+
+    def balance():
+        together.wait()
+        return 1000
+
+    both.accounts.reapi.get_balance = both.accounts.kie.get_balance = balance
+    text = both.client.get("/balance").text
+    assert "reAPI <b>$1.00</b>" in text and "kie.ai <b>$5.00</b>" in text
 
 
 def test_hover_text_of_the_balance_names_credits_and_dollars(both):
@@ -439,7 +458,7 @@ def test_a_job_at_beatapi_from_form_to_costs(three):
     assert (job["status"], job["cost"], job["model_id"]) == ("completed", 25_000, "nano-banana-3-beta")
     assert three.clients.beatapi.submits[0]["resolution"] == "2K" and three.clients.reapi.submits == []
     costs = three.client.get("/projects/Film/costs").text
-    assert "<td>BeatAPI</td><td>nano-banana-3-beta</td><td>standard</td><td>1</td><td>$0.025</td>" in costs
+    assert cost_row(costs) == ["2026-12", "BeatAPI", "nano-banana-3-beta standard · Jobs: 1", "standard", "1", "$0.025"]
 
 
 def test_channels_of_beatapi(three):
@@ -481,15 +500,50 @@ def test_veo_is_listed_with_its_quality(three):
     assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
 
 
-def test_no_price_where_a_clip_would_get_other_values(three):
-    def prices(**values) -> dict[str, str]:
-        page = three.client.post("/projects/Film/estimate", data=form(
-            kind="video", provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)).text
-        return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
+def menu_prices(app, **values) -> dict[str, str]:
+    """What the menu "Service" shows for a clip at each service: the price or the reason for none."""
+    page = app.client.post("/projects/Film/estimate", data=form(kind="video", **values)).text
+    return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
 
-    assert "—" not in prices(tier="1080p", duration="5").values()
-    for values in ({"tier": "4K", "duration": "5"}, {"tier": "1080p", "duration": "2"}):
-        assert prices(**values)["beatapi"] == "—" != prices(**values)["kie"]
+
+def test_the_menu_names_what_a_service_does_not_have(three):
+    def prices(**values) -> dict[str, str]:
+        return menu_prices(three, provider="alibaba", model="happywan:prime", service="kie", inputs="frames", **values)
+
+    assert all(text.startswith("≈ $") for text in prices(tier="1080p", duration="5").values())
+    for tier, duration, reason in (("4K", "5", "no 4K"), ("1080p", "2", "no 2 s"), ("4K", "2", "no 4K")):
+        shown = prices(tier=tier, duration=duration)
+        assert shown["beatapi"] == reason and shown["kie"].startswith("≈ $")
+
+
+def test_the_menu_names_the_limit_of_images(three):
+    images = [f"References/r{number}.png" for number in range(16)]
+    shown = menu_prices(three, provider="kuaishou", model="kling-4.5-preview", service="reapi", inputs="frames",
+                        tier="1080p", duration="5", references=images[:2])
+    assert len(shown) == 3 and all(text.startswith("≈ $") for text in shown.values())
+    for service in ("reapi", "kie"):  # at the chosen service and at the other
+        assert menu_prices(three, provider="vidu", model="vidu-q4", service=service, inputs="references", tier="720p",
+                           duration="5", references=images) == {"reapi": "images: max 15", "kie": "images: max 15"}
+
+
+def test_the_menu_names_a_service_that_takes_no_references(three):
+    page = three.client.post("/projects/Film/estimate", data=form(
+        provider="alibaba", model="z-image", service="reapi", references=["References/a.png"])).text
+    assert 'data-service-price="kie">images: max 0<' in page
+
+
+def test_a_slow_service_holds_the_price_back_for_two_seconds(both):
+    ended = threading.Event()
+
+    def slow_estimate(model, payload):
+        ended.wait(3)
+        return 10
+
+    both.accounts.reapi.estimate_cost = slow_estimate
+    text = both.client.post("/projects/Film/estimate", data=form(
+        provider="google", model="nano-banana-3", service="kie")).text
+    ended.set()
+    assert 'data-service-price="kie">≈ $0.030<' in text and 'data-service-price="reapi">Price unknown<' in text
 
 
 def test_a_replaced_client_stops_waiting_with_the_app(three):

@@ -11,7 +11,7 @@
     {% set took = job_time(job) %}<span class="job-took mono"{% if took %} title="{{ job_time_text(job) }}"{% endif %}>{{ took }}</span>
     <span class="job-prompt">{{ job.prompt | truncate(120) }}</span>
     {% if job.cost is not none %}<span class="job-cost">{{ job.cost | usd(3) }}</span>
-    {% elif job.estimated_cost is not none %}<span class="job-cost muted" title="{{ t('job.estimate') }}">~{{ job.estimated_cost | usd(3) }}</span>
+    {% elif job.estimate is not none %}<span class="job-cost muted" title="{{ t('job.estimate') }}">~{{ job.estimate | usd(3) }}</span>
     {% else %}<span class="job-cost muted">—</span>{% endif %}
   </a>
   {% endfor %}

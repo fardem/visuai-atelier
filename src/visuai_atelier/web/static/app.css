@@ -1865,6 +1865,7 @@ body.auth {
 
 h1 .muted {
   font-weight: 600;
+  overflow-wrap: break-word; /* a project name can be 64 characters without a space */
 }
 
 form.inline {
@@ -4334,6 +4335,13 @@ dialog.entry-dialog {
 }
 
 /* Costs: cards above the table */
+.cost-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
 .cost-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4361,6 +4369,12 @@ dialog.entry-dialog {
 
 .cost-month {
   white-space: nowrap;
+}
+
+/* channel and number of jobs below the model, where the table is too narrow for their columns */
+.cost-more {
+  display: none;
+  color: var(--text-muted);
 }
 
 .cost-amount {
@@ -6354,7 +6368,19 @@ body.row-dragging * {
   }
 
   .cost-amount {
-    font-size: 19px;
+    font-size: clamp(15px, 4.2vw, 19px); /* $9999.999 fits into the card from 360 px on */
+  }
+
+  .cost-table :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+
+  .cost-wide {
+    display: none;
+  }
+
+  .cost-more {
+    display: block;
   }
 
   /* Job page and trash: two tiles per row; Restore without its icon, so the word fits */

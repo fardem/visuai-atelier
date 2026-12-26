@@ -75,6 +75,46 @@ def test_the_card_services_and_the_costs(page, three, width):
         assert balances.count() >= 3 and len(set(tops)) == (1 if width >= 1000 else 2), (lang, tops)
 
 
+def add_costs(app) -> None:
+    """Three jobs of the project with long model names and large amounts, one for each service."""
+    with app.state.db.connect() as conn:
+        for number, (service, model, channel) in enumerate((
+                ("reapi", "grok-imagine-video-1.5-official", "official"),
+                ("kie", "flux-3/klein-text-to-image", "standard"),
+                ("beatapi", "gpt-image-2.6-sunburst-beta", "standard"))):
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, service, model_id, channel, prompt,
+                       references_json, options_json, aspect, tier, target_width, target_height, count, status, cost,
+                       created_at)
+                   VALUES (?, ?, ?, 'f', 'v', ?, ?, ?, 'p', '[]', '{}', '16:9', 'Full HD', 1920, 1080, 1, 'completed',
+                       1234567000, '2026-12-17T10:00:00+00:00')""",
+                (f"c{number}", f"c{number}", LONG_NAME, service, model, channel))
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_the_amounts_are_in_the_window_on_a_phone(page, three, width):
+    add_costs(three)
+    page.set_viewport_size({"width": width, "height": 844})
+    for lang in LANGUAGES:
+        page.request.post("/language", form={"lang": lang})
+        for path in (f"/projects/{LONG_NAME}/costs", "/costs"):
+            go(page, path)
+            amounts = page.locator("tr:is(.cost, .total) > :last-child")
+            expect(amounts).to_have_text(["$1234.567"] * 3 + ["$3703.701"])
+            ends = amounts.evaluate_all("cells => cells.map(cell => cell.getBoundingClientRect().right)")
+            assert max(ends) <= width and no_sideways_scrolling(page), (lang, path, ends)
+            cards = page.locator(".cost-amount").evaluate_all("all => all.map(p => p.scrollWidth - p.clientWidth)")
+            assert max(cards) <= 0, (lang, path, cards)
+
+
+def test_a_project_name_without_spaces_fits_on_a_phone(page, studio):
+    name = "Autumn_campaign_of_the_harbour_museum_2026_interiors_at_night"
+    create_project(studio.app.state.settings, name)
+    page.set_viewport_size({"width": 360, "height": 844})
+    go(page, f"/projects/{name}/costs")
+    assert no_sideways_scrolling(page)
+
+
 @pytest.mark.parametrize("width", [1440, 1535])
 def test_the_header_keeps_one_line_beside_a_scrollbar_and_a_full_inbox(page, three, width):
     page.set_viewport_size({"width": width, "height": 900})

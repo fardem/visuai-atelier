@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -24,7 +24,8 @@ from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..imaging import image_extension
 from ..inbox import count_inbox
-from ..jobs import ACTIVE, FINAL, FormAlreadySent, JobRequest, JobService, sent_roles, takes_roles
+from ..jobs import (ACTIVE, FINAL, MAYBE_SENT, FormAlreadySent, JobRequest, JobService, sent_roles,
+                    takes_roles)
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import Capabilities, GenerationSpec, get_adapter, services_with
@@ -74,7 +75,9 @@ CARD_FIELDS = {
 FIELDS = ("kind", *DEFAULTS, "service", "client_token", "estimated_cost")
 TEXTS = ("prompt", "prompt_before", "prompt_after")
 PER_REFERENCE = ("references", "roles", "roles_cleared")
-OTHER_ESTIMATE_SECONDS = 5.0  # longest wait for the price at the service that is not chosen
+OTHER_ESTIMATE_SECONDS = 2.0  # longest wait for the price at the service that is not chosen
+TOO_MANY_IMAGES = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
+                   "error.no_references")
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
 MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
@@ -82,6 +85,13 @@ MESSAGE_PROMPT_CHARS = 100
 MODES = ("image", "video")  # first = default
 LAST_VALUES = {"image": "ui.last_generation", "video": "ui.last_video"}  # settings with the values sent last
 COST_DAYS = 30
+# SQL on jobs: ended, and the service may have charged for an image without naming the amount
+COST_UNKNOWN = f"""(status = 'unknown' OR status IN ('completed', 'failed') AND EXISTS (
+    SELECT 1 FROM job_tasks AS task WHERE task.job_id = jobs.id
+        AND (task.status = 'completed' AND task.cost IS NULL OR task.task_id IS NULL
+             AND json_extract(task.message_json, '$.key') IN ({", ".join(f"'{key}'" for key in MAYBE_SENT)}))))"""
+# SQL on jobs: the estimate to show while the cost is not known; none when a failed job was not charged
+ESTIMATE = f"CASE WHEN status != 'failed' OR {COST_UNKNOWN} THEN estimated_cost END"
 
 
 def run_in_worker(app, func, *args) -> None:
@@ -509,7 +519,7 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
                       exact: bool = False) -> tuple[list[dict[str, Any]], tuple[int, int, int] | None]:
     """The tasks that the form would send to `service`, and image count, width and height (None for a clip).
 
-    `exact`: ValueError if a clip would get another resolution or length there.
+    `exact`: UserError if a clip would get another resolution or length there.
     """
     values = values | CARD_FIELDS | {"prompt": "-"}  # the price does not depend on the text
     choice = shown_choice(values, service)  # a draft can carry a model or setting values the catalog does not offer
@@ -517,10 +527,12 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     if is_video(values):
         # The price is shown before the image is chosen.
         references = references or [""] * choice.capabilities.min_images
-        wanted = values.get("tier"), values.get("duration")
+        tier, duration = values.get("tier"), values.get("duration")
         fit_video_values(values, choice.capabilities, len(references))
-        if exact and (values["tier"], values["duration"]) != wanted:
-            raise ValueError("the service has another resolution or length")
+        if exact and values["tier"] != tier:
+            raise UserError(f"{service} has no {tier}", "generate.price_no_resolution", resolution=tier)
+        if exact and values["duration"] != duration:
+            raise UserError(f"{service} makes no clip of {duration} s", "generate.price_no_length", seconds=duration)
     else:
         try:
             # A draft can carry a size tier that the chosen aspect ratio does not offer.
@@ -543,12 +555,22 @@ def estimate_payloads(app, name: str, values: dict[str, str], references: list[s
     return get_adapter(req.family, service).build_payloads(spec), size
 
 
+def no_price_reason(error: UserError) -> tuple[str, dict[str, Any]] | None:
+    """Text key and values for what the service does not have; None for any other error."""
+    if error.key in ("generate.price_no_resolution", "generate.price_no_length"):
+        return error.key, error.params
+    if error.key in TOO_MANY_IMAGES:
+        return "generate.price_max_images", {"max": error.params.get("max", 0)}  # error.no_references has no limit
+    return None
+
+
 async def estimate_at(app, name: str, values: dict[str, str], references: list[str], service: str,
-                      exact: bool = False) -> tuple[int | None, tuple[int, int, int] | None]:
-    """The price in micro-USD and the size; (None, None) without a key or a price."""
+                      exact: bool = False) -> tuple[int | None, tuple[int, int, int] | None,
+                                                    tuple[str, dict[str, Any]] | None]:
+    """The price in micro-USD, the size and no_price_reason; all None without a key or an answer."""
     account = app.state.accounts.get(service)
     if account is None:
-        return None, None
+        return None, None, None
     try:
         payloads, size = estimate_payloads(app, name, values, references, service, exact)
         equal = Counter(json.dumps(payload, sort_keys=True) for payload in payloads)  # one task per image
@@ -557,11 +579,13 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
             payload = json.loads(text)
             price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
             if price is None:
-                return None, size
+                return None, size, None
             total += price * count
+    except UserError as exc:
+        return None, None, no_price_reason(exc)
     except (ValueError, AccountError):
-        return None, None
-    return SERVICES[service].micros(total), size
+        return None, None, None
+    return SERVICES[service].micros(total), size, None
 
 
 @router.post("/projects/{name}/estimate", response_class=HTMLResponse)
@@ -585,14 +609,14 @@ async def estimate(request: Request, name: str) -> HTMLResponse:
             return await asyncio.wait_for(estimate_at(app, name, values, references, service, exact=True),
                                           OTHER_ESTIMATE_SECONDS)
         except TimeoutError:
-            return None, None
+            return None, None, None
 
     results = await asyncio.gather(*(estimate_at(app, name, values, references, service) if service == chosen
                                      else at_other(service) for service in asked))
     prices = dict(zip(asked, results, strict=True))
-    cost, size = prices[chosen]
+    cost, size, _ = prices[chosen]
     return render(request, "_price.html", cost=cost, size=size,
-                  service_costs={service: prices[service][0] for service in usable})
+                  service_costs={service: (prices[service][0], prices[service][2]) for service in usable})
 
 
 @router.post("/projects/{name}/generate", response_model=None)
@@ -700,7 +724,10 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 def _status_context(request: Request, job: dict[str, Any]) -> dict[str, Any]:
-    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job)}
+    with request.app.state.db.connect() as conn:
+        estimate = conn.execute(f"SELECT {ESTIMATE} FROM jobs WHERE id = ?", (job["id"],)).fetchone()[0]
+    return {"job": job, "final": job["status"] in FINAL, "can_recheck": request.app.state.jobs.can_recheck(job),
+            "estimate": estimate}
 
 
 def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, bool]]:
@@ -792,8 +819,8 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
             dict(row)
             for row in conn.execute(
                 f"""SELECT id, status, service, channel, model_id, kind, count, duration,
-                           COALESCE(typed_prompt, prompt) AS prompt, cost, estimated_cost, message_json, error_message,
-                           created_at, finished_at
+                           COALESCE(typed_prompt, prompt) AS prompt, cost, {ESTIMATE} AS estimate, message_json,
+                           error_message, created_at, finished_at
                     FROM jobs WHERE project = ?
                     ORDER BY status IN ({",".join("?" * len(ACTIVE))}) DESC, created_at DESC LIMIT ?""",
                 (name, *ACTIVE, JOB_HISTORY_LIMIT),
@@ -808,17 +835,43 @@ def jobs_page(request: Request, name: str, part: str = "") -> HTMLResponse:
 # --- costs and balance ------------------------------------------------------------------
 
 
-def costs_summary(db: Database, project: str, now: datetime) -> dict[str, int]:
-    """Micro-USD charged for the project's jobs: today, the last 30 days (today included) and in all; UTC days."""
+def costs_summary(db: Database, project: str | None, now: datetime) -> dict[str, int]:
+    """Micro-USD charged for the jobs of the project, or of all with None: today, the last 30 days (today included)
+    and in all; UTC days."""
     today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     with db.connect() as conn:
         # created_at is UTC ISO text (JobService.create_job), so comparing the text compares the times.
         row = conn.execute(
-            """SELECT COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS today,
-                      COALESCE(SUM(CASE WHEN created_at >= ? THEN cost END), 0) AS days30,
+            """SELECT COALESCE(SUM(CASE WHEN created_at >= :today THEN cost END), 0) AS today,
+                      COALESCE(SUM(CASE WHEN created_at >= :days30 THEN cost END), 0) AS days30,
                       COALESCE(SUM(cost), 0) AS total
-               FROM jobs WHERE project = ? AND cost IS NOT NULL""",
-            (today.isoformat(), (today - timedelta(days=COST_DAYS - 1)).isoformat(), project),
+               FROM jobs WHERE (:project IS NULL OR project = :project) AND cost IS NOT NULL""",
+            {"today": today.isoformat(), "days30": (today - timedelta(days=COST_DAYS - 1)).isoformat(),
+             "project": project},
+        ).fetchone()
+    return dict(row)
+
+
+def costs_rows(db: Database, project: str | None) -> list[dict[str, Any]]:
+    """Micro-USD and number of jobs per month, service, model and channel, the newest month first."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            """SELECT substr(created_at, 1, 7) AS month, service, model_id, channel, COUNT(*) AS jobs, SUM(cost) AS cost
+               FROM jobs WHERE (:project IS NULL OR project = :project) AND cost IS NOT NULL
+               GROUP BY month, service, model_id, channel ORDER BY month DESC, service, model_id, channel""",
+            {"project": project},
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def unknown_costs(db: Database, project: str | None) -> dict[str, int]:
+    """The jobs whose cost is not known in full, and the estimate in micro-USD for what is missing."""
+    with db.connect() as conn:
+        row = conn.execute(
+            f"""SELECT COUNT(*) AS jobs,
+                       COALESCE(SUM(MAX(COALESCE(estimated_cost, 0) - COALESCE(cost, 0), 0)), 0) AS estimate
+                FROM jobs WHERE (:project IS NULL OR project = :project) AND {COST_UNKNOWN}""",
+            {"project": project},
         ).fetchone()
     return dict(row)
 
@@ -833,7 +886,7 @@ class Balance(NamedTuple):
 def service_balance(app, service: str) -> Balance:
     """What is left at a service, cached for 60 seconds."""
     state = app.state
-    with state.balance_lock:  # parallel page loads ask each service once
+    with state.balance_locks[service]:  # parallel page loads ask each service once
         now = state.clock()
         read_at, credits = state.balance_cache.get(service, (None, None))
         account = state.accounts.get(service)
@@ -847,32 +900,38 @@ def service_balance(app, service: str) -> Balance:
 
 
 def service_balances(app) -> list[Balance]:
-    return [service_balance(app, service) for service in usable_services(app)]
+    """The usable services, all asked at the same time."""
+    services = usable_services(app)
+    with ThreadPoolExecutor(max(len(services), 1)) as pool:
+        return list(pool.map(partial(service_balance, app), services))
+
+
+def _costs_response(request: Request, project: str | None) -> HTMLResponse:
+    state = request.app.state
+    rows = costs_rows(state.db, project)
+    return render(request, "costs.html", project=project, summary=costs_summary(state.db, project, state.clock()),
+                  rows=rows, total=sum(row["cost"] for row in rows), unknown=unknown_costs(state.db, project),
+                  balance_services=usable_services(request.app))
 
 
 @router.get("/projects/{name}/costs", response_class=HTMLResponse)
 def costs_page(request: Request, name: str) -> HTMLResponse:
     project_or_404(request, name)
-    summary = costs_summary(request.app.state.db, name, request.app.state.clock())
-    with request.app.state.db.connect() as conn:
-        rows = [
-            dict(row)
-            for row in conn.execute(
-                """SELECT substr(created_at, 1, 7) AS month, service, model_id, channel, COUNT(*) AS jobs,
-                          SUM(cost) AS cost
-                   FROM jobs WHERE project = ? AND cost IS NOT NULL
-                   GROUP BY month, service, model_id, channel ORDER BY month DESC, service, model_id, channel""",
-                (name,),
-            )
-        ]
-        unknown = conn.execute(
-            """SELECT COUNT(*) AS jobs, COALESCE(SUM(estimated_cost), 0) AS estimate
-               FROM jobs WHERE project = ? AND status = 'unknown' AND cost IS NULL""",
-            (name,),
-        ).fetchone()
-    total = sum(row["cost"] for row in rows)
-    return render(request, "costs.html", project=name, summary=summary, rows=rows, total=total,
-                  unknown=dict(unknown), balances=service_balances(request.app))
+    return _costs_response(request, name)
+
+
+@router.get("/costs", response_class=HTMLResponse)
+def all_costs_page(request: Request) -> HTMLResponse:
+    """All jobs, also those of projects whose folder no longer exists."""
+    return _costs_response(request, None)
+
+
+@router.get("/costs/balance/{service}", response_class=HTMLResponse)
+def cost_balance(request: Request, service: str) -> HTMLResponse:
+    """The amount in the card of a service, loaded after the costs page."""
+    if service not in SERVICES:
+        raise not_found()
+    return render(request, "_cost_balance.html", balance=service_balance(request.app, service))
 
 
 @router.get("/balance", response_class=HTMLResponse)

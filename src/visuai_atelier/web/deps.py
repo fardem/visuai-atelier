@@ -201,7 +201,7 @@ def active_nav(path: str) -> str | None:
         return "projects"
     if parts[0] == "settings":
         return "settings"
-    if parts[0] == "jobs" and len(parts) > 1:
+    if parts[0] == "jobs" and len(parts) > 1 or parts == ["costs"]:
         return "jobs"
     if parts[0] == "projects" and len(parts) == 3:
         return NAV_BY_PROJECT_PAGE.get(parts[2])
