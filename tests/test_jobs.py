@@ -1422,6 +1422,25 @@ def test_a_project_that_is_gone_can_be_checked_again(settings, db, project, hand
     assert service.recheck(job["id"]) and numbers(service.get_job(job["id"])) == [1]
 
 
+def test_a_missing_share_is_not_an_unknown_project(settings, db, project, handover, clock):
+    client = FakeClient(states=[done(1)])
+    submit = client.submit_image
+    away = settings.base_dir.with_name("away")
+
+    def unmounted(payload):  # an empty mount point stays
+        settings.base_dir.rename(away)
+        settings.base_dir.mkdir()
+        return submit(payload)
+
+    client.submit_image = unmounted
+    service = make_service(settings, db, handover, client, clock)
+    job = run(service)
+    assert (job["status"], said(job)["key"], said(job)["cause"]) == ("failed", "job.error.download", {"key": "error_page.share"})
+    settings.base_dir.rmdir()
+    away.rename(settings.base_dir)
+    assert service.recheck(job["id"]) and numbers(service.get_job(job["id"])) == [1] and len(client.submits) == 1
+
+
 def test_each_job_uses_the_client_of_its_service(settings, db, project, handover, clock):
     reapi = FakeClient()
     kie = FakeClient(states=[TaskState("completed", [f"{CDN}/0.png"], 4.5)])

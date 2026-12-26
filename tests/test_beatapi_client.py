@@ -109,7 +109,7 @@ def test_unknown(script, tries):
     ([error(500, "internal_error")], "HTTP 500, code internal_error", False),
     ([httpx.Response(502, text="<html>")] * 5, "unclear answer from BeatAPI (HTTP 502: Bad Gateway)", False),
     (["gone"] * 5, "no answer from BeatAPI", True),
-    (["gone", error(402, "insufficient_credits")], "asked again: HTTP 402, code insufficient_credits", True),
+    (["gone", error(402, "insufficient_credits")], "asked again: HTTP 402, code insufficient_credits", False),
     (["gone", *[httpx.Response(502, text="<html>")] * 4], "unclear answer from BeatAPI", False)])
 def test_unknown_names_only_what_is_known(script, text, connection):
     client, *_ = make(*script)

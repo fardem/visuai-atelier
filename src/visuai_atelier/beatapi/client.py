@@ -2,6 +2,7 @@
 bytes, for which BeatAPI gives the stored answer again."""
 
 import json
+import logging
 import threading
 import time
 import uuid
@@ -14,6 +15,8 @@ from pydantic import SecretStr
 
 from ..services import (GET_ATTEMPTS, MAX_DOWNLOAD_BYTES, MAX_WAIT_SECONDS, NOT_SENT, RETRYABLE_STATUS, FileDownloader,
                         ServiceError, SubmitOutcomeUnknown, TaskState)
+
+logger = logging.getLogger("visuai_atelier.beatapi")
 
 RESEND_WAITS = (2.0, 5.0, 10.0, 20.0)  # between the tries of one create; 409 while the first request still runs
 MAX_CREATE_SECONDS = 180.0  # no further try of a create after this time
@@ -114,7 +117,8 @@ class BeatClient:
                     if wait is not None and refused.retry_after is not None:
                         wait = min(refused.retry_after, MAX_RATE_WAIT_SECONDS)
                 elif lost:
-                    raise SubmitOutcomeUnknown(f"{lost}; asked again: {refused}") from cause
+                    logger.warning("%s", lost)
+                    raise SubmitOutcomeUnknown(f"asked again: {refused}")
                 else:
                     raise refused
             if wait is None or self._monotonic() + wait > deadline:

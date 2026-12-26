@@ -30,7 +30,7 @@ from .meta import write_meta
 from .models import GenerationSpec, get_adapter, shown_model
 from .models.sizes import SizeOption, find_size
 from .models.video import FRAMES, VideoSpec
-from .projects import NotFound, ensure_structure, project_dir, resolve_inside
+from .projects import NotFound, ShareMissing, check_share, ensure_structure, project_dir, resolve_inside
 from .services import (MICROS_PER_USD, NETWORK_ERRORS, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState,
                        service_label, stop_waiting)
 
@@ -71,7 +71,7 @@ def _own_reason(exc: Exception, cause: str | None = None) -> str | None:
     if isinstance(exc, UserError):
         return own_message(exc.key, cause, **exc.params)
     if isinstance(exc, OSError):
-        return own_message("error.file_system", cause)
+        return own_message("error_page.share" if isinstance(exc, ShareMissing) else "error.file_system", cause)
     return cause
 
 
@@ -787,6 +787,7 @@ class JobService:
                               reference_urls=tuple(urls), target=target, options=dict(options), count=count)
 
     def _project(self, name: str) -> Path:
+        check_share(self.settings)
         try:
             return project_dir(self.settings, name)
         except NotFound as exc:
