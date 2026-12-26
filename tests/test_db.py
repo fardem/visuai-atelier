@@ -1,11 +1,15 @@
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
 import pytest
 
 from visuai_atelier.db import MIGRATIONS, Database
+from visuai_atelier.main import create_app
+
+from .conftest import signed_in
 
 
 def table_names(db: Database) -> set[str]:
@@ -271,6 +275,44 @@ def test_a_migration_of_the_lost_images_that_breaks_changes_nothing(tmp_path, mo
     assert version_of(db) == 10
     db.migrate()
     assert [len(images) for images in lost_images(db).values()] == [1, 3, 2, 1, 2, 1, 1, 0]
+
+
+def test_the_paid_images_of_an_old_unknown_job_stand_on_the_costs_page(settings, clock):
+    """0.19.0 stored what an unknown job had cost only per task. The sums are computed by hand, in $0.001."""
+    timeout, denied = "no final status from reAPI after 30 minutes", "reAPI refused the status request (HTTP 401)"
+    # Job, status, cost, estimate and message, then status, cost and message of its tasks
+    jobs = [("late", "unknown", None, 40, timeout, [("completed", 10, None)] * 3 + [("processing", None, None)]),
+            ("denied", "unknown", None, 20, denied, [("completed", 5, None), ("processing", None, None)]),
+            ("lost", "unknown", None, 40, NO_ANSWER, [("processing", None, None)] + [("failed", None, NO_ANSWER)] * 3),
+            ("first-lost", "unknown", None, 40, NO_ANSWER, []),
+            ("done", "completed", 10, 20, "1 of 2 images failed: x", [("completed", 10, None), ("failed", 0, "x")]),
+            ("no-amount", "failed", None, 10, "blocked", [("failed", None, "blocked")])]
+    db = old_database(settings.data_dir / "atelier.db", 10)
+    micros = {None: None} | {amount: amount * 1000 for amount in (0, 5, 10, 20, 40)}
+    with db.connect() as conn:
+        for job_id, status, cost, estimate, message, tasks in jobs:
+            conn.execute(
+                """INSERT INTO jobs (id, client_token, project, family, variant, service, model_id, channel, prompt,
+                       references_json, options_json, aspect, tier, target_width, target_height, count, status, cost,
+                       estimated_cost, error_message, created_at)
+                   VALUES (?, ?, 'Film', 'gpt-image-2', '', 'reapi', 'gpt-image-2', 'standard', 'p', '[]', '{}', '16:9',
+                       'Full HD', 1920, 1080, 4, ?, ?, ?, ?, '2026-12-17T08:00:00+00:00')""",
+                (job_id, job_id, status, micros[cost], micros[estimate], message))
+            conn.executemany(
+                """INSERT INTO job_tasks (job_id, service, task_id, payload_json, status, cost, error_message)
+                   VALUES (?, 'reapi', ?, '{}', ?, ?, ?)""",
+                [(job_id, None if text == NO_ANSWER else f"{job_id}-{number}", state, micros[amount], text)
+                 for number, (state, amount, text) in enumerate(tasks)])
+    with signed_in(create_app(settings, clock)) as client:
+        page = client.get("/costs").text
+    with db.connect() as conn:
+        assert dict(tuple(row) for row in conn.execute("SELECT id, cost FROM jobs")) == {
+            "late": 30_000, "denied": 5_000, "lost": None, "first-lost": None, "done": 10_000, "no-amount": None}
+    text = " ".join(re.sub(r"<[^>]+>", " ", page).split())
+    for card in ("Today (UTC)", "Last 30 days", "All time"):
+        assert f"{card} $0.045" in text  # 30 + 5 + 10
+    # Missing: 1 of 4 images at 40, 1 of 2 at 20, 2 of 4 at 40, and all of 40 where no number of images is known
+    assert "not fully known: 4 (estimated $0.080 missing)" in text
 
 
 def test_presets_of_flux_3_image_name_the_successor(tmp_path):
