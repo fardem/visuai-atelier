@@ -251,7 +251,7 @@ def test_eleventh_attempt_is_throttled(anon, clock):
         assert login(anon, password="wrong-wrong-1").status_code == 400
     blocked = login(anon)
     assert blocked.status_code == 429
-    assert "Too many attempts. Please try again in 15 minutes." in blocked.text
+    assert "Too many attempts. Please try again in 15 min." in blocked.text
     assert "set-cookie" not in blocked.headers
     clock.advance(minutes=15)
     assert location(login(anon)) == "/"

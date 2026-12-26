@@ -385,7 +385,8 @@ def _folder_state(request: Request, project: Path, rel: str) -> tuple[bool, bool
 
 
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
-                     error: UserError | None = None, query: str = "", number: object = 1) -> HTMLResponse:
+                     error: UserError | None = None, query: str = "", number: object = 1,
+                     nothing_uploaded: bool = False) -> HTMLResponse:
     settings = request.app.state.settings
     db = request.app.state.db
     project = project_or_404(request, name)
@@ -437,6 +438,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
         accept=upload_accept(storage.kinds_of(view.rel)),
         notice=_notice(request) if error is None else None,
         error=error,
+        nothing_uploaded=nothing_uploaded,
     )
 
 

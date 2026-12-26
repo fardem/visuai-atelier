@@ -18,7 +18,7 @@
       {% endfor %}
     </ul>
     <div class="tree-foot">
-      <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count">{{ project_inbox_count }}</span></a>
+      <a href="{{ project_url }}/inbox" data-drop-refused="{{ t('error.folder_readonly') }}">{{ icon_inbox() }}<span class="tree-name">{{ t('nav.inbox') }}</span><span class="tree-count{% if project == current_project %} inbox-count{% endif %}">{{ project_inbox_count }}</span></a>
       <a href="{{ project_url }}/trash">{{ icon_trash() }}<span class="tree-name">{{ t('trash.title') }}</span><span class="tree-count trash-count">{{ trash_count }}</span></a>
     </div>
   </nav>
@@ -38,15 +38,16 @@
           {% for node in tree %}<a href="{{ gallery_url }}?path={{ node.rel | urlencode }}" data-rel="{{ node.rel }}" style="--depth: {{ node.depth }}"{% if node.rel == view.rel %} aria-current="true"{% endif %}>{{ node.name or project }}<small>{{ node.image_count }}</small></a>
           {% endfor %}
           <hr>
-          <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small>{{ project_inbox_count }}</small></a>
+          <a href="{{ project_url }}/inbox">{{ t('nav.inbox') }}<small{% if project == current_project %} class="inbox-count"{% endif %}>{{ project_inbox_count }}</small></a>
           <a href="{{ project_url }}/trash">{{ t('trash.title') }}<small class="trash-count">{{ trash_count }}</small></a>
         </div>
       </div>
     </div>
 
-    {% if error %}<p class="error" role="alert">{{ t(error.key, **error.params) }}</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{% if nothing_uploaded %}{{ t('generate.upload_error') }}: {% endif %}{{ t(error.key, **error.params) }}</p>{% endif %}
     {% if notice %}
-    <div class="notice" role="status">
+    {% set nothing_moved = not notice.count and notice.done in ('move', 'move_back') %}
+    <div class="{{ 'error' if nothing_moved else 'notice' }}" role="{{ 'alert' if nothing_moved else 'status' }}">
       <p>
         {% if notice.done == 'folder' %}{{ t('files.done.folder', name=notice.item) }}
         {% elif notice.done == 'upload' %}{{ t('files.done.upload', count=notice.count) }}
@@ -57,11 +58,12 @@
         {% elif notice.done == 'delete' %}{% if notice.count %}{{ t('files.done.delete', count=notice.count) }}{% endif %}
         {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
-        {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}
-        {% if notice.refused %}<br>{{ t('files.done.refused', names=notice.refused | join(', ')) }}{% endif %}
-        {% if notice.skipped %}<br>{{ t('files.done.skipped', names=notice.skipped | join(', ')) }}{% endif %}
-        {% if notice.missing %}<br>{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
-        {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
+        {% elif notice.done in ('move', 'move_back') %}
+        {{ (t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) if notice.count else '',
+            t('files.done.refused', names=notice.refused | join(', ')) if notice.refused else '',
+            t('files.done.skipped', names=notice.skipped | join(', ')) if notice.skipped else '',
+            t('files.done.missing', names=notice.missing | join(', ')) if notice.missing else '',
+            t('files.done.more', count=notice.more) if notice.more else '') | select | join('<br>' | safe) }}
         {% if notice.done == 'move' and notice.count %}<br><a href="/projects/{{ notice.to_project | urlencode }}/gallery?path={{ notice.to_path | urlencode }}">{{ t('files.open_target') }}</a>{% endif %}
         {% endif %}
       </p>

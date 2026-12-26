@@ -13,6 +13,7 @@ from visuai_atelier import __version__, clips
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.storage import STORAGE_SETTING
+from visuai_atelier.web import gallery_actions
 
 from .conftest import make_clip, make_settings, signed_in
 from .test_fileops import row, saved_result
@@ -249,7 +250,7 @@ def test_upload_not_image_keeps_nothing(web):
     files = [("files", ("ok.png", png_bytes(), "image/png")), ("files", ("evil.png", b"<script>", "image/png"))]
     response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
     assert response.status_code == 400
-    assert "evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
+    assert "Nothing was uploaded: evil.png is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV)." in response.text
     assert listing(web.project / "Images") == []
 
 
@@ -619,7 +620,31 @@ def test_refused_files_of_one_folder_are_named_too(web):
     storage(web, Extras=["other"])
     put(web.project / "Extras" / "a.wav")
     page = move(web, ["a.wav"], path="Extras").text
-    assert "Moved: 0." in page and "does not take this kind of file: a.wav" in page and undo_data(page) is None
+    assert "does not take this kind of file: a.wav" in page and undo_data(page) is None
+
+
+def move_error(page: str) -> str:
+    """The message about a move that moved nothing."""
+    assert '<div class="notice"' not in page
+    return " ".join(re.search(r'<div class="error" role="alert">\s*<p>(.*?)</p>', page, re.S).group(1).split())
+
+
+def test_a_move_without_a_moved_file_shows_only_the_reasons(web):
+    storage(web, Extras=["other"])
+    put(web.project / "Extras" / "a.wav")
+    refused = "Not moved because the target folder does not take this kind of file: a.wav"
+    assert move_error(move(web, ["a.wav"], path="Extras").text) == refused
+    for folder in (web.project, web.other):
+        put(folder / "Extras" / "b.png")
+    page = move(web, ["b.png", "gone.png"], path="Extras", target_path="Extras").text
+    assert move_error(page) == "Skipped, already in the target folder: b.png<br>Not found: gone.png"
+
+
+def test_undo_of_a_move_without_a_file_shows_only_the_reason(web):
+    image(web.project / "References" / "a.png")
+    page = move(web, ["a.png"]).text
+    (web.other / "Images" / "a.png").unlink()
+    assert move_error(undo_move(web, page).text) == "Not found: References/a.png"
 
 
 @pytest.mark.parametrize("target_project", ["Film", "Other"])
@@ -728,6 +753,24 @@ def test_file_system_error_when_renaming_creating_or_uploading_is_explained(web,
     assert listing(web.project / "Images") == ["a.png"]
 
 
+def test_an_upload_refused_while_placing_says_how_many_files_came(web, monkeypatch):
+    place, placed = gallery_actions.place_without_overwrite, []
+
+    def flaky(*args):
+        if len(placed) == 2:
+            raise PermissionError(13, "Permission denied")
+        placed.append(place(*args))
+        return placed[-1]
+
+    monkeypatch.setattr(gallery_actions, "place_without_overwrite", flaky)
+    files = [("files", (f"{name}.png", png_bytes(), "image/png")) for name in "abc"]
+    response = web.client.post("/projects/Film/gallery/upload?path=Images", files=files)
+    assert response.status_code == 500
+    assert "Files uploaded: 2 of 3. The file system refused the rest" in response.text
+    assert "Nothing was uploaded" not in response.text
+    assert listing(web.project / "Images") == ["a.png", "b.png"]
+
+
 def test_missing_length_has_its_own_message(web):
     def body():
         yield b"--x\r\n"
@@ -762,7 +805,7 @@ def test_gallery_shows_delete_controls(web):
             'aria-label="Delete: F1 face #2 &amp; 100%.png"><svg') in form.group(1)
     bar = re.search(r'<form id="move-form".*?</form>', page, re.S).group(0)
     assert re.search(r'<button type="submit" class="btn btn-danger" formaction="/projects/Film/gallery/delete"\s+'
-                     r'data-confirm-selected="Move \{count\} files to the trash\?" data-confirm-yes="Delete">'
+                     r'data-confirm-selected="Move the selection \(\{count\}\) to the trash\?" data-confirm-yes="Delete">'
                      r'Delete</button>', bar)
 
 

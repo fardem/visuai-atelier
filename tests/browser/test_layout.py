@@ -7,10 +7,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from visuai_atelier import web
+from visuai_atelier.fileops import delete_images
 from visuai_atelier.jobs import JobRequest
 from visuai_atelier.projects import create_project
 
 from ..test_gallery import make_image
+from ..test_inbox import add_result
 from .conftest import open_with_draft
 
 pytestmark = pytest.mark.browser
@@ -224,6 +226,29 @@ def test_every_menu_stays_in_the_window(page, many, width):
         assert {"sort-panel", "density-panel", "size-panel", "move-panel"} <= set(found["seen"])
 
 
+# The row with ratio, size and number of images ends at the bottom of the window or at the tab bar.
+AT_THE_BOTTOM = """() => {
+  const end = document.querySelector(".tabbar").offsetHeight ? document.querySelector(".tabbar").getBoundingClientRect().top
+    : innerHeight;
+  window.scrollBy(0, document.getElementById("output-row").getBoundingClientRect().bottom - end);
+  return end;
+}"""
+
+
+@pytest.mark.parametrize("width, height", [(390, 844), (360, 740), (1240, 800)])
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_the_menus_below_the_prompt_open_where_they_fit(page, many, width, height, kind):
+    page.set_viewport_size({"width": width, "height": height})
+    open_with_draft(page, draft(2, kind))
+    end = page.evaluate(AT_THE_BOTTOM)
+    chips = page.locator("#output-row .chip:not([hidden])")
+    assert chips.count() == 3
+    for chip in chips.all():
+        chip.locator(".chip-button").click()
+        box = chip.locator(".chip-panel").bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= end + 1, chip.get_attribute("data-chip")
+
+
 def test_an_empty_prompt_has_no_menu_with_the_text_sent(page):
     open_with_draft(page, {"prompt": "Lake", "references": [], "fields": {"kind": "image"}})
     counter = page.locator(".count-chip > .chip-button")
@@ -360,6 +385,29 @@ def test_generate_is_above_the_tab_bar_of_a_phone(page, many):
     page.locator("#preset-row .tag", has_text="Film still").click()
     message = page.locator(".toast").bounding_box()
     assert message["y"] + message["height"] < button.bounding_box()["y"]
+
+
+# Whether the last button (×) stands beside another entry of the bar and covers none.
+CLEAR_BESIDE = """bar => {
+  const boxes = [...bar.children].filter(child => child.offsetHeight).map(child => child.getBoundingClientRect());
+  const clear = boxes.pop();
+  const beside = boxes.filter(box => box.top < clear.bottom && box.bottom > clear.top);
+  return beside.length > 0 && beside.every(box => box.right <= clear.left) && clear.right < bar.getBoundingClientRect().right;
+}"""
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "tr"])
+def test_the_selection_bar_keeps_its_cross_beside_the_rest_on_a_phone(page, studio, many, lang):
+    state = studio.app.state
+    add_result(state.db, studio.project)
+    delete_images(state.settings, state.db, "Film", "References", ["r00.png"], state.clock())
+    page.request.post("/language", form={"lang": lang})
+    for place in ("trash", "gallery?path=References", "inbox"):
+        page.goto(f"/projects/Film/{place}")
+        page.locator(".tile input[type=checkbox]").first.check(force=True)
+        for width in (360, 390, 430, 639):
+            page.set_viewport_size({"width": width, "height": 800})
+            assert page.locator(".selection-bar").evaluate(CLEAR_BESIDE), (place, width)
 
 
 @pytest.mark.parametrize("width", [360, 390])

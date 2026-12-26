@@ -59,16 +59,32 @@
     }
   });
 
-  // A job without tiles loses its group; without any group the page says that the inbox is empty.
+  // A job without tiles loses its group; without any group and without news the page says that the inbox is empty.
   function tidy() {
     each(inbox.querySelectorAll(".inbox-group"), function (group) {
       if (!group.querySelector(".tile")) {
         group.remove();
       }
     });
-    inbox.querySelector(".inbox-empty").hidden = !!inbox.querySelector(".inbox-group");
+    inbox.querySelector(".inbox-empty").hidden = !!inbox.querySelector(".inbox-group") || !news.hidden;
     showSelection();
   }
+
+  // For results that this page does not have, a line offers to load it again; the tiles stay, with the names typed there.
+  var news = document.querySelector(".inbox-news");
+  var known = Array.prototype.map.call(inbox.querySelectorAll(".tile"), function (tile) {
+    return tile.getAttribute("data-result");
+  });
+
+  document.addEventListener("job-ended", function (event) { // finished.js
+    var job = event.detail;
+    if (job.project === inbox.getAttribute("data-project") && job.inbox.some(function (result) {
+      return known.indexOf(result) < 0;
+    })) {
+      news.hidden = false;
+      tidy();
+    }
+  });
 
   /* ---- Selection ---- */
 

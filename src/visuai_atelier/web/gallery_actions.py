@@ -293,26 +293,27 @@ def _extension_rule(request: Request, rel: str) -> Callable[[Path, str], str]:
 async def upload(request: Request, name: str, path: str = "", project: Path = Depends(project_or_404)) -> Response:
     settings = request.app.state.settings
     rel = path.strip("/")
+    refused = partial(_refused, request, name, rel, nothing_uploaded=True)
     try:
         folder = await run_in_threadpool(managed_folder, settings, project, rel)
         own_rel = await run_in_threadpool(own_path, project, rel)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
-        return await _refused(request, name, rel, _status(exc), exc)
+        return await refused(_status(exc), exc)
     limit = settings.upload_max_mb * 1024 * 1024
     refusal = length_refusal(request, limit)
     if refusal is not None:
         status, error = refusal
-        return await _refused(request, name, rel, status, error)
+        return await refused(status, error)
     rule = cache(partial(_extension_rule, request, own_rel))  # asked with the first file: the body can take minutes
     try:
         staged = await stage_uploads(request, folder, limit, lambda temp, filename: rule()(temp, filename),
                                      "error.upload_not_media")
     except UserError as exc:
-        return await _refused(request, name, rel, _status(exc), exc)
+        return await refused(_status(exc), exc)
     except OSError as exc:
-        return await _refused(request, name, rel, 500, file_system_error(exc))
+        return await refused(500, file_system_error(exc))
     renamed: list[str] = []
     try:
         for index, (temp, filename, extension) in enumerate(staged):
@@ -323,13 +324,14 @@ async def upload(request: Request, name: str, path: str = "", project: Path = De
                 renamed.append(f"{sent} → {placed.name}")
     except OSError as exc:
         await remove_staged([temp for temp, _, _ in staged[index:]])
+        error = file_system_error(exc)
+        if index == 0:
+            return await refused(500, error)
+        error = UserError(str(error), "error.upload_partly", count=index, total=len(staged))
         try:
-            return await _refused(request, name, rel, 500, file_system_error(exc))
-        except ProjectMoved as moved:
-            if index == 0:
-                raise
-            # sent again, the files placed before the project was renamed would be placed twice
-            return await _refused(request, moved.name, rel, 500, file_system_error(exc))
+            return await _refused(request, name, rel, 500, error)
+        except ProjectMoved as moved:  # sent again, the files placed before would be placed twice
+            return await _refused(request, moved.name, rel, 500, error)
     finally:
         request.app.state.overview.forget(name)
     return back_to_gallery(name, rel, done="upload", count=len(staged), **short_lists(renamed=renamed))
@@ -448,11 +450,13 @@ async def _refusal(request: Request, name: str, folder: str, status: int, error:
     return await _refused(request, name, folder, status, error)
 
 
-async def _refused(request: Request, name: str, folder: str, status: int, error: UserError) -> HTMLResponse:
+async def _refused(request: Request, name: str, folder: str, status: int, error: UserError,
+                   nothing_uploaded: bool = False) -> HTMLResponse:
     """The gallery page with the error, in the folder, filter and page the form was sent from; it reads the share."""
     view = gallery_view(request, name, folder)
     return await run_in_threadpool(gallery_response, request, name, view.get("path", folder), status, error,
-                                   query=view.get("q", ""), number=view.get("page", 1))
+                                   query=view.get("q", ""), number=view.get("page", 1),
+                                   nothing_uploaded=nothing_uploaded)
 
 
 @router.post("/projects/{name}/gallery/rename", response_model=None, dependencies=[Depends(project_or_404)])

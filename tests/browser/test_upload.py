@@ -102,7 +102,8 @@ def test_a_selection_above_the_limit_is_not_sent(page, studio, held, monkeypatch
 def test_a_refused_file_is_named_and_another_can_be_chosen(page, studio, problems):
     page.goto(SHOTS)
     choose(page, ("sheet.png", png_bytes()), ("notes.mp4", b"no clip"))
-    expect(page.locator("body")).to_contain_text("notes.mp4 is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV).")
+    expect(page.locator("body")).to_contain_text(
+        "Nothing was uploaded: notes.mp4 is not a readable image (PNG, JPEG, WebP) or video (MP4, MOV).")
     assert any("400" in problem for problem in problems)
     problems.clear()
     assert listing(studio.project / "Shots") == ["S01.mp4"]
@@ -163,6 +164,22 @@ def test_generate_is_free_after_a_failed_upload(page, problems, answer, text):
     expect(error(page, text)).to_be_visible()
     expect(submit(page)).to_be_enabled()
     expect(page.locator(".toast")).to_have_count(1)
+    problems.clear()
+
+
+def test_a_refused_reference_is_named(page, problems):
+    ready(page)
+    add_reference(page, png_bytes()[:40])
+    expect(error(page, "Nothing was uploaded: d.png is not a readable image (PNG, JPEG, WebP).")).to_be_visible()
+    problems.clear()
+
+
+def test_references_that_came_before_a_refusal_are_counted(page, problems):
+    ready(page)
+    page.route(re.compile("/references$"), lambda route: route.fulfill(
+        status=500, json={"error": "Files uploaded: 1 of 2.", "paths": ["References/a.png"]}))
+    add_reference(page)
+    expect(error(page, "Files uploaded: 1 of 2.")).to_have_text("Files uploaded: 1 of 2.")
     problems.clear()
 
 

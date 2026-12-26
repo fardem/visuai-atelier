@@ -3,7 +3,10 @@
 {% block content %}
 {% from "_icons.html" import icon_download, icon_trash, icon_close %}
 {% set project_url = '/projects/' ~ (project | urlencode) %}
-<h1>{{ t('nav.inbox') }} <span class="muted">· {{ project }}</span></h1>
+<div class="page-head">
+  <h1>{{ t('nav.inbox') }} <span class="muted">· {{ project }}</span></h1>
+  <div role="status"><p class="inbox-news" hidden>{{ t('inbox.news') }} <a href="{{ project_url }}/inbox">{{ t('error_page.reload') }}</a></p></div>
+</div>
 {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
 {% if notice %}
 <div class="notice" role="status">
@@ -22,7 +25,7 @@
 </div>
 {% endif %}
 <datalist id="folders">{% for folder in folders %}<option value="{{ folder }}">{% endfor %}</datalist>
-<div class="inbox" data-suggest="{{ project_url }}/suggest" data-former="{% for name in former %}/projects/{{ name | urlencode }}/suggest {% endfor %}">
+<div class="inbox" data-project="{{ project }}" data-suggest="{{ project_url }}/suggest" data-former="{% for name in former %}/projects/{{ name | urlencode }}/suggest {% endfor %}">
   {% for group in groups %}
   <section class="inbox-group">
     <header class="inbox-group-head">

@@ -430,7 +430,9 @@
     body.append("use", use);
     lock(true);
     post(tools.getAttribute("data-frames"), body, dialog.getAttribute("data-frame-failed")).then(function (answer) {
-      if (answer.error) {
+      if (answer.signedOut) {
+        window.atelierSignIn();
+      } else if (answer.error) {
         lock(false);
         ask.querySelector(".error").textContent = answer.error;
         ask.querySelector(".error").hidden = false;
@@ -502,7 +504,8 @@
   }
 
   // The JSON answer of a POST, {} for 204; a refusal, a failed request and an answer that is no JSON (a login
-  // page) give {error}. It can come after a redirect, to the new name of the project.
+  // page) give {error}, with signedOut after the end of the session. It can come after a redirect, to the new name of
+  // the project.
   function post(url, body, failed) {
     return fetch(url, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
@@ -510,13 +513,23 @@
           return {};
         }
         return response.json().then(function (answer) {
-          return response.ok ? answer || {} : { error: (answer && answer.error) || failed };
+          return response.ok ? answer || {}
+            : { error: (answer && answer.error) || failed, signedOut: response.status === 401 };
         }, function () {
           return { error: failed };
         });
       }, function () {
         return { error: failed };
       });
+  }
+
+  // Only for an action without typed text, which the way over the sign-in page would lose.
+  function refused(answer) {
+    if (answer.signedOut) {
+      window.atelierSignIn();
+    } else {
+      toast(answer.error, true);
+    }
   }
 
   function restore(url, ids, shown, path) {
@@ -526,7 +539,7 @@
     });
     post(url, body, dialog.getAttribute("data-restore-failed")).then(function (answer) {
       if (answer.error) {
-        toast(answer.error, true);
+        refused(answer);
         return;
       }
       toast(named("data-restored", answer.names.join(", ")));
@@ -551,7 +564,7 @@
       .then(function (answer) {
         delete deleting[shown];
         if (answer.error) {
-          toast(answer.error, true);
+          refused(answer);
           return false;
         }
         var ids = Array.isArray(answer.undo) ? answer.undo : [];

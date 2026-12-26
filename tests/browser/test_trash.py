@@ -35,7 +35,7 @@ def test_select_all_and_delete_for_good(trash, studio):
     trash.get_by_label("Select all").check()
     expect(bar.locator(".selection-count")).to_have_text("3 selected")
     bar.get_by_role("button", name="Delete for good").click()
-    expect(question).to_contain_text("Delete 3 files for good? This cannot be undone.")
+    expect(question).to_contain_text("Delete the selection (3) for good? This cannot be undone.")
     expect(question.get_by_role("button", name="Cancel")).to_be_focused()
     question.get_by_role("button", name="Cancel").click()
     assert left(studio) == NAMES

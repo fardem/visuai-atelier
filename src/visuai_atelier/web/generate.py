@@ -784,7 +784,8 @@ def _job_state(row: Mapping[str, Any], t: Callable[..., str]) -> dict[str, Any]:
         prompt = prompt[:MESSAGE_PROMPT_CHARS - 1].rstrip() + "…"
     return {"running": False, "failed": row["status"] != "completed", "finished_at": row["finished_at"],
             "title": f"{t(f'status.{row['status']}')} · {row['project']}",
-            "text": " · ".join(filter(None, (kind, missing, prompt))), "url": f"/jobs/{row['id']}"}
+            "text": " · ".join(filter(None, (kind, missing, prompt))), "url": f"/jobs/{row['id']}",
+            "project": row["project"], "inbox": json.loads(row["waiting"])}
 
 
 # Stands before /jobs/{job_id}, which matches this address too.
@@ -796,7 +797,8 @@ def job_states(request: Request, ids: list[str] = Query([], alias="id", max_leng
         rows = conn.execute(
             f"""SELECT id, project, kind, status, count, duration, COALESCE(typed_prompt, prompt) AS prompt,
                        message_json, finished_at,
-                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results
+                       (SELECT COUNT(*) FROM results WHERE job_id = jobs.id) AS results,
+                       (SELECT json_group_array(id) FROM results WHERE job_id = jobs.id AND status = 'inbox') AS waiting
                 FROM jobs WHERE id IN ({",".join("?" * len(ids))})""",
             ids,
         ).fetchall()

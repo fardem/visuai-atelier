@@ -222,19 +222,19 @@
 
   /* ---- Asking ---- */
 
-  // The number at the Inbox, in the top bar and in the tab bar.
+  // The number at the Inbox, in the top bar, in the tab bar and with the folders of the gallery.
   function showInbox(count) {
     Array.prototype.forEach.call(document.querySelectorAll(".inbox-count"), function (badge) {
       badge.textContent = String(count);
-      badge.hidden = !count;
+      badge.hidden = !count && badge.classList.contains("badge");
     });
   }
 
-  // For generate.js; also when another tab has shown the message.
+  // For generate.js and inbox.js; also when another tab has shown the message.
   function announce(id, job) {
     if (announced[id] !== job.finished_at) { // a job that is checked again ends a second time
       announced[id] = job.finished_at;
-      document.dispatchEvent(new CustomEvent("job-ended", { detail: { id: id } }));
+      document.dispatchEvent(new CustomEvent("job-ended", { detail: Object.assign({ id: id }, job) }));
     }
   }
 

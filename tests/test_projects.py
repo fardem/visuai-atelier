@@ -727,7 +727,7 @@ def test_an_upload_overtaken_by_a_rename_places_no_file_twice(web, monkeypatch, 
     response = web.client.post("/projects/Film/gallery/upload?path=Images", files=THREE)
     assert response.status_code == status and kino_images(web, "Images") == placed
     assert 'src="/thumbs/Kino/Images/0.png' in response.text
-    assert (escape(Translator().t("en", "error.file_system")) in response.text) == (status == 500)
+    assert (escape(Translator().t("en", "error.upload_partly", count=2, total=3)) in response.text) == (status == 500)
 
 
 @pytest.mark.parametrize("step,number,status,placed", [
