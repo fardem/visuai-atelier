@@ -215,8 +215,8 @@ def new_project(request: Request, name: str = Form(...), template: str = Form(""
 
 @router.post("/projects/{name}/select")
 def select_project(request: Request, name: str, next_url: str | None = Form(None, alias="next")) -> RedirectResponse:
-    """To `next_url` if it is a path on this site, else back to the page the form was on; `folders=refused` there tells
-    base.html that a standard folder is missing and cannot be created."""
+    """To `next_url` if it is a path on this site, else back to the page the form was on; `folders=<name>` there tells
+    base.html that a standard folder of this project is missing and cannot be created."""
     refused = False
     try:
         ensure_structure(request.app.state.settings, name)
@@ -230,7 +230,7 @@ def select_project(request: Request, name: str, next_url: str | None = Form(None
     target = safe_next(next_url)
     if target != next_url:
         target = safe_back_url(request)
-    return RedirectResponse(with_query(target, folders="refused") if refused else target, status_code=303)
+    return RedirectResponse(with_query(target, folders=name) if refused else target, status_code=303)
 
 
 NOTICES = frozenset({"folder", "upload", "move", "move_back", "rename", "delete", "restore"})

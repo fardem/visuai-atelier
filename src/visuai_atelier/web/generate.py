@@ -698,8 +698,8 @@ async def upload_references(request: Request, name: str, project: Path = Depends
     refusal = length_refusal(request, limit)
     if refusal is not None:
         return await run_in_threadpool(_upload_refusal, request, name, *refusal)
-    folder = await run_in_threadpool(_upload_folder, request, project)
     try:
+        folder = await run_in_threadpool(_upload_folder, request, project)
         staged = await stage_uploads(request, folder, limit, lambda temp, _: image_extension(temp),
                                      "error.upload_not_image")
     except UserError as exc:

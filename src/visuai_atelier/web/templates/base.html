@@ -75,7 +75,7 @@
     </div>
   </header>
   <main class="content{% block main_class %}{% endblock %}">
-    {% if current_project and request.query_params.get('folders') == 'refused' %}<p class="error" role="alert">{{ t('projects.folders_refused', project=current_project) }}</p>{% endif %}
+    {% if current_project and request.query_params.get('folders') == current_project %}<p class="error" role="alert">{{ t('projects.folders_refused', project=current_project) }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer muted{{ self.main_class() }}">Visu.AI Atelier v{{ version }}</footer>

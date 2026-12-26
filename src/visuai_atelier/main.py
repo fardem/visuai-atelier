@@ -112,7 +112,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        handover.purge_expired()
+        try:
+            await asyncio.to_thread(handover.purge_expired)
+        except Exception:
+            logger.exception("purging expired hand-over files failed")
         try:
             await asyncio.to_thread(housekeeping, settings, db, clock)
         except Exception:
