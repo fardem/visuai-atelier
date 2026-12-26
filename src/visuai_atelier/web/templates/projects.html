@@ -43,7 +43,7 @@
 <section>
   <h2>{{ t('projects.unusable') }}</h2>
   <p class="muted">{{ t('projects.unusable_hint') }}</p>
-  <ul>
+  <ul class="unusable-folders">
     {% for name, reason in unusable %}<li>{{ name }} <span class="muted">– {{ t(reason.key, **reason.params) }}</span></li>{% endfor %}
   </ul>
 </section>

@@ -259,6 +259,23 @@ def test_the_link_of_the_handover_test_stays_in_its_card(page, width):
     assert no_sideways_scrolling(page)
 
 
+@pytest.mark.parametrize("width", [360, 1440])
+def test_a_long_project_name_keeps_every_page_narrow(page, studio, width):
+    name = "n" * 64
+    project = create_project(studio.app.state.settings, name)
+    make_image(project / "References" / "a.png")
+    (project.parent / ("u" * 80)).mkdir()
+    page.set_viewport_size({"width": width, "height": 844})
+    base = f"/projects/{name}"
+    assert page.request.post(f"{base}/select").ok
+    data = {"path": "References", "names": "a.png"}
+    assert page.request.post(f"{base}/gallery/delete", form=data).ok
+    for url in ("/projects", f"{base}/generate", f"{base}/generate?mode=video", f"{base}/inbox", f"{base}/gallery",
+                f"{base}/trash", f"{base}/jobs", f"{base}/costs", "/costs", "/settings"):
+        page.goto(url)
+        assert no_sideways_scrolling(page), url
+
+
 @pytest.mark.parametrize("width", [360, 390])
 def test_the_rows_of_the_jobs_fit_a_phone(page, studio, width):
     page.set_viewport_size({"width": width, "height": 844})

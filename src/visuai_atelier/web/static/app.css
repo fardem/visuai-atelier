@@ -275,6 +275,7 @@ h1 {
   margin: 0 0 1rem;
   font-size: 24px;
   line-height: 1.2;
+  overflow-wrap: anywhere; /* a project name can be 64 characters without a space */
 }
 
 h2 {
@@ -1866,7 +1867,6 @@ body.auth {
 
 h1 .muted {
   font-weight: 600;
-  overflow-wrap: break-word; /* a project name can be 64 characters without a space */
 }
 
 form.inline {
@@ -2042,6 +2042,10 @@ label.check {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+}
+
+.unusable-folders {
+  overflow-wrap: anywhere;
 }
 
 .template-list {
@@ -4850,7 +4854,11 @@ tr.total > th {
 .gallery-head h1 {
   min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+}
+
+.tree-chip,
+.tree-chip > .chip-button {
+  max-width: 100%;
 }
 
 .subfolders {
