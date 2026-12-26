@@ -293,7 +293,7 @@ def test_password_change_keeps_only_this_session(client):
             data={"current": TEST_PASSWORD, "password": NEW_PASSWORD, "password2": NEW_PASSWORD},
             follow_redirects=False,
         )
-        assert location(response) == "/settings?account=saved"
+        assert location(response) == "/settings?account=saved#account"
         assert location(other.get("/projects", follow_redirects=False)) == "/login?next=/projects"
     assert client.get("/projects", follow_redirects=False).status_code == 200
     assert client.app.state.users.authenticate(TEST_USER, NEW_PASSWORD) is not None
@@ -305,7 +305,7 @@ def test_password_change_needs_the_current_password(client):
         data={"current": "wrong-wrong-1", "password": NEW_PASSWORD, "password2": NEW_PASSWORD},
         follow_redirects=False,
     )
-    assert location(response) == "/settings?account_error=account.error.password_wrong"
+    assert location(response) == "/settings?account_error=account.error.password_wrong#account"
     assert client.app.state.users.authenticate(TEST_USER, TEST_PASSWORD) is not None
 
 
@@ -319,7 +319,7 @@ def test_password_change_refuses_bad_new_passwords(client, password, password2, 
         data={"current": TEST_PASSWORD, "password": password, "password2": password2},
         follow_redirects=False,
     )
-    assert location(response) == f"/settings?account_error=account.error.{key}"
+    assert location(response) == f"/settings?account_error=account.error.{key}#account"
     assert client.app.state.users.authenticate(TEST_USER, TEST_PASSWORD) is not None
 
 
@@ -329,7 +329,7 @@ def change_password(client, current):
 
 
 def test_wrong_current_password_is_a_failed_attempt(client, caplog):
-    assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
+    assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong#account"
     assert len(client.app.state.login_throttle._failures["testclient"]) == 1
     assert [r.getMessage() for r in caplog.records if "failed" in r.getMessage()] == \
         [f'password change failed ip=testclient user="{TEST_USER}"']
@@ -337,8 +337,8 @@ def test_wrong_current_password_is_a_failed_attempt(client, caplog):
 
 def test_password_form_is_throttled(client):
     for _ in range(10):
-        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
-    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled"
+        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong#account"
+    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled#account"
     users = client.app.state.users
     assert users.authenticate(TEST_USER, TEST_PASSWORD) is not None
     assert users.authenticate(TEST_USER, NEW_PASSWORD) is None
@@ -347,8 +347,8 @@ def test_password_form_is_throttled(client):
 def test_password_form_and_login_share_the_counter(client):
     for _ in range(5):
         assert login(client, password="wrong-wrong-1").status_code == 400
-        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong"
-    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled"
+        assert change_password(client, "wrong-wrong-1") == "/settings?account_error=account.error.password_wrong#account"
+    assert change_password(client, TEST_PASSWORD) == "/settings?account_error=account.error.throttled#account"
     assert login(client).status_code == 429
 
 

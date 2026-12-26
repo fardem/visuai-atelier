@@ -188,7 +188,7 @@ def test_setup_shows_qr_code_and_key(client):
     secret = start(client)
     page = card(client.get("/settings"))
     assert 'class="qr"' in page and " ".join(secret[i : i + 4] for i in range(0, 32, 4)) in page
-    assert 'action="/account/two-factor/enable"' in page and 'formaction="/account/two-factor/cancel"' in page
+    assert 'action="/account/two-factor/enable#two-factor"' in page and 'formaction="/account/two-factor/cancel"' in page
 
 
 def test_cancel_drops_the_setup(client):

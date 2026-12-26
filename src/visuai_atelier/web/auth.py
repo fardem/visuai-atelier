@@ -467,7 +467,7 @@ def logout(request: Request) -> RedirectResponse:
 
 
 def _account_error(key: str) -> RedirectResponse:
-    return RedirectResponse(f"/settings?account_error={quote(key)}", status_code=303)
+    return RedirectResponse(f"/settings?account_error={quote(key)}#account", status_code=303)
 
 
 @router.post("/account/password")
@@ -489,7 +489,7 @@ def change_password(
         users.set_password(user.id, password, keep_token=request.cookies[COOKIE_NAME])
     except UserError as exc:
         return _account_error(exc.key)
-    return RedirectResponse("/settings?account=saved", status_code=303)
+    return RedirectResponse("/settings?account=saved#account", status_code=303)
 
 
 @router.post("/account/logout-all")

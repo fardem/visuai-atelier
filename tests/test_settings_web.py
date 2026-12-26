@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from visuai_atelier import totp
 from visuai_atelier.config import Settings
 from visuai_atelier.db import Database
 from visuai_atelier.kie.settings import load_kie_config
@@ -22,6 +23,7 @@ from visuai_atelier.reapi.settings import (
 from visuai_atelier.web import settings_page
 
 from .conftest import make_settings, signed_in
+from .test_gallery import make_image
 from .test_generate_web import FakeMcp
 from .test_jobs import FakeClient, request
 
@@ -570,6 +572,30 @@ def test_access_log_without_more_rows_has_no_button(client):
     assert access_rows(page) == 10 and "Show all" not in page
 
 
+def marks(page: str) -> dict[str, tuple[str, str]]:
+    """Address of each form or button in a card → the mark in the address and the id of the card."""
+    cards = re.findall(r'<section class="card[^"]*" id="([^"]+)">(.*?)</section>', page, re.S)
+    return {address: (mark, card) for card, content in cards
+            for address, mark in re.findall(r'action="([^"#]+)#?([^"]*)"', content)}
+
+
+def test_forms_lead_back_to_their_card(client, settings):
+    """These four can answer with the page itself, so the mark must stand in the address of the form."""
+    make_image(create_project(settings, "Film") / "References" / "a.png")
+    client.post("/projects/Film/select")
+    client.post("/account/two-factor/start")
+    page = client.get("/settings")
+    found = marks(page.text)
+    users, user_id = client.app.state.users, page.context["user"].id
+    users.enable_two_factor(user_id, totp.code_at(users.two_factor(user_id).pending, totp.step_of(users.clock())))
+    found |= marks(client.get("/settings").text)
+    for address, card in (("/settings/webtemp-test", "handover-test"),
+                          ("/settings/folder-template", "folder-template"),
+                          ("/account/two-factor/enable", "two-factor"),
+                          ("/account/two-factor/recovery-codes", "two-factor")):
+        assert found[address] == (card, card), address
+
+
 def test_account_messages(client):
     page = client.get("/settings").text
     assert '<form method="post" action="/account/password"' in page
@@ -593,7 +619,7 @@ def template_field(page: str) -> str:
 def test_folder_template_card_shows_the_default(client):
     page = client.get("/settings").text
     assert template_field(page) == "Referenzen\nShots\nAssets\nImages"
-    assert 'action="/settings/folder-template"' in page
+    assert 'action="/settings/folder-template#folder-template"' in page
 
 
 def test_save_folder_template(client):
