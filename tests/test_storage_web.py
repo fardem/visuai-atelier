@@ -262,3 +262,33 @@ def test_the_file_field_offers_the_kinds_of_the_folder(client, project):
     assert offered("Extras") == {"image/png", "image/jpeg", "image/webp"}
     storage(client, "image", "other")
     assert offered("Extras") is None
+
+
+@pytest.mark.parametrize("name", ["desktop.ini", "Thumbs.db", "THUMBS.DB", "_Thumbs.db"])
+def test_a_file_the_gallery_would_hide_is_refused(client, project, name):
+    storage(client, "other")
+    response = send(client, ("a.txt", b"1"), (name, b"2"))
+    assert response.status_code == 400
+    assert f"{name} is a system file of Windows and is not uploaded." in response.text
+    assert listing(project / "Extras") == ["Ton"]
+
+
+def test_a_leading_dot_goes_and_the_name_stays(client, project):
+    storage(client, "other")
+    page = send(client, (".gitignore", b"1"), (".htaccess", b"2"), (".env.local", b"3"), (".png", png_bytes())).text
+    assert listing(project / "Extras") == ["Ton", "env.local", "file", "gitignore", "htaccess"]
+    assert ".gitignore → gitignore" in page
+
+
+def test_the_kinds_count_when_the_files_have_arrived(client, project):
+    storage(client, "audio")
+    data = (b'--x\r\nContent-Disposition: form-data; name="files"; filename="a.wav"\r\n\r\nRIFF\r\n--x--\r\n')
+
+    def body():
+        storage(client, "text")  # changed on the Settings page while the upload runs
+        yield data
+
+    response = client.post("/projects/Film/gallery/upload?path=Extras", content=body(), headers={
+        "content-type": "multipart/form-data; boundary=x", "content-length": str(len(data))})
+    assert response.status_code == 400 and "It takes: Text files." in response.text
+    assert listing(project / "Extras") == ["Ton"]

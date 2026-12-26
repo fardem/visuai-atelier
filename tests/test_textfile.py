@@ -38,6 +38,28 @@ def test_a_byte_that_no_encoding_knows_is_replaced():
     assert decode_text(b"\x8eivot \x81") == "Život \ufffd"
 
 
+@pytest.mark.parametrize("data, text", [
+    ("Grüße, Işık söndü".encode() + b"\xff ende", "Grüße, Işık söndü\ufffd ende"),
+    (("ü" * 1000).encode() + b"\xfc", "ü" * 1000 + "\ufffd"),
+    ("Grüße ".encode() * 20 + "Grüße".encode("cp1252"), "Grüße " * 20 + "Gr\ufffd\ufffde"),
+    ("東京".encode()[:-1] + " に行く".encode(), "東\ufffd に行く"),
+], ids=["one byte", "at the end", "joined files", "half a character"])
+def test_a_few_broken_bytes_leave_the_rest_of_utf8(data, text):
+    assert decode_text(data) == text
+
+
+@pytest.mark.parametrize("text, encoding", [
+    ("IŞIK SÖNDÜ, GECE ĞÜŞİÖÇ. ÇOK KÖTÜ »GÜN«", "cp1254"),
+    ("GRÜSSE AUS KÖLN – „ÄÖÜ“ …", "cp1252"),
+    ("À É\xa0È\xa0Ü\xa0ß", "cp1252"),  # each capital with a no-break space reads like a character of UTF-8
+    ("Ã¼ber den Wolken, Köln", "cp1252"),
+    ("Ísland þetta ð", "cp1252"),
+])
+def test_text_of_one_byte_per_character_is_not_taken_for_utf8(text, encoding):
+    shown = text.encode(encoding).decode("cp1254")
+    assert decode_text(text.encode(encoding)) == shown
+
+
 @pytest.mark.parametrize("encoding, lead, repeated", [
     ("utf-8", "a", "ü"), ("utf-8", "", "東"), ("utf-16-le", "a", "ab😊"), ("utf-16", "", "ab😊")])
 def test_a_character_cut_at_the_limit_keeps_utf8(tmp_path, encoding, lead, repeated):

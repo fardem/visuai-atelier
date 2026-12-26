@@ -1,7 +1,8 @@
 """File management in the gallery: new folder, upload, move, rename, delete. Every action is a POST."""
 
 import logging
-from functools import partial
+from collections.abc import Callable
+from functools import cache, partial
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
@@ -24,7 +25,7 @@ from ..fileops import (
 )
 from ..folders import folder_order
 from ..gallery import KINDS, file_kind, split_name
-from ..projects import NotFound, project_dir
+from ..projects import NotFound, is_hidden_file, project_dir
 from ..storage import FileFolders, file_folders
 from .deps import current_language, json_error, render, wants_json
 from .pages import gallery_response, not_found, project_or_404
@@ -201,6 +202,8 @@ def storage_extension(clips: ClipCache, folders: FileFolders, rel: str, kind_nam
     """
     name = sent_name(filename)
     extension = split_name(name)[1]
+    if is_hidden_file(f"{upload_stem(filename, 'file')}.{extension}"):
+        raise UserError(f"system file: {name}", "error.upload_system", name=name)
     refused = UserError(f"kind of file not taken: {name}", "error.upload_kind", name=name, kinds=kind_names)
     if not folders.accepts(rel, name):
         raise refused
@@ -215,6 +218,18 @@ def storage_extension(clips: ClipCache, folders: FileFolders, rel: str, kind_nam
     if not folders.accepts(rel, f"{name}.{found}"):
         raise refused
     return found
+
+
+def _extension_rule(request: Request, rel: str) -> Callable[[Path, str], str]:
+    """How an upload into the folder `rel` finds the extension of a file, by the kinds the folder takes now."""
+    state = request.app.state
+    storage = file_folders(state.db, state.settings)
+    kinds = storage.kinds_of(rel)
+    if kinds is None:
+        return partial(media_extension, state.jobs.clips)
+    t = partial(state.translator.t, current_language(request))
+    kind_names = ", ".join(t(f"storage.kind_{kind}") for kind in KINDS if kind in kinds)
+    return partial(storage_extension, state.jobs.clips, storage, rel, kind_names)
 
 
 @router.post("/projects/{name}/gallery/upload", response_model=None)
@@ -233,16 +248,10 @@ async def upload(request: Request, name: str, path: str = "") -> Response:
     if refusal is not None:
         status, error = refusal
         return _refused(request, name, rel, status, error)
-    clips, storage = request.app.state.jobs.clips, file_folders(request.app.state.db, settings)
-    kinds = storage.kinds_of(rel)
-    if kinds is None:
-        extension_of = partial(media_extension, clips)
-    else:
-        t = partial(request.app.state.translator.t, current_language(request))
-        kind_names = ", ".join(t(f"storage.kind_{kind}") for kind in KINDS if kind in kinds)
-        extension_of = partial(storage_extension, clips, storage, rel, kind_names)
+    rule = cache(partial(_extension_rule, request, rel))  # asked with the first file: the body can take minutes
     try:
-        staged = await stage_uploads(request, folder, limit, extension_of, "error.upload_not_media")
+        staged = await stage_uploads(request, folder, limit, lambda temp, filename: rule()(temp, filename),
+                                     "error.upload_not_media")
     except UserError as exc:
         return _refused(request, name, rel, _status(exc), exc)
     except OSError as exc:
