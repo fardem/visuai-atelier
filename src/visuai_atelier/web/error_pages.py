@@ -6,6 +6,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 
 from ..projects import ShareMissing, check_share
 from .auth import safe_next
@@ -82,7 +83,13 @@ def _server_error(request: Request, exc: Exception) -> Response:
     return response
 
 
+async def _visitor_left(request: Request, exc: ClientDisconnect) -> Response:
+    """Nobody reads it; FastAPI answers 400 too where it reads the body itself."""
+    return Response(status_code=400)
+
+
 def install(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(OSError, _file_error)
+    app.add_exception_handler(ClientDisconnect, _visitor_left)
     app.add_exception_handler(Exception, _server_error)

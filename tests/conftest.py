@@ -1,6 +1,8 @@
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from inspect import iscoroutinefunction
 from pathlib import Path
 
 import av
@@ -8,6 +10,7 @@ import pytest
 from av.stream import Disposition
 from av.video.reformatter import Colorspace
 from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -97,6 +100,14 @@ def sign_in(client: TestClient) -> TestClient:
 def signed_in(app: FastAPI, **kwargs) -> Iterator[TestClient]:
     with TestClient(app, **kwargs) as client:
         yield sign_in(client)
+
+
+def addresses(app: FastAPI, method: str, only_async: bool = False) -> list[str]:
+    """An address of each route of the app that takes `method`, in the project "Film" and with "1" as every id."""
+    values = {"name": "Film", "kind": "image", "service": "reapi", "path": "References/sheet.png"}
+    return [re.sub(r"{(\w+)[^}]*}", lambda part: values.get(part[1], "1"), route.path)
+            for route in iter_route_contexts(app.routes)
+            if method in (route.methods or ()) and (iscoroutinefunction(route.endpoint) or not only_async)]
 
 
 @pytest.fixture

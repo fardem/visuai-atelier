@@ -10,8 +10,9 @@ from visuai_atelier.i18n import Translator
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 from visuai_atelier.web import error_pages
+from visuai_atelier.web.auth import COOKIE_NAME
 
-from .conftest import TEST_PASSWORD, TEST_USER, make_settings, signed_in
+from .conftest import TEST_PASSWORD, TEST_USER, addresses, make_settings, signed_in
 
 PAGE = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
 TO_PROJECTS = '<a class="btn btn-primary" href="/projects">'
@@ -148,6 +149,34 @@ def test_an_error_of_the_error_page_ends_as_text(settings, clock, monkeypatch):
         response = client.get("/broken", headers=PAGE)
     assert (response.status_code, response.text) == (500, "Internal Server Error")
     assert response.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "application/x-www-form-urlencoded",
+                                          "multipart/form-data; boundary=x"])
+def test_a_visitor_who_leaves_while_sending_is_no_error(film, caplog, content_type):
+    """The server writes a traceback for every exception that leaves the app."""
+    headers = {"Host": "testserver", "Cookie": f"{COOKIE_NAME}={film.cookies[COOKIE_NAME]}",
+               "Content-Type": content_type, "Content-Length": "1000"}
+
+    async def send_and_leave(path: str) -> None:
+        messages = iter([{"type": "http.request", "body": b"--x\r\n", "more_body": True}])
+
+        async def receive() -> dict:
+            return next(messages, {"type": "http.disconnect"})
+
+        async def send(message: dict) -> None:
+            pass
+
+        await film.app({"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+                        "scheme": "http", "path": path, "raw_path": path.encode(), "root_path": "", "query_string": b"",
+                        "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+                        "client": ("testclient", 1), "server": ("testserver", 80)}, receive, send)
+
+    paths = [path for path in addresses(film.app, "POST") if path.startswith("/projects/Film/")]
+    assert {"/projects/Film/drafts/image", "/projects/Film/presets", "/projects/Film/gallery/upload"} <= set(paths)
+    for path in paths:
+        film.portal.call(send_and_leave, path)
+    assert [record.getMessage() for record in caplog.records if record.exc_info] == []
 
 
 def test_healthz_does_not_wait_for_a_thread(client):
