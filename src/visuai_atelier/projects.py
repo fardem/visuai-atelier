@@ -234,6 +234,12 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return candidate
 
 
+def own_path(project: Path, rel: str) -> str:
+    """The path in the project that `rel` leads to over links, "" for the project itself. NotFound if it leads outside."""
+    own = resolve_inside(project, rel).relative_to(project.resolve()).as_posix()
+    return "" if own == "." else own
+
+
 def references_name(db: Database) -> str:
     """Name of the references folder in new projects, from the Settings page."""
     saved = db.get_setting(REFERENCES_SETTING)

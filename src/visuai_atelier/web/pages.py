@@ -47,6 +47,7 @@ from ..projects import (
     references_name,
     list_projects,
     list_unusable_folders,
+    own_path,
     project_dir,
     read_existing,
     resolve_inside,
@@ -356,6 +357,18 @@ def _kept_choice(db: Database, key: str, offered: tuple[str, ...]) -> str:
     return value if value in offered else offered[0]
 
 
+def _folder_state(request: Request, project: Path, rel: str) -> tuple[bool, bool, bool]:
+    """Whether the gallery may change the folder `rel`, whether it is the Inbox, and whether it is a storage folder."""
+    state = request.app.state
+    try:
+        managed_folder(state.settings, project, rel)
+    except NotFound:  # also a hidden folder, whose files stay unnamed
+        return False, False, False
+    except UserError:
+        return False, True, False
+    return True, False, file_folders(state.db, state.settings).kinds_of(own_path(project, rel)) is not None
+
+
 def gallery_response(request: Request, name: str, path: str, status_code: int = 200,
                      error: UserError | None = None, query: str = "", number: object = 1) -> HTMLResponse:
     settings = request.app.state.settings
@@ -363,14 +376,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
     project = project_or_404(request, name)
     rel = path.strip("/")
     storage = file_folders(db, settings)
-    can_manage, in_inbox, lists_files = True, False, False
-    try:
-        folder = managed_folder(settings, project, rel)
-        lists_files = storage.kinds_of(folder.relative_to(project.resolve()).as_posix()) is not None
-    except NotFound:  # also a hidden folder, whose files stay unnamed
-        can_manage = False
-    except UserError:
-        can_manage, in_inbox = False, True
+    can_manage, in_inbox, lists_files = _folder_state(request, project, rel)
     sort = _kept_choice(db, *SORT_CHOICES[lists_files])
     inbox = frozenset({settings.folder_inbox})
     read = cache(read_existing)  # three views of the same folders, one listing each
@@ -425,7 +431,7 @@ def gallery_response(request: Request, name: str, path: str, status_code: int = 
 def gallery_page(request: Request, name: str, path: str = "", sort: str = "", density: str = "", view: str = "",
                  size: str = "", q: str = "", page: str = "1") -> HTMLResponse:
     db = request.app.state.db
-    lists_files = file_folders(db, request.app.state.settings).kinds_of(path.strip("/")) is not None
+    _, _, lists_files = _folder_state(request, project_or_404(request, name), path.strip("/"))
     for (key, offered), value in ((SORT_CHOICES[lists_files], sort),
                                   (LAYOUT_CHOICES[lists_files], view if lists_files else density)):
         if value in offered:

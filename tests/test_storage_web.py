@@ -382,6 +382,22 @@ def test_columns_sort_in_both_directions(client, project, column, first, second,
         assert orders[0] == (by_name if column == "name" else latest) and orders[1] == orders[0][::-1]
 
 
+def test_a_link_counts_as_the_folder_it_leads_to(client, project):
+    shelf(client, project, "b.txt", "a.txt")
+    (project / "Shelf").symlink_to(project / "Extras")
+    (project / "Extras" / "Pictures").symlink_to(project / "Shots")
+    db = client.app.state.db
+    assert managed(gallery(client, "Shelf", sort="largest", view="tiles")) == ["a.txt", "b.txt"]
+    gallery(client, "Extras/Pictures", sort="oldest", density="small")
+    assert (db.get_setting("ui.files_sort"), db.get_setting("ui.files_view")) == ("largest", "tiles")
+    assert (db.get_setting("ui.gallery_sort"), db.get_setting("ui.gallery_density")) == ("oldest", "small")
+    for path, status in (("Shelf", 303), ("Extras/Pictures", 400)):
+        response = client.post("/projects/Film/gallery/upload", params={"path": path},
+                               files={"files": ("c.txt", b"text")}, follow_redirects=False)
+        assert response.status_code == status, path
+    assert (project / "Extras" / "c.txt").is_file() and listing(project / "Shots") == []
+
+
 def test_names_that_are_not_utf_8_are_left_out_and_logged_once(client, project, caplog):
     """A share can hold names in another encoding; no address can name them."""
     shelf(client, project, "b.txt")

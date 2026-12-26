@@ -554,7 +554,8 @@ def test_save_names_what_is_wrong(client, db, project, target, filename, text):
 def test_save_into_a_storage_folder_that_takes_no_images_is_refused(client, db, project, headers):
     db.set_setting(STORAGE_SETTING, {"Extras": ["audio"], "Mixed": ["audio", "image"]})
     result_id = add_result(db, project)
-    for target in ("Extras/Night", "extras"):
+    (project / "Shelf").symlink_to(project / "Extras")
+    for target in ("Extras/Night", "extras", "Shelf"):
         answer = client.post(f"/results/{result_id}/save", data={"target": target, "filename": "F1_v1"}, headers=headers)
         assert answer.status_code == 400
         assert "This folder is a storage folder and does not take this kind of file." in answer.text

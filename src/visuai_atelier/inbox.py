@@ -24,6 +24,7 @@ from .projects import (
     existing_spelling,
     folder_names,
     name_key,
+    own_path,
     project_dir,
     read_existing,
     read_folder,
@@ -207,7 +208,7 @@ def save_result(settings: Settings, db: Database, result_id: str, target_rel: st
         raise UserError("the target folder is the Inbox", "inbox.error.folder")
     try:
         target_rel = existing_spelling(project, target_rel)  # the paths of roles and results tell case apart
-        if not file_folders(db, settings).accepts(target_rel, filename):
+        if not file_folders(db, settings).accepts(own_path(project, target_rel), filename):
             raise UserError("the folder does not take this kind of file", "inbox.error.folder_kind")
         create_subfolder(project, target_rel)
         folder = resolve_inside(project, target_rel)  # also catches symlinks leading out

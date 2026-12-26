@@ -27,7 +27,7 @@ from ..fileops import (
 from ..folders import folder_order
 from ..gallery import KINDS, file_kind, split_name
 from ..project_rename import renamed_to
-from ..projects import NotFound, is_hidden_file, project_dir
+from ..projects import NotFound, is_hidden_file, own_path, project_dir
 from ..storage import FileFolders, file_folders
 from .deps import current_language, json_error, render, wants_json
 from .pages import ProjectMoved, gallery_response, not_found, project_or_404
@@ -295,6 +295,7 @@ async def upload(request: Request, name: str, path: str = "", project: Path = De
     rel = path.strip("/")
     try:
         folder = await run_in_threadpool(managed_folder, settings, project, rel)
+        own_rel = await run_in_threadpool(own_path, project, rel)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
@@ -304,7 +305,7 @@ async def upload(request: Request, name: str, path: str = "", project: Path = De
     if refusal is not None:
         status, error = refusal
         return await _refused(request, name, rel, status, error)
-    rule = cache(partial(_extension_rule, request, rel))  # asked with the first file: the body can take minutes
+    rule = cache(partial(_extension_rule, request, own_rel))  # asked with the first file: the body can take minutes
     try:
         staged = await stage_uploads(request, folder, limit, lambda temp, filename: rule()(temp, filename),
                                      "error.upload_not_media")
