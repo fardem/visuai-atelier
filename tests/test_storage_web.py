@@ -5,6 +5,7 @@ import io
 import os
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -379,6 +380,24 @@ def test_columns_sort_in_both_directions(client, project, column, first, second,
     else:
         by_name, latest = ["B", "b9.txt", "b10.txt", "C.md", "d.md"], ["C.md", "b10.txt", "b9.txt", "d.md", "B"]
         assert orders[0] == (by_name if column == "name" else latest) and orders[1] == orders[0][::-1]
+
+
+def test_names_that_are_not_utf_8_are_left_out_and_logged_once(client, project, caplog):
+    """A share can hold names in another encoding; no address can name them."""
+    shelf(client, project, "b.txt")
+    put(project, "Extras/Kaş.png", png_bytes())
+    for rel in (b"Extras/a\xe7.txt", b"Extras/a\xe7.png", b"Shots/a\xe7.png", b"Extras/Ses\xfd/a.txt", b"../\xd6zet/a.png"):
+        path = os.path.join(os.fsencode(project), rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Path(os.fsdecode(path)).write_bytes(png_bytes())
+    for view in ("list", "tiles"):
+        assert managed(gallery(client, view=view)) == ["b.txt", "Kaş.png"]
+    assert managed(gallery(client, "")) == ["Kaş.png"] and managed(gallery(client, "Shots")) == []
+    for url in ("/projects", "/projects/Film/generate", "/projects/Film/library", "/settings", "/projects/Film/trash"):
+        assert client.get(url).status_code == 200, url
+    told = [record.getMessage() for record in caplog.records if "UTF-8" in record.getMessage()]
+    assert len(told) == len(set(told)) == 5
+    assert any(r"a\udce7.txt" in line for line in told)
 
 
 def test_the_sort_of_the_gallery_stays_its_own(client, project):
