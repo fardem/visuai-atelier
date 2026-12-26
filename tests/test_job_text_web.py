@@ -103,8 +103,10 @@ def test_lists_show_the_typed_prompt(web, composed):
 
 REFUSED = {
     "en": "reAPI refused the status request. Check the key under “Settings”, then use “Check again”.",
-    "de": "reAPI hat die Statusabfrage abgelehnt. Prüfe den Schlüssel in den „Einstellungen“, dann „Erneut prüfen“.",
-    "tr": "reAPI durum sorgusunu reddetti. “Ayarlar” içindeki anahtarı kontrol edin, sonra “Tekrar kontrol et” seçin."}
+    "de": "reAPI hat die Statusabfrage abgelehnt. Prüfe den Schlüssel in den „Einstellungen“ und klicke "
+          "dann auf „Erneut prüfen“.",
+    "tr": "reAPI durum sorgusunu reddetti. “Ayarlar” içindeki anahtarı kontrol edin, sonra “Tekrar kontrol et” "
+          "düğmesine tıklayın."}
 
 
 @pytest.mark.parametrize("lang,error", [("en", "Error"), ("de", "Fehler"), ("tr", "Hata")])

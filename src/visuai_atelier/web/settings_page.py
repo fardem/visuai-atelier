@@ -171,7 +171,6 @@ def settings_page_response(
         file_kinds=KINDS,
         order_saved=request.query_params.get("order") == "saved",
         references_folder=references_name(state.db) if references_text is None else references_text,
-        images_folder=settings.folder_images,
         server_rows=server_rows(settings),
         ttl_minutes=settings.webtemp_ttl_minutes,
         images=images,

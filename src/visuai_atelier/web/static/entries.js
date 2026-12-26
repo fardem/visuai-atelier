@@ -165,7 +165,7 @@
   function shown(key) {
     var value = card.fields()[key];
     if (key === "duration") {
-      return value + " s";
+      return value + " " + document.body.getAttribute("data-seconds");
     }
     if (key === "inputs") {
       return texts.inputs[value]; // a model with one kind of input has no chip for it

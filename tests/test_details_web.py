@@ -1,3 +1,4 @@
+import json
 import re
 from types import SimpleNamespace
 
@@ -35,6 +36,19 @@ def test_details_of_an_upload_have_no_job_link(web):
     assert "?from=" not in response.text
     assert "16 × 16" in response.text
     assert 'data-use-reference="References/sheet.png"' in response.text
+
+
+@pytest.mark.parametrize("lang, file, ordered, unit", [("en", "0.5 s · 24 fps", "480p · 5 s", "s"),
+                                                       ("tr", "0,5 sn · 24 fps", "480p · 5 sn", "sn")])
+def test_seconds_have_the_turkish_unit(web, lang, file, ordered, unit):
+    make_clip(web.project / "Shots" / "S01.mp4", frames=12)
+    (web.project / "_meta" / "S01.json").write_text(json.dumps(
+        {"saved_path": "Shots/S01.mp4", "prompt": "Waves", "model_id": "seedance-2.6", "tier": "480p", "duration": 5}))
+    web.client.post("/language", data={"lang": lang})
+    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
+    assert f"{file} ·" in panel and f"{ordered}</dd>" in panel
+    page = web.client.get("/projects/Film/generate?mode=video").text
+    assert f'data-seconds="{unit}"' in page and f'<span class="muted">{unit}</span>' in page
 
 
 @pytest.mark.parametrize("lang,label,this,last", [

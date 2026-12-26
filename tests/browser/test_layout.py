@@ -113,6 +113,15 @@ def test_a_phone_never_scrolls_sideways(page, many, width):
             assert no_sideways_scrolling(page), (kind, lang)
 
 
+def test_the_tab_bar_fits_in_turkish(page):
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.request.post("/language", form={"lang": "tr"})
+    page.goto("/projects/Film/inbox")
+    labels = page.locator(".tabbar .tab > span:not(.badge):not(.dot)")
+    expect(labels).to_have_text(["Projeler", "Oluştur", "Gelen kutusu", "Galeri", "Diğer"])
+    assert labels.evaluate_all("all => all.filter(label => label.scrollWidth > label.clientWidth).length") == 0
+
+
 def test_a_long_reason_does_not_move_the_card(page, studio):
     page.request.post("/language", form={"lang": "de"})
     job = studio.app.state.jobs.create_job(JobRequest(
@@ -689,7 +698,6 @@ def test_the_names_of_the_references_are_shown(page, many, kind):
     open_with_draft(page, draft(1, kind) | {"prompt": ""})
     mention = page.locator("#model-row").get_attribute("data-mention").format(n=1)
     expect(page.locator(".ref-hint .if-filled")).to_contain_text(mention)
-    expect(page.locator("#prompt")).to_have_attribute("placeholder", re.compile(re.escape(mention)))
 
 
 @pytest.mark.parametrize("height", [650, 800])

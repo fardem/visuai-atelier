@@ -752,7 +752,7 @@ def test_delete_redirects_and_reports(web):
     assert listing(web.project / "References") == []
     assert (web.project / TRASH_DAY / "References" / "a.png").is_file()
     page = web.client.get(location).text
-    assert "Moved to the trash: 1. They stay in the hidden folder _trash of the project for 30 days." in page
+    assert re.search(r"<p>\s*Moved to the trash: 1\.\s*</p>", page)
     assert 'value="a.png"' not in page
 
 
@@ -842,10 +842,8 @@ def test_delete_file_system_error_is_explained(web, monkeypatch):
 
 
 @pytest.mark.parametrize("lang,button,confirm,done", [
-    ("de", "Löschen", "a.png in den Papierkorb legen?",
-     "In den Papierkorb gelegt: 1. Sie bleiben 30 Tage im versteckten Ordner _trash des Projekts."),
-    ("tr", "Sil", "a.png çöp kutusuna taşınsın mı?",
-     "Çöp kutusuna taşınan: 1. Projenin gizli _trash klasöründe 30 gün kalır."),
+    ("de", "Löschen", "a.png in den Papierkorb legen?", "In den Papierkorb gelegt: 1."),
+    ("tr", "Sil", "a.png çöp kutusuna taşınsın mı?", "Çöp kutusuna taşınan: 1."),
 ])
 def test_delete_texts_translated(web, lang, button, confirm, done):
     image(web.project / "References" / "a.png")

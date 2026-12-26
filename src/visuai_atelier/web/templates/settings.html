@@ -127,7 +127,7 @@
     <label class="form-label" for="folders">{{ t('settings.template.label') }}</label>
     <textarea name="folders" id="folders" rows="8" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="{% if template_error %}folders-error {% endif %}folders-hint"{% if template_error %} aria-invalid="true"{% endif %}>{{ template_text }}</textarea>
     {% if template_error %}<p class="field-error" id="folders-error" role="alert">{{ t(template_error.key, **template_error.params) }}</p>{% endif %}
-    <p class="muted" id="folders-hint">{{ t('settings.template.hint', references=references_folder, images=images_folder) }}</p>
+    <p class="muted" id="folders-hint">{{ t('settings.template.hint', references=references_folder) }}</p>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">{{ t('settings.template.save') }}</button>
     </div>

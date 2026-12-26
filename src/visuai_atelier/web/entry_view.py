@@ -27,7 +27,7 @@ def value_label(t: Text, kind: str, name: str) -> str:
 
 
 def shown_value(t: Text, name: str, value: str) -> str:
-    return f"{value} s" if name == "duration" else option_text(t, name, value)
+    return f"{value} {t('unit.seconds')}" if name == "duration" else option_text(t, name, value)
 
 
 def _preset_json(t: Text, preset: Preset, assigned: Mapping[str, str]) -> dict[str, Any]:

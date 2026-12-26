@@ -1645,14 +1645,6 @@ def test_odd_reference_paths_round_trip(web):
     assert job["references"] == [odd]
 
 
-@pytest.mark.parametrize("lang,expected", [("de", "heißen Image 1, Image 2"), ("tr", "adları Image 1, Image 2"),
-                                           ("en", "are called Image 1, Image 2")])
-def test_reference_order_hint_translated(web, lang, expected):
-    web.client.post("/language", data={"lang": lang})
-    page = web.client.get("/projects/Film/generate").text
-    assert expected in prompt_field(page)
-
-
 def test_generate_page_loads_its_script_outside_swapped_part(web):
     page = web.client.get("/projects/Film/generate").text
     script = page.index(f'<script src="/static/generate.js?v={__version__}" defer></script>')
@@ -2217,6 +2209,12 @@ def test_model_without_references_shows_its_own_texts(web, monkeypatch):
     assert re.search(r'<p class="library-full" hidden>([^<]*)</p>', page).group(1) == t("en", "generate.no_references")
 
 
+def test_the_limits_stand_once(web):
+    fields = model_fields(web)
+    limits = re.search(r'id="limits-panel" hidden><p class="chip-note mono">([^<]*)</p>', fields)[1]
+    assert limits.startswith("up to 16 references · ") and fields.count(f">{limits}<") == 1
+
+
 def test_model_with_one_reference_uses_the_singular(web):
     fields = model_fields(web, provider="alibaba", model="qwen-image-2")
     row = re.search(r'<div id="model-row"[^>]*>', fields, re.S).group(0)
@@ -2243,7 +2241,7 @@ def test_model_with_one_reference_uses_the_singular(web):
 
 
 @pytest.mark.parametrize("lang,info,error", [
-    ("de", "bis 1 Referenz · bis 10 Bilder", "Höchstens 1 Referenz auswählen."),
+    ("de", "bis 1 Referenz · bis 10 Bilder", "Wähle höchstens 1 Referenz aus."),
     ("tr", "en fazla 1 referans · en fazla 10 görsel", "En fazla 1 referans seçin.")])
 def test_one_reference_texts_translated(web, lang, info, error):
     web.client.post("/language", data={"lang": lang})
@@ -2473,10 +2471,10 @@ def test_foreign_setting_ignored_after_switch(web):
 @pytest.mark.parametrize("lang,hint", [
     ("en", "“off” keeps your prompt word for word; only without reference images."),
     ("de", "„off“ übernimmt den Prompt wörtlich; nur ohne Referenzbilder."),
-    ("tr", "“off” promptu aynen kullanır; yalnızca referans görsel olmadan.")])
+    ("tr", "“off” prompt'u aynen kullanır; yalnızca referans görsel olmadan.")])
 def test_prompt_enhancement_hint_shown(web, lang, hint):
     web.client.post("/language", data={"lang": lang})
-    assert hint in model_fields(web, provider="minimax", model="minimax-h3-image")
+    assert hint in unescape(model_fields(web, provider="minimax", model="minimax-h3-image"))
     assert hint not in model_fields(web, provider="bytedance", model="doubao-seedream-5-5")
 
 
@@ -2486,7 +2484,7 @@ def test_minimax_enhancement_off_with_references_refused(web):
         provider="minimax", model="minimax-h3-image", channel="standard", prompt_enhancement="off",
         references=["References/sheet.png"]))
     assert response.status_code == 400
-    assert "nur ohne Referenzbilder abschalten" in response.text
+    assert "nur ohne Referenzbilder ausschalten" in response.text
     assert web.reapi.submits == []
 
 

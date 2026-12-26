@@ -89,6 +89,9 @@ def test_a_video_preset_names_input_and_length(web):
     assert entry["summary"] == "Seedance 2.5 · 16:9 · 720p · Referenzen · 8 s · Ton off"
     assert entry["labels"]["duration"] == ["Länge", "8 s"] and entry["labels"]["tier"] == ["Auflösung", "720p"]
     assert entry["labels"]["inputs"] == ["Eingabe", "Referenzen"]
+    web.post("/language", data={"lang": "tr"})
+    [entry] = web.get(PRESETS, params={"kind": "video"}).json()["entries"]
+    assert " · 8 sn · " in entry["summary"] and entry["labels"]["duration"] == ["Süre", "8 sn"]
 
 
 def test_the_first_channel_shows_its_name_at_the_service(web, both):  # noqa: F811

@@ -113,7 +113,7 @@ def test_the_answer_counts_the_inbox_of_the_page(web):
     counts = [web.client.get("/jobs/state", params=params).json()["inbox"]
               for params in ({"project": "Film"}, {"project": "Other"}, {"project": "Gone"}, {})]
     assert counts == [2, 1, 0, 0]
-    assert '<body data-running-jobs="" data-project="Film">' in web.client.get("/projects").text
+    assert '<body data-running-jobs="" data-project="Film"' in web.client.get("/projects").text
 
 
 def test_at_most_fifty_ids(web):

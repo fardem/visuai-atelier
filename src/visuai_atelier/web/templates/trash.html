@@ -13,9 +13,9 @@
   {% else %}{{ t('trash.done.discard', name=notice.item or notice.count) }}{% endif %}
 </p>
 {% endif %}
-<p class="muted">{{ t('trash.hint', days=trash_days, folder=trash_folder, original=original_folder) }}</p>
 
 {% if items %}
+<p class="muted">{{ t('trash.hint', days=trash_days) }}</p>
 <div class="trash">
 <label class="select-all" hidden><input type="checkbox"> {{ t('files.select_all') }}</label>
 <div class="grid trash-grid">

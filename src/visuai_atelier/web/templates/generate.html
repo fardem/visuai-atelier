@@ -28,7 +28,7 @@
   <div class="job-body">
     {% with part='before' %}{% include "_around.html" %}{% endwith %}
     <div class="prompt-box">
-      <textarea id="prompt" name="prompt" rows="6" required aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder', first=caps.mention.format(n=1), second=caps.mention.format(n=2)) }}">
+      <textarea id="prompt" name="prompt" rows="6" required aria-label="{{ t('generate.prompt') }}" placeholder="{{ t('generate.video_placeholder') if kind == 'video' else t('generate.prompt_placeholder') }}">
 {{ values.prompt }}</textarea>
       <button type="button" class="prompt-clear" data-action="clear-draft" title="{{ t('generate.clear_draft') }}" aria-label="{{ t('generate.clear_draft') }}" hidden>✕</button>
     </div>
@@ -76,7 +76,7 @@
 </div>
 {% include "_entry_dialogs.html" %}
 {% set texts = {
-  'started': t('generate.started'),
+  'started': t('generate.started', service='{service}'),
   'open': t('details.job'),
   'undo': t('undo'),
   'fromJob': t('generate.from_job_applied'),

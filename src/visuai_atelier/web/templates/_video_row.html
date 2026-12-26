@@ -40,7 +40,7 @@
   <div class="length">
     <label for="duration">{{ t('generate.length') }}</label>
     <input type="number" id="duration" name="duration" class="mono" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" required inputmode="numeric"{% if length.first == length.last %} readonly{% endif %}>
-    <span class="muted">s</span>
+    <span class="muted">{{ t('unit.seconds') }}</span>
     <input type="range" id="duration-range" value="{{ values.duration }}" min="{{ length.first }}" max="{{ length.last }}" step="{{ length.step }}" aria-label="{{ t('generate.length') }}"{% if length.first == length.last %} hidden{% endif %}>
   </div>
   {% include "_send.html" %}

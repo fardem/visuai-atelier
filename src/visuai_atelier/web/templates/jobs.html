@@ -6,6 +6,6 @@
   <a href="/projects/{{ project | urlencode }}/costs">{{ t('nav.costs') }}</a>
 </nav>
 <h1>{{ t('nav.jobs') }} <span class="muted">· {{ project }}</span></h1>
-<p class="muted">{{ t('jobs.hint', limit=limit) }}</p>
+<p class="muted">{{ t('jobs.hint') }}</p>
 {% include "_job_list.html" %}
 {% endblock %}

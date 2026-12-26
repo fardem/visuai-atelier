@@ -54,7 +54,7 @@
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done == 'rename' %}{{ t('files.done.rename', name=notice.item) }}
         {% elif notice.done == 'restore' %}{{ t('files.done.restore', count=notice.count) }}
-        {% elif notice.done == 'delete' %}{% if notice.count %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}{% endif %}
+        {% elif notice.done == 'delete' %}{% if notice.count %}{{ t('files.done.delete', count=notice.count) }}{% endif %}
         {% if notice.missing %}{% if notice.count %}<br>{% endif %}{{ t('files.done.missing', names=notice.missing | join(', ')) }}{% endif %}
         {% if notice.more %}<br>{{ t('files.done.more', count=notice.more) }}{% endif %}
         {% elif notice.done in ('move', 'move_back') %}{{ t('files.done.move' if notice.done == 'move' else 'files.done.move_back', count=notice.count) }}

@@ -267,7 +267,7 @@
 
   function showSendFacts() {
     document.querySelector("#send-dialog .send-facts").textContent = [chipText("#model-chip"), chipText(".service-chip"),
-      tierValue(), document.getElementById("duration").value + " s"].join(" · ");
+      tierValue(), document.getElementById("duration").value + " " + document.body.getAttribute("data-seconds")].join(" · ");
   }
 
   document.addEventListener("price:changed", showSendPrice);

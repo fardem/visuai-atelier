@@ -4,14 +4,13 @@
 {% from "_icons.html" import icon_download, icon_trash, icon_close %}
 {% set project_url = '/projects/' ~ (project | urlencode) %}
 <h1>{{ t('nav.inbox') }} <span class="muted">· {{ project }}</span></h1>
-<p class="muted">{{ t('inbox.hint', original=original_folder) }}</p>
 {% if error %}<p class="error" role="alert">{{ t(error, **error_params) }}</p>{% endif %}
 {% if notice %}
 <div class="notice" role="status">
   <p>
     {% if notice.done == 'save' %}{{ t('inbox.done.save', path=notice.item) }}
     {% elif notice.done == 'restore' %}{{ t('files.done.restore', count=notice.count) }}
-    {% else %}{{ t('files.done.delete', count=notice.count, folder=trash_folder, days=trash_days) }}{% endif %}
+    {% else %}{{ t('files.done.delete', count=notice.count) }}{% endif %}
   </p>
   {% if notice.done == 'discard' and notice.undo %}
   <form class="undo" method="post" action="{{ project_url }}/trash/restore">
