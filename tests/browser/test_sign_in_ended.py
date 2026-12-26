@@ -97,3 +97,22 @@ def test_sending_without_a_session_names_the_reason(page, studio, problems):
     expect_sign_in(page)
     assert sent_jobs(studio) == []
     problems.clear()  # the browser logs the 401
+
+
+def test_the_gallery_leads_back_after_a_session_has_ended(page, studio, problems):
+    page.goto("/projects/Film/gallery?path=References")
+    page.locator("[data-lightbox]").first.click()
+    dialog = page.locator("#lightbox")
+    dialog.locator("[data-rename-open]").click()
+
+    def end_session(route) -> None:  # after the renaming, before the list is loaded again
+        studio.app.state.users.end_all_sessions(1)
+        route.continue_()
+
+    page.route(re.compile("/gallery\\?"), end_session)
+    dialog.locator("input[name=new_name]").fill("boat")
+    dialog.locator("input[name=new_name]").press("Enter")
+    expect(page).to_have_url(re.compile("/login"))
+    expect(page.locator("input[name=next]")).to_have_value("/projects/Film/gallery?path=References")
+    expect(page.locator(".error")).to_have_text(SIGNED_OUT)
+    problems.clear()  # the browser logs the 401
