@@ -991,6 +991,10 @@ button.danger:not(.icon):hover {
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
+.tile-image > a:hover {
+  text-decoration: none;
+}
+
 .tile-image > button {
   width: 100%;
   min-height: 0;

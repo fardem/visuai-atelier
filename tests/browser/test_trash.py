@@ -81,6 +81,9 @@ def test_sound_and_text_open_and_other_files_do_not(page, studio):
     def face(name: str):
         return page.locator(".tile", has_text=name).locator(".file-face")
 
+    face("a.wav").hover()
+    link = page.get_by_role("link", name="a.wav")
+    assert link.evaluate("link => getComputedStyle(link).textDecorationLine") == "none"
     for name in ("c.pdf", "d.svg"):
         face(name).click()
         expect(lightbox).to_be_hidden()
