@@ -9,7 +9,7 @@ from visuai_atelier.fileops import delete_images, move_images, rename_image
 from visuai_atelier.inbox import save_result
 from visuai_atelier.moved_files import current_paths, follow_file
 from visuai_atelier.reference_roles import roles_of
-from visuai_atelier.web.gallery_actions import move_back_selection
+from visuai_atelier.web.gallery_actions import file_mark, move_back_selection
 
 from .conftest import TEST_USER
 from .test_drafts import URL
@@ -85,7 +85,8 @@ def test_undo_of_a_move_brings_the_references_back(settings, db, project, named)
     named("Images/a.png")
     move_images(settings, db, "Film", "Images", ["a.png"], "Film", "References")
     assert named() == ("References/a.png",) * 2
-    report = move_back_selection(settings, db, "Film", ["Images/a.png"], "Film", "References")
+    marks = {"Images/a.png": file_mark(project / "References" / "a.png")}
+    report = move_back_selection(settings, db, "Film", marks, "Film", "References")
     assert report.moved == ["Images/a.png"] and named() == ("Images/a.png",) * 2
     assert current_paths(db, project, ["Images/a.png", "References/a.png"]) == {"References/a.png": "Images/a.png"}
 

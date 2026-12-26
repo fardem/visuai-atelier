@@ -4,6 +4,7 @@ import logging
 from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
+from zlib import crc32
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -41,6 +42,7 @@ STATUS_BY_KEY = {
 }
 REPORT_NAMES = 20  # names per list in a notice; the rest is a count
 NAMES_LENGTH = 2000  # characters of all names of a notice in the address of the redirect
+LISTS_LENGTH = 3000  # characters of all its lists there: nginx takes 4 KB of response header by default
 UNDO_IDS = 200  # more trash ids would make the redirect too long for a reverse proxy (nginx: 8 KB request line)
 SELECTION_FIELDS = 100_000  # ticked files a form may send; Starlette takes 1,000 by itself
 
@@ -55,15 +57,20 @@ def file_system_error(exc: OSError) -> UserError:
     return UserError(str(exc), "error.file_system")
 
 
-def short_lists(**lists: list[str]) -> dict[str, object]:
+def _length(key: str, values: list) -> int:
+    """Characters of a list in the address."""
+    return sum(len(f"&{key}={quote(str(value), safe='')}") for value in values)
+
+
+def short_lists(taken: int = 0, **lists: list[str]) -> dict[str, object]:
     """The names for a notice within REPORT_NAMES and NAMES_LENGTH, by the parameter they are sent in; `more` counts
-    the rest."""
-    left, more = NAMES_LENGTH, 0
+    the rest. `taken` is the length of its other lists."""
+    left, more = min(NAMES_LENGTH, LISTS_LENGTH - taken), 0
     shown: dict[str, object] = {}
     for key, names in lists.items():
         kept = []
         for name in names[:REPORT_NAMES]:
-            left -= len(f"&{key}={quote(name, safe='')}")
+            left -= _length(key, [name])
             if left < 0:
                 break
             kept.append(name)
@@ -118,19 +125,62 @@ def move_selection(settings, db, project: str, rel: str, names: list[str], targe
     return total
 
 
-def move_back_selection(settings, db, project: str, paths: list[str], from_project: str, from_rel: str) -> MoveReport:
-    """Undo of a move: the files at `from_rel` go back to their former `paths`, which the report names.
+def file_mark(file: Path) -> str:
+    """Eight characters that change when another file takes the place of `file`; "" without a file."""
+    try:
+        stat = file.lstat()
+    except (OSError, ValueError):  # gone, or a name no file can have
+        return ""
+    return f"{crc32(f'{stat.st_size} {stat.st_mtime_ns}'.encode()):08x}"
 
-    NotFound before anything moves if one of their folders is gone.
+
+def undo_list(rel: str, moved: list[str], target: Path) -> list[str]:
+    """What Undo sends to bring back files moved from `rel` into `target`: a folder with a slash at the end, then the
+    mark and name of each of its files. Empty if one is gone or the address cannot take all of them."""
+    if len(moved) > REPORT_NAMES:
+        return []
+    groups, _ = split_selection(rel, moved)
+    found = []
+    for folder, files in groups.items():
+        marks = [file_mark(target / file) for file in files]
+        if "" in marks:
+            return []
+        found.append(f"{folder}/")
+        found.extend(mark + file for mark, file in zip(marks, files))
+    return found if _length("moved", found) <= LISTS_LENGTH else []
+
+
+def read_undo_list(values: list[str]) -> dict[str, str]:
+    """The former path of each file → its mark, from what undo_list returned."""
+    marks, folder = {}, ""
+    for value in values:
+        if value.endswith("/"):
+            folder = value.lstrip("/")
+        else:
+            marks[folder + value[8:]] = value[:8]
+    return marks
+
+
+def move_back_selection(settings, db, project: str, marks: dict[str, str], from_project: str,
+                        from_rel: str) -> MoveReport:
+    """Undo of a move: the files at `from_rel` go back to their former paths, the keys of `marks`, which the report
+    names. A file that no longer has its mark is another one and counts as missing.
+
+    NotFound before anything moves if one of the folders is gone.
     """
-    groups, bad = split_selection("", paths)
-    if not paths:
+    if not marks:
         raise UserError("no images selected", "error.nothing_selected")
+    groups, bad = split_selection("", list(marks))
     root = project_dir(settings, project)
     for folder in groups:
         managed_folder(settings, root, folder)
+    source = managed_folder(settings, project_dir(settings, from_project), from_rel)
     total = MoveReport(missing=list(bad))
-    for folder, files in groups.items():
+    for folder, names in groups.items():
+        files = [name for name in names if file_mark(source / name) == marks[_shown("", folder, name)]]
+        total.missing.extend(_shown("", folder, n) for n in names if n not in files)
+        if not files:
+            continue
         report = move_images(settings, db, from_project, from_rel, files, project, folder)
         total.moved.extend(_shown("", folder, n) for n in report.moved)
         total.skipped.extend(_shown("", folder, n) for n in report.skipped)
@@ -276,6 +326,8 @@ async def move(request: Request, name: str) -> Response:
     try:
         report = await run_in_threadpool(move_selection, state.settings, state.db, name, rel, names, target_project,
                                          target_rel)
+        target = state.settings.base_dir / target_project / target_rel
+        undo = await run_in_threadpool(undo_list, rel, report.moved, target)
     except NotFound:
         raise not_found() from None
     except UserError as exc:
@@ -286,10 +338,8 @@ async def move(request: Request, name: str) -> Response:
         state.overview.forget(name)
         state.overview.forget(target_project)
     notice = {"done": "move", "count": len(report.moved), "to_project": target_project, "to_path": target_rel,
-              **short_lists(skipped=report.skipped, missing=report.missing)}
-    undo = short_lists(moved=[f"{rel}/{shown}" if rel else shown for shown in report.moved])
-    if "more" not in undo:  # Undo brings all moved files back, never a part
-        notice |= undo
+              "moved": undo,
+              **short_lists(_length("moved", undo), skipped=report.skipped, missing=report.missing)}
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
@@ -298,13 +348,13 @@ async def move_back(request: Request, name: str) -> Response:
     """Undo in the notice of `move`."""
     project_or_404(request, name)
     form = await request.form()
-    paths = [str(item) for item in form.getlist("paths")]
-    rel = paths[0].rpartition("/")[0] if paths else ""
+    marks = read_undo_list([str(item) for item in form.getlist("moved")])
+    rel = next(iter(marks), "").rpartition("/")[0]
     from_project = str(form.get("from_project", ""))
     from_rel = str(form.get("from_path", "")).strip("/")
     state = request.app.state
     try:
-        report = await run_in_threadpool(move_back_selection, state.settings, state.db, name, paths, from_project,
+        report = await run_in_threadpool(move_back_selection, state.settings, state.db, name, marks, from_project,
                                          from_rel)
     except NotFound:
         raise not_found() from None
@@ -337,9 +387,9 @@ async def delete(request: Request, name: str) -> Response:
         return _refused(request, name, rel, 500, file_system_error(exc))
     finally:
         state.overview.forget(name)
-    notice = {"done": "delete", "count": len(report.deleted), **short_lists(missing=report.missing)}
-    if len(report.trash_ids) <= UNDO_IDS:
-        notice["undo"] = report.trash_ids
+    undo = report.trash_ids if len(report.trash_ids) <= UNDO_IDS else []
+    notice = {"done": "delete", "count": len(report.deleted), "undo": undo,
+              **short_lists(_length("undo", undo), missing=report.missing)}
     return back_to_gallery(name, rel, gallery_view(request, name, rel), **notice)
 
 
