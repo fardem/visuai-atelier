@@ -2125,6 +2125,15 @@ def test_nb3_count_two_sends_two_tasks(web):
     assert len(job["results"]) == 2
 
 
+def test_the_price_of_gpt25_standard_counts_the_images(web):
+    values = form(model="gpt-image-2.5:flare", count="4")
+    values.pop("complexity")
+    page = web.client.post("/projects/Film/estimate", data=values).text
+    assert "≈ $0.040" in page and 'name="estimated_cost" value="40000"' in page
+    [(model, payload)] = web.mcp.estimates
+    assert (model, payload["n"]) == ("gpt-image-2.5-flare", 1)
+
+
 def test_estimate_asks_once_for_equal_tasks(web):
     text = web.client.post("/projects/Film/estimate", data=form(provider="google", model="nano-banana-3", count="10")).text
     assert len(web.mcp.estimates) == 1

@@ -210,6 +210,17 @@ def test_gpt25_payload_has_no_complexity():
     assert payload["output_format"] == "png"
 
 
+def test_gpt25_standard_sends_one_task_per_image():
+    def tasks(channel):
+        return Gpt25Adapter().build_payloads(spec(family="gpt-image-2.5", variant="flare", channel=channel, count=3,
+                                                  reference_urls=URLS))
+
+    assert [payload["n"] for payload in tasks("standard")] == [1, 1, 1]
+    assert tasks("standard") == [tasks("adobe")[0] | {"model": "gpt-image-2.5-flare", "n": 1}] * 3
+    for channel in ("adobe", "official"):
+        assert [payload["n"] for payload in tasks(channel)] == [3]
+
+
 def test_gpt2_standard_sends_one_task_per_image():
     payloads = Gpt2Adapter().build_payloads(spec(family="gpt-image-2", variant="", count=3, reference_urls=URLS))
     assert payloads == [{"model": "gpt-image-2", "prompt": "A lighthouse at night, cinematic still", "size": "16:9",

@@ -76,7 +76,7 @@ class _GptAdapter:
 
 
 class _PixelSizeAdapter(_GptAdapter):
-    """2.6 and 2.5: exact pixel size, all images in one task (n)."""
+    """2.6 and 2.5: exact pixel size, all images in one task (n) except 2.5 on standard."""
 
     variants = ("sunburst", "flare")
     channels = ("standard", "adobe", "official")
@@ -112,6 +112,11 @@ class Gpt25Adapter(_PixelSizeAdapter):
     def capabilities(self, variant: str, channel: str) -> Capabilities:
         self.model_id(variant, channel)
         return self._caps(QUALITY_FULL)
+
+    def build_payloads(self, spec: GenerationSpec) -> list[dict[str, Any]]:
+        """One task per image on standard, which delivers a single image whatever `n` says."""
+        [payload] = super().build_payloads(spec)
+        return [payload | {"n": 1} for _ in range(spec.count)] if spec.channel == "standard" else [payload]
 
 
 class Gpt2Adapter(_GptAdapter):
