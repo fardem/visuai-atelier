@@ -113,7 +113,7 @@ The actions depend on the page:
 - Gallery, Library, job page: Use as reference and Use as start frame for an image; Repeat with these settings and Open job for a generated image; Download and Delete at the top right. Delete moves the image into the project's trash and offers Undo. Inbox images under Recent cannot be deleted there.
 - Use as start frame opens Generate for a clip. The image replaces the ones chosen there; Undo brings them back.
 - Job page: instead of Open job, an image still in the Inbox has Name and save in the inbox.
-- Rename (pencil next to the name): for images in the folders of the gallery, not in the Inbox or the Trash. The extension stays.
+- Rename (pencil next to the name): for every file in the folders of the gallery, not in the Inbox or the Trash. The extension stays.
 - Inbox: the same actions without Delete, plus File name, Folder, Save and Discard in the details. Folder and File name are the ones of the Inbox page. After Save or Discard the next image opens.
 - Trash: no Use as reference, no Use as start frame, no Repeat with these settings and no Delete.
 
