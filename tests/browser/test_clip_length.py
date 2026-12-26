@@ -29,11 +29,13 @@ def expect_length(page: Page, seconds: int) -> None:
 
 
 def choose(page: Page, chip: str, label: str) -> None:
-    """Pick an entry of a chip and close its panel."""
+    """Pick an entry of a chip, wait for the new fields and close its panel."""
     button = page.locator(f"{chip} > .chip-button")
+    old = page.locator("#duration").element_handle()
     with page.expect_response(re.compile("model-fields")):
         button.click()
         page.locator(f"{chip} .chip-panel label", has_text=label).first.click()
+    page.wait_for_function("field => !field.isConnected", arg=old)
     page.keyboard.press("Escape")
 
 
