@@ -66,6 +66,16 @@ def test_an_empty_mount_point_counts_as_a_missing_share(film, settings):
     assert shown("projects.empty") not in response.text
 
 
+def test_an_empty_mount_point_takes_no_new_project(film, settings):
+    """The form can come from a page that was opened before the share went away."""
+    shutil.rmtree(settings.base_dir)
+    settings.base_dir.mkdir()
+    response = film.post("/projects", data={"name": "Second", "template": "1"}, headers=PAGE, follow_redirects=False)
+    assert response.status_code == 503 and shown("error_page.share") in response.text
+    assert list(settings.base_dir.iterdir()) == []
+    assert film.app.state.db.get_setting("ui.current_project") == "Film"
+
+
 def test_an_empty_base_folder_without_a_marker_name_is_fine(tmp_path, clock):
     with signed_in(create_app(make_settings(tmp_path, _keep_marker=False, base_dir_marker=""), clock)) as client:
         response = client.get("/projects", headers=PAGE)
