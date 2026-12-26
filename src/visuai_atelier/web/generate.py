@@ -76,8 +76,8 @@ FIELDS = ("kind", *DEFAULTS, "service", "client_token", "estimated_cost")
 TEXTS = ("prompt", "prompt_before", "prompt_after")
 PER_REFERENCE = ("references", "roles", "roles_cleared")
 OTHER_ESTIMATE_SECONDS = 2.0  # longest wait for the price at the service that is not chosen
-TOO_MANY_IMAGES = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
-                   "error.no_references")
+REFERENCE_LIMITS = ("error.video_images", "error.too_many_references", "error.too_many_references_one",
+                    "error.no_references")
 BALANCE_CACHE = timedelta(seconds=60)
 JOB_HISTORY_LIMIT = 200
 MAX_STATE_IDS = 50  # as MAX_IDS in finished.js
@@ -559,8 +559,13 @@ def no_price_reason(error: UserError) -> tuple[str, dict[str, Any]] | None:
     """Text key and values for what the service does not have; None for any other error."""
     if error.key in ("generate.price_no_resolution", "generate.price_no_length"):
         return error.key, error.params
-    if error.key in TOO_MANY_IMAGES:
-        return "generate.price_max_images", {"max": error.params.get("max", 0)}  # error.no_references has no limit
+    if error.key == "error.enhancement_with_references":
+        return "generate.price_needs_enhancement", {}
+    limit = error.params.get("max", 0)  # error.no_references has none
+    if error.key == "error.count" or error.params.get("inputs") == FRAMES:
+        return ("generate.price_max_images", {"max": limit}) if limit else ("generate.price_no_images", {})
+    if error.key in REFERENCE_LIMITS:
+        return ("generate.price_max_references", {"max": limit}) if limit else ("generate.price_no_references", {})
     return None
 
 
@@ -577,7 +582,8 @@ async def estimate_at(app, name: str, values: dict[str, str], references: list[s
         total = 0
         for text, count in equal.items():
             payload = json.loads(text)
-            price = await asyncio.to_thread(account.estimate_cost, payload.pop("model"), payload)
+            price = await asyncio.get_running_loop().run_in_executor(
+                app.state.price_pools[service], account.estimate_cost, payload.pop("model"), payload)
             if price is None:
                 return None, size, None
             total += price * count

@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 import pytest
@@ -150,6 +151,32 @@ def test_jsonrpc_error_raises():
     server = Server(lambda name, arguments: {"error": {"code": -32602, "message": "Invalid params"}})
     with pytest.raises(McpError, match="Invalid params"):
         make(server).get_balance()
+
+
+@pytest.mark.parametrize("sse", [False, True])
+@pytest.mark.parametrize("error", ["unauthorized", ["unauthorized"], 401, True])
+def test_an_error_that_is_no_object_raises(error, sse):
+    with pytest.raises(McpError, match=f"MCP error: {re.escape(str(error))}"):
+        make(Server(lambda name, arguments: {"error": error}, sse=sse)).get_balance()
+
+
+@pytest.mark.parametrize("result", ["ok", ["ok"], {"content": "ok"}, {"content": ["ok"]}, {"content": 1},
+                                    {"content": [{"type": "text", "text": 1}]}])
+def test_an_unreadable_result_raises(result):
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": json.loads(request.content)["id"], "result": result})
+
+    with pytest.raises(McpError, match="get_balance: un"):
+        ReapiMcp(URL, SecretStr(KEY), transport=httpx.MockTransport(answer)).get_balance()
+
+
+def test_a_stream_with_other_values_is_read():
+    def answer(request: httpx.Request) -> httpx.Response:
+        mine = {"jsonrpc": "2.0", "id": json.loads(request.content)["id"], "result": tool_result({"balance": 42})}
+        return httpx.Response(200, text=f'data: "hello"\n\ndata: [1]\n\ndata: {json.dumps(mine)}\n\n',
+                              headers={"content-type": "text/event-stream"})
+
+    assert ReapiMcp(URL, SecretStr(KEY), transport=httpx.MockTransport(answer)).get_balance() == 42
 
 
 def test_tool_error_raises():

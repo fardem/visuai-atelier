@@ -1,12 +1,15 @@
 """Several services: preselection per model group, the service chip, prices, balance and the card Services."""
 
+import os
 import re
 import threading
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from visuai_atelier import main
 from visuai_atelier.connections import CONNECTORS
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
@@ -16,6 +19,7 @@ from visuai_atelier.service_check import FINDINGS
 from visuai_atelier.service_choice import (DEFAULT_SETTING, GROUPS_SETTING, PRESELECTED, group_services,
                                            services_by_group, set_active)
 from visuai_atelier.services import SERVICES, AccountError, KeyConfig, Service, ServiceError, TaskState
+from visuai_atelier.web import generate as generate_module
 
 from .conftest import make_settings, signed_in
 from .test_generate_web import FakeMcp, checked, form, generate, radio_values, text_of, wait_final
@@ -500,9 +504,9 @@ def test_veo_is_listed_with_its_quality(three):
     assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
 
 
-def menu_prices(app, **values) -> dict[str, str]:
-    """What the menu "Service" shows for a clip at each service: the price or the reason for none."""
-    page = app.client.post("/projects/Film/estimate", data=form(kind="video", **values)).text
+def menu_prices(app, kind="video", **values) -> dict[str, str]:
+    """What the menu "Service" shows at each service: the price or the reason for none."""
+    page = app.client.post("/projects/Film/estimate", data=form(kind=kind, **values)).text
     return dict(re.findall(r'data-service-price="(\w+)">([^<]+)<', page))
 
 
@@ -523,13 +527,27 @@ def test_the_menu_names_the_limit_of_images(three):
     assert len(shown) == 3 and all(text.startswith("≈ $") for text in shown.values())
     for service in ("reapi", "kie"):  # at the chosen service and at the other
         assert menu_prices(three, provider="vidu", model="vidu-q4", service=service, inputs="references", tier="720p",
-                           duration="5", references=images) == {"reapi": "images: max 15", "kie": "images: max 15"}
+                           duration="5", references=images) == dict.fromkeys(("reapi", "kie"), "References: max. 15")
+    frames = {"provider": "xai", "model": "grok-imagine-video-1.5", "service": "kie", "inputs": "frames", "tier": "480p",
+              "duration": "6", "references": images[:2]}
+    assert menu_prices(three, **frames)["reapi"] == "Images: max. 1"
 
 
-def test_the_menu_names_a_service_that_takes_no_references(three):
-    page = three.client.post("/projects/Film/estimate", data=form(
-        provider="alibaba", model="z-image", service="reapi", references=["References/a.png"])).text
-    assert 'data-service-price="kie">images: max 0<' in page
+def test_the_menu_names_a_service_that_takes_no_images(three):
+    one = {"references": ["References/a.png"]}
+    assert menu_prices(three, "image", provider="alibaba", model="z-image", service="reapi", **one)["kie"] == "no references"
+    assert menu_prices(three, provider="google", model="veo-3.1:lite", service="kie", inputs="frames", tier="720p",
+                       duration="8", **one)["reapi"] == "no images"
+
+
+def test_the_menu_names_the_limits_of_a_model_for_images(three):
+    references = [f"References/r{number}.png" for number in range(12)]
+    assert menu_prices(three, "image", model="gpt-image-2.6:flare", references=references)["beatapi"] == "References: max. 10"
+    qwen = menu_prices(three, "image", provider="alibaba", model="qwen-image-3.0", service="kie", count="10")
+    assert qwen["reapi"] == "Images: max. 6" and qwen["kie"].startswith("≈ $")
+    off = menu_prices(three, "image", provider="minimax", model="minimax-h3-image", service="reapi",
+                      prompt_enhancement="off", references=references[:1])
+    assert off["reapi"] == "only with prompt enhancement"
 
 
 def test_a_slow_service_holds_the_price_back_for_two_seconds(both):
@@ -544,6 +562,38 @@ def test_a_slow_service_holds_the_price_back_for_two_seconds(both):
         provider="google", model="nano-banana-3", service="kie")).text
     ended.set()
     assert 'data-service-price="kie">≈ $0.030<' in text and 'data-service-price="reapi">Price unknown<' in text
+
+
+def test_a_service_that_hangs_does_not_delay_the_others(both, monkeypatch):
+    monkeypatch.setattr(generate_module, "OTHER_ESTIMATE_SECONDS", 0.05)
+    asked, ended = [], threading.Event()
+
+    def hang(model, payload):
+        asked.append(model)
+        ended.wait(10)
+        return 10
+
+    both.accounts.reapi.estimate_cost = hang
+    start = time.monotonic()
+    for _ in range(min(32, os.cpu_count() + 4) + 2):  # more than the pool of asyncio.to_thread has threads
+        assert menu_prices(both, "image", **nano(service="kie")) == {"reapi": "Price unknown", "kie": "≈ $0.030"}
+    assert time.monotonic() - start < 5
+    ended.set()
+    time.sleep(0.1)
+    assert len(asked) == main.PRICE_THREADS  # the calls that waited for a thread are cancelled
+
+
+def test_the_stop_does_not_wait_for_a_price(both, monkeypatch):
+    monkeypatch.setattr(generate_module, "OTHER_ESTIMATE_SECONDS", 0.05)
+    ended = threading.Event()
+    both.accounts.reapi.estimate_cost = lambda model, payload: ended.wait(10) and None
+    menu_prices(both, "image", **nano(service="kie"))
+    start = time.monotonic()
+    both.client.__exit__(None, None, None)
+    took = time.monotonic() - start
+    ended.set()
+    both.client.__enter__()
+    assert took < 2
 
 
 def test_a_replaced_client_stops_waiting_with_the_app(three):
