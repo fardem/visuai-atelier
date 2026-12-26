@@ -8,7 +8,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import anyio
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Match
@@ -19,7 +19,7 @@ from ..errors import UserError
 from ..fileops import count_trash, is_inbox, managed_folder, rename_limit, target_folders
 from ..folders import folder_order
 from ..gallery import (POSTER_MAX_EDGE, SORTS, THUMB_MAX_EDGE, cached_thumbnail, filter_sections, folder_tree,
-                       is_image_name, is_media_name, list_tree, page_sections, thumbnail)
+                       is_image_name, is_media_name, list_tree, page_sections, split_name, thumbnail)
 from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
@@ -29,11 +29,13 @@ from ..models.catalog import model_by_key, model_key_for
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..projects import (
+    RESERVED_PREFIXES,
     InvalidName,
     NotFound,
     create_project,
     ensure_structure,
     folder_template,
+    is_hidden_file,
     references_folder,
     references_name,
     list_projects,
@@ -44,6 +46,7 @@ from ..projects import (
 )
 from ..service_choice import pick_service
 from ..storage import file_folders
+from ..textfile import READABLE, read_text
 from .auth import safe_next
 from .deps import age_parts, current_project, decimal, duration_text, render, usable_services
 
@@ -78,6 +81,33 @@ def image_or_404(request: Request, name: str, path: str) -> Path:
     if not is_image_name(path):
         raise not_found()
     return media_or_404(request, name, path)
+
+
+def file_or_404(request: Request, name: str, path: str) -> Path:
+    """An image or clip of any folder, or any other file of a storage folder or the trash.
+
+    Of the other files, none is given out that is hidden, lies in a hidden folder or is reached over a link or "..".
+    """
+    if is_media_name(path):
+        return media_or_404(request, name, path)
+    project = project_or_404(request, name)
+    settings = request.app.state.settings
+    *folders, file_name = path.split("/")
+    if folders[:1] == [settings.folder_trash]:
+        # below the day of the deletion lie the folders of the project and the descriptions of deleted images
+        given_out = "/".join(folders[2:3]).casefold() != settings.folder_meta.casefold()
+        folders = folders[1:]
+    else:
+        given_out = file_folders(request.app.state.db, settings).kinds_of(path) is not None
+    if not given_out or is_hidden_file(file_name) or any(folder.startswith(RESERVED_PREFIXES) for folder in folders):
+        raise not_found()
+    try:
+        file = resolve_inside(project, path)
+    except NotFound:
+        raise not_found() from None
+    if not file.is_file() or file.relative_to(project.resolve()).as_posix() != path:
+        raise not_found()
+    return file
 
 
 def _can_be_opened(request: Request, path: str) -> bool:
@@ -297,11 +327,42 @@ def _asked_again(request: Request, file: Path, etag: str | None = None, **option
     return response
 
 
+# Extension → type of the files that open in the browser. SVG and HTML can hold scripts and stay downloads.
+INLINE_TYPES = {
+    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+    "mp4": "video/mp4", "mov": "video/quicktime",
+    "wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4",
+    "aiff": "audio/aiff", "aif": "audio/aiff",
+    "pdf": "application/pdf",
+}
+PDF_POLICY = "default-src 'none'; sandbox allow-scripts"  # Chrome and Edge show no PDF without allow-scripts
+
+
+def file_response(request: Request, file: Path, download: bool = False) -> Response:
+    """The file, as an attachment under its own name if `download` is set or its type is not in INLINE_TYPES."""
+    extension = split_name(file.name)[1].lower()
+    media_type = INLINE_TYPES.get(extension)
+    response = _asked_again(request, file, filename=file.name if download or media_type is None else None,
+                            media_type=media_type or "application/octet-stream")
+    if extension == "pdf":
+        response.headers["Content-Security-Policy"] = PDF_POLICY
+    return response
+
+
 @router.get("/files/{name}/{path:path}")
 def project_file(request: Request, name: str, path: str, download: bool = False) -> Response:
-    """The image or clip itself; with ?download=1 as an attachment under its own name (also in the installed app)."""
-    file = media_or_404(request, name, path)
-    return _asked_again(request, file, filename=file.name if download else None)
+    """The file itself; with ?download=1 as an attachment (also in the installed app)."""
+    return file_response(request, file_or_404(request, name, path), download)
+
+
+@router.get("/projects/{name}/text")
+def file_text(request: Request, name: str, path: str = "") -> JSONResponse:
+    """The start of a text file for the lightbox, which shows it as plain text."""
+    file = file_or_404(request, name, path)
+    if split_name(file.name)[1].lower() not in READABLE:
+        raise not_found()
+    text, shortened = read_text(file)
+    return JSONResponse({"text": text, "shortened": shortened})
 
 
 def _thumbnail_source(request: Request, name: str, path: str, edge: int) -> tuple[Path, Path | None]:

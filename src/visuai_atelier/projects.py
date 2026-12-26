@@ -202,8 +202,8 @@ def create_subfolder(project: Path, rel: str) -> Path:
 
 
 def resolve_inside(root: Path, rel: str) -> Path:
-    """Resolve rel below root; raise NotFound if it would leave root (also via symlinks)."""
-    if Path(rel).is_absolute():
+    """Resolve rel below root; raise NotFound if it would leave root (also via symlinks) or holds a null character."""
+    if "\0" in rel or Path(rel).is_absolute():
         raise NotFound(rel)
     base = root.resolve()
     candidate = (base / rel).resolve()
