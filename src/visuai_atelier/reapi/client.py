@@ -25,20 +25,35 @@ def _retry_after(response: httpx.Response) -> float | None:
         return None
 
 
-def _error_from_response(response: httpx.Response) -> ServiceError:
-    code = message = request_id = None
+def _body(response: httpx.Response) -> dict[str, Any]:
+    """The answer as a dict; empty for anything else, e.g. a gateway's HTML page."""
     try:
-        error = response.json().get("error") or {}
-        code, message, request_id = error.get("code"), error.get("message"), error.get("request_id")
-    except (ValueError, AttributeError):
-        pass
-    return ServiceError(
-        http_status=response.status_code,
-        code=code if isinstance(code, int) else None,
-        message=message or response.reason_phrase or "request failed",
-        request_id=request_id,
-        retry_after=_retry_after(response),
-    )
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _part(body: dict[str, Any], name: str) -> dict[str, Any]:
+    part = body.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+def _error(body: dict[str, Any], http_status: int, retry_after: float | None = None) -> ServiceError | None:
+    """The `error` of an answer, an object or a plain text; None without one. The message is empty if it has none."""
+    raw = body.get("error")
+    if not raw:
+        return None
+    error = _part(body, "error") or {"message": raw}
+    code, request_id = error.get("code"), error.get("request_id")
+    return ServiceError(http_status, code if isinstance(code, int) else None, str(error.get("message") or ""),
+                        request_id if isinstance(request_id, str) else None, retry_after)
+
+
+def _error_from_response(response: httpx.Response) -> ServiceError:
+    retry_after = _retry_after(response)
+    return _error(_body(response), response.status_code, retry_after) or ServiceError(
+        response.status_code, message=response.reason_phrase or "request failed", retry_after=retry_after)
 
 
 class ReapiClient:
@@ -81,7 +96,10 @@ class ReapiClient:
             raise ServiceError(http_status=0, message=f"connection failed: {exc}") from exc
         except httpx.TransportError as exc:
             raise SubmitOutcomeUnknown(f"no answer from reAPI: {exc}") from exc
-        if response.status_code != 200:
+        if response.status_code >= 500 and not _body(response).get("error"):
+            # A gateway between the Atelier and reAPI answered: the task may exist.
+            raise SubmitOutcomeUnknown(f"unreadable answer from reAPI (HTTP {response.status_code})")
+        if not response.is_success:
             raise _error_from_response(response)
         try:
             task_id = response.json()["id"]
@@ -103,8 +121,9 @@ class ReapiClient:
             except httpx.TransportError as exc:
                 error = ServiceError(http_status=0, message=f"connection failed: {exc}")
                 continue
-            if response.status_code == 200:
-                return self._task_state(response.json())
+            body = _body(response)
+            if response.status_code == 200 and body:
+                return self._task_state(body)
             error = _error_from_response(response)
             if response.status_code not in RETRYABLE_STATUS:
                 break
@@ -112,22 +131,14 @@ class ReapiClient:
 
     @staticmethod
     def _task_state(body: dict[str, Any]) -> TaskState:
-        output = body.get("output") or {}
-        usage = body.get("usage") or {}
-        raw_error = body.get("error")
-        error = None
-        if raw_error:
-            error = ServiceError(
-                http_status=200,
-                code=raw_error.get("code"),
-                message=raw_error.get("message") or "task failed",
-                request_id=raw_error.get("request_id"),
-            )
+        output = _part(body, "output")
+        urls = output.get("image_urls") or output.get("video_urls")
+        credits = _part(body, "usage").get("credits")
         return TaskState(
-            status=body.get("status", "unknown"),
-            result_urls=list(output.get("image_urls") or output.get("video_urls") or []),
-            credits=usage.get("credits"),
-            error=error,
+            status=str(body.get("status", "unknown")),
+            result_urls=[url for url in urls if isinstance(url, str)] if isinstance(urls, list) else [],
+            credits=credits if isinstance(credits, int | float) else None,
+            error=_error(body, 200),
         )
 
     def download(self, url: str, dest: Path, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Path:
