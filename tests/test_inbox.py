@@ -631,6 +631,12 @@ def test_discard_several(client, settings, db, project):
     assert re.findall(r'name="ids" value="(\d+)"', undo) == ["1", "2"]
 
 
+def test_discard_takes_more_than_a_thousand_ids(client, db, project):
+    result_id = add_result(db, project)
+    response = client.post("/projects/Film/inbox/discard", data={"ids": [result_id] * 1001}, follow_redirects=False)
+    assert response.headers["location"] == "/projects/Film/inbox?done=discard&count=1&undo=1"
+
+
 def test_a_result_that_left_the_inbox_is_named_as_such(client, db, project):
     result_id = add_result(db, project)
     data = {"target": "Images", "filename": "boat_v1.png"}
