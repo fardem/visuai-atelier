@@ -59,8 +59,8 @@ Offene Fragen:
 - Heute: ✕ im Prompt-Feld („Prompt und Referenzen leeren“) nimmt den Prompt und alle gewählten Bilder zusammen weg. Ein Bild
   lässt sich nur einzeln über seine Kachel abwählen.
 - Gewünscht: ✕ im Prompt-Feld leert nur den Prompt, die Bilder bleiben. Ein eigenes ✕ nimmt alle Bilder weg, der Prompt bleibt.
-- Vorschlag: Das ✕ für die Bilder steht rechts in der Bilderreihe beim Zähler (`2/16`) und nur, wenn Bilder gewählt sind. Die
-  Rollen gehen mit den Bildern. Beide ✕ bieten „Rückgängig“ an, jedes nur für seinen Teil.
+- Vorschlag: Das ✕ für die Bilder steht rechts in der Bilderreihe beim Zähler (`2/16`) und nur, wenn Bilder gewählt sind.
+- Entschieden: Die Rollen gehen mit den Bildern. Beide ✕ bieten „Rückgängig“ an, jedes nur für seinen Teil.
 - Stelle: `clear-draft` in `web/templates/generate.html` und `web/static/generate.js`, die Texte `generate.clear_draft` und
   `generate.draft_cleared` in drei Sprachen, README unter Generate.
 - Gilt für Bild und Video, bei Video auch für Start- und Endbild.
@@ -72,6 +72,21 @@ Offene Fragen:
 - Gewünscht: Ein ✕ im Feld löscht das Suchwort.
 - Vorschlag: Das ✕ steht rechts im Feld, sobald Text darin ist, in jedem Browser und auf dem Telefon. Ein Klick leert das Feld,
   lädt die Liste ohne Filter und lässt den Cursor im Feld. Das ✕ vom Browser wird ausgeblendet.
-- Vorschlag: Dasselbe ✕ bekommen das Suchfeld der Galerie und der Filter in den Listen der Presets und Bausteine.
+- Entschieden: Dasselbe ✕ bekommen das Suchfeld der Galerie und der Filter in den Listen der Presets und Bausteine.
 - Stelle: `#library-search` in `web/templates/_library.html`, `#gallery-search` in `gallery.html`, `.list-filter` in
   `_shelf.html`.
+
+## Fehler
+
+### 5. Generieren: Text vor und nach dem Prompt lässt sich nicht entfernen
+
+- Heute: Der Text eines Presets bleibt im Formular stehen, wenn das Preset gelöscht wird. Er wird weiter mit jedem Auftrag
+  gesendet, auch nach dem Neuladen und auf anderen Geräten, weil er im Entwurf des Projekts liegt.
+- Heute: Ohne Preset gibt es keinen Knopf, der ihn entfernt. „Weglassen“ streicht ihn nur durch, ein geleertes Feld gilt
+  ebenfalls als weggelassen (`closeLine` in `web/static/prompt_card.js`), und ✕ im Prompt-Feld lässt ihn stehen.
+- Gewünscht: Der Text lässt sich ganz entfernen.
+- Vorschlag: Ist kein Preset gewählt, heißt der Knopf „Entfernen“ statt „Weglassen“. Er nimmt die Zeile weg und bietet
+  „Rückgängig“ an. Ein geleertes Feld verschwindet dann ebenfalls.
+- Vorschlag: Wird das gewählte Preset gelöscht, gehen seine unveränderten Texte aus dem Formular mit. „Rückgängig“ bringt beides
+  zurück.
+- Umweg in 0.20.0: Text anklicken, leeren und die Seite neu laden, solange der Cursor noch im Feld steht.
