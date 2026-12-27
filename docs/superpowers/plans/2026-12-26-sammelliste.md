@@ -51,3 +51,27 @@ Offene Fragen:
 - Erst in den Papierkorb oder sofort endgültig? Empfehlung: Papierkorb.
 - Bleiben die Kosten des Projekts in „Alle Projekte“? Empfehlung: ja, das Geld ist ausgegeben.
 - Was geschieht mit Dateien, die nicht aus der App stammen? Sie liegen im selben Ordner und gehen mit. Der Dialog sollte das sagen.
+
+## Änderungen
+
+### 3. Generieren: Prompt und Bilder getrennt leeren
+
+- Heute: ✕ im Prompt-Feld („Prompt und Referenzen leeren“) nimmt den Prompt und alle gewählten Bilder zusammen weg. Ein Bild
+  lässt sich nur einzeln über seine Kachel abwählen.
+- Gewünscht: ✕ im Prompt-Feld leert nur den Prompt, die Bilder bleiben. Ein eigenes ✕ nimmt alle Bilder weg, der Prompt bleibt.
+- Vorschlag: Das ✕ für die Bilder steht rechts in der Bilderreihe beim Zähler (`2/16`) und nur, wenn Bilder gewählt sind. Die
+  Rollen gehen mit den Bildern. Beide ✕ bieten „Rückgängig“ an, jedes nur für seinen Teil.
+- Stelle: `clear-draft` in `web/templates/generate.html` und `web/static/generate.js`, die Texte `generate.clear_draft` und
+  `generate.draft_cleared` in drei Sprachen, README unter Generate.
+- Gilt für Bild und Video, bei Video auch für Start- und Endbild.
+
+### 4. Suchfeld der Bibliothek: Suchwort mit ✕ löschen
+
+- Heute: Das Feld „Filtern …“ hat kein eigenes ✕. Chrome zeigt eins vom Browser, aber nur, solange das Feld aktiv ist oder die
+  Maus darüber steht.
+- Gewünscht: Ein ✕ im Feld löscht das Suchwort.
+- Vorschlag: Das ✕ steht rechts im Feld, sobald Text darin ist, in jedem Browser und auf dem Telefon. Ein Klick leert das Feld,
+  lädt die Liste ohne Filter und lässt den Cursor im Feld. Das ✕ vom Browser wird ausgeblendet.
+- Vorschlag: Dasselbe ✕ bekommen das Suchfeld der Galerie und der Filter in den Listen der Presets und Bausteine.
+- Stelle: `#library-search` in `web/templates/_library.html`, `#gallery-search` in `gallery.html`, `.list-filter` in
+  `_shelf.html`.
