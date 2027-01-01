@@ -68,7 +68,7 @@ class Prices(FakeMcp):
 
 @pytest.fixture(scope="session")
 def vp9_clip(tmp_path_factory):
-    """Playwright's Chromium plays no H.264; frames can be saved from 1080p on."""
+    """Playwright's Chromium plays no H.264."""
     return make_clip(tmp_path_factory.mktemp("clips") / "clip.mp4", size=(1920, 1080), codec="libvpx-vp9")
 
 

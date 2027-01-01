@@ -57,18 +57,11 @@ def test_seconds_have_the_turkish_unit(web, lang, file, ordered, unit):
     ("de", "Frame speichern:", ("Diesen Frame speichern", "Diesen"), ("Letzten Frame speichern", "Letzten")),
     ("tr", "Kaydet:", ("Bu kareyi kaydet", "Bu kare"), ("Son kareyi kaydet", "Son kare"))])
 def test_the_buttons_that_save_a_frame(web, lang, label, this, last):
-    make_clip(web.project / "Shots" / "S01.mp4", size=(1440, 1080), frames=2)
+    make_clip(web.project / "Shots" / "S01.mp4", size=(1280, 720), frames=2)
     web.client.post("/language", data={"lang": lang})
     panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
     assert f">{label}</span>" in panel
     assert re.findall(r'data-frame-save="\w+" aria-label="([^"]+)">([^<]+)<', panel) == [this, last]
-
-
-def test_a_small_clip_has_the_counter_but_no_buttons_to_save(web):
-    make_clip(web.project / "Shots" / "S01.mp4", size=(1280, 720), frames=2)
-    panel = web.client.get("/projects/Film/details", params={"path": "Shots/S01.mp4"}).text
-    assert panel.count("data-frame-step") == 2 and "clip-time" in panel
-    assert "data-frame-save" not in panel and "Save:" not in panel and "Frames can be saved from 1080p on." in panel
 
 
 @pytest.mark.parametrize("codec, text", [

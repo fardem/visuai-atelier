@@ -341,7 +341,7 @@ def test_repeat_and_repeat_in_1080p(web):
     page = web.client.get(f"/projects/Film/generate?from={job['id']}&tier=1080p").text
     assert checked(page, "tier") == "1080p"
     details = web.client.get("/projects/Film/details", params={"path": job["results"][0]["inbox_path"], "from": "job"}).text
-    assert f"from={job['id']}&amp;tier=1080p" in details and "data-frame-save" not in details
+    assert f"from={job['id']}&amp;tier=1080p" in details and "data-frame-save" in details
 
 
 def test_a_seedance_job_of_kie_repeats_at_another_service(both):  # noqa: F811
@@ -450,9 +450,18 @@ def test_save_frames(web, large_clip):
     assert "From clip" in details and "Shots/S01.mp4 · 0.2 s" in details and "details-prompt" not in details
 
 
+@pytest.mark.parametrize("size", [(848, 480), (720, 1280), (1920, 800), (3840, 2160)])
+def test_a_frame_has_the_size_of_its_clip(web, size):
+    make_clip(web.project / "Shots" / "S01.mp4", size=size, frames=2)
+    saved = web.client.post("/projects/Film/frames", data={"path": "Shots/S01.mp4", "use": "start"})
+    assert saved.status_code == 201, saved.text
+    with Image.open(web.project / saved.json()["path"]) as image:
+        assert image.size == size
+
+
 @pytest.mark.parametrize("data,status", [
     ({"path": "References/a.png"}, 404), ({"path": "Shots/none.mp4"}, 404), ({"path": "../x.mp4"}, 404),
-    ({"path": "Shots/S01.mp4"}, 400), ({"path": "Shots/S01.mp4", "seconds": "nan"}, 400),
+    ({"path": "Shots/S01.mp4", "seconds": "nan"}, 400),
     ({"path": "Shots/S01.mp4", "seconds": "-1"}, 400)])
 def test_save_frame_refuses(web, clip_file, data, status):
     put_clip(web, clip_file)

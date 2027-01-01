@@ -53,6 +53,7 @@ Entscheidungen (0.20.0, 25.12.2026):
 Entscheidungen (0.20.1, 01.01.2027):
 - Veo 3.1 entfällt bei BeatAPI, weil der Dienst es nicht mehr anbietet. Veo ist bei kie.ai voreingestellt.
 - Veo 3.1 Fast entfällt ganz. Frühere Aufträge öffnen mit Veo 3.1 Lite.
+- Frames lassen sich aus Clips jeder Größe speichern. Die Grenze von 1080p war eine Vorgabe zur Qualität und sperrte Muse Video 2, das nur 720p liefert.
 
 ## 1. Ziel
 
@@ -696,7 +697,7 @@ Entwurf und Abgleich: [docs/superpowers/specs/2026-12-21-second-service-kie-desi
 
 ### Modelle
 
-23 der 27 Bildmodelle und 10 der 15 Videomodelle, einzeln in der README unter „Models“. Bei den Bildmodellen fehlen FLUX 3.1 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen zeigt die App unter „i“.
+23 der 27 Bildmodelle und 10 der 14 Videomodelle, einzeln in der README unter „Models“. Bei den Bildmodellen fehlen FLUX 3.1 Image, MiniMax H3 Highspeed, Muse Image 2 und Z-Image Pro. Grenzen und Einstellungen zeigt die App unter „i“.
 
 Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgaben kamen an, die Schätzung stimmte bis auf ±0,1 Credits bei GPT Image 2.6.
 
@@ -726,7 +727,7 @@ Testaufträge vom 21.12.2026 (39 Aufgaben, 236,16 Credits = 1,18 $). Alle Aufgab
 Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2026-12-22-video-design.md). Welcher Dienst welches Modell hat, steht in der README unter „Models“. Längen und Grenzen zeigt die App.
 
 - Ergebnisse landen in `Inbox/`. Beim Speichern ist für Bilder der Referenzordner vorgeschlagen, für Clips `Shots`.
-- Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht ab 1080 px kurzer Kante oder 1.800.000 Pixeln, weil 21:9 in 1080p bei manchen Modellen weniger Zeilen hat.
+- Ein Frame aus einem Clip wird als PNG gespeichert: als nächster Startframe im Referenzordner, sonst in `Images/`. Das geht bei jeder Größe, das PNG hat die Größe des Clips.
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.

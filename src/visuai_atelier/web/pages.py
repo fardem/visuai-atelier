@@ -560,14 +560,12 @@ def repeats_in_1080p(app, job: dict[str, Any]) -> bool:
 
 
 def clip_frames(app, project: Path, info: ImageDetails, job: dict[str, Any] | None) -> dict[str, Any]:
-    """What the lightbox offers for a clip: frames from a large one, else `job` in 1080p, unless it was ordered in
-    that or more."""
+    """What the lightbox offers for a clip: its frames, and `job` in 1080p unless it was ordered in that or more."""
     state = app.state
     return {
-        "usable": info.clip.frames_usable,
         "start_folder": references_folder(state.db, state.settings, project),
         "keep_folder": state.settings.folder_images,
-        "larger": not info.clip.frames_usable and job is not None and repeats_in_1080p(app, job),
+        "larger": job is not None and repeats_in_1080p(app, job),
     }
 
 

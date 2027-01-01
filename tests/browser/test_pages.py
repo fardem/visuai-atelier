@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from playwright.sync_api import Page, expect
 
 from visuai_atelier import totp
@@ -170,13 +171,17 @@ def test_the_counter_stands_centred_above_the_buttons_that_save_a_frame(page, wi
     assert (box("[data-frame-step='-1']"), box(".clip-time"), box("[data-frame-step='1']")) == (back, time_text, forward)
 
 
-def test_the_counter_of_a_small_clip_stands_on_the_left(page, studio):
+def test_the_last_frame_of_a_720p_clip_becomes_the_start_frame(page, studio):
     make_clip(studio.project / "Shots" / "S01.mp4", size=(1280, 720), codec="libvpx-vp9")
     page.goto("/projects/Film/gallery")
     page.locator(".folder-section[data-rel=Shots] a[data-lightbox]").click()
-    expect(page.locator(".clip-time")).to_have_text("0.00 s")
-    expect(page.locator("[data-frame-save]")).to_have_count(0)
-    assert page.locator("[data-frame-step='-1']").bounding_box()["x"] == page.locator(".clip-tools").bounding_box()["x"]
+    page.locator("[data-frame-save=last]").click()
+    page.locator("[data-frame-use=start]").click()
+    page.wait_for_url(re.compile("mode=video"))
+    (saved,) = (studio.project / "References").glob("S01_f*.png")
+    with Image.open(saved) as image:
+        assert image.size == (1280, 720)
+    expect(page.locator(f"[name=references][value='References/{saved.name}']")).to_have_count(1)
 
 
 def test_a_model_group_changes_its_service(page, studio):

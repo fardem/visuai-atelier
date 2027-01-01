@@ -6,7 +6,6 @@ from pathlib import Path
 
 from .clips import frame_at, probe
 from .config import Settings
-from .errors import UserError
 from .fileops import place_without_overwrite
 from .imaging import save_png
 from .meta import write_new_meta
@@ -19,8 +18,6 @@ def save_frame(settings: Settings, project: Path, rel: str, seconds: float | Non
     """Save the frame shown at `seconds` (None: the last one) into `folder`; returns its project-relative path."""
     clip = resolve_inside(project, rel)
     facts = probe(clip)
-    if not facts.frames_usable:
-        raise UserError(f"clip too small for a frame: {facts.width} x {facts.height}", "error.frame_size")
     image, time = frame_at(clip, seconds)
     create_subfolder(project, folder)
     target = resolve_inside(project, folder)

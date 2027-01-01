@@ -105,7 +105,7 @@ The details show the service, the processing time and the cost of a generated im
 
 - `<` and `>` (keys `,` and `.`) step one frame.
 - Save: This frame and Last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
-- Frames can be saved from clips whose short edge has at least 1080 pixels, in 21:9 also from slightly flatter ones. For a clip ordered below 1080p, Generate again in 1080p opens Generate with its settings, if the model offers 1080p.
+- Frames can be saved from a clip of any size. For a clip ordered below 1080p, Generate again in 1080p opens Generate with its settings, if the model offers 1080p.
 - If the browser cannot play a clip, a message says so. Last frame and Download work all the same.
 
 The actions depend on the page:

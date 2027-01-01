@@ -6,7 +6,7 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.20.1] - 2027-01-01
 
-Models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-compose.yml` stay as they are.
+Frames from clips of any size, and the models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-compose.yml` stay as they are.
 
 ### Added
 
@@ -14,6 +14,7 @@ Models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-
 
 ### Changed
 
+- Large view: This frame and Last frame work for clips of any size, no longer only from 1080p on. The PNG has the size of the clip.
 - Longer prompts at BeatAPI, up to now 5,000 characters: 32,000 for GPT Image, Nano Banana, MiniMax H3, Muse Image 2, Muse Video 2 and Gemini Omni, 22,000 for Kling 4.5, 20,000 for PixVerse V7, 15,000 for Seedance, 12,000 for Seedream.
 - Muse Image 2 at BeatAPI costs $0.0035 instead of $0.008.
 - Veo starts at kie.ai instead of BeatAPI. An assignment to another service stays.

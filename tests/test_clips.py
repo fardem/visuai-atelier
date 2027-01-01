@@ -3,7 +3,7 @@ import pytest
 from PIL import Image
 
 from tests.conftest import make_clip
-from visuai_atelier.clips import ClipCache, ClipError, ClipFacts, clock_text, frame_at, poster, probe
+from visuai_atelier.clips import ClipCache, ClipError, clock_text, frame_at, poster, probe
 from visuai_atelier.db import Database
 from visuai_atelier.gallery import thumbnail
 
@@ -17,19 +17,11 @@ def test_probe(tmp_path):
     assert (facts.width, facts.height, facts.codec, facts.fps, facts.has_audio) == (320, 180, "h264", 24.0, True)
     assert facts.duration == pytest.approx(0.5, abs=0.01)  # the picture, not the longer sound
     assert facts.codec_label == "H.264"
-    assert not facts.frames_usable
 
 
 def test_probe_h265(tmp_path):
     facts = probe(make_clip(tmp_path / "a.mp4", size=(1920, 1080), frames=2, codec="libx265"))
-    assert (facts.codec, facts.codec_label, facts.has_audio, facts.frames_usable) == ("hevc", "H.265", False, True)
-
-
-@pytest.mark.parametrize("width,height,usable", [
-    (1920, 1080, True), (1440, 1080, True), (1080, 1440, True), (1664, 1248, True), (1080, 1080, True),
-    (2176, 928, True), (1280, 720, False), (1920, 800, False)])
-def test_frames_are_usable_from_1080p_on(width, height, usable):
-    assert ClipFacts(width, height, 5.0, 24.0, "h264", False).frames_usable is usable
+    assert (facts.codec, facts.codec_label, facts.has_audio) == ("hevc", "H.265", False)
 
 
 def test_an_attached_cover_is_not_the_clip(tmp_path):

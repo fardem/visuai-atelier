@@ -226,7 +226,6 @@ def test_a_clip_ordered_in_1080p_or_more_is_not_offered_in_1080p(video, model, t
     job = run(video, tier=tier, **model)
     assert job["tier"] == tier
     panel = details(video.client, "Film", job["results"][0]["inbox_path"])
-    assert "Frames can be saved from 1080p on." in panel
     assert ("tier=1080p" in panel, "Generate again in 1080p" in panel) == (offered, offered)
 
 

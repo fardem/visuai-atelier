@@ -11,23 +11,19 @@
   {% if frames %}
   <div class="clip-tools" data-frames="/projects/{{ project | urlencode }}/frames" data-path="{{ info.rel_path }}" data-fps="{{ info.clip.fps }}" data-generate="/projects/{{ project | urlencode }}/generate?mode=video&amp;start=">
     <p class="error clip-unplayable" hidden>{{ t('clip.unplayable_hevc' if info.clip.codec == 'hevc' else 'clip.unplayable', codec=info.clip.codec_label) }}</p>
-    <div class="clip-buttons{% if frames.usable %} can-save{% endif %}">
+    <div class="clip-buttons">
       <span class="clip-steps">
         <button type="button" class="btn" data-frame-step="-1" title="{{ t('clip.frame_back') }} (,)" aria-label="{{ t('clip.frame_back') }}">{{ icon_previous() }}</button>
         <span class="clip-time mono" aria-live="off"></span>
         <button type="button" class="btn" data-frame-step="1" title="{{ t('clip.frame_forward') }} (.)" aria-label="{{ t('clip.frame_forward') }}">{{ icon_next() }}</button>
       </span>
-      {% if frames.usable %}
       <span class="clip-save-label">{{ t('clip.save_label') }}</span>
       <span class="clip-saves">
         <button type="button" class="btn" data-frame-save="current" aria-label="{{ t('clip.save_frame') }}">{{ t('clip.this_frame') }}</button>
         <button type="button" class="btn" data-frame-save="last" aria-label="{{ t('clip.save_last_frame') }}">{{ t('clip.last_frame') }}</button>
       </span>
-      {% endif %}
     </div>
-    {% if frames.larger %}<p class="muted">{{ t('clip.too_small') }} <a href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}&amp;tier=1080p">{{ t('clip.larger') }}</a></p>
-    {% elif not frames.usable %}<p class="muted">{{ t('clip.too_small') }}</p>{% endif %}
-    {% if frames.usable %}
+    {% if frames.larger %}<p><a href="/projects/{{ project | urlencode }}/generate?from={{ info.job_id | urlencode }}&amp;tier=1080p">{{ t('clip.larger') }}</a></p>{% endif %}
     <dialog class="form-dialog frame-dialog" aria-labelledby="frame-dialog-title">
       <h2 id="frame-dialog-title">{{ t('clip.save_title') }}</h2>
       <p class="frame-which" data-current="{{ t('clip.which_current', time='{time}') }}" data-last="{{ t('clip.which_last') }}"></p>
@@ -38,7 +34,6 @@
         <button type="button" class="btn" data-frame-cancel>{{ t('dialog.cancel') }}</button>
       </div>
     </dialog>
-    {% endif %}
   </div>
   {% endif %}
   <dl>
