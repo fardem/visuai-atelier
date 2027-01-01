@@ -1,4 +1,4 @@
-"""The text sent to a model: roles of the references, text before the prompt, prompt, text after it.
+"""The text sent to a model: lead of an extended clip, roles of the references, text before the prompt, prompt, text after it.
 
 web/static/prompt_text.js composes the same text for the page; both run against tests/prompt_text_cases.json.
 """
@@ -29,8 +29,10 @@ def mention_name(mention: str, number: int) -> str:
 
 
 def compose_prompt(prompt: str, roles: Sequence[str] = (), before: str = "", after: str = "",
-                   mention: str = MENTION, separator: str = ROLE_SEPARATOR) -> str:
-    """The parts with a blank line in between, the prompt as typed; an empty role keeps the numbers of the others."""
+                   mention: str = MENTION, separator: str = ROLE_SEPARATOR, lead: str = "") -> str:
+    """The parts with a blank line in between, the prompt as typed; an empty role keeps the numbers of the others.
+
+    `lead` is the extend_lead of the model."""
     lines = [mention_name(mention, number) + separator + role
              for number, role in enumerate(map(clean_role, roles), start=1) if role]
-    return "\n\n".join(filter(None, ("\n".join(lines), clean_text(before), prompt, clean_text(after))))
+    return "\n\n".join(filter(None, (lead, "\n".join(lines), clean_text(before), prompt, clean_text(after))))

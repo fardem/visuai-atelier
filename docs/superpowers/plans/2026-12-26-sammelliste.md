@@ -1,6 +1,6 @@
 # Sammelliste nach 0.20.0
 
-Stand: 26.12.2026. Ideen für später, ohne feste Version. Gebaut wird erst nach Freigabe.
+Stand: 01.01.2027. Ideen für später, ohne feste Version. Gebaut wird erst nach Freigabe.
 
 ## Neue Funktionen
 
@@ -51,3 +51,13 @@ Offene Fragen:
 - Erst in den Papierkorb oder sofort endgültig? Empfehlung: Papierkorb.
 - Bleiben die Kosten des Projekts in „Alle Projekte“? Empfehlung: ja, das Geld ist ausgegeben.
 - Was geschieht mit Dateien, die nicht aus der App stammen? Sie liegen im selben Ordner und gehen mit. Der Dialog sollte das sagen.
+
+### 3. Clip verlängern
+
+Gebaut in 0.20.1 für Muse Video 2 bei allen drei Diensten. Ergebnisse der Testaufträge: `docs/concept.md`, „Clips verlängern“.
+
+Offen für später:
+
+- BeatAPI bietet `extend` auch bei Seedance 2.5, Seedance 2.6 und HappyWan an, ohne Testauftrag.
+- Referenzbilder der Figuren bei der Verlängerung mitsenden, ohne Testauftrag.
+- Die Teile in der App zu einem Clip zusammenfügen.

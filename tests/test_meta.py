@@ -131,7 +131,7 @@ def test_two_images_moved_to_another_project_under_one_name(settings, db, projec
 
 
 def test_two_frames_saved_under_one_name(settings, project, monkeypatch, slow_share):
-    monkeypatch.setattr(frames, "probe", lambda clip: SimpleNamespace(frames_usable=True, fps=24))
+    monkeypatch.setattr(frames, "probe", lambda clip: SimpleNamespace(fps=24))
     monkeypatch.setattr(frames, "frame_at", lambda clip, seconds: (Image.new("RGB", (8, 8)), 0.5))
     at_once(*(lambda folder=folder: save_frame(settings, project, f"{folder}/a.mp4", None, folder, NOW)
               for folder in FOLDERS))

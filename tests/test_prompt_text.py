@@ -12,7 +12,7 @@ from visuai_atelier.prompt_text import clean_role, clean_text, compose_prompt, m
 
 SCRIPT = Path(__file__).parent.parent / "src" / "visuai_atelier" / "web" / "static" / "prompt_text.js"
 NODE = shutil.which("node")
-EMPTY = {"roles": [], "before": "", "after": "", "mention": MENTION, "separator": ROLE_SEPARATOR}
+EMPTY = {"roles": [], "before": "", "after": "", "mention": MENTION, "separator": ROLE_SEPARATOR, "lead": ""}
 CASES = json.loads((Path(__file__).parent / "prompt_text_cases.json").read_text("utf-8"))
 DATA = [EMPTY | {key: value for key, value in case.items() if key not in ("name", "sent")} for case in CASES]
 IDS = [case["name"] for case in CASES]
@@ -55,4 +55,5 @@ def test_parts_are_named_and_never_empty(page):
     assert by_name["all parts"]["parts"] == [
         ["roles", "Image 1: red boat, shape and colour\nImage 2: light only"], ["before", "Film still."],
         ["prompt", "A boat"], ["after", "No text, no logo."]]
+    assert by_name["a clip that is extended"]["parts"][0] == ["lead", "Continue from the last frame of @Video1."]
     assert by_name["all roles empty"]["parts"] == [["prompt", "A boat"]]

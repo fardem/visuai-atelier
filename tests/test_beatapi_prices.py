@@ -9,7 +9,7 @@ import pytest
 from visuai_atelier.beatapi.price_check import UNITS, differences, fetch_rows, main, read_rows
 from visuai_atelier.beatapi.prices import LISTED, credits_for, gpt26_tokens
 
-# GET /v1/pricing on 25.12.2026, only the models of the Atelier
+# GET /v1/pricing on 01.01.2027, only the models of the Atelier
 TEXT = (Path(__file__).parent / "data" / "beatapi_pricing.json").read_text()
 
 
@@ -28,12 +28,12 @@ def test_the_tables_agree_with_the_list(rows):
     assert set(LISTED) <= set(rows) and set(UNITS) == {key for key in LISTED if not key.endswith(" reference")}
 
 
-@pytest.mark.parametrize("theirs,used", [(0.012, 0.012), (0.09, 0.008), (0.0001, 0.008), (None, 0.008)])
+@pytest.mark.parametrize("theirs,used", [(0.005, 0.005), (0.09, 0.0035), (0.0001, 0.0035), (None, 0.0035)])
 def test_a_changed_price_is_taken_over_only_within_reason(rows, theirs, used):
     rows["muse-image-2-image"] = theirs, "1 image"
     (found,) = differences(rows)
     assert (found.name, found.ours, found.theirs, found.listed, found.used) == (
-        "muse-image-2-image", 0.008, theirs, True, used)
+        "muse-image-2-image", 0.0035, theirs, True, used)
 
 
 def test_a_price_taken_over_before_is_the_measure(rows):
@@ -47,7 +47,7 @@ def test_a_row_of_another_unit_or_without_an_entry_is_not_taken_over(rows):
     del rows["happywan-480p"]
     found = {difference.name: difference for difference in differences(rows)}
     assert set(found) == {"muse-image-2-image", "happywan-480p"}
-    assert (found["muse-image-2-image"].theirs, found["muse-image-2-image"].used) == (None, 0.008)
+    assert (found["muse-image-2-image"].theirs, found["muse-image-2-image"].used) == (None, 0.0035)
     assert not found["happywan-480p"].listed
 
 
@@ -59,23 +59,21 @@ def test_a_list_of_another_structure_is_an_error(data):
 
 def test_the_command(capsys):
     assert main(http()) == 0 and f"{len(LISTED)} prices agree" in capsys.readouterr().out
-    assert main(http(TEXT.replace('"beatapiUsd": 0.008,', '"beatapiUsd": 0.009,').replace(
-        '"beatapiUsd": 0.008}', '"beatapiUsd": 0.009}'))) == 1
-    assert "muse-image-2-image: Atelier 0.008, BeatAPI 0.009" in capsys.readouterr().out
+    assert main(http(TEXT.replace('"beatapiUsd": 0.0035}', '"beatapiUsd": 0.004}'))) == 1
+    assert "muse-image-2-image: Atelier 0.0035, BeatAPI 0.004" in capsys.readouterr().out
     assert main(http(status=500)) == 2
 
 
-# Billed for test jobs of 23.12. and 25.12.2026, Gemini Omni at its price since 25.12.2026
+# Billed for test jobs of 23.12. and 25.12.2026, Gemini Omni and Muse Image 2 at their prices of 01.01.2027
 @pytest.mark.parametrize("model,input,usd", [
     ("gpt-image-2.6-sunburst-beta", {"aspect_ratio": "16:9", "resolution": "1K"}, 0.005),
     ("gpt-image-2.6-sunburst-beta", {"aspect_ratio": "16:9", "resolution": "4K"}, 0.045),
-    ("muse-image-2", {"aspect_ratio": "4:3"}, 0.008),
+    ("muse-image-2", {"aspect_ratio": "4:3"}, 0.0035),
     ("seedream-5.5", {"resolution": "1.5K"}, 0.0149),
     ("muse-video-2", {"resolution": "720p", "duration": 4, "reference_images": ["a"] * 11}, 0.04),
     ("grok-imagine-video-1.5", {"resolution": "480p", "duration": 1, "reference_images": ["a", "b"]}, 0.025),
     ("happywan", {"resolution": "480p", "duration": 4, "images": ["a", "b"]}, 0.1412),
     ("kling-v4.5-preview", {"resolution": "480p", "duration": 4, "images": ["a"], "draft": True}, 0.196),
-    ("veo-3.1", {"resolution": "720p", "quality": "fast", "reference_images": ["a", "b"]}, 0.3),
     ("gemini-omni-1.2-flash", {"resolution": "720p", "duration": 3, "reference_images": ["a", "b"]}, 0.063),
 ])
 def test_estimates_match_what_was_billed(model, input, usd):

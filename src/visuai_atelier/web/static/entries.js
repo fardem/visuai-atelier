@@ -443,7 +443,7 @@
     card.lock(true);
     request("presets/" + id + "/fields?" + new URLSearchParams({
       kind: card.kind, images: card.references(), service: fields.service, service_for: fields.service_for,
-      service_from: fields.service_from,
+      service_from: fields.service_from, inputs: card.holdsClip() ? "extend" : "",
     })).then(function (answer) {
       if (number === applying) {
         show(answer, words || texts.preset.chosen);

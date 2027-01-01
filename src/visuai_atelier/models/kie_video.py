@@ -9,7 +9,7 @@ from typing import Any
 
 from .video import (GEMINI_OMNI, HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6,
                     PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS, REFERENCES, VEO_31, VIDU_Q4, WIDE_RATIOS, Lengths,
-                    VideoAdapter, VideoCapabilities, VideoSpec, named_references)
+                    VideoAdapter, VideoCapabilities, VideoSpec, named_references, ratio_of_clip)
 
 
 class _KieVideo(VideoAdapter):
@@ -132,10 +132,14 @@ class KieGeminiOmni12Adapter(_KieVideo):
 class KieMuseVideo2Adapter(_KieVideo):
     family = "muse-video-2"
     models = {"": "muse/video-2-0"}
-    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0)
+    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0,
+                   extend_lead="Continue from the last frame of the previous video.")
     max_reference_bytes = MUSE_REFERENCE_BYTES
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        if spec.source_clip:
+            return {"duration": spec.duration, "resolution": spec.resolution, **ratio_of_clip(spec, "ratio"),
+                    "previous_video": spec.source_clip}
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution, "ratio": spec.aspect}
         if spec.references:
             fields["reference_images"] = list(spec.references)

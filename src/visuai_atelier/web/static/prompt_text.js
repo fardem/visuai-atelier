@@ -18,7 +18,7 @@
     return mention.replace("{n}", number);
   }
 
-  // data: {prompt, roles, before, after, mention, separator}; roles has one text per reference, also empty ones.
+  // data: {prompt, roles, before, after, mention, separator, lead}; roles has one text per reference, also empty ones.
   // The answer holds [name, text] of each part that is not empty, in the order they are sent.
   function parts(data) {
     var lines = data.roles.map(function (role, index) {
@@ -26,6 +26,7 @@
       return text && mentionName(data.mention, index + 1) + data.separator + text;
     });
     return [
+      ["lead", data.lead],
       ["roles", lines.filter(Boolean).join("\n")],
       ["before", cleanText(data.before)],
       ["prompt", data.prompt],

@@ -1,7 +1,7 @@
 {% set caps = choice.capabilities %}
 {% set refresh %}hx-get="/projects/{{ project | urlencode }}/model-fields" hx-include="#model-row, #output-row" hx-target="#model-row" hx-swap="outerHTML" hx-sync="#model-row:replace"{% endset %}
 <div id="output-row"{% if oob %} hx-swap-oob="true"{% endif %} class="job-row" data-rules="{{ video_rules | tojson | forceescape }}">
-  {% if caps.inputs | length > 1 %}
+  {% if caps.inputs | length > 1 and values.inputs != 'extend' %}
   <div class="chip" data-chip="inputs">
     <button type="button" class="chip-button" aria-expanded="false" aria-controls="inputs-panel">
       {% set key = 'generate.inputs_' ~ values.inputs %}<span class="visually-hidden">{{ t('generate.inputs') }}:</span>

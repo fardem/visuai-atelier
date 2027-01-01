@@ -4,6 +4,32 @@ All notable changes to Visu.AI Atelier are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Before 1.0.0, any release may change behaviour or configuration; the notes say when `.env` needs attention.
 
+## [0.20.1] - 2027-01-01
+
+Clips that can be extended, frames from clips of any size, and the models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-compose.yml` stay as they are.
+
+### Added
+
+- Large view: Extend clip opens Generate with the clip as the source. Muse Video 2 at reAPI, kie.ai and BeatAPI continues it with the same people and place. The result is a clip of its own that holds only the new part. `/webtemp` serves MP4 and MOV files for this.
+- Kling 4.5 at BeatAPI takes up to 9 references instead of a start and end frame.
+
+### Changed
+
+- Large view: This frame and Last frame work for clips of any size, no longer only from 1080p on. The PNG has the size of the clip.
+- Longer prompts at BeatAPI, up to now 5,000 characters: 32,000 for GPT Image, Nano Banana, MiniMax H3, Muse Image 2, Muse Video 2 and Gemini Omni, 22,000 for Kling 4.5, 20,000 for PixVerse V7, 15,000 for Seedance, 12,000 for Seedream.
+- Muse Image 2 at BeatAPI costs $0.0035 instead of $0.008.
+- Veo starts at kie.ai instead of BeatAPI. An assignment to another service stays.
+- Images for Kling 4.5 at BeatAPI that are not PNG or JPEG are handed over as PNG.
+
+### Removed
+
+- Veo 3.1 at BeatAPI: the service no longer offers it. Veo 3.1 Lite stays on reAPI and kie.ai, Veo 3.1 Quality on reAPI.
+- Veo 3.1 Fast: no service offers it any more. Earlier jobs and drafts open with Veo 3.1 Lite, presets name the missing model.
+
+### Fixed
+
+- Daily check: for a model that BeatAPI no longer offers, its rows missing in the price list are not reported as well.
+
 ## [0.20.0] - 2026-12-26
 
 Storage folders for any kind of file, projects that can be renamed, and costs across all projects. The database changes from version 10 to 11. `.env` and `docker-compose.yml` stay as they are.

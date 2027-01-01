@@ -8,10 +8,11 @@ expiry even before the purge job has deleted the folder.
 import re
 import secrets
 import shutil
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import timedelta
 from pathlib import Path
 
+from ..clips import clip_extension, probe
 from ..clock import Clock
 from ..config import Settings
 from ..db import Database
@@ -19,7 +20,7 @@ from ..imaging import image_extension, pixel_count, png_within_limit
 from . import Publication
 
 TOKEN_RE = r"^[A-Za-z0-9_-]{43}$"
-FILENAME_RE = r"^ref-\d{2}\.(png|jpg|webp)$"
+FILENAME_RE = r"^ref-\d{2}\.(png|jpg|webp|mp4|mov)$"
 MAX_FILES = 99
 
 
@@ -62,15 +63,27 @@ class WebtempHandover:
             for index, (ext, convert) in enumerate(zip(extensions, as_png, strict=True), start=1)
         ]
 
-        token = secrets.token_urlsafe(32)
-        folder = self.root / token
-        folder.mkdir()
-        try:
+        def place(folder: Path) -> None:
             for path, name, convert in zip(files, names, as_png, strict=True):
                 if convert:
                     png_within_limit(path, folder / name, max_bytes, max_pixels=max_pixels)
                 else:
                     shutil.copyfile(path, folder / name)
+
+        return self._publish(names, place, job_id)
+
+    def publish_clip(self, file: Path, *, job_id: str | None = None) -> Publication:
+        probe(file)  # refuses what is no clip
+        name = f"ref-01.{clip_extension(file)}"
+        return self._publish([name], lambda folder: shutil.copyfile(file, folder / name), job_id)
+
+    def _publish(self, names: Sequence[str], place: Callable[[Path], object], job_id: str | None) -> Publication:
+        """Links to the files that `place` puts into the folder of a new token."""
+        token = secrets.token_urlsafe(32)
+        folder = self.root / token
+        folder.mkdir()
+        try:
+            place(folder)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise

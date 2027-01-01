@@ -24,15 +24,15 @@ from ..fileops import place_without_overwrite
 from ..gallery import SORTS
 from ..imaging import image_extension
 from ..inbox import count_inbox
-from ..jobs import (ACTIVE, FINAL, MAYBE_SENT, FormAlreadySent, JobRequest, JobService, sent_roles,
-                    takes_roles)
+from ..jobs import (ACTIVE, FINAL, MAYBE_SENT, FormAlreadySent, JobRequest, JobService, extends_clip,
+                    sent_roles, takes_roles)
 from ..folders import chosen_folders, folder_order
 from ..library import chosen_images, filter_library, library_folders, library_lists
 from ..models import Capabilities, GenerationSpec, get_adapter, services_with
-from ..models.catalog import (DEFAULT_MODEL, REPLACED, Choice, channels_at, model_by_key, model_key_for, model_label,
-                              providers_of, resolve_choice, resolve_model, setting_names)
+from ..models.catalog import (DEFAULT_MODEL, REPLACED, Choice, channels_at, extends_clips, model_by_key, model_key_for,
+                              model_label, providers_of, providers_that_extend, resolve_choice, resolve_model, setting_names)
 from ..models.sizes import aspects, closest_ratio, find_size, pick_tier, tiers
-from ..models.video import FRAMES, VideoSpec
+from ..models.video import EXTEND, FRAMES, VideoSpec
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..project_rename import former_names
@@ -211,7 +211,8 @@ def with_text(req: JobRequest, form: GenerationForm) -> JobRequest:
     req = replace(req, typed_prompt=typed, prompt_before=before, prompt_after=after, roles=roles,
                   send_roles=form.values["send_roles"] == "1")
     caps = get_adapter(req.family, req.service).capabilities(req.variant, req.channel)
-    prompt = compose_prompt(typed, sent_roles(vars(req)), before, after, caps.mention, caps.role_separator)
+    prompt = compose_prompt(typed, sent_roles(vars(req)), before, after, caps.mention, caps.role_separator,
+                            (caps.extend_lead or "") if extends_clip(vars(req)) else "")
     added = len(prompt) - len(typed)
     if added and len(prompt) > caps.max_prompt_chars:
         raise UserError(f"the text must not exceed {caps.max_prompt_chars} characters", "error.sent_too_long",
@@ -277,6 +278,12 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     values.update(CARD_FIELDS | values)
     kind = "video" if is_video(values) else "image"
     _, model = resolve_model(values.get("provider", ""), values.get("model", ""), kind)
+    providers = providers_of(kind)
+    if kind == "video" and values.get("inputs") == EXTEND and images:
+        providers = providers_that_extend()
+        if not extends_clips(model):
+            model = providers[0].models[0]
+            values.update(provider=providers[0].key, model=model.key)
     usable = usable_services(app)
     chosen = values.get("service", "") if values["service_for"] == model.group else ""
     group, _, fixed = values["fixed_service"].partition(":")
@@ -291,7 +298,7 @@ def model_fields_context(app, values: dict[str, str], images: int = 0, service: 
     context = {
         "kind": kind,
         "choice": choice,
-        "providers": providers_of(kind),
+        "providers": providers,
         "values": values,
         "max_references": choice.capabilities.max_references,
         "service": service,
@@ -421,8 +428,8 @@ def generate_page(
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
-    family = REPLACED.get(job["family"], job["family"])
-    provider, model = model_key_for(family, job["variant"], job["kind"]) or ("", "")
+    family, variant = REPLACED.get((job["family"], job["variant"]), (job["family"], job["variant"]))
+    provider, model = model_key_for(family, variant, job["kind"]) or ("", "")
     values = defaults_of(job["kind"]) | {"provider": provider, "model": model, "service": job["service"],
                          "service_for": model_by_key(model, job["kind"]).group if model else "",
                          "service_from": "job",
@@ -452,7 +459,7 @@ def generate_form(request: Request, name: str, from_job: str | None = Query(None
     form, missing = GenerationForm(values_from_job(job)), {}
     for path, role in zip(job["references"], job["roles"], strict=True):
         try:
-            JobService._reference_file(project, path)
+            JobService._reference_file(project, path, clip=extends_clip(job))
             form.references.append(path)
             form.roles.append(role)
         except UserError:
@@ -762,7 +769,7 @@ def reference_states(request: Request, job: dict[str, Any]) -> list[tuple[str, b
     states = []
     for path in job["references"]:
         try:
-            JobService._reference_file(project, path)
+            JobService._reference_file(project, path, clip=extends_clip(job))
             states.append((path, True))
         except UserError:
             states.append((path, False))

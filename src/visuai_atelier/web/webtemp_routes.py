@@ -12,7 +12,8 @@ from starlette.concurrency import run_in_threadpool
 router = APIRouter()
 
 PREFIX = "/webtemp"
-MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
+MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp",
+               "mp4": "video/mp4", "mov": "video/quicktime"}
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",

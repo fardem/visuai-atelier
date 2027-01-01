@@ -10,9 +10,9 @@ from visuai_atelier.errors import UserError
 from visuai_atelier.models import BEATAPI_ADAPTERS, GenerationSpec, get_adapter, services_with
 from visuai_atelier.models.catalog import PROVIDERS, VIDEO_PROVIDERS
 from visuai_atelier.models.sizes import SIZE_OPTIONS, find_size
-from visuai_atelier.models.video import FRAMES, MAX_SECONDS, REFERENCES, VideoSpec
+from visuai_atelier.models.video import EXTEND, FRAMES, MAX_SECONDS, REFERENCES, VideoSpec
 
-# GET /v1/media/models on 25.12.2026, only the fields that limit a value
+# GET /v1/media/models on 01.01.2027, only the fields that limit a value
 SCHEMAS = json.loads((Path(__file__).parent / "data" / "beatapi_models.json").read_text())
 A, B = (f"https://atelier.example.com/webtemp/x/ref-{number}.png" for number in range(2))
 IMAGE_MODELS = [model for provider in PROVIDERS for model in provider.models
@@ -62,7 +62,7 @@ def clip(family, variant="", urls=(), inputs=FRAMES, resolution="720p", duration
 
 
 def test_models_on_beatapi():
-    assert (len(IMAGE_MODELS), len(VIDEO_MODELS)) == (16, 11)
+    assert (len(IMAGE_MODELS), len(VIDEO_MODELS)) == (16, 9)
     used = {name for model in (*IMAGE_MODELS, *VIDEO_MODELS)
             for name in [get_adapter(model.family, "beatapi").model_id(model.variant, channel)
                          for channel in get_adapter(model.family, "beatapi").channels]}
@@ -185,6 +185,8 @@ SOUND = {"generate_audio": True}
 @pytest.mark.parametrize("family,variant,urls,inputs,resolution,model,fields", [
     ("kling-4.5-preview", "", [], FRAMES, "480p", "kling-v4.5-preview", SOUND | {"aspect_ratio": "9:16", "draft": True}),
     ("kling-4.5-preview", "", [A, B], FRAMES, "1080p", "kling-v4.5-preview", SOUND | {"images": [A, B]}),
+    ("kling-4.5-preview", "", [A, B], REFERENCES, "480p", "kling-v4.5-preview",
+     SOUND | {"aspect_ratio": "9:16", "reference_images": [A, B], "draft": True}),
     ("pixverse-v7", "", [A], REFERENCES, "2K", "pixverse-v7", {"aspect_ratio": "9:16", "reference_images": [A]}),
     ("happywan", "prime", [A], FRAMES, "720p", "happywan-prime", SOUND | {"images": [A]}),
     ("seedance-2.6", "", [A, B], REFERENCES, "4K", "seedance-2.6",
@@ -199,24 +201,31 @@ def test_clip_payload(family, variant, urls, inputs, resolution, model, fields):
         "model": model, "prompt": "A slow pan", "duration": 8, "resolution": resolution, **fields}
 
 
-def test_veo_has_a_quality_and_no_length():
-    assert clip("veo-3.1", "fast", [A], REFERENCES) == {
-        "model": "veo-3.1", "prompt": "A slow pan", "quality": "fast", "resolution": "720p", "aspect_ratio": "9:16",
-        "reference_images": [A]}
-    assert get_adapter("veo-3.1", "beatapi").variants == ("lite", "fast")
+def test_kling_45_takes_references_by_their_name():
+    """Its page names @Image1 for the prompt and JPEG and PNG up to 30 MB."""
+    adapter = get_adapter("kling-4.5-preview", "beatapi")
+    assert adapter.capabilities("", "standard").mention == "@Image{n}"
+    assert (adapter.reference_formats, adapter.max_reference_bytes) == (("png", "jpg"), 30_000_000)
+
+
+def test_a_clip_that_is_extended():
+    payload = clip("muse-video-2", urls=["https://atelier.example.com/webtemp/x/ref-01.mp4"], inputs=EXTEND)
+    assert faults(payload) == []
+    assert payload == {"model": "muse-video-2", "prompt": "A slow pan", "duration": 8, "resolution": "720p",
+                       "generate_audio": True, "aspect_ratio": "9:16", "task_type": "extend",
+                       "reference_videos": ["https://atelier.example.com/webtemp/x/ref-01.mp4"]}
 
 
 def test_a_clip_without_sound():
     assert clip("happywan", audio="off")["generate_audio"] is False
-    for family in ("pixverse-v7", "veo-3.1", "gemini-omni-1.2-flash", "grok-imagine-video-1.5"):
-        assert get_adapter(family, "beatapi").capabilities(
-            "lite" if family == "veo-3.1" else "", "standard").settings == ()
+    for family in ("pixverse-v7", "gemini-omni-1.2-flash", "grok-imagine-video-1.5"):
+        assert get_adapter(family, "beatapi").capabilities("", "standard").settings == ()
 
 
 @pytest.mark.parametrize("family,urls,inputs,resolution,error", [
     ("pixverse-v7", [], REFERENCES, "720p", "error.reference_needed"),
     ("muse-video-2", [A], FRAMES, "720p", "error.video_images"),
-    ("kling-4.5-preview", [A], REFERENCES, "1080p", "error.video_images"),
+    ("kling-4.5-preview", [A] * 10, REFERENCES, "1080p", "error.video_images"),
     ("grok-imagine-video-1.5", [A, B], REFERENCES, "1080p", "error.one_image_resolution"),
 ])
 def test_images_that_a_model_does_not_take(family, urls, inputs, resolution, error):

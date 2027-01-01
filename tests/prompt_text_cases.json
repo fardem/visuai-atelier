@@ -21,5 +21,6 @@
   {"name": "CR LF and CR in the texts", "prompt": "A boat", "before": "\r\nFilm still.\r\n\r\nGrain.\r", "after": "No text.\rNo logo.\r\n", "sent": "Film still.\n\nGrain.\n\nA boat\n\nNo text.\nNo logo."},
   {"name": "signs of the pattern and of a replacement", "prompt": "$& {n}", "roles": ["$1 {n} $&", "<b>{count}</b>"], "sent": "Image 1: $1 {n} $&\nImage 2: <b>{count}</b>\n\n$& {n}"},
   {"name": "blank lines at the ends of the prompt stay", "prompt": "\nA boat\n", "after": "No text.", "sent": "\nA boat\n\n\nNo text."},
+  {"name": "a clip that is extended", "prompt": "She opens the door.", "before": "Film still.", "after": "No text.", "lead": "Continue from the last frame of @Video1.", "sent": "Continue from the last frame of @Video1.\n\nFilm still.\n\nShe opens the door.\n\nNo text."},
   {"name": "no prompt yet", "prompt": "", "roles": ["red boat"], "before": "Film still.", "after": "No text.", "sent": "Image 1: red boat\n\nFilm still.\n\nNo text."}
 ]

@@ -5,12 +5,20 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from visuai_atelier.service_choice import save_choice
+
 from .conftest import wait_for_missing
 
 pytestmark = pytest.mark.browser
 
 TIMES = "Single continuous shot.\n0–2 s: she looks up.\n2–5 s: the camera moves in.\n5–8 s: she smiles."
 LONG = TIMES.replace("5–8 s", "5–20 s")
+
+
+@pytest.fixture(autouse=True)
+def veo_at_reapi(studio):
+    """Veo has only one length there."""
+    save_choice(studio.app.state.db, {"veo": "reapi"})
 
 
 def open_video(page: Page, query: str = "") -> None:

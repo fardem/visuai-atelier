@@ -10,7 +10,8 @@ from typing import Any
 from . import MENTION
 from .video import (GEMINI_OMNI, HAPPYWAN, HAPPYWAN_PRIME, KLING_45, MB, MUSE_2, MUSE_REFERENCE_BYTES, PIXVERSE_6,
                     PIXVERSE_7, PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
-                    VIDU_Q4, WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, named_references)
+                    VIDU_Q4, WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec, named_references,
+                    ratio_of_clip)
 
 
 class _ReapiVideo(VideoAdapter):
@@ -170,10 +171,15 @@ class GeminiOmni12Adapter(_ReapiVideo):
 class MuseVideo2Adapter(_ReapiVideo):
     family = "muse-video-2"
     models = {"": "muse-video-2"}
-    caps = MUSE_2
+    # Without the name of the clip in the prompt reAPI makes an unrelated one, without an error.
+    caps = replace(MUSE_2, extend_lead="Continue from the last frame of @Video1.")
     max_reference_bytes = MUSE_REFERENCE_BYTES
+    max_clip_bytes = 40 * MB
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        if spec.source_clip:
+            return {"duration": spec.duration, "resolution": spec.resolution, **ratio_of_clip(spec, "aspect_ratio"),
+                    "generation_type": "extend", "previous_video": spec.source_clip}
         fields: dict[str, Any] = {"duration": spec.duration, "resolution": spec.resolution,
                                   "aspect_ratio": "auto" if spec.frames else spec.aspect}
         if spec.references:

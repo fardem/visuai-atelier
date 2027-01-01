@@ -6,7 +6,7 @@ from ..errors import UserError
 from ..jobs import JobRequest
 from ..models import get_adapter, services_with
 from ..models.catalog import DEFAULT_VIDEO_MODEL, Choice, model_by_key
-from ..models.video import FRAMES, REFERENCES, Lengths, VideoCapabilities, image_needed_key
+from ..models.video import EXTEND, FRAMES, REFERENCES, Lengths, VideoCapabilities, image_needed_key
 from .deps import decimal
 
 VIDEO_DEFAULTS = {
@@ -23,7 +23,8 @@ MAX_LENGTH_DIGITS = 3
 
 def fit_video_values(values: dict[str, str], caps: VideoCapabilities, images: int) -> None:
     """Put the closest value that the model takes into every video field."""
-    if values.get("inputs") not in caps.inputs:
+    extends = caps.extends and images and values.get("inputs") == EXTEND
+    if not extends and values.get("inputs") not in caps.inputs:
         values["inputs"] = caps.inputs[0] if caps.inputs else FRAMES
     values["tier"] = caps.closest_resolution(values.get("tier", ""), images)
     if caps.aspects and values.get("aspect") not in caps.aspects:
@@ -65,7 +66,7 @@ def video_job_request(project: str, values: dict[str, str], references: list[str
         raise UserError(f"{model.key} is not offered by {service!r}", "error.service")
     caps = get_adapter(model.family, service).capabilities(model.variant, values["channel"])
     inputs = values.get("inputs") or FRAMES
-    if inputs not in (FRAMES, REFERENCES):
+    if inputs not in (FRAMES, REFERENCES, EXTEND):
         raise UserError(f"unknown input: {inputs}", "error.form_incomplete")
     aspect = values.get("aspect", "") if caps.aspect_applies(inputs, len(references)) else ""
     options = {setting.name: values[setting.name] for setting in caps.settings if values.get(setting.name)}

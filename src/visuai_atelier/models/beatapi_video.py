@@ -1,4 +1,4 @@
-"""The video models on BeatAPI; fields and limits follow the schemas and docs read on 22.12.2026 and the test jobs of
+"""The video models on BeatAPI; fields and limits follow the schemas and docs read on 01.01.2027 and the test jobs of
 23.12.2026."""
 
 from dataclasses import replace
@@ -6,11 +6,10 @@ from typing import Any
 
 from . import MENTION, ROLE_SEPARATOR
 from .video import (AUDIO, GEMINI_OMNI, HAPPYWAN, KLING_45, MAX_SECONDS, MUSE_2, PIXVERSE_7,
-                    PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, VEO_31,
-                    WIDE_RATIOS, Lengths, VideoAdapter, VideoCapabilities, VideoSpec)
+                    PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, WIDE_RATIOS,
+                    Lengths, VideoAdapter, VideoCapabilities, VideoSpec, ratio_of_clip)
 
 MB = 1_000_000
-MAX_PROMPT_CHARS = 5_000
 BY_POSITION = "reference image {n}"  # the docs give these models no names for the references
 
 
@@ -33,8 +32,10 @@ def _ratio_without_frame(spec: VideoSpec) -> dict[str, Any]:
 class BeatKling45Adapter(_BeatVideo):
     family = "kling-4.5-preview"
     models = {"": "kling-v4.5-preview"}
-    caps = replace(KLING_45, lengths=Lengths(4, MAX_SECONDS), max_prompt_chars=MAX_PROMPT_CHARS, settings=(AUDIO,))
+    caps = replace(KLING_45, lengths=Lengths(4, MAX_SECONDS), max_references=9, mention="@Image{n}",
+                   settings=(AUDIO,))
     max_reference_bytes = 30 * MB
+    reference_formats = ("png", "jpg")
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
         fields = {"duration": spec.duration, "resolution": spec.resolution, "generate_audio": audio,
@@ -45,7 +46,7 @@ class BeatKling45Adapter(_BeatVideo):
 class BeatPixVerse7Adapter(_BeatVideo):
     family = "pixverse-v7"
     models = {"": "pixverse-v7"}
-    caps = replace(PIXVERSE_7, lengths=Lengths(4, MAX_SECONDS), max_prompt_chars=MAX_PROMPT_CHARS,
+    caps = replace(PIXVERSE_7, lengths=Lengths(4, MAX_SECONDS),
                    aspects=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), max_frames=0, min_images=1, settings=(),
                    mention=BY_POSITION, role_separator=ROLE_SEPARATOR)
     max_reference_bytes = 10 * MB
@@ -73,29 +74,20 @@ class BeatHappyWanAdapter(_WithSound):
 class BeatSeedance26Adapter(_WithSound):
     family = "seedance-2.6"
     models = {"": "seedance-2.6"}
-    caps = replace(SEEDANCE_26, max_prompt_chars=MAX_PROMPT_CHARS, mention=BY_POSITION)
+    caps = replace(SEEDANCE_26, max_prompt_chars=15_000, mention=BY_POSITION)
     max_reference_pixels = SEEDANCE_REFERENCE_PIXELS
 
 
 class BeatSeedance25Adapter(BeatSeedance26Adapter):
     family = "seedance-2.5"
     models = {"": "seedance-2.5"}
-    caps = replace(SEEDANCE_25, max_prompt_chars=MAX_PROMPT_CHARS, mention=BY_POSITION)
-
-
-class BeatVeo31Adapter(_BeatVideo):
-    family = "veo-3.1"
-    models = {"lite": "veo-3.1", "fast": "veo-3.1"}
-    caps = replace(VEO_31, max_prompt_chars=MAX_PROMPT_CHARS, mention=BY_POSITION)
-
-    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
-        return {"quality": spec.variant, "resolution": spec.resolution, "aspect_ratio": spec.aspect, **_images(spec)}
+    caps = replace(SEEDANCE_25, max_prompt_chars=15_000, mention=BY_POSITION)
 
 
 class BeatGeminiOmni12Adapter(_BeatVideo):
     family = "gemini-omni-1.2-flash"
     models = {"": "gemini-omni-1.2-flash"}
-    caps = replace(GEMINI_OMNI, resolutions=("720p", "1080p", "4K"), max_prompt_chars=MAX_PROMPT_CHARS)
+    caps = replace(GEMINI_OMNI, resolutions=("720p", "1080p", "4K"), max_prompt_chars=32_000)
     max_reference_bytes = 20 * MB
 
     def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
@@ -105,8 +97,16 @@ class BeatGeminiOmni12Adapter(_BeatVideo):
 class BeatMuseVideo2Adapter(_WithSound):
     family = "muse-video-2"
     models = {"": "muse-video-2"}
-    caps = replace(MUSE_2, max_prompt_chars=MAX_PROMPT_CHARS, aspects=WIDE_RATIOS, max_frames=0, settings=(AUDIO,))
+    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0, settings=(AUDIO,), extend_lead="")
     max_reference_bytes = 50 * MB
+    max_clip_bytes = 50 * MB
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        if spec.source_clip:
+            return {"duration": spec.duration, "resolution": spec.resolution, "generate_audio": audio,
+                    **ratio_of_clip(spec, "aspect_ratio"), "task_type": "extend",
+                    "reference_videos": [spec.source_clip]}
+        return super()._fields(spec, audio)
 
 
 class BeatGrokImagineVideo15Adapter(_BeatVideo):
@@ -121,5 +121,5 @@ class BeatGrokImagineVideo15Adapter(_BeatVideo):
 
 
 BEATAPI_VIDEO_ADAPTERS = (BeatKling45Adapter, BeatPixVerse7Adapter, BeatHappyWanAdapter, BeatSeedance26Adapter,
-                          BeatSeedance25Adapter, BeatVeo31Adapter, BeatGeminiOmni12Adapter, BeatMuseVideo2Adapter,
+                          BeatSeedance25Adapter, BeatGeminiOmni12Adapter, BeatMuseVideo2Adapter,
                           BeatGrokImagineVideo15Adapter)

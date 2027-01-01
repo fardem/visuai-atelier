@@ -81,6 +81,7 @@
   'undo': t('undo'),
   'fromJob': t('generate.from_job_applied'),
   'startReplaced': t('generate.start_replaced'),
+  'extendReplaced': t('generate.extend_replaced'),
   'cleared': t('generate.draft_cleared'),
   'draftTaken': t('generate.draft_taken'),
   'drop': t('generate.drop', folder=references_folder),
@@ -88,6 +89,7 @@
   'uploaded': t('generate.uploaded', count='{count}', folder=references_folder),
   'notSelected': t('generate.not_selected', count='{count}', max='{max}'),
   'notSelectedOne': t('generate.not_selected_one', count='{count}'),
+  'notSelectedExtend': t('generate.not_selected_extend', count='{count}'),
   'notSelectedNoReferences': t('generate.not_selected_no_references', count='{count}'),
   'uploadFailed': t('generate.upload_error'),
   'uploadProxyLimit': t('generate.upload_proxy_limit'),
@@ -100,6 +102,7 @@
   'endFrame': t('generate.end_frame'),
   'start': t('generate.start'),
   'end': t('generate.end'),
+  'clip': t('generate.clip'),
   'priceLoading': t('generate.price_loading'),
   'priceUnknown': t('generate.price_unknown'),
   'overLength': t('generate.over_length', length='{length}', max='{max}'),
@@ -107,7 +110,7 @@
   'overSent': t('generate.over_sent', length='{length}', added='{added}', max='{max}'),
   'roleOf': t('generate.role_of', number='{number}'),
   'sendRolesHint': t('generate.send_roles_hint', line='{line}'),
-  'parts': {'roles': t('generate.roles'), 'before': t('generate.prompt_before'), 'prompt': t('generate.prompt'), 'after': t('generate.prompt_after')},
+  'parts': {'lead': t('generate.inputs_extend'), 'roles': t('generate.roles'), 'before': t('generate.prompt_before'), 'prompt': t('generate.prompt'), 'after': t('generate.prompt_after')},
 } %}
 <script type="application/json" id="generate-texts">{{ texts | tojson }}</script>
 <script type="application/json" id="draft-data">{{ draft_data | tojson }}</script>
