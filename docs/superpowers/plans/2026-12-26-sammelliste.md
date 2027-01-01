@@ -1,6 +1,6 @@
 # Sammelliste nach 0.20.0
 
-Stand: 26.12.2026. Ideen für später, ohne feste Version. Gebaut wird erst nach Freigabe.
+Stand: 01.01.2027. Ideen für später, ohne feste Version. Gebaut wird erst nach Freigabe.
 
 ## Neue Funktionen
 
@@ -51,3 +51,26 @@ Offene Fragen:
 - Erst in den Papierkorb oder sofort endgültig? Empfehlung: Papierkorb.
 - Bleiben die Kosten des Projekts in „Alle Projekte“? Empfehlung: ja, das Geld ist ausgegeben.
 - Was geschieht mit Dateien, die nicht aus der App stammen? Sie liegen im selben Ordner und gehen mit. Der Dialog sollte das sagen.
+
+### 3. Clip verlängern
+
+- Heute: Der letzte Frame eines Clips lässt sich als Startframe des nächsten nutzen. Bewegung und Ton gehen dabei nicht mit.
+  Eine Verlängerung durch den Dienst bietet die App nicht an.
+- Gewünscht (01.01.2027): Ein Clip von Muse Video 2 lässt sich fortsetzen, mit denselben Figuren und demselben Ort.
+- Vorschlag: Knopf „Verlängern“ in der Großansicht des Clips. Er öffnet „Generieren“ mit dem Clip als Quelle, der Prompt beschreibt
+  nur, was danach geschieht. Das Ergebnis kommt als eigener Auftrag in den Eingang.
+
+Nach Doku und Schema vom 01.01.2027, ohne Testauftrag:
+
+| Dienst | Felder bei Muse Video 2 | Preis |
+|---|---|---|
+| reAPI | `generation_type: extend`, `previous_video` (bis 40 MiB) | 0,01 $ je neuer Sekunde (Schätzung des Dienstes) |
+| BeatAPI | `task_type: extend`, `reference_videos` | 0,01 $ je Sekunde |
+
+- BeatAPI bietet `extend` auch bei Seedance 2.5, Seedance 2.6 und HappyWan an.
+
+Offene Fragen:
+
+- Enthält das Ergebnis nur den neuen Teil oder auch den Quellclip? Ein Testauftrag mit 4 s kostet rund 0,04 $.
+- Dürfen bei der Verlängerung Referenzbilder der Figuren mitgesendet werden?
+- Soll die App die Teile zu einem Clip zusammenfügen?
