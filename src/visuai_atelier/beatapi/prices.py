@@ -1,4 +1,4 @@
-"""BeatAPI prices in USD, read from its price list on 25.12.2026. price_check.py compares them with the list."""
+"""BeatAPI prices in USD, read from its price list on 01.01.2027. price_check.py compares them with the list."""
 
 import math
 from collections.abc import Mapping
@@ -20,7 +20,7 @@ IMAGES: dict[str, dict[str, float]] = {  # one image
     "seedream-5-lite": {"2k": 0.0252},
     "qwen-image-2.1": {"1k": 0.01, "2k": 0.048},
     "kling-image-v4": {"2k": 0.0593, "4k": 0.0893},
-    "muse-image-2": {"image": 0.008},
+    "muse-image-2": {"image": 0.0035},
 }
 CLIPS: dict[str, dict[str, float]] = {  # 8 seconds in 16:9
     "kling-v4.5-preview": {"480p": 0.392, "1080p": 1.2608},
@@ -33,10 +33,6 @@ CLIPS: dict[str, dict[str, float]] = {  # 8 seconds in 16:9
     "grok-imagine-video-1.5": {"480p": 0.2, "720p": 0.4, "1080p": 0.72},
     "gemini-omni-1.2-flash": {"720p": 0.168, "1080p": 0.2496, "4k": 0.5016},
 }
-VEO: dict[str, dict[str, float]] = {  # one clip, always 8 seconds
-    "veo-3.1-lite": {"720p": 0.15, "1080p": 0.25, "4k": 0.75},
-    "veo-3.1-fast": {"720p": 0.3, "1080p": 0.4, "4k": 0.9},
-}
 RATES: dict[str, dict[str, float]] = {  # per million tokens
     "gpt-image-2.6-sunburst": {"input": 4, "image-input": 6.4, "output": 24},
     "gpt-image-2.6-flare": {"input": 4, "image-input": 6.4, "output": 24},
@@ -46,7 +42,7 @@ RATES: dict[str, dict[str, float]] = {  # per million tokens
 REFERENCE = {"seedream-5.5": 0.0057, "seedream-5-lite": 0.002, "kling-image-v4": 0.0026}  # per reference and task
 SEEDREAM_5_PRO_REFERENCE = 0.002  # from the page of the model; the list does not name it
 
-LISTED = {f"{model}-{level}": usd for table in (IMAGES, CLIPS, VEO, RATES) for model, levels in table.items()
+LISTED = {f"{model}-{level}": usd for table in (IMAGES, CLIPS, RATES) for model, levels in table.items()
           for level, usd in levels.items()} | {f"{model} reference": usd for model, usd in REFERENCE.items()}
 
 CLIP_SECONDS = 8
@@ -104,8 +100,6 @@ def credits_for(model: str, input: Mapping[str, Any], changed: Mapping[str, floa
             per_reference = (SEEDREAM_5_PRO_REFERENCE if model == "seedream-5-pro"
                              else price.get(f"{model} reference", 0))
             usd = usd * input.get("n", 1) + per_reference * references
-    elif model == "veo-3.1":
-        usd = price.get(f"{model}-{input['quality']}-{level}")
     elif model in CLIPS:
         usd = price.get(f"{model}-{level}")
         if usd is not None:

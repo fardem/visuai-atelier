@@ -1,4 +1,4 @@
-"""The image models on BeatAPI; fields and limits follow the schemas and docs read on 25.12.2026, image sizes the test
+"""The image models on BeatAPI; fields and limits follow the schemas and docs read on 01.01.2027, image sizes the test
 jobs of 23.12. and 25.12.2026."""
 
 from typing import Any
@@ -27,7 +27,7 @@ class _BeatAdapter:
     reference_formats: tuple[str, ...] | None = None
     max_reference_pixels: int | None = None
     max_references = 10
-    max_prompt_chars = 5_000
+    max_prompt_chars = 32_000
     max_count = 10
     max_pixels: int | None = None
     ratios: tuple[str, ...] | None = None
@@ -152,6 +152,7 @@ class BeatSeedream55Adapter(_ByLevel):
     family = "doubao-seedream-5-5"
     models = {"standard": {"": "seedream-5.5-beta"}, "official": {"": "seedream-5.5"}}
     max_reference_bytes = 10 * MB
+    max_prompt_chars = 12_000
 
     def _levels(self, channel: str) -> dict[str, int]:
         if channel == "official":
@@ -166,6 +167,7 @@ class BeatSeedream50ProAdapter(_ByLevel):
     family = "doubao-seedream-5-0-pro"
     models = {"standard": {"": "seedream-5-pro"}}
     max_reference_bytes = 10 * MB
+    max_prompt_chars = 12_000
     max_pixels = K2
     levels = {"1K": K1, "2K": K2}
 
@@ -174,6 +176,7 @@ class BeatSeedream50LiteAdapter(_BeatAdapter):
     family = "doubao-seedream-5-0-lite"
     models = {"standard": {"": "seedream-5-lite"}}
     max_reference_bytes = 10 * MB
+    max_prompt_chars = 12_000
     reference_formats = ("png", "jpg")
     max_reference_pixels = 36_000_000
     max_references = 6
@@ -199,6 +202,7 @@ class BeatQwen21Adapter(_ByLevel):
     family = "qwen-image-2.1"
     models = {"standard": {"": "qwen-image-2.1"}}
     max_reference_pixels = 25_000_000
+    max_prompt_chars = 5_000
     max_pixels = K2
     levels = {"1K": K1, "2K": K2}
     settings = (PROMPT_EXTEND_ON,)

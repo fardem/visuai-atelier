@@ -578,8 +578,7 @@ Video:
 | Alibaba | HappyWan | ✓ | ✓ | ✓ |
 | ByteDance | Seedance 2.6 | ✓ | – | ✓ |
 | ByteDance | Seedance 2.5 | pr, eco, face | – | ✓ |
-| Google | Veo 3.1 Lite | ✓ | ✓ | ✓ |
-| Google | Veo 3.1 Fast | – | – | ✓ |
+| Google | Veo 3.1 Lite | ✓ | ✓ | – |
 | Google | Veo 3.1 Quality | ✓ | – | – |
 | Google | Gemini Omni 1.2 Flash | ✓ | ✓ | ✓ |
 | Black Forest Labs | FLUX 3 Video | ✓ | – | – |
@@ -594,11 +593,12 @@ Video:
 - The size goes to the model as exact pixels or as aspect ratio and level. The Atelier then scales the result to cover the target size and crops the centre. Models that take only multiples of 16 pixels, such as GPT Image 2.6, are asked for 1920×1088 instead of 1920×1080.
 - "upscaled" marks a size larger than the model delivers, for example 4K UHD on GPT Image standard at reAPI and 1080p and 4K on Gemini Omni at reAPI.
 - "cropped from 16:9" marks 21:9 on models without that ratio: Z-Image, FLUX.2 Pro at kie.ai, Seedream 5.0 Lite and Muse Image 2 at BeatAPI, and Qwen Image 2 without a reference.
-- References that a model does not take in their format or size are handed over as a PNG that fits, for example WebP for Kling Image 4 and images above 36 megapixels for Seedream 5.0 Lite. Z-Image and Z-Image Pro take no references. Kling Image 4 at reAPI needs references with at least 300 px per side and a ratio between 2:5 and 5:2. The app does not check this.
+- References that a model does not take in their format or size are handed over as a PNG that fits, for example WebP for Kling Image 4 and images above 36 megapixels for Seedream 5.0 Lite. Z-Image and Z-Image Pro take no references. Kling Image 4 at reAPI and Kling 4.5 at BeatAPI need images with at least 300 px per side and a ratio between 2:5 and 5:2. The app does not check this.
 - Prompt enhancement lets the model rewrite the prompt; off sends it word for word. MiniMax H3 at reAPI allows off only without references. Thinking mode on Wan 2.7 acts only without references.
 - Most models make one image per request. The Atelier then sends one request per image, still as one job. All images in one request: GPT Image 2.6, GPT Image 2.5 and 2 on adobe and official, MiniMax H3, Qwen Image 3.0 and 3.0 Pro at reAPI; Wan 2.7 and Kling Image 4 at every service; FLUX 3 Klein.
 - BeatAPI limits the number of new tasks per minute, for example to 10. The Atelier waits up to three minutes for a free place. If the answer to a request is lost, it asks again with the same key; BeatAPI then creates no second task.
 - An image is required by Vidu Q4, Grok Imagine Video 1.5 at reAPI and PixVerse V7 at BeatAPI. References only, no frames: Muse Video 2 at kie.ai and BeatAPI, PixVerse V7 at BeatAPI.
+- Kling 4.5 takes references only at BeatAPI, up to 9. According to its documentation, such a clip may briefly show a collage of the references at the start.
 - Delivered as H.265: Seedance 2.6 in 1080p and 4K, Vidu Q4 in 2K and 4K, Seedance 2.5 and HappyWan Prime in 4K.
 - The Veo 3.1 models at reAPI deliver without sound, according to its documentation. Veo 3.1 Quality is untested.
 

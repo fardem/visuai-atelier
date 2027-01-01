@@ -50,6 +50,10 @@ Entscheidungen (0.20.0, 25.12.2026):
 - Bilder auf der NAS, deren Name mit `_`, `@` oder `#` beginnt, erscheinen in Galerie und Bibliothek.
 - Schlüssel und Adressen der Dienste stehen nur in den Einstellungen der App, nicht mehr in der `.env`.
 
+Entscheidungen (0.20.1, 01.01.2027):
+- Veo 3.1 entfällt bei BeatAPI, weil der Dienst es nicht mehr anbietet. Veo ist bei kie.ai voreingestellt.
+- Veo 3.1 Fast entfällt ganz. Frühere Aufträge öffnen mit Veo 3.1 Lite.
+
 ## 1. Ziel
 
 - PNG in bester Qualität, exakt in der gewünschten Größe (z. B. 1920×1080).
@@ -806,7 +810,7 @@ Entwurf: [docs/superpowers/specs/2026-12-23-0.19.0-design.md](superpowers/specs/
 
 ### Modelle
 
-16 der 27 Bildmodelle und 11 der 15 Videomodelle. Welche es sind, steht in der README unter „Models“. Grenzen und Einstellungen zeigt die App unter „i“.
+16 der 27 Bildmodelle und 9 der 14 Videomodelle. Welche es sind, steht in der README unter „Models“. Grenzen und Einstellungen zeigt die App unter „i“.
 
 Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
 
@@ -824,5 +828,5 @@ Testaufträge vom 23.12.2026. Die Abrechnung entspricht der Schätzung.
 | Veo 3.1 Fast | 720p, 8 s, 2 Referenzen | 720×1280 mit Ton | 0,300 $ |
 
 - GPT Image zum Festpreis nimmt seit dem 25.12.2026 keine Pixelgrößen mehr an, nur Seitenverhältnis und Stufe, dazu höchstens 10 Referenzen. Testaufträge vom 25.12.2026 mit GPT Image 2.6 Sunburst in 16:9: `1K` lieferte 1672×941, `4K` 3840×2160 mit mehr Detail. `1K` reicht für HD, nicht für Full HD. `2K` kostet so viel wie `4K` und wird nicht gesendet.
-- Kling 4.5 folgt ohne `aspect_ratio` der Form des Startframes. 480p geht nur mit `draft: true`.
-- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime, Veo 3.1 Lite und die Stufen über 720p.
+- Kling 4.5 folgt ohne `aspect_ratio` der Form des Startframes. 480p geht nur mit `draft: true`. Referenzen (bis 9, im Prompt `@Image1`) gehen nicht zusammen mit Frames; ohne Testauftrag, nach Doku und Schema vom 01.01.2027.
+- Ohne Testauftrag, nur nach Doku und Schema: GPT Image 2, GPT Image 2.5 Sunburst, GPT Image 2.6 Flare, Seedream 5.5 in `standard`, Nano Banana, MiniMax H3, Qwen Image 2.1, Kling Image 4, Seedream 5.0, Seedance, HappyWan Prime und die Stufen über 720p.

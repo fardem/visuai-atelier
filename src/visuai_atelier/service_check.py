@@ -144,7 +144,8 @@ def beatapi_findings(db: Database, account: Any, stopped: Callable[[], bool]) ->
     schemas = account.model_schemas()
     findings, baseline = _model_findings(db, "beatapi", schemas, schemas.__getitem__, stopped, report_new=False)
     found = account.price_differences()
-    more, prices = _price_findings(found, len(beatapi_prices.LISTED), beatapi_settings.KEY_PRICES)
+    gone = {finding[1] for finding in findings if finding[0] == "gone"}
+    more, prices = _price_findings(found, len(beatapi_prices.LISTED), beatapi_settings.KEY_PRICES, gone)
     return findings + more, baseline | prices
 
 

@@ -70,7 +70,7 @@ class Difference(NamedTuple):
     listed: bool
     used: float  # what the estimates count with from now on
     key: str = ""  # as in Row
-    model: str = ""  # as in Row; always "" for a row of BeatAPI
+    model: str = ""  # as in Row; at BeatAPI the id of the model
 
     @property
     def taken_over(self) -> bool:

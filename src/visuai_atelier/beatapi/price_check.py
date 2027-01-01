@@ -16,9 +16,12 @@ from . import prices
 BASE_URL = "https://api.beatapi.io"
 # Key in prices.LISTED → what the `spec` of its row must name: a price for another unit is not a changed price.
 UNITS = {f"{model}-{level}": unit
-         for table, unit in ((prices.IMAGES, "1 image"), (prices.CLIPS, "8 sec"), (prices.VEO, "8 sec"),
-                             (prices.RATES, "per 1M tokens"))
+         for table, unit in ((prices.IMAGES, "1 image"), (prices.CLIPS, "8 sec"), (prices.RATES, "per 1M tokens"))
          for model, levels in table.items() for level in levels}
+# Key in prices.LISTED → its model
+MODELS = {f"{model}-{level}": model for table in (prices.IMAGES, prices.CLIPS, prices.RATES)
+          for model, levels in table.items() for level in levels} | {
+              f"{model} reference": model for model in prices.REFERENCE}
 
 
 def _usd(row: Mapping[str, Any]) -> float | None:
@@ -59,7 +62,7 @@ def differences(rows: Mapping[str, tuple[float | None, str]],
         if theirs is not None and used / MAX_FACTOR <= theirs <= used * MAX_FACTOR:
             used = theirs
         if theirs != ours:
-            result.append(Difference(key, ours, theirs, key in rows, used, key))
+            result.append(Difference(key, ours, theirs, key in rows, used, key, MODELS[key]))
     return result
 
 

@@ -13,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from visuai_atelier import __version__, main, service_check
+from visuai_atelier.beatapi import price_check as beatapi_price_check
+from visuai_atelier.beatapi.prices import LISTED
 from visuai_atelier.db import Database
 from visuai_atelier.kie.account import KieAccount
 from visuai_atelier.kie.price_check import Difference, differences, expected_rows
@@ -140,7 +142,7 @@ def test_every_service_has_a_check():
 
 
 def test_built_in_ids_hold_every_channel_at_reapi_only():
-    assert {"gpt-image-2.6-flare", "gpt-image-2.6-flare-beta", "veo-3.1"} <= built_in_ids("beatapi")
+    assert {"gpt-image-2.6-flare", "gpt-image-2.6-flare-beta", "pixverse-v7"} <= built_in_ids("beatapi")
     ids = built_in_ids()
     assert {MODEL, f"{MODEL}-adobe", f"{MODEL}-official", "kling-4-5-preview"} <= ids
     assert "kling-4.5-preview" not in ids  # its name at kie.ai
@@ -261,23 +263,34 @@ def test_a_changed_field_at_beatapi_warns_on_generate(settings, clock, beatapi):
 
 def test_a_model_that_left_beatapi_is_gone(check, beatapi):
     check.run("beatapi")
-    del beatapi.schemas["veo-3.1"]
+    del beatapi.schemas["pixverse-v7"]
     check.run("beatapi")
-    assert check.view("beatapi")["gone"] == ["veo-3.1"] and check.warning("beatapi", "veo-3.1") == "gone"
+    assert check.view("beatapi")["gone"] == ["pixverse-v7"] and check.warning("beatapi", "pixverse-v7") == "gone"
+
+
+def test_the_prices_of_a_model_that_left_beatapi_are_no_news(check, beatapi):
+    rows = {key: (usd, beatapi_price_check.UNITS.get(key, "")) for key, usd in LISTED.items()
+            if not key.startswith(("seedream-5.5-beta-", "seedream-5-lite")) and key != "happywan-480p"}
+    beatapi.found = beatapi_price_check.differences(rows)
+    for model in ("seedream-5.5-beta", "seedream-5-lite"):
+        del beatapi.schemas[model]
+    check.run("beatapi")
+    view = check.view("beatapi")
+    assert view["gone"] == ["seedream-5-lite", "seedream-5.5-beta"] and view["unlisted"] == ["happywan-480p"]
 
 
 def test_a_check_of_beatapi_needs_both_lists(check, beatapi, db):
-    del beatapi.schemas["veo-3.1"]
+    del beatapi.schemas["pixverse-v7"]
     check.run("beatapi")
     baseline = db.get_setting("service_check.baseline.beatapi")
-    beatapi.schemas["veo-3.1"] = SCHEMA
+    beatapi.schemas["pixverse-v7"] = SCHEMA
     beatapi.price_differences = lambda: 1 / 0
     check.run("beatapi")
-    assert check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    assert check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["pixverse-v7"]
     del beatapi.price_differences
     beatapi.schemas = {"other": SCHEMA}
     check.run("beatapi")
-    assert "only 0 of" in check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["veo-3.1"]
+    assert "only 0 of" in check.view("beatapi")["error"] and check.view("beatapi")["gone"] == ["pixverse-v7"]
     assert db.get_setting("service_check.baseline.beatapi") == baseline
 
 

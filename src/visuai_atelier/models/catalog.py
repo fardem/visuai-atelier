@@ -116,7 +116,6 @@ VIDEO_PROVIDERS: tuple[Provider, ...] = (
     )),
     Provider("google", "Google", (
         _model("Veo 3.1 Lite", "veo-3.1", "lite"),
-        _model("Veo 3.1 Fast", "veo-3.1", "fast"),
         _model("Veo 3.1 Quality", "veo-3.1", "quality"),
         _model("Gemini Omni 1.2 Flash", "gemini-omni-1.2-flash"),
     )),
@@ -126,7 +125,8 @@ VIDEO_PROVIDERS: tuple[Provider, ...] = (
     Provider("xai", "xAI", (_model("Grok Imagine Video 1.5", "grok-imagine-video-1.5"),)),
 )
 
-REPLACED = {"flux-3-image": "flux-3.1-image"}  # family no longer offered → its successor, to repeat a stored job
+# (family, variant) no longer offered → its successor, to repeat a stored job
+REPLACED = {("flux-3-image", ""): ("flux-3.1-image", ""), ("veo-3.1", "fast"): ("veo-3.1", "lite")}
 DEFAULT_MODEL = "gpt-image-2.6:sunburst"
 DEFAULT_VIDEO_MODEL = "kling-4.5-preview"
 

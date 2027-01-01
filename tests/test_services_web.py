@@ -88,7 +88,7 @@ def test_first_start_uses_reapi_and_the_preselected_services(both):
     assert len(services) == len(GROUPS)
     assert {key: service for key, service in services.items() if service != "reapi"} == {
         "vidu": "kie", "grok": "kie",
-        "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi", "gemini-omni": "beatapi"}
+        "kling-video": "beatapi", "happywan": "beatapi", "veo": "kie", "gemini-omni": "beatapi"}
     page = both.client.get("/projects/Film/generate").text
     assert radio_values(page, "service") == ["reapi", "kie"] and checked(page, "service") == "reapi"
 
@@ -345,18 +345,18 @@ def test_running_job_blocks_only_its_own_service(both):
 def test_choice_card_shows_every_group_at_each_service(both):
     choose(both, seedream="kie", wan="kie")
     card = choice_card(both)
-    # kie.ai has no model of Muse Image and Seedance, BeatAPI none of Wan Image, Z-Image, FLUX and Vidu
-    assert card.count('type="radio"') == 3 * len(GROUPS) - 6 and "<select" not in card
+    # kie.ai has no model of Muse Image and Seedance, BeatAPI none of Wan Image, Z-Image, FLUX, Veo and Vidu
+    assert card.count('type="radio"') == 3 * len(GROUPS) - 7 and "<select" not in card
     services = assigned(card)
     assert set(services) == {key for key, _, _ in GROUPS}
     assert {key for key, service in services.items() if service == "kie"} == {
-        "seedream", "wan", "vidu", "grok"}
+        "seedream", "wan", "veo", "vidu", "grok"}
     counts = dict(re.findall(r'data-count-of="(\w+)">(\d+) groups<', card))
-    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "4", "beatapi": "4"}
+    assert counts == {"reapi": str(len(GROUPS) - 8), "kie": "5", "beatapi": "3"}
 
 
 def test_a_single_group_is_named_in_the_singular(both):
-    choose(both, vidu="reapi")
+    choose(both, vidu="reapi", veo="reapi")
     count = re.search(r'data-one="([^"]+)" data-many="([^"]+)" data-count-of="kie">([^<]+)<', choice_card(both))
     assert count.groups() == ("1 group", "{n} groups", "1 group")
 
@@ -408,7 +408,7 @@ def test_a_group_goes_only_to_a_service_that_has_one_of_its_models(both, monkeyp
         monkeypatch.delitem(KIE_ADAPTERS, family)
     monkeypatch.setitem(PRESELECTED, "seedream", "kie")
     assert services_by_group()["seedream"] == ["reapi", "beatapi"]
-    assert services_by_group()["vidu"] == ["reapi", "kie"] and services_by_group()["veo"] == list(SERVICES)
+    assert services_by_group()["vidu"] == ["reapi", "kie"] and services_by_group()["veo"] == ["reapi", "kie"]
     choose(both, "kie")
     assert {key for key, service in group_services(both.db).items() if service == "reapi"} == {
         "seedream", "muse-image", "seedance"}
@@ -426,15 +426,13 @@ def test_choice_card_names_models_that_a_service_does_not_have(both):
     tags = dict(re.findall(r'<label class="tag" title="([^"]+)"><input type="radio" name="group-([\w-]+)"', choice_card(both)))
     assert tags == {
         "Not at reAPI: FLUX 3 Klein": "flux",
-        "Not at reAPI: Veo 3.1 Fast": "veo",
         "Not at kie.ai: MiniMax H3 Highspeed": "minimax",
         "Not at kie.ai: Z-Image Pro": "z-image",
         "Not at kie.ai: FLUX 3.1 Image, FLUX 3 Video": "flux",
-        "Not at kie.ai: Veo 3.1 Fast, Veo 3.1 Quality": "veo",
+        "Not at kie.ai: Veo 3.1 Quality": "veo",
         "Not at BeatAPI: Seedream 5.0 Flash": "seedream",
         "Not at BeatAPI: Qwen Image 3.0 Pro, Qwen Image 3.0, Qwen Image 2": "qwen",
         "Not at BeatAPI: PixVerse V6": "pixverse",
-        "Not at BeatAPI: Veo 3.1 Quality": "veo",
     }
 
 
@@ -496,12 +494,17 @@ def test_the_place_of_the_balance_is_kept_while_it_loads(three):
     assert re.findall(r'<span class="balance-service">([^<]+) <b>…</b></span>', place) == ["reAPI", "kie.ai", "BeatAPI"]
 
 
-def test_veo_is_listed_with_its_quality(three):
-    three.clients.beatapi.submit_video = three.clients.beatapi.submit_image
-    values = {"kind": "video", "provider": "google", "model": "veo-3.1:fast", "service": "beatapi", "tier": "720p",
-              "duration": "8", "inputs": "frames"}
-    job = wait_final(three.app, generate(three, **values))
-    assert job["model_id"] == "veo-3.1-fast" and three.clients.beatapi.submits[0]["model"] == "veo-3.1"
+def test_a_job_of_veo_fast_at_beatapi_opens_and_repeats_with_veo_lite(three):
+    three.clients.reapi.submit_video = three.clients.reapi.submit_image
+    job = wait_final(three.app, generate(three, kind="video", provider="google", model="veo-3.1:lite", service="reapi",
+                                         tier="720p", duration="8", inputs="frames"))
+    with three.db.connect() as conn:
+        conn.execute("UPDATE jobs SET variant = 'fast', service = 'beatapi', model_id = 'veo-3.1-fast'")
+        conn.execute("UPDATE job_tasks SET service = 'beatapi'")
+    for address in (f"/jobs/{job['id']}", "/projects/Film/jobs", "/projects/Film/costs", "/projects/Film/inbox"):
+        assert three.client.get(address).status_code == 200, address
+    page = three.client.get(f"/projects/Film/generate?from={job['id']}").text
+    assert (checked(page, "model"), checked(page, "tier")) == ("veo-3.1:lite", "720p")
 
 
 def menu_prices(app, kind="video", **values) -> dict[str, str]:
@@ -669,7 +672,7 @@ def test_a_group_goes_to_the_fourth_service(fourth):
     answer = fourth.post("/settings/services/choice", data={"group-seedream": "fourth", "group-veo": "fourth"})
     assert answer.status_code == 204
     services = group_services(fourth.app.state.db)
-    assert services["seedream"] == "fourth" and services["veo"] == "beatapi"
+    assert services["seedream"] == "fourth" and services["veo"] == "kie"
     page = fourth.get("/settings").text
     assert 'data-count-of="fourth">1 group<' in page and 'name="group-seedream" value="fourth" checked' in page
 

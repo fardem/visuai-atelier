@@ -27,7 +27,7 @@ from .gallery import is_image_name
 from .handover import ImageHandover
 from .imaging import fit_exact, image_extension, save_png
 from .meta import write_meta
-from .models import GenerationSpec, get_adapter, shown_model
+from .models import GenerationSpec, get_adapter
 from .models.sizes import SizeOption, find_size
 from .models.video import FRAMES, VideoSpec
 from .projects import NotFound, ShareMissing, check_share, ensure_structure, project_dir, resolve_inside
@@ -248,7 +248,7 @@ class JobService:
                    ON CONFLICT (client_token) DO NOTHING""",
                 (
                     uuid.uuid4().hex, client_token, req.project, req.kind, req.duration, req.service, req.family,
-                    req.variant, shown_model(payloads[0]), req.channel, req.prompt, *parts,
+                    req.variant, payloads[0]["model"], req.channel, req.prompt, *parts,
                     json.dumps(req.references, ensure_ascii=False), json.dumps(req.options),
                     req.aspect, req.tier, target.width, target.height, req.count,
                     req.estimated_cost, self.clock().isoformat(),

@@ -263,7 +263,7 @@ def test_a_missing_setting_gets_the_default_of_the_model(web):
 
 
 def test_a_clip_gets_a_length_that_fits_its_images(web):
-    values = {"model": "veo-3.1:lite", "aspect": "9:16", "tier": "4K", "inputs": "frames", "duration": "5"}
+    values = {"model": "veo-3.1:lite", "aspect": "9:16", "tier": "4K", "inputs": "references", "duration": "5"}
     answer = fields_of(web, add_preset(web, kind="video", values=values), images="2")
     assert 'name="duration" class="mono" value="8"' in answer["rows"] and answer["replaced"] == []
     assert checked(answer["rows"], "aspect") == "9:16"

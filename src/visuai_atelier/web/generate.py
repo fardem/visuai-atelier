@@ -421,8 +421,8 @@ def generate_page(
 
 def values_from_job(job: dict[str, Any]) -> dict[str, str]:
     """Form values of a stored job; a model the catalog does not have is left empty and resolves to the default."""
-    family = REPLACED.get(job["family"], job["family"])
-    provider, model = model_key_for(family, job["variant"], job["kind"]) or ("", "")
+    family, variant = REPLACED.get((job["family"], job["variant"]), (job["family"], job["variant"]))
+    provider, model = model_key_for(family, variant, job["kind"]) or ("", "")
     values = defaults_of(job["kind"]) | {"provider": provider, "model": model, "service": job["service"],
                          "service_for": model_by_key(model, job["kind"]).group if model else "",
                          "service_from": "job",

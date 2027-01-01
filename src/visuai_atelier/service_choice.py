@@ -11,7 +11,7 @@ DEFAULT_SETTING = "service.default"  # from older databases, no longer written: 
 GROUPS_SETTING = "service.groups"
 # Group → preselected service, for groups without an entry in GROUPS_SETTING; goes before DEFAULT_SETTING
 PRESELECTED = {"muse-image": "reapi", "muse-video": "reapi", "vidu": "kie", "grok": "kie", "gemini-omni": "beatapi",
-               "kling-video": "beatapi", "happywan": "beatapi", "veo": "beatapi"}
+               "kling-video": "beatapi", "happywan": "beatapi", "veo": "kie"}
 OLDER_GROUPS = ("kling-video", "happywan", "veo")  # DEFAULT_SETTING goes first: it assigned them before
 
 
