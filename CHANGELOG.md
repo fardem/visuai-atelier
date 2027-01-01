@@ -6,10 +6,11 @@ Before 1.0.0, any release may change behaviour or configuration; the notes say w
 
 ## [0.20.1] - 2027-01-01
 
-Frames from clips of any size, and the models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-compose.yml` stay as they are.
+Clips that can be extended, frames from clips of any size, and the models and limits at BeatAPI as of 2027-01-01. The database, `.env` and `docker-compose.yml` stay as they are.
 
 ### Added
 
+- Large view: Extend clip opens Generate with the clip as the source. Muse Video 2 at reAPI, kie.ai and BeatAPI continues it with the same people and place. The result is a clip of its own that holds only the new part. `/webtemp` serves MP4 and MOV files for this.
 - Kling 4.5 at BeatAPI takes up to 9 references instead of a start and end frame.
 
 ### Changed

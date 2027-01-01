@@ -1,4 +1,4 @@
-"""Hand-over of reference images to the services, which accept only public URLs."""
+"""Hand-over of reference images and clips to the services, which accept only public URLs."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -33,6 +33,8 @@ class ImageHandover(Protocol):
         formats: Collection[str] | None = None,  # extensions the model takes; others are sent as PNG
         max_pixels: int | None = None,  # larger images are scaled down and sent as PNG
     ) -> Publication: ...
+
+    def publish_clip(self, file: Path, *, job_id: str | None = None) -> Publication: ...
 
     def release(self, handle: str) -> None: ...
 

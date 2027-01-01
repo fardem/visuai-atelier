@@ -4,7 +4,13 @@
 {% set limits = t('generate.video_info', first=caps.lengths.first, last=caps.lengths.last, prompt=caps.max_prompt_chars | grouped) %}
 {% if caps.max_references %}{% set limits = limits ~ ' · ' ~ (t('generate.video_info_reference_one') if caps.max_references == 1 else t('generate.video_info_references', count=caps.max_references)) %}{% endif %}
 {% endif %}
-{% if kind == 'video' and values.inputs == 'frames' %}
+{% set extending = kind == 'video' and values.inputs == 'extend' %}
+{% if extending %}
+{% set refs_empty = t('error.clip_needed') %}
+{% set refs_hint = t('generate.extend_hint') %}
+{% set limit_text = t('generate.extend_limit') %}
+{% set over_references_text = t('error.clip_needed') %}
+{% elif kind == 'video' and values.inputs == 'frames' %}
 {% set refs_empty = t('generate.start_empty_needed') if caps.min_images else t('generate.start_empty') if max_references == 1 else t('generate.frames_empty') %}
 {% set refs_hint = t('generate.start_hint') if max_references == 1 else t('generate.frames_hint') %}
 {% if not caps.aspect_with_frame %}{% set refs_hint = refs_hint ~ ' ' ~ t('generate.aspect_follows') %}{% endif %}
@@ -35,7 +41,8 @@
 {% endif %}
 {% endif %}
 <div id="model-row" class="job-row" data-max-references="{{ max_references }}" data-max-prompt="{{ caps.max_prompt_chars }}"
-     data-frames="{{ 'true' if kind == 'video' and values.inputs == 'frames' else 'false' }}"
+     data-frames="{{ 'true' if kind == 'video' and values.inputs in ('frames', 'extend') else 'false' }}"
+     data-extend="{{ 'true' if extending else 'false' }}" data-lead="{{ caps.extend_lead or '' if extending else '' }}"
      data-needed-text="{% if kind == 'video' and caps.min_images %}{{ t(image_needed_key) }}{% endif %}"
      data-refs-empty="{{ refs_empty }}"
      data-refs-hint="{{ refs_hint }}"

@@ -5,13 +5,14 @@ Status flow: queued → publishing → submitting → processing → downloading
 
 import json
 import logging
+import math
 import re
 import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
@@ -23,13 +24,13 @@ from .clock import Clock
 from .config import Settings
 from .db import Database
 from .errors import UserError
-from .gallery import is_image_name
+from .gallery import is_image_name, is_video_name
 from .handover import ImageHandover
 from .imaging import fit_exact, image_extension, save_png
 from .meta import write_meta
 from .models import GenerationSpec, get_adapter
-from .models.sizes import SizeOption, find_size
-from .models.video import FRAMES, VideoSpec
+from .models.sizes import SizeOption, closest_ratio, find_size
+from .models.video import EXTEND, FRAMES, VideoSpec
 from .projects import NotFound, ShareMissing, check_share, ensure_structure, project_dir, resolve_inside
 from .services import (MICROS_PER_USD, NETWORK_ERRORS, SERVICES, ServiceError, SubmitOutcomeUnknown, TaskState,
                        service_label, stop_waiting)
@@ -42,6 +43,7 @@ Stored = tuple[Path, Path, tuple[int, int], dict[str, Any]]
 ACTIVE = ("queued", "publishing", "submitting", "processing", "downloading")
 FINAL = ("completed", "failed", "unknown")
 MAX_VIDEO_BYTES = 2 * 1024**3
+MIB = 1024**2
 MAX_VIDEO_POLL_SECONDS = 2 * 60 * 60
 MIN_VIDEO_POLL_INTERVAL = 5.0  # a clip takes minutes
 PLACEHOLDER_URL = "https://placeholder.invalid/ref-{:02d}.png"
@@ -101,12 +103,17 @@ def _maybe_sent(job: Mapping[str, Any]) -> str | None:
 
 
 def takes_roles(job: Mapping[str, Any]) -> bool:
-    """Whether the references are sent with their roles: not as start and end frame, nor with the switch off.
+    """Whether the references are sent with their roles: not as frames, as a clip to extend, nor with the switch off.
 
     `job` comes from get_job or is vars() of a JobRequest.
     """
-    frames = job["kind"] == "video" and job["options"].get("inputs", FRAMES) == FRAMES
-    return job["send_roles"] and not frames
+    without = job["kind"] == "video" and job["options"].get("inputs", FRAMES) in (FRAMES, EXTEND)
+    return job["send_roles"] and not without
+
+
+def extends_clip(job: Mapping[str, Any]) -> bool:
+    """Whether the one reference is a clip that the new one goes on from; `job` as in takes_roles."""
+    return job["kind"] == "video" and job["options"].get("inputs") == EXTEND
 
 
 def sent_roles(job: Mapping[str, Any]) -> list[str]:
@@ -145,7 +152,7 @@ class JobRequest:
     references: list[str]  # project-relative paths, in order; as frames: start, end
     aspect: str  # empty for a clip that has the shape of its image
     tier: str  # for video the resolution
-    options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames or references
+    options: dict[str, Any] = field(default_factory=dict)  # for video also "inputs": frames, references or extend
     count: int = 1
     estimated_cost: int | None = None  # micro-USD
     service: str = "reapi"
@@ -230,8 +237,12 @@ class JobService:
         adapter = get_adapter(req.family, req.service)
         target = SizeOption(req.aspect, req.tier, 0, 0) if req.kind == "video" else find_size(req.aspect, req.tier)
         project = self._project(req.project)
-        for ref in req.references:
-            self._reference_file(project, ref)
+        if extends_clip(vars(req)):
+            req = replace(req, aspect=self._aspect_of_source(project, req))
+            target = replace(target, aspect=req.aspect)
+        else:
+            for ref in req.references:
+                self._reference_file(project, ref)
         placeholders = tuple(PLACEHOLDER_URL.format(i) for i in range(1, len(req.references) + 1))
         payloads = adapter.build_payloads(self._spec(req.kind, req.family, req.variant, req.channel, req.prompt,
                                                      placeholders, target, req.duration, req.options, req.count))
@@ -261,7 +272,8 @@ class JobService:
         stored = (job["project"], job["service"], job["family"], job["variant"], job["channel"], job["prompt"], job["references"],
                   job["aspect"], job["tier"], job["options"], job["count"], job["kind"], job["duration"])
         wanted = (req.project, req.service, req.family, req.variant, req.channel, req.prompt, list(req.references),
-                  req.aspect, req.tier, dict(req.options), req.count, req.kind, req.duration)
+                  job["aspect"] if extends_clip(vars(req)) else req.aspect,  # the form does not have it
+                  req.tier, dict(req.options), req.count, req.kind, req.duration)
         if stored != wanted:
             raise FormAlreadySent("this form was already sent with other values")
         return job_id
@@ -358,7 +370,12 @@ class JobService:
             adapter = get_adapter(job["family"], job["service"])
             project = self._project(job["project"])  # without it the paid result could not be stored
             urls: tuple[str, ...] = ()
-            if job["references"]:
+            if extends_clip(job):
+                clip = self._reference_file(project, job["references"][0], clip=True)
+                publication = self.handover.publish_clip(clip, job_id=job_id)
+                self._update(job_id, handover_handle=publication.handle)
+                urls = publication.urls
+            elif job["references"]:
                 files = [self._reference_file(project, ref) for ref in job["references"]]
                 together = getattr(adapter, "max_total_reference_bytes", None)
                 max_bytes = adapter.max_reference_bytes
@@ -793,16 +810,32 @@ class JobService:
         except NotFound as exc:
             raise UserError(f"unknown project: {name}", "error.project", name=name) from exc
 
+    def _aspect_of_source(self, project: Path, req: JobRequest) -> str:
+        """The ratio of the model nearest to the clip to extend, after checking the clip."""
+        adapter = get_adapter(req.family, req.service)
+        caps = adapter.capabilities(req.variant, req.channel)
+        if not caps.extends or len(req.references) != 1:
+            return ""  # checked_video says what is wrong
+        path = self._reference_file(project, req.references[0], clip=True)
+        facts = self.clips.facts(path)
+        if facts is None:
+            raise UserError(f"no readable clip: {req.references[0]}", "error.clip_unreadable", path=req.references[0])
+        size, most = path.stat().st_size, adapter.max_clip_bytes
+        if most is not None and size > most:
+            raise UserError(f"{size} bytes are too many for the clip to extend", "error.clip_too_large",
+                            size=math.ceil(size / MIB), max=most // MIB, service=service_label(req.service))
+        return closest_ratio(f"{facts.width}:{facts.height}", caps.aspects)
+
     @staticmethod
-    def _reference_file(project: Path, rel: str) -> Path:
+    def _reference_file(project: Path, rel: str, clip: bool = False) -> Path:
         if not rel or Path(rel).is_absolute():
             raise UserError(f"invalid reference: {rel!r}", "error.reference_missing", path=rel)
         try:
             path = resolve_inside(project, rel)
         except NotFound as exc:
             raise UserError(f"reference outside the project: {rel}", "error.reference_missing", path=rel) from exc
-        if not path.is_file() or not is_image_name(path.name):
-            raise UserError(f"reference is not an image file: {rel}", "error.reference_missing", path=rel)
+        if not path.is_file() or not (is_video_name if clip else is_image_name)(path.name):
+            raise UserError(f"reference is not {'a clip' if clip else 'an image file'}: {rel}", "error.reference_missing", path=rel)
         return path
 
     def job_id_for_token(self, client_token: str) -> str | None:

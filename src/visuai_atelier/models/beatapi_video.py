@@ -7,7 +7,7 @@ from typing import Any
 from . import MENTION, ROLE_SEPARATOR
 from .video import (AUDIO, GEMINI_OMNI, HAPPYWAN, KLING_45, MAX_SECONDS, MUSE_2, PIXVERSE_7,
                     PIXVERSE_7_REFERENCE_PIXELS, SEEDANCE_25, SEEDANCE_26, SEEDANCE_REFERENCE_PIXELS, WIDE_RATIOS,
-                    Lengths, VideoAdapter, VideoCapabilities, VideoSpec)
+                    Lengths, VideoAdapter, VideoCapabilities, VideoSpec, ratio_of_clip)
 
 MB = 1_000_000
 BY_POSITION = "reference image {n}"  # the docs give these models no names for the references
@@ -97,8 +97,16 @@ class BeatGeminiOmni12Adapter(_BeatVideo):
 class BeatMuseVideo2Adapter(_WithSound):
     family = "muse-video-2"
     models = {"": "muse-video-2"}
-    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0, settings=(AUDIO,))
+    caps = replace(MUSE_2, aspects=WIDE_RATIOS, max_frames=0, settings=(AUDIO,), extend_lead="")
     max_reference_bytes = 50 * MB
+    max_clip_bytes = 50 * MB
+
+    def _fields(self, spec: VideoSpec, audio: bool) -> dict[str, Any]:
+        if spec.source_clip:
+            return {"duration": spec.duration, "resolution": spec.resolution, "generate_audio": audio,
+                    **ratio_of_clip(spec, "aspect_ratio"), "task_type": "extend",
+                    "reference_videos": [spec.source_clip]}
+        return super()._fields(spec, audio)
 
 
 class BeatGrokImagineVideo15Adapter(_BeatVideo):

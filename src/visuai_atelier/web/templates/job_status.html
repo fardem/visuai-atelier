@@ -38,18 +38,18 @@
       {% endfor %}
     </div>
     {% if references %}
-    <h3>{{ t('generate.inputs_frames') if job.options.inputs == 'frames' else t('generate.references') }}</h3>
+    <h3>{{ t('generate.inputs_' ~ job.options.inputs) if job.options.inputs in ('frames', 'extend') else t('generate.references') }}</h3>
     {% set has_roles = roles | select | first is defined %}
     <div class="job-refs{% if has_roles %} has-roles{% endif %}">
       {% for path, present in references %}
       {% if present %}{% set file_url = '/files/' ~ (job.project | urlencode) ~ '/' ~ (path | urlencode) %}
       <figure class="tile">
         <a href="{{ file_url }}" target="_blank" rel="noopener" title="{{ path }}" data-lightbox="refs-{{ job.id }}" data-src="{{ file_url }}" data-details="{{ project_url }}/details?path={{ path | urlencode }}&amp;from=job"><img loading="lazy" src="/thumbs/{{ job.project | urlencode }}/{{ path | urlencode }}" alt="{{ path }}"></a>
-        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% else %}{{ loop.index }}{% endif %}</span>
+        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% elif job.options.inputs == 'extend' %}{{ t('generate.clip') }}{% else %}{{ loop.index }}{% endif %}</span>
       </figure>
       {% else %}
       <figure class="tile is-missing" title="{{ path }}">
-        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% else %}{{ loop.index }}{% endif %}</span>
+        <span class="badge">{% if job.options.inputs == 'frames' %}{{ t('generate.start') if loop.first else t('generate.end') }}{% elif job.options.inputs == 'extend' %}{{ t('generate.clip') }}{% else %}{{ loop.index }}{% endif %}</span>
         <span>{{ t('generate.missing') }}</span>
       </figure>
       {% endif %}

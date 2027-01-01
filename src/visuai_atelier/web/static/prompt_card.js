@@ -224,6 +224,7 @@
       after: now.omitAfter ? "" : now.after,
       mention: modelRow().getAttribute("data-mention"),
       separator: modelRow().getAttribute("data-role-separator"),
+      lead: modelRow().getAttribute("data-lead"),
     };
   }
 

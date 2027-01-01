@@ -81,9 +81,22 @@ They stand as tags above the Library, in one row while everything fits and other
 - Start and end frames have no roles.
 - With a start frame the clip has its aspect ratio, and the ratio chip is hidden. Veo 3.1 and Gemini Omni keep the chip; Gemini Omni crops the frames to the ratio. Grok on kie.ai also follows a reference. HappyWan on BeatAPI takes the nearest of its ratios, for example 4:3 for a start frame in 3:2.
 - Generate asks first and shows model, resolution, length and price. One job makes one clip.
+- Extend clip in the [Large view](#library-and-large-view) opens this page with the clip as the source. See [Extend a clip](#extend-a-clip).
 - Some resolutions come as H.265 and are marked so. If the browser does not play H.265, a line below the prompt says so. The preview image is always shown.
 - A clip leaves two files: `Inbox/<job>_<n>.mp4` as the service delivered it, and `_meta/<job>_<n>.json`. There is no copy in `_original/`.
 - A running clip is polled for up to 2 hours. After that its outcome is unknown; Check again asks once more.
+
+#### Extend a clip
+
+![Generate page with a clip to extend](docs/screenshots/extend-clip.webp)
+
+Muse Video 2 continues a clip with the same people and the same place, at reAPI, kie.ai and BeatAPI. The source can be any clip of the project, also an uploaded one.
+
+- The result is a clip of its own. It starts with the last frame of the source and holds only the new part. The Atelier does not join the two.
+- Describe in the prompt what happens next. At reAPI and kie.ai a sentence that names the source is sent before the prompt, for example `Continue from the last frame of @Video1.`; the counter shows it with the other parts.
+- The new clip has the ratio of the model that is nearest to the source.
+- The source can have up to 40 MB at reAPI and 47 MB at BeatAPI. For a larger one, use its last frame as the start frame.
+- While a clip is in the card, the model menu lists only models that extend clips, and images cannot be added. ✕ on the clip brings both back.
 
 ### Library and Large view
 
@@ -106,6 +119,7 @@ The details show the service, the processing time and the cost of a generated im
 - `<` and `>` (keys `,` and `.`) step one frame.
 - Save: This frame and Last frame store a PNG at the size of the clip. Use as start frame puts it into the references folder and opens Generate with it; the prompt of the draft stays. Only save puts it into `Images/`.
 - Frames can be saved from a clip of any size. For a clip ordered below 1080p, Generate again in 1080p opens Generate with its settings, if the model offers 1080p.
+- Extend clip opens Generate with the clip as the source ([Extend a clip](#extend-a-clip)). It is there when a service that offers it is active.
 - If the browser cannot play a clip, a message says so. Last frame and Download work all the same.
 
 The actions depend on the page:
@@ -282,12 +296,12 @@ A tab bar at the bottom holds Projects, Generate, Inbox, Gallery and More (Jobs,
 
 ## How it works
 
-The services accept reference images only as public HTTPS URLs. For each job the Atelier copies the chosen references into `BASE_DIR/_webtemp/<token>/` and hands the service links like `https://atelier.example.com/webtemp/<token>/ref-01.png`.
+The services accept reference images and clips only as public HTTPS URLs. For each job the Atelier copies the chosen references, or the clip to extend, into `BASE_DIR/_webtemp/<token>/` and hands the service links like `https://atelier.example.com/webtemp/<token>/ref-01.png`.
 
 - The token has 256 bits of randomness and is new for every job.
 - The files are named `ref-01.png`, `ref-02.jpg`, …, so no project or file names leave the NAS.
 - A reference that a model does not take in its format or size is handed over as a PNG that fits.
-- `/webtemp` serves only these PNG, JPEG and WebP files, by GET or HEAD. There is no directory listing; other paths answer 404.
+- `/webtemp` serves only these PNG, JPEG, WebP, MP4 and MOV files, by GET or HEAD. There is no directory listing; other paths answer 404.
 - The copies are deleted when the job has finished (`WEBTEMP_DELETE_ON_COMPLETE=true`). The links stop working after `WEBTEMP_TTL_MINUTES` (default 60) in any case. A background task deletes expired folders every minute and at start.
 - Every request to `/webtemp` is logged: time, IP, the first 8 characters of the token, file, status and client.
 

@@ -10,7 +10,7 @@ from visuai_atelier.errors import UserError
 from visuai_atelier.models import BEATAPI_ADAPTERS, GenerationSpec, get_adapter, services_with
 from visuai_atelier.models.catalog import PROVIDERS, VIDEO_PROVIDERS
 from visuai_atelier.models.sizes import SIZE_OPTIONS, find_size
-from visuai_atelier.models.video import FRAMES, MAX_SECONDS, REFERENCES, VideoSpec
+from visuai_atelier.models.video import EXTEND, FRAMES, MAX_SECONDS, REFERENCES, VideoSpec
 
 # GET /v1/media/models on 01.01.2027, only the fields that limit a value
 SCHEMAS = json.loads((Path(__file__).parent / "data" / "beatapi_models.json").read_text())
@@ -206,6 +206,14 @@ def test_kling_45_takes_references_by_their_name():
     adapter = get_adapter("kling-4.5-preview", "beatapi")
     assert adapter.capabilities("", "standard").mention == "@Image{n}"
     assert (adapter.reference_formats, adapter.max_reference_bytes) == (("png", "jpg"), 30_000_000)
+
+
+def test_a_clip_that_is_extended():
+    payload = clip("muse-video-2", urls=["https://atelier.example.com/webtemp/x/ref-01.mp4"], inputs=EXTEND)
+    assert faults(payload) == []
+    assert payload == {"model": "muse-video-2", "prompt": "A slow pan", "duration": 8, "resolution": "720p",
+                       "generate_audio": True, "aspect_ratio": "9:16", "task_type": "extend",
+                       "reference_videos": ["https://atelier.example.com/webtemp/x/ref-01.mp4"]}
 
 
 def test_a_clip_without_sound():

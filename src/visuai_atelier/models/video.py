@@ -10,6 +10,7 @@ from . import MENTION, ROLE_SEPARATOR, Setting
 MB = 1024 * 1024
 MAX_SECONDS = 45  # longest clip the Atelier offers, also for models that take more
 FRAMES, REFERENCES = "frames", "references"  # what the chosen images are: start and end frame, or references
+EXTEND = "extend"  # the one chosen file is a clip, and the new one goes on from its end
 WIDE_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
 PHOTO_RATIOS = (*WIDE_RATIOS, "3:2", "2:3")
 AUDIO = Setting("audio", ("on", "off"), "on")
@@ -21,11 +22,11 @@ class VideoSpec:
     variant: str
     channel: str
     prompt: str
-    inputs: str  # FRAMES or REFERENCES
-    image_urls: tuple[str, ...]  # FRAMES: start frame, then end frame
+    inputs: str  # FRAMES, REFERENCES or EXTEND
+    image_urls: tuple[str, ...]  # FRAMES: start frame, then end frame; EXTEND: the clip
     resolution: str
     duration: int  # seconds
-    aspect: str  # ignored where the clip has the shape of its image
+    aspect: str  # ignored where the clip has the shape of its image; empty for the estimate of an extended clip
     options: Mapping[str, Any]
 
     @property
@@ -35,6 +36,11 @@ class VideoSpec:
     @property
     def references(self) -> tuple[str, ...]:
         return self.image_urls if self.inputs == REFERENCES else ()
+
+    @property
+    def source_clip(self) -> str:
+        """The clip to extend, else empty."""
+        return self.image_urls[0] if self.inputs == EXTEND else ""
 
 
 @dataclass(frozen=True)
@@ -74,12 +80,20 @@ class VideoCapabilities:
     aspect_with_references: bool = True  # False: the clip has the shape of the reference
     one_image_only: tuple[str, ...] = ()  # resolutions that are not possible with two or more images
     max_count: int = 1
+    extend_lead: str | None = None  # sent before the prompt when a clip is extended; None: the model does not do it
+
+    @property
+    def extends(self) -> bool:
+        return self.extend_lead is not None
 
     @property
     def inputs(self) -> tuple[str, ...]:
+        """What the user can choose between; EXTEND comes with a clip from the large view."""
         return tuple(name for name, limit in ((FRAMES, self.max_frames), (REFERENCES, self.max_references)) if limit)
 
     def max_images(self, inputs: str) -> int:
+        if inputs == EXTEND:
+            return int(self.extends)
         return self.max_references if inputs == REFERENCES else self.max_frames
 
     def lengths_for(self, inputs: str, images: int) -> Lengths:
@@ -90,7 +104,7 @@ class VideoCapabilities:
         return self.lengths
 
     def aspect_applies(self, inputs: str, images: int) -> bool:
-        if not self.aspects:
+        if not self.aspects or inputs == EXTEND:
             return False
         if not max(images, self.min_images):
             return True
@@ -113,6 +127,8 @@ class VideoCapabilities:
 
 
 def image_needed_key(inputs: str) -> str:
+    if inputs == EXTEND:
+        return "error.clip_needed"
     return "error.start_frame_needed" if inputs == FRAMES else "error.reference_needed"
 
 
@@ -124,7 +140,11 @@ def checked_video(caps: VideoCapabilities, spec: VideoSpec) -> dict[str, str]:
         raise UserError(f"prompt must not exceed {caps.max_prompt_chars} characters", "error.prompt_too_long",
                         max=caps.max_prompt_chars)
     images = len(spec.image_urls)
-    if spec.inputs not in (FRAMES, REFERENCES) or images > caps.max_images(spec.inputs):
+    if spec.inputs == EXTEND and not caps.extends:
+        raise UserError("this model does not extend clips", "error.extend_model")
+    if spec.inputs == EXTEND and images != 1:
+        raise UserError(f"{images} clips to extend instead of one", image_needed_key(EXTEND))
+    if spec.inputs not in (FRAMES, REFERENCES, EXTEND) or images > caps.max_images(spec.inputs):
         raise UserError(f"{images} images as {spec.inputs} are too many", "error.video_images",
                         max=caps.max_images(spec.inputs), inputs=spec.inputs)
     if images < caps.min_images:
@@ -160,6 +180,7 @@ class VideoAdapter:
     max_reference_bytes = 20 * MB
     reference_formats: tuple[str, ...] | None = None
     max_reference_pixels: int | None = None
+    max_clip_bytes: int | None = None  # of a clip to extend; None: the service names no limit
 
     @property
     def variants(self) -> tuple[str, ...]:
@@ -227,3 +248,8 @@ SEEDANCE_REFERENCE_PIXELS = 6000 * 2571  # each edge at most 6000 up to a ratio 
 def named_references(urls: tuple[str, ...], url_field: str) -> list[dict[str, str]]:
     """PixVerse V7: the prompt calls the references @Image1, @Image2 …"""
     return [{url_field: url, "ref_name": f"Image{number}"} for number, url in enumerate(urls, start=1)]
+
+
+def ratio_of_clip(spec: VideoSpec, field: str) -> dict[str, str]:
+    """The ratio of the clip to extend; jobs.py sets it, and an estimate goes without."""
+    return {field: spec.aspect} if spec.aspect else {}

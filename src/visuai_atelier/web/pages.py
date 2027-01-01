@@ -28,8 +28,8 @@ from ..i18n import SUPPORTED_LANGUAGES
 from ..inbox import count_inbox, file_extension, save_folders, save_form
 from ..jobs import job_seconds
 from ..library import ImageDetails, image_details
-from ..models import offers_resolution
-from ..models.catalog import model_by_key, model_key_for
+from ..models import offers_resolution, services_with
+from ..models.catalog import model_by_key, model_key_for, providers_that_extend
 from ..moved_files import current_paths
 from ..paging import PAGE_SIZES, chosen_size, page_of, page_size
 from ..project_rename import finish_rename, rename_project, reuse_name
@@ -566,6 +566,8 @@ def clip_frames(app, project: Path, info: ImageDetails, job: dict[str, Any] | No
         "start_folder": references_folder(state.db, state.settings, project),
         "keep_folder": state.settings.folder_images,
         "larger": job is not None and repeats_in_1080p(app, job),
+        "extend": any(service in usable_services(app) for provider in providers_that_extend()
+                      for model in provider.models for service in services_with(model.family, model.variant)),
     }
 
 

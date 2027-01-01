@@ -6,11 +6,12 @@ from visuai_atelier.errors import UserError
 from visuai_atelier.kie.prices import credits_for
 from visuai_atelier.models import get_adapter, offers_resolution, services_with
 from visuai_atelier.models.catalog import VIDEO_PROVIDERS
-from visuai_atelier.models.video import FRAMES, MAX_SECONDS, REFERENCES, Lengths, VideoSpec
+from visuai_atelier.models.video import EXTEND, FRAMES, MAX_SECONDS, REFERENCES, Lengths, VideoSpec
 
 from .test_kie_models import follows_a_change
 
 A, B, C = (f"https://atelier.example.com/webtemp/x/ref-{number}.png" for number in range(3))
+CLIP = "https://atelier.example.com/webtemp/x/ref-01.mp4"
 MODELS = [(model, service) for provider in VIDEO_PROVIDERS for model in provider.models
           for service in services_with(model.family, model.variant)]
 
@@ -72,6 +73,8 @@ def test_every_offered_choice_has_a_payload_and_a_price(model, service):
      {"aspect_ratio": "auto", "generation_type": "first_last", "first_frame_image": A, "last_frame_image": B}),
     ("muse-video-2", "", [A, B], REFERENCES, "muse-video-2",
      {"aspect_ratio": "9:16", "generation_type": "reference", "image_urls": [A, B]}),
+    ("muse-video-2", "", [CLIP], EXTEND, "muse-video-2",
+     {"aspect_ratio": "9:16", "generation_type": "extend", "previous_video": CLIP}),
     ("vidu-q4", "", [A], FRAMES, "viduq4-preview", {"audio": True, "first_frame_image": A}),
     ("vidu-q4", "", [A], REFERENCES, "viduq4-preview",
      {"audio": True, "aspect_ratio": "9:16", "image_with_roles": [{"url": A, "role": "reference_image"}]}),
@@ -109,6 +112,8 @@ def test_reapi_payload(family, variant, images, inputs, model, fields):
     ("muse-video-2", "", [], REFERENCES, "muse/video-2-0", {"resolution": "720p", "ratio": "9:16"}, 48),
     ("muse-video-2", "", [A, B], REFERENCES, "muse/video-2-0",
      {"resolution": "720p", "ratio": "9:16", "reference_images": [A, B]}, 48),
+    ("muse-video-2", "", [CLIP], EXTEND, "muse/video-2-0",
+     {"resolution": "720p", "ratio": "9:16", "previous_video": CLIP}, 48),
     ("vidu-q4", "", [A], FRAMES, "vidu-q4/image-to-video",
      {"resolution": "720p", "audio": True, "image_url": A}, 121.6),
     ("vidu-q4", "", [A, B], REFERENCES, "vidu-q4/reference-to-video",
@@ -175,6 +180,9 @@ def test_where_the_ratio_applies(service, family, inputs, images, applies):
     ("kie", "grok-imagine-video-1.5", {"images": [A, B], "resolution": "1080p"}, "error.one_image_resolution"),
     ("kie", "grok-imagine-video-1.5", {"images": [A, B], "duration": 2}, "error.length"),
     ("kie", "muse-video-2", {"images": [A]}, "error.video_images"),
+    ("kie", "muse-video-2", {"inputs": EXTEND}, "error.clip_needed"),
+    ("kie", "muse-video-2", {"images": [CLIP, CLIP], "inputs": EXTEND}, "error.clip_needed"),
+    ("reapi", "seedance-2.6", {"images": [CLIP], "inputs": EXTEND}, "error.extend_model"),
 ])
 def test_limits_that_depend_on_the_images(service, family, changes, key):
     with pytest.raises(UserError) as error:
@@ -216,3 +224,19 @@ def test_offers_resolution():
     assert offers_resolution(grok, "1080p", "kie") and not offers_resolution(grok, "1080p", "reapi")
     assert not offers_resolution(grok | {"references": ["a.png", "b.png"]}, "1080p", "kie")
     assert offers_resolution(grok | {"options": {"inputs": REFERENCES}}, "1080p", "kie")
+
+
+def test_which_models_extend_a_clip():
+    extending = [(model.key, service) for model, service in MODELS
+                 if get_adapter(model.family, service).capabilities(model.variant, "standard" if service != "reapi" else
+                                                                    get_adapter(model.family).channels[0]).extends]
+    assert extending == [("muse-video-2", "reapi"), ("muse-video-2", "kie"), ("muse-video-2", "beatapi")]
+
+
+@pytest.mark.parametrize("service,lead", [
+    ("reapi", "Continue from the last frame of @Video1."),
+    ("kie", "Continue from the last frame of the previous video."),
+    ("beatapi", "")])
+def test_the_words_that_name_the_clip_to_extend(service, lead):
+    """reAPI makes an unrelated clip when the prompt does not name @Video1."""
+    assert get_adapter("muse-video-2", service).capabilities("", "standard").extend_lead == lead

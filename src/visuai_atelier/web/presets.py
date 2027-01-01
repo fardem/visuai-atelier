@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..models.video import EXTEND
 from ..presets import KINDS, EntryError, Preset, Presets, Snippet, Snippets, find_model, gone, not_from_the_page
 from ..services import service_label
 from .deps import TEMPLATES, decimal, render
@@ -149,8 +150,10 @@ def replaced_values(t: Text, preset: Preset, context: dict[str, Any]) -> list[di
 
 @router.get("/projects/{name}/presets/{entry_id}/fields")
 def preset_fields(request: Request, name: str, entry_id: str, images: str = "", service: str = "",
-                  service_for: str = "", service_from: str = "", kind: str = "") -> JSONResponse:
-    """Both chip rows with the values of the preset; a value that it lacks is the default, not that of the form."""
+                  service_for: str = "", service_from: str = "", kind: str = "", inputs: str = "") -> JSONResponse:
+    """Both chip rows with the values of the preset; a value that it lacks is the default, not that of the form.
+
+    `inputs` is EXTEND while the form holds a clip to extend, which no preset replaces."""
     project_or_404(request, name)
     store = request.app.state.presets
     try:
@@ -163,6 +166,8 @@ def preset_fields(request: Request, name: str, entry_id: str, images: str = "", 
         error = EntryError("model", "preset.model_gone", model=preset.values["model"])
         return refusal(request, name, store, preset.kind, error, 409)
     values = defaults_of(preset.kind) | {"provider": ""} | preset.values
+    if inputs == EXTEND:
+        values["inputs"] = inputs
     if preset.service:
         values["fixed_service"] = f"{model.group}:{preset.service}"
     elif service_from == "hand" and service_for == model.group:

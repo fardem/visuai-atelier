@@ -114,6 +114,9 @@
   }
 
   function notSelectedText(count) {
+    if (extending()) {
+      return fill(texts.notSelectedExtend, { count: count });
+    }
     var max = maximum();
     if (max === 0) {
       return fill(texts.notSelectedNoReferences, { count: count });
@@ -147,8 +150,22 @@
     return modelRow().getAttribute("data-frames") === "true";
   }
 
+  function extending() {
+    return modelRow().getAttribute("data-extend") === "true";
+  }
+
+  // A clip in the row is always there to be extended; the rows follow it (syncExtending).
+  function holdsClip() {
+    return tilePaths().some(function (path) {
+      return /\.(mp4|mov)$/i.test(path); // VIDEO_EXTS in gallery.py
+    });
+  }
+
   // "Start" and "End" for a clip's frames, else the name the model knows the image by.
   function placeName(index) {
+    if (extending()) {
+      return texts.clip;
+    }
     if (asFrames() && index < maximum()) {
       return index ? texts.end : texts.start;
     }
@@ -257,7 +274,7 @@
       window.promptCard.drawSent(texts.parts);
     }
     blockSubmit(extra > 0 || !!needed || missing || tooLong || locked || sendWait !== null || rowsRequest !== null ||
-      uploads > 0);
+      uploads > 0 || extending() !== holdsClip());
   }
 
   function holdGenerate() {
@@ -332,6 +349,14 @@
     window.promptCard.layout();
     notify("references", setChanged === true && ready);
     scheduleSave();
+    syncExtending();
+  }
+
+  // Other models and chips belong to the form as soon as the clip comes or goes.
+  function syncExtending() {
+    if (ready && !locked && extending() !== holdsClip()) {
+      loadRows(withPreset(chipFields()));
+    }
   }
 
   /* ---- Price ---- */
@@ -428,7 +453,7 @@
   }
 
   function chosenAs(inputs) {
-    return inputs ? { frames: inputs === "frames", paths: tilePaths().join("\n") } : null; // clips only
+    return inputs && inputs !== "extend" ? { frames: inputs === "frames", paths: tilePaths().join("\n") } : null; // clips only
   }
 
   document.addEventListener("change", function (event) {
@@ -1150,7 +1175,9 @@
     NOT_IN_DRAFT.forEach(function (name) {
       delete fields[name];
     });
-    if (form().getAttribute("data-kind") === "video" && tiles().length && !asFrames()) {
+    if (holdsClip()) {
+      fields.inputs = "extend";
+    } else if (form().getAttribute("data-kind") === "video" && tiles().length && !asFrames()) {
       fields.inputs = "references"; // also without a choice: another service would open the images as frames
     }
     return Object.assign({
@@ -1347,6 +1374,11 @@
         query.append(key, fields[key]);
       }
     });
+    if (holdsClip()) {
+      query.set("inputs", "extend");
+    } else if (query.get("inputs") === "extend") {
+      query.delete("inputs");
+    }
     var source = modelRow().querySelector("[hx-get]");
     return fetch(source.getAttribute("hx-get") + "?" + query.toString(), {
       credentials: "same-origin", headers: { Accept: "application/json" }, // 401 instead of the sign-in page
@@ -1417,7 +1449,7 @@
     var sent = chipFields();
     var onlyInput = document.querySelector('#output-row input[type="hidden"][name="inputs"]');
     var ratio = document.querySelector('#output-row [data-chip="aspect"][data-default]');
-    if (onlyInput) {
+    if (onlyInput && !extending()) {
       sent.inputs = onlyInput.value; // another service of the model may have a choice
     }
     if (!hasChoice("aspect")) {
@@ -1484,6 +1516,7 @@
     references: function () {
       return tiles().length;
     },
+    holdsClip: holdsClip,
     fields: chipFields,
     kept: keptNames,
     form: valuesForPreset,
@@ -1531,7 +1564,7 @@
 
   /* ---- Opening the page ---- */
 
-  // ?ref= (any number) joins the row after the draft; these and ?from=, ?start=, ?tier= then leave the address,
+  // ?ref= (any number) joins the row after the draft; these and ?from=, ?start=, ?extend=, ?tier= then leave the address,
   // so that a reload shows the draft.
   function applyAddress() {
     var params = new URLSearchParams(window.location.search);
@@ -1546,8 +1579,8 @@
         toast(notSelectedText(skipped));
       }
     }
-    if (refs.length || params.has("from") || params.has("start")) {
-      ["ref", "from", "start", "tier"].forEach(function (name) {
+    if (refs.length || params.has("from") || params.has("start") || params.has("extend")) {
+      ["ref", "from", "start", "extend", "tier"].forEach(function (name) {
         params.delete(name);
       });
       var rest = params.toString();
@@ -1559,15 +1592,17 @@
   function restore() {
     var found = window.cardDrafts.start();
     var old = found && found.draft;
-    var start = new URLSearchParams(window.location.search).get("start");
+    var params = new URLSearchParams(window.location.search);
+    var clip = params.get("extend");
+    var start = clip || params.get("start");
     if (start) {
-      // the image from the lightbox becomes the start frame; prompt and settings stay
+      // the file from the lightbox becomes the start frame or the clip to extend; prompt and settings stay
       var next = Object.assign({}, old || currentDraft(), { references: [start] });
-      next.fields = Object.assign({}, next.fields, { inputs: "frames" });
+      next.fields = Object.assign({}, next.fields, { inputs: clip ? "extend" : "frames" });
       applyDraft(next).then(function () {
         applyAddress();
         if (old && (old.references || []).some(function (path) { return path !== start; })) {
-          toast(texts.startReplaced, { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
+          toast(clip ? texts.extendReplaced : texts.startReplaced, { ms: UNDO_MS, action: { label: texts.undo, onClick: function () {
             applyDraft(old);
           } } });
         }

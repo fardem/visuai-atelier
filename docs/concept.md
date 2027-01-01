@@ -53,6 +53,7 @@ Entscheidungen (0.20.0, 25.12.2026):
 Entscheidungen (0.20.1, 01.01.2027):
 - Veo 3.1 entfällt bei BeatAPI, weil der Dienst es nicht mehr anbietet. Veo ist bei kie.ai voreingestellt.
 - Veo 3.1 Fast entfällt ganz. Frühere Aufträge öffnen mit Veo 3.1 Lite.
+- Clips lassen sich mit Muse Video 2 verlängern, bei allen drei Diensten. Die App fügt Quelle und Fortsetzung nicht zusammen.
 - Frames lassen sich aus Clips jeder Größe speichern. Die Grenze von 1080p war eine Vorgabe zur Qualität und sperrte Muse Video 2, das nur 720p liefert.
 
 ## 1. Ziel
@@ -731,6 +732,7 @@ Entwurf: [docs/superpowers/specs/2026-12-22-video-design.md](superpowers/specs/2
 - Die Länge ist auf 45 s begrenzt, auch bei Modellen, die mehr können.
 - Zeitangaben im Prompt stellen die Länge ein. Bietet das Modell sie nicht an, gilt die nächstlängere. Eine von Hand gewählte Länge bleibt, bis sich die Zeitangaben ändern.
 - Vor jedem Videoauftrag fragt ein Dialog mit dem Preis nach.
+- „Clip verlängern“ in der Großansicht öffnet „Generieren“ mit dem Clip als Quelle. Er steht statt der Bilder in der Karte und geht wie sie als Link aus `webtemp` hinaus. Das Seitenverhältnis folgt der Quelle.
 
 Testaufträge vom 21.12.2026, kürzeste Längen. Die Berechnung stimmt mit der Schätzung überein; Kling bei reAPI lag 2 Credits darunter.
 
@@ -795,6 +797,20 @@ Gemini Omni 1.2 Flash, Testaufträge vom 23.12.2026, je 3 s, mit Ton:
 | BeatAPI | 720p, 2 Referenzen, 9:16 | 720×1280 | 0,147 $ |
 
 - Muse Video 2 bei reAPI: 4 s von 720p auf 1080p hochgerechnet kosten 0,017 $, die Kanten sind sichtbar schärfer.
+
+### Clips verlängern
+
+Testaufträge vom 01.01.2027 mit Muse Video 2, Quelle und Ergebnis je 4 s in 720p mit Ton, in 16:9 und 9:16.
+
+| Dienst | Felder | geliefert | Preis |
+|---|---|---|---|
+| reAPI | `generation_type: extend`, `previous_video` | nur der neue Teil | 0,040 $ |
+| kie.ai | `previous_video` | nur der neue Teil | 24 Credits, 0,120 $ |
+| BeatAPI | `task_type: extend`, `reference_videos` | nur der neue Teil | 0,040 $ |
+
+- Der erste Frame der Fortsetzung gleicht dem letzten der Quelle. Person, Kleidung, Raum und Licht blieben dabei gleich.
+- reAPI ignoriert `previous_video` ohne Fehler, wenn der Prompt den Clip nicht als `@Video1` nennt, und liefert einen Clip ohne Bezug zur Quelle. Die App stellt deshalb einen Satz mit dem Namen voran.
+- Größe der Quelle nach Doku: reAPI 40 MiB, BeatAPI 50 MB. kie.ai nennt keine Grenze.
 
 ## 20. BeatAPI
 

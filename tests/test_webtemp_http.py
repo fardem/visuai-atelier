@@ -7,7 +7,7 @@ from visuai_atelier.handover import Publication
 from visuai_atelier.main import create_app
 from visuai_atelier.projects import create_project
 
-from .conftest import make_settings, save_key, signed_in
+from .conftest import make_clip, make_settings, save_key, signed_in
 
 
 def make_png(path: Path) -> Path:
@@ -41,6 +41,15 @@ def test_serves_published_file(client, published, png):
     assert response.headers["x-frame-options"] == "DENY"
     missing = client.get(url_path(published).replace("ref-01", "ref-02"))
     assert missing.status_code == 404 and missing.headers["referrer-policy"] == "no-referrer"
+
+
+def test_serves_a_clip_also_in_parts(client, settings):
+    clip = make_clip(settings.base_dir / "S01.mp4")
+    path = url_path(client.app.state.handover.publish_clip(clip))
+    response = client.get(path)
+    assert response.content == clip.read_bytes() and response.headers["content-type"] == "video/mp4"
+    part = client.get(path, headers={"range": "bytes=0-9"})
+    assert part.status_code == 206 and part.content == clip.read_bytes()[:10]
 
 
 def test_head_allowed(client, published):

@@ -7,7 +7,11 @@ from PIL import Image
 
 from visuai_atelier.db import Database
 from visuai_atelier.handover import Publication, create_handover
+from visuai_atelier.clips import ClipError
 from visuai_atelier.handover.webtemp import FILENAME_RE, TOKEN_RE, WebtempHandover
+
+
+from .conftest import make_clip
 
 
 def make_image(path: Path, fmt: str, size=(32, 32)) -> Path:
@@ -251,3 +255,23 @@ def test_publish_shrinks_references_above_the_pixel_limit(handover, settings):
 def test_publish_keeps_references_within_the_pixel_limit(handover, settings, jpg):
     publication = handover.publish([jpg], formats=("png", "jpg"), max_pixels=36_000_000)
     assert (settings.webtemp_dir / publication.handle / "ref-01.jpg").read_bytes() == jpg.read_bytes()
+
+
+@pytest.mark.parametrize("extension", ["mp4", "mov"])
+def test_publish_a_clip(handover, settings, extension):
+    clip = make_clip(settings.base_dir / f"S01.{extension}", container=extension)
+    publication = handover.publish_clip(clip, job_id="job")
+    (url,) = publication.urls
+    assert url == f"https://atelier.example.com/webtemp/{publication.handle}/ref-01.{extension}"
+    published = handover.resolve(publication.handle, f"ref-01.{extension}")
+    assert published.read_bytes() == clip.read_bytes()
+    handover.release(publication.handle)
+    assert token_dirs(settings) == []
+
+
+def test_a_broken_clip_is_not_published(handover, settings):
+    broken = settings.base_dir / "S01.mp4"
+    broken.write_bytes(b"<html>")
+    with pytest.raises(ClipError):
+        handover.publish_clip(broken)
+    assert token_dirs(settings) == []

@@ -3,7 +3,7 @@
 A catalog model names an adapter family and variant; channels and capabilities come from the service's adapter.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..errors import UserError
@@ -133,6 +133,18 @@ DEFAULT_VIDEO_MODEL = "kling-4.5-preview"
 
 def providers_of(kind: str) -> tuple[Provider, ...]:
     return VIDEO_PROVIDERS if kind == "video" else PROVIDERS
+
+
+def extends_clips(model: CatalogModel) -> bool:
+    """Whether the video model can go on from the end of a clip, at any of its services."""
+    adapters = (get_adapter(model.family, service) for service in services_with(model.family, model.variant))
+    return any(adapter.capabilities(model.variant, adapter.channels[0]).extends for adapter in adapters)
+
+
+def providers_that_extend() -> tuple[Provider, ...]:
+    """The video providers with only their models that extend clips."""
+    found = (replace(provider, models=tuple(filter(extends_clips, provider.models))) for provider in VIDEO_PROVIDERS)
+    return tuple(provider for provider in found if provider.models)
 
 
 def all_models() -> list[CatalogModel]:
